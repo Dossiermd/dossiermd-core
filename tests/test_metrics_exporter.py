@@ -122,6 +122,26 @@ async def test_each_process_has_its_own_series_from_its_newest_figures(client, t
     assert all(line.startswith("# ") or LINE.fullmatch(line) for line in lines)
 
 
+async def test_a_first_failure_is_an_increase(client, token):
+    metrics = Metrics()
+    metrics.incr("job|tick_reminders")
+    await _save("api", "a:1", metrics)
+    lines = (await _scrape()).splitlines()
+    own = 'process="a:1",role="api"'
+    assert f'dossiermd_http_requests_total{{{own},status="5xx"}} 0' in lines
+    assert f'dossiermd_jobs_failed_total{{{own},job="tick_reminders"}} 0' in lines
+
+
+async def test_a_snapshot_of_the_build_before_costs_only_its_durations(client, token):
+    async with db.SessionLocal() as session:
+        old = {"counters": {"http_requests|2xx": 4}, "histograms": {"http_request_ms": {"avg": 2}}}
+        session.add(MetricSnapshot(role="api", payload={"metrics": old}))
+        await session.commit()
+    body = await _scrape()
+    assert 'dossiermd_http_requests_total{process="",role="api",status="2xx"} 4' in body
+    assert "duration_seconds" not in body
+
+
 async def test_only_listed_figures_leave(client, token):
     metrics = _metrics()
     metrics.incr("job|person@example.com")

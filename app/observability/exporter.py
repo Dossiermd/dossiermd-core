@@ -71,14 +71,17 @@ def _process_samples(snap: MetricSnapshot) -> Iterator[Sample]:
     hists: dict[str, dict[str, float]] = metrics.get("histograms", {})
 
     def summary(name: str, key: str, labels: dict[str, str]) -> Iterator[Sample]:
-        if hist := hists.get(key):
+        hist = hists.get(key, {})
+        if "sum" in hist:  # absent from a snapshot of the build before this endpoint
             yield f"{name}_sum", labels, hist["sum"] / 1000
             yield f"{name}_count", labels, hist["count"]
 
     yield "dossiermd_snapshot_timestamp_seconds", own, _aware(snap.captured_at).timestamp()
     yield "dossiermd_process_uptime_seconds", own, metrics.get("uptime_s", 0)
-    for cls in _STATUS_CLASSES:
-        if (count := counters.get(f"http_requests|{cls}")) is not None:
+    # Zeros are served too: a series that appears at 1 has no increase, so its alert stays quiet.
+    if snap.role == "api":
+        for cls in _STATUS_CLASSES:
+            count = counters.get(f"http_requests|{cls}", 0)
             yield "dossiermd_http_requests_total", {**own, "status": cls}, count
     yield from summary("dossiermd_http_request_duration_seconds", "http_request_ms", own)
     for key, count in counters.items():
@@ -90,6 +93,8 @@ def _process_samples(snap: MetricSnapshot) -> Iterator[Sample]:
         }.get(prefix, ("", ""))
         if family and _CODE_NAME.match(name):
             yield family, {**own, label: name}, count
+            if prefix == "job" and f"job_failed|{name}" not in counters:
+                yield "dossiermd_jobs_failed_total", {**own, "job": name}, 0
     for key in hists:
         prefix, _, name = key.partition("|")
         if prefix == "job_ms" and _CODE_NAME.match(name):
