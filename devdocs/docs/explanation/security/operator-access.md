@@ -256,6 +256,8 @@ links, invitations and grants the account created, and cancels the emergency rep
 Emergency access that another admin set up and this account changed stays as it is, because ending it
 could cut access a family counts on. The operator sees a list of those grants by identifier, never by
 name, and the admins of each family get a notice to check them.
+The list leaves out access that ended because the families disconnected or an owner turned on strict
+mode.
 The person is told by email and recovers through
 a password reset.
 
