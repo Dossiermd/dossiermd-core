@@ -58,6 +58,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_DATABASE_URL` | string | `postgresql+asyncpg://dossiermd@localhost:5432/dossiermd` | SQLAlchemy URL of the PostgreSQL database (the default carries no password: set the whole URL when you run without Compose). Compose sets it to the `db` container, with the password from `DM_POSTGRES_PASSWORD` (a Compose-only setting; Compose refuses to start without it). Production refuses the development password. |
 | `DM_AUTO_CREATE_SCHEMA` | bool | `true` | Runs the migrations (core, then each extension) at startup. Development only; in production run migrations yourself. **Startup check:** must be `false`. |
 | `DM_DB_ROLE` | string | `api` | Labels the process (`api` or `worker`) for observability. Compose sets it per container. |
+| `DM_METRICS_TOKEN` | string, secret | empty | Turns on the Prometheus endpoint that the worker serves at `/metrics` on port 9464, and is its bearer token. Empty means off: nothing listens. See [Monitor your installation](../how-to/self-hosting/monitor-your-install.md#prometheus-metrics). **Startup check:** at least 32 characters when set, in every environment. |
 | `DM_DB_POOL_SIZE` | int | `10` | Connections kept in this process's pool. The API and worker each have their own pool, and one connection beside it for storing files; keep the total under PostgreSQL's `max_connections`. |
 | `DM_DB_MAX_OVERFLOW` | int | `10` | Extra connections allowed above the pool size. |
 | `DM_DB_POOL_TIMEOUT` | float | `30.0` | Seconds to wait for a free pooled connection. |
@@ -301,11 +302,11 @@ The global search builds a short-lived index of a family's decrypted searchable 
 | `DM_SEARCH_CACHE_PER_TYPE_LIMIT` | int | `2500` | Most rows of one type in one index. |
 | `DM_SEARCH_CACHE_MAX_HAYSTACK_BYTES` | int | `4194304` (4 MiB) | Most text held for one family. |
 | `DM_SEARCH_FIELD_CAP` | int | `4096` | Most bytes of one field that are indexed. |
-| `DM_SEARCH_DOC_TEXT_CAP` | int | `4096` | Most bytes of a document's extracted text that are indexed. `0` keeps document text out of memory. |
-| `DM_SEARCH_CACHE_MAX_DOC_BODIES` | int | `300` | Most document texts decrypted for one index build. |
-| `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds at once. |
+| `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds at once in an API process, and also most searches that read document text at once. A search that finds no free slot answers without document text. |
+| `DM_SEARCH_DOC_SCAN_BYTES` | int | `33554432` (32 MiB) | Most document text read for one search, newest document first. `0` searches document names only. |
+| `DM_SEARCH_DOC_SCAN_SECONDS` | float | `2.0` | Longest time one search reads document text, and also the longest it waits to start. A newer search from the same sign-in stops an older one. |
 
-Beyond these bounds a family falls back to a slower, truncated per-query scan.
+When a search reaches one of these limits, the app says that some results are not shown.
 
 ## Measurements
 

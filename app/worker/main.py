@@ -39,6 +39,7 @@ from app.models.medical_code import CodeSourceStatus
 from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
+from app.observability import exporter
 from app.observability.build import log_build
 from app.observability.metrics import METRICS
 from app.observability.private_logging import install_private_logging
@@ -578,6 +579,15 @@ async def send_report_schedules(ctx: dict[str, Any]) -> int:
     the email) — app/services/report_schedule.py."""
     async with SessionLocal() as session:
         sent = await send_due_report_schedules(session)
+        await session.commit()
+    return sent
+
+
+async def recover_report_schedules(ctx: dict[str, Any]) -> int:
+    """Cron (hourly): finish the scheduled report emails whose worker died before it wrote the
+    outcome. Hourly because the mail event that says whether the email left lasts one day."""
+    async with SessionLocal() as session:
+        sent = await send_due_report_schedules(session, interrupted_only=True)
         await session.commit()
     return sent
 
@@ -1838,6 +1848,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         )
     ctx["secops_loop"] = flusher.start_loop("worker", lambda: ctx.get("redis"))
     ctx["kms_alarm"] = kms_alarm.start("worker")
+    ctx["metrics_exporter"] = exporter.start()
 
 
 async def on_worker_startup(ctx: dict[str, Any]) -> None:
@@ -1856,6 +1867,8 @@ _SHUTDOWN_EMAIL_DRAIN_S = 5.0
 async def on_shutdown(ctx: dict[str, Any]) -> None:
     if heartbeat := ctx.get("heartbeat"):
         heartbeat.cancel()
+    if metrics_exporter := ctx.get("metrics_exporter"):
+        await metrics_exporter.stop()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     # Mail and webhooks a job has just spawned: a security alert's cool-down is spent, so it is
@@ -2106,6 +2119,7 @@ class WorkerSettings:
         cron(instrument(weekly_digest), hour=18, minute=0),
         # Scheduled report emails — daily at 06:30, clear of the 03:00-05:10 cluster.
         cron(instrument(send_report_schedules), hour=6, minute=30),
+        cron(instrument(recover_report_schedules), minute=50),
         # Device-sealed copies (ADR-0061): lease/copy expiry and tombstoned bytes.
         cron(instrument(outward_sweep), minute={8, 23, 38, 53}),  # type: ignore[arg-type]
         # Flush yesterday's public-API usage counters into the durable rollup table

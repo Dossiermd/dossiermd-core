@@ -48,6 +48,7 @@ async def _run(schedule_id):
     async with db.SessionLocal() as session:
         schedule = await session.get(ReportSchedule, uuid.UUID(schedule_id))
         schedule.next_run_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=30)
+        schedule.last_run_at = None  # the new date is due for the first time
         await session.commit()
         sent = await send_due_report_schedules(session)
         await session.commit()
