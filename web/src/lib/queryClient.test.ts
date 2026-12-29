@@ -615,7 +615,7 @@ describe("sign-in flows survive the boundary", () => {
     await user.type(screen.getByLabelText(/^password$/i), "correct-horse-battery");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    await screen.findByText("Open the invite link from your email.");
+    await screen.findByText("Open your invitation link again.");
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(MEMBERS_KEY)).toBeUndefined(); // the previous account's cache was cleared
   });

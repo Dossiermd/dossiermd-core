@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UserCheck } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { ConnectionScopeNotice } from "@/components/ConnectionScopeNotice";
 import { InviteLinkResult } from "@/components/InviteLinkResult";
 import { BRIDGE_REQUEST_HINT, BRIDGE_REQUEST_LABEL } from "@/components/MoveOutDialog";
@@ -15,6 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
@@ -53,13 +53,11 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
       setCreated(inv);
       void qc.invalidateQueries({ queryKey: ["invitations", familyId] });
     },
-    // A 409 `person_reserved:` (their journal is sealed to an earlier login) becomes plain
-    // language — never the machine code.
-    onError: (err) =>
-      toast.error(
-        err instanceof ApiError ? friendlyClaimError(err.message) : "Could not send invite.",
-      ),
   });
+  // A 409 `person_reserved:` (their journal is sealed to an earlier login) becomes plain
+  // language — never the machine code. Shown in the form: a refusal says what to change first.
+  const error = mutation.error &&
+    (mutation.error instanceof ApiError ? friendlyClaimError(mutation.error.message) : "Could not create the invite.");
 
   const reset = () => {
     setEmail("");
@@ -86,6 +84,7 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
         {created ? (
           <InviteLinkResult
             token={created.token}
+            linkKey={created.link_key}
             email={created.email}
             name={member.display_name}
             delivery={created.email_delivery}
@@ -106,8 +105,8 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
             <DialogHeader>
               <DialogTitle>Set {member.display_name} up with their own account</DialogTitle>
               <DialogDescription>
-                We'll email {member.display_name} an invite to start their own family with a copy
-                of their records. They can keep those records private. Nothing changes until they accept.
+                You'll get a link to send {member.display_name}. It lets them start their own family
+                with a copy of their records, which they can keep private. Nothing changes until they accept.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-4 space-y-4">
@@ -121,7 +120,7 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </Field>
-              <RetentionChooser value={retention} onChange={setRetention} />
+              <RetentionChooser value={retention} onChange={setRetention} handover />
               <label
                 htmlFor="graduate-keep-connected"
                 className="flex items-start justify-between gap-4 rounded-lg border p-4"
@@ -146,6 +145,7 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
               {keepConnected && (
                 <ConnectionScopeNotice stage="link" otherFamilyName="their new family" />
               )}
+              <FormError message={error} />
               <Button type="submit" className="w-full" disabled={mutation.isPending}>
                 {mutation.isPending && <Spinner className="size-4 text-primary-foreground" />}
                 Create invite

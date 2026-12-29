@@ -77,8 +77,7 @@ async def opened_offer(client: httpx.AsyncClient, token: str) -> tuple[str, caps
     opened = await open_capability(client, "invite", token)
     assert opened.status_code == 200, opened.text
     async with db.SessionLocal() as session:
-        # A graduation link also carries its transfer key ("&gk="), which the server never sees.
-        reference = await caps._open_invite(session, token.partition("&")[0])
+        reference = await caps._open_invite(session, token)
     assert reference is not None and reference.kind == "invite_offer"
     return opened.json()["handle"], caps.offer_reference(reference)
 
@@ -174,7 +173,7 @@ async def start_pg_invite(
     mailed_before = len(case["mail"].to(email))
     path = "/auth/register-and-graduate" if kind == "graduation" else "/auth/register-and-accept"
     handle, offer = await opened_offer(client, invitation["token"])
-    key = invitation["token"].partition("&gk=")[2].encode()
+    key = (invitation["link_key"] or "").encode()
     response = await client.post(
         path,
         headers={HANDLE: handle},

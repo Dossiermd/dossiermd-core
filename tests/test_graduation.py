@@ -278,9 +278,9 @@ async def test_graduation_invite_returns_the_raw_token_once_and_stores_only_its_
     async with _db.SessionLocal() as session:
         stored = await session.get(Invitation, uuid.UUID(body["id"]))
         assert stored is not None
-        link, _, keys = raw.partition("&gk=")  # the handed-over keys never reach the server
-        assert keys and stored.token == hash_token(link)
-        assert stored.token != link
+        assert body["link_key"] and row["link_key"] is None  # the server keeps no copy of it
+        assert stored.token == hash_token(raw)
+        assert stored.token != raw
 
 
 @pytest.mark.asyncio
@@ -1102,6 +1102,7 @@ async def test_resend_keeps_the_kind_and_mints_a_fresh_link(client):
         "kind": "graduation",
         # Graduation invites default to keeping the two families connected.
         "keep_connected": True,
+        "needs_key": True,
     }
 
 

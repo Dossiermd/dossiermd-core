@@ -159,6 +159,10 @@ final class AuditClientTests: XCTestCase {
         XCTAssertEqual(claimPermissionError(http(400, #"{"detail":{"code":"reauth_failed","message":"x"}}"#), mint: true), RECENT_AUTH_FAILED)
     }
 
+    func testAReservedPersonIsNeverShownAsTheMachineCode() {
+        XCTAssertEqual(friendlyWriteError(http(409, #"{"detail":"person_reserved: raw"}"#), "fallback"), PERSON_RESERVED_COPY)
+    }
+
     // --- A paused-for-review schedule's 409 says the server's words ------------------------------
 
     func testAResumeRefusedForReviewShowsTheServerMessage() {

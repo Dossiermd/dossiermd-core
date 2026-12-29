@@ -147,7 +147,8 @@ links is in `devdocs/docs/reference/shared-logic-twins.md`; the details are here
 - `web/src/components/DisconnectDialog.tsx` ↔ Android `ui/ConnectionsScreen.kt` `DisconnectDialog`/`endConnection`/`connectionChanged` ↔ iOS `Screens/ConnectionsScreen.swift` (the ONE way to end a connection or a request, from the Connections page and the Sharing overview, with the same copy. It sends the open family and the status the person saw when the dialog opened, never one read later. A received request is declined with `/reject`. A 409 `connection_changed` or a lost answer closes it and re-reads, and nothing is sent twice; any other refusal keeps it open. Pinned by `DisconnectDialog.test.tsx` ↔ `ConnectionsScreenTest.kt` + `SharingScheduleTest.kt` ↔ `DisconnectDialogTests.swift` + `StarterNavigationTests.swift`)
 - `web/src/lib/invites.ts` `inviteDeliveryMessage` ↔ Android `ui/Invites.kt` ↔ iOS `UI/Invites.swift` (the
   invite-result copy for `email_delivery` sent / failed / not_configured / none — byte-identical, and never
-  claims an email arrived; the native files also hold the one invite-result panel, the copyable link that
+  claims an email arrived; a handover email has no link in it, and the copy says so. `invitationLink` puts a
+  handover link's key beside its token as `&gk=` (`handover_fragments` in the fixture); the native files also hold the one invite-result panel, the copyable link that
   never scrolls sideways). Pinned by `invites.test.ts` ↔ `InvitesTest.kt` ↔ `InvitesTests.swift`. Beside it, `documentName` (`web/src/lib/documents.ts`) ↔ Android/iOS
   `DocumentOut.displayName`: a document's custom `display_name`, else its `filename` — every visible label uses
   it, while downloads, format detection and DICOM slice order keep the original `filename`.

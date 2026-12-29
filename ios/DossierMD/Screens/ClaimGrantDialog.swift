@@ -1,6 +1,10 @@
 import os
 import SwiftUI
 
+/// TWIN: web lib/invites.ts ↔ Android ClaimGrantDialog.kt.
+let PERSON_RESERVED_COPY =
+    "This person kept a private journal under their previous login, so only that login can be linked to them again."
+
 // TWIN: Android ui/ClaimGrantDialog.kt ↔ web ClaimGrantDialog.tsx / lib/invites.ts.
 func claimGrantEligible(_ m: MembershipOut, issuerId: String, memberId: String) -> Bool {
     m.user_id != issuerId && m.email_status == "verified" && m.pending_role == nil &&
@@ -19,7 +23,7 @@ func claimPermissionError(_ failure: Error, mint: Bool = false) -> String {
     case "claim_unavailable": return "This claim permission is missing or no longer available. Ask a family owner or admin for a new code."
     case "person_has_login", "person_already_claimed": return "That person is already linked to another login."
     case "self_not_empty": return "Your current profile already has data of its own, so it can't be replaced automatically."
-    case "person_reserved": return "This person kept a private journal under their previous login, so only that login can be linked to them again."
+    case "person_reserved": return PERSON_RESERVED_COPY
     case "person_linked": return "This person is linked to their record in a connected family, so they can't be claimed here."
     case "claim_limit": return "Too many claim attempts. Try again in a minute."
     case "reauth_changed", "reauthentication_required": return "Your sign-in settings changed. Enter your password and code again."

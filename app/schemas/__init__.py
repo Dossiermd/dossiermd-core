@@ -1764,6 +1764,9 @@ class InvitationOut(BaseModel):
     # raw can't be recovered, so list/lookup responses leave this null. Re-send to get a fresh
     # link. Whether an email also went out is reported in email_delivery.
     token: str | None = None
+    # Graduation create/resend only, and shown once: the link's own key (`&gk=` in the link). The
+    # server keeps no copy, and no email carries it.
+    link_key: str | None = None
     # Set only on the create / graduation-invite / resend responses (and None there when the
     # relay had not answered in time); None on lists and replays.
     email_delivery: EmailDelivery | None = None
@@ -1795,6 +1798,8 @@ class InvitationLookup(BaseModel):
     # suggestion. Sharing needs separate connection acceptance and person confirmation.
     # The accept page must disclose that before the invitee accepts.
     keep_connected: bool = False
+    # The link must also carry its key (`&gk=`). The accept page says so when it doesn't.
+    needs_key: bool = False
 
 
 # --- Capability transport ------------------------------------------------------------

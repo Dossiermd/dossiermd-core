@@ -15,7 +15,7 @@
  */
 import { authResponseRetry, parseAuthRetry, type AuthRetry } from "@dossiermd/shared/authRetry";
 import { signalFetch } from "@/lib/clientUpgrade";
-import { captureAndClear, captureRescue, isRetiredCapability, RESCUE_LANDING, type CapabilityPurpose, type Capture, type InviteProofHints } from "@/lib/capabilityTransport";
+import { captureAndClear, captureCapability, captureRescue, isRetiredCapability, RESCUE_LANDING, type CapabilityPurpose, type Capture, type InviteProofHints } from "@/lib/capabilityTransport";
 
 export const CAPTURE_RETENTION_MS = 600_000;
 const OPEN_TIMEOUT_MS = 30_000;
@@ -275,6 +275,7 @@ export const openPost: OpenPost = async (path, body, signal) => {
 
 let owner: CapabilityMemory | null = null;
 let rescue: string | null = null;
+let signupRunning = false;
 
 /** Capture and clear the current URL, then start the one open. Returns null when the URL
  *  carries no capability. A later capture replaces (and clears) any earlier owner. */
@@ -295,6 +296,24 @@ export function bootstrapCapability(
   owner = createCapabilityMemory(captured, post);
   void owner.open();
   return owner;
+}
+
+/** The accept page says when a new sign-up starts, and when it is dropped or its page is left. */
+export function setSignupRunning(running: boolean): void {
+  signupRunning = running;
+}
+
+/** A link pasted into a tab that already shows the app changes only the fragment, so nothing loads
+ *  and its secret would stay in the address bar. Load it as a newly opened link. While a
+ *  sign-up runs here it is only cleared, because that lives in this tab's memory: the code still
+ *  finishes it, and the recovery phrase it ends with is shown once. */
+export function openPastedLinks(win: Pick<Window, "location" | "history" | "addEventListener"> = window): void {
+  win.addEventListener("hashchange", () => {
+    const pasted = captureCapability(win.location);
+    if (pasted && signupRunning) {
+      win.history.replaceState(null, "", pasted.cleanPath);
+    } else if (pasted || captureRescue(win.location)) win.location.reload();
+  });
 }
 
 /** The live owner for a landing of this purpose, if the page was opened from its link. */

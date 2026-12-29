@@ -182,17 +182,18 @@ async def test_old_family_cannot_read_a_moved_out_authors_journal(client, *, mai
 
 
 @pytest.mark.asyncio
-async def test_a_graduation_link_cannot_carry_a_diary(client, *, mail):
-    """A caregiver-kept diary is private and the link holds no private key: the graduation is
+async def test_a_graduation_link_cannot_carry_a_diary(client):
+    """A caregiver-kept diary is private and the link holds no private key: the link is
     refused and the diary stays with the caregiver, instead of being left behind unseen."""
     owner, unit_id, _ = await _ctx(client, "egress-grad-owner@example.com")
     kid = await _add_managed(client, owner, unit_id, "Grown kid")
     await _write(client, owner, unit_id, kid, MARKER)
 
-    token = await _graduation_token(
-        client, owner, unit_id, kid, "egress-grad-kid@example.com", "full_copy"
+    refused = await client.post(
+        f"/families/{unit_id}/members/{kid}/graduation-invite",
+        headers=_auth(owner),
+        json={"email": "egress-grad-kid@example.com", "retention": "full_copy"},
     )
-    refused = await _register_and_graduate(client, token, mail=mail)
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "graduation_private_items"
 

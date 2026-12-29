@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { openPastedLinks } from "@/bootstrap/capability";
 import { api, ApiError, NetworkError, clearTokens } from "@/lib/api";
 import { PERSON_RESERVED_COPY } from "@/lib/invites";
 import type { InvitationLookup, Me } from "@/lib/types";
@@ -722,8 +723,66 @@ it("a handover runs the same ceremony and shows the phrase the server returns", 
     fireEvent.change(await screen.findByLabelText("6-digit code", undefined, { timeout: 8000 }), { target: { value: MAILED_CODE } });
     await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
     await screen.findByText("Save your recovery phrase", undefined, { timeout: 8000 });
+    // The code email also offers a link: pasted here now, it must not reload the phrase away.
+    const reload = vi.fn(), replaceState = vi.fn();
+    let changed = () => {};
+    openPastedLinks({
+      location: { pathname: "/accept-invite", search: "", hash: `#token=proof&challenge_id=${sent.challenge_id}&mode=create`, reload },
+      history: { replaceState },
+      addEventListener: (_: string, listener: () => void) => { changed = listener; },
+    } as never);
+    changed();
+    expect(reload).not.toHaveBeenCalled();
+    expect(replaceState).toHaveBeenCalledOnce();
     expect(JSON.parse(server.requests.find((r) => r.path === "/auth/opaque/invitations/start")!.body).kind).toBe("graduation");
     expectNeverOnWire(server, PW);
+  } finally {
+    await endCeremony();
+  }
+}, 30_000);
+
+const INCOMPLETE = /Part of this link is missing.*copy the whole link and send it again/;
+const KEY = "graduationKeyBase64Url_1234567890abcdef";
+
+it.each(["#token=t", "#token=t&gk=cut"])("says a handover link without its whole key is incomplete, before any form (%s)", async (hash) => {
+  mount({ ...graduation, needs_key: true }, undefined, undefined, `/accept-invite${hash}`);
+  expect((await screen.findByRole("alert")).textContent).toMatch(INCOMPLETE);
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+it("shows the form when the handover link has its key, and no key is asked of a join", async () => {
+  mount({ ...graduation, needs_key: true }, undefined, undefined, `/accept-invite#token=t&gk=${KEY}`);
+  expect(await screen.findByLabelText("Password")).toBeTruthy();
+  cleanup(); dropCapability();
+  mount({ ...join, needs_key: false });
+  expect(await screen.findByLabelText("Password")).toBeTruthy();
+});
+
+it("never calls a whole link incomplete after the opened link has timed out", async () => {
+  mount({ ...graduation, needs_key: true }, undefined, undefined, `/accept-invite#token=t&gk=${KEY}`);
+  await screen.findByLabelText("Password");
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+  try {
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: PW } });
+    expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it("sends the handover key with the start, and says so when the server finds it wrong", async () => {
+  const { server } = await ceremonyServer(graduation);
+  const { json } = await import("@/lib/browserSession.fixtures");
+  server.extra.set("/auth/opaque/invitations/start", () => json({ detail: { code: "graduation_key_invalid", message: "This link is incomplete." } }, 400));
+  try {
+    mountCeremony(`/accept-invite#token=t&gk=${KEY}`);
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: PW } });
+    await acceptAccountPolicy();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect((await screen.findByRole("alert", undefined, { timeout: 8000 })).textContent).toMatch(INCOMPLETE);
+    expect(server.requests.find((r) => r.path === "/auth/opaque/invitations/start")!.headers["x-graduation-key"]).toBe(KEY);
   } finally {
     await endCeremony();
   }

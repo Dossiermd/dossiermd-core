@@ -17,6 +17,7 @@ import type { EmailDelivery } from "@/lib/types";
  */
 export function InviteLinkResult({
   token,
+  linkKey,
   email,
   name,
   delivery,
@@ -27,6 +28,8 @@ export function InviteLinkResult({
   /** Absent on a REPLAYED create (Idempotency-Key): the server stores only the token's
    *  hash, so the link of an invite a lost response already created can't be shown again. */
   token: string | null | undefined;
+  /** A handover link's key (`link_key`), which no email carries. */
+  linkKey?: string | null;
   email: string;
   name?: string | null;
   delivery?: EmailDelivery | null;
@@ -34,9 +37,9 @@ export function InviteLinkResult({
   children?: ReactNode;
   onDone: () => void;
 }) {
-  const link = token ? invitationLink(window.location.origin, token) : null;
+  const link = token ? invitationLink(window.location.origin, token, linkKey) : null;
   const outcome = link
-    ? inviteDeliveryMessage(delivery, name, email)
+    ? inviteDeliveryMessage(delivery, name, email, !!linkKey)
     : `The invite for ${email} was already created, but its link can't be shown again here — use Resend on their invite on the Users page for a fresh one.`;
   return (
     <>

@@ -3726,6 +3726,8 @@ data class InvitationOut(
     val expires_at: String,
     // The RAW token, present only on create/resend (stored hashed at rest → null on list).
     val token: String? = null,
+    // A handover link's key, shown once with the token; no email carries it.
+    val link_key: String? = null,
     val email_delivery: String? = null,
 )
 

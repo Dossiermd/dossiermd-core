@@ -156,8 +156,10 @@ from app.services.members import (
 from app.services.moveout import (
     MoveOutError,
     dispatch_move_out_scans,
+    graduation_private_refusal,
     move_out_member,
     prepare_move_out,
+    private_item_kinds,
     scope_graduation_bundle,
 )
 from app.services.parser_client import upload_limits
@@ -196,13 +198,16 @@ def _invitation_out(
     inv: Invitation,
     *,
     raw_token: str | None = None,
+    link_key: str | None = None,
     email_delivery: EmailDelivery | None = None,
 ) -> InvitationOut:
-    """Serialise an invitation, exposing the RAW capability token ONLY when we hold it (create
-    /resend) — at rest only its hash is stored, so list/lookup responses carry token=None.
+    """Serialise an invitation, exposing the RAW capability token (and a graduation link's key)
+    ONLY when we hold it (create/resend) — at rest only its hash is stored, so list/lookup
+    responses carry token=None.
     ``email_delivery`` is what the send in THIS response did; lists send nothing (None)."""
     out = InvitationOut.model_validate(inv)
     out.token = raw_token
+    out.link_key = link_key
     out.email_delivery = email_delivery
     return out
 
@@ -222,14 +227,13 @@ async def _send_invite_email(
     kind: str = "join",
     user_id: object | None = None,
     family_id: object | None = None,
-    fragment_suffix: str = "",
     resent_invitation_id: uuid.UUID | None = None,
 ) -> EmailDelivery | None:
     """Best-effort: email the invitee their link — call it only AFTER the commit. A delivery
     failure never fails the request; the token/link is also returned in the response. Shared
     by the initial invite and resend so the copy stays in one place; ``kind`` picks between
-    the two offers ("join this family" vs "graduate to your own account") — the URL is the
-    same, the accept page branches on the looked-up kind.
+    the two offers. A graduation mail carries NO link: that link needs its key, which no mail
+    server may see, so the inviter sends the whole link themselves.
 
     The send is spawned and waited on for at most ``EMAIL_WAIT_S``: smtplib's 15 s
     timeout is per socket operation, so an awaited send against a slow relay held the response
@@ -240,19 +244,19 @@ async def _send_invite_email(
     ``sent`` (a relay accepted it), ``not_configured`` (console backend — nothing left the
     server), ``failed`` (the send raised), or None when the relay has not answered within the
     wait — the send carries on in the background, and None's copy only points at the link."""
-    link = (
-        invite_link(token) + fragment_suffix
-    )  # before spawning: a missing base URL must still fail loudly
     if kind == "graduation":
         subject = f"Take your health record with you — from {family_name} on DossierMD"
         text = (
             f"{inviter_name} has been keeping your health record in “{family_name}” on "
-            f"DossierMD, and would like you to have it.\n\nOpen this link to set up your "
-            f"own DossierMD account and take your health record with you:\n{link}\n\n"
-            f"This invite expires in {_INVITE_TTL.days} days. If you didn't expect it, "
+            f"DossierMD, and would like you to have it.\n\n{inviter_name} will send you a link "
+            f"to set up your own DossierMD account and take your health record with you. The link "
+            f"isn't in this email, because it holds the key to your record. If you don't have "
+            f"it yet, ask {inviter_name} for it.\n\n"
+            f"The link expires in {_INVITE_TTL.days} days. If you didn't expect this, "
             f"you can ignore this email."
         )
     else:
+        link = invite_link(token)  # before spawning: a missing base URL must still fail loudly
         subject = f"You're invited to {family_name} on DossierMD"
         text = (
             f"{inviter_name} invited you to join “{family_name}” on "
@@ -747,35 +751,11 @@ def _require_entry_keys(family_id: uuid.UUID) -> None:
         raise vault_pending_batches_exception(family_id=family_id, slot=SLOT_STANDARD)
 
 
-@router.post(
-    "/families/{family_id}/members/{member_id}/graduation-invite",
-    response_model=InvitationOut,
-    responses=SHARING_RESPONSES,
-    status_code=status.HTTP_201_CREATED,
-)
-async def invite_member_to_graduate(
-    family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    req: GraduationInviteCreate,
-    request: Request,
-    current: CurrentUser = Depends(require_locked_family_admin),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> InvitationOut:
-    """Invite a MANAGED person to set up their own independent account and take their
-    health record with them (owner/admin).
-
-    The mirror image of ``invite_member(member_id=…)``: that gives someone a login *in
-    this family*; this hands the person their record and lets them leave with it. Accepting
-    (``POST /auth/opaque/invitations/finish``) creates their login and runs the move-out with
-    the ``retention``/``create_connection`` choices captured here — so what was offered is
-    exactly what happens."""
-    await get_member(session, family_id, member_id, detail="person not found in this unit")
-    _require_entry_keys(family_id)
-    # Outside the family lock, as every admission is; the next line takes it again.
-    await session.rollback()
-    await admit_graduation_invite(redis, family_id)
-    await _prove_sharing_then_lock(request, family_id, current, session, redis)
+async def _require_person_can_graduate(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, current: CurrentUser
+) -> None:
+    """Everything that would refuse the invited person at their last step is refused here, before
+    a link exists. The caller holds the family lock and the entry keys (``_require_entry_keys``)."""
     member = await get_member(session, family_id, member_id, detail="person not found in this unit")
     # The link can't open entries stored without keys before it was made, so none may wait.
     await fold_pending_batches_for_read(
@@ -821,6 +801,60 @@ async def invite_member_to_graduate(
     # removed login wrote — refuse before superseding anything.
     if await journal_claim_blocked(session, member, None):
         raise HTTPException(status.HTTP_409_CONFLICT, PERSON_RESERVED)
+    private = await private_item_kinds(session, family_id, member_id)
+    if private:
+        raise HTTPException(status.HTTP_409_CONFLICT, graduation_private_refusal(private))
+
+
+async def _seal_graduation_link(family_id: uuid.UUID, invitation: Invitation) -> str:
+    """Seal the family's standard key and a new key of the link's own to ``invitation``. Returns
+    the link's half of the seal, which the server never stores."""
+    resolved_bundle = resolve_vault_bundle_for_family(family_id)
+    scoped_bundle = scope_graduation_bundle(resolved_bundle)
+    try:
+        invitation.graduation_key, scoped_bundle.graduation_seed = await mint_graduation_key(
+            family_id, key_epoch=scoped_bundle.key_epoch
+        )
+        gk = secrets.token_urlsafe(32)
+        invitation.wrapped_graduation_bundle = seal_graduation_bundle(
+            gk, invitation_id=invitation.id, bundle=scoped_bundle
+        )
+        return gk
+    finally:
+        scoped_bundle.zeroize()
+        resolved_bundle.zeroize()
+
+
+@router.post(
+    "/families/{family_id}/members/{member_id}/graduation-invite",
+    response_model=InvitationOut,
+    responses=SHARING_RESPONSES,
+    status_code=status.HTTP_201_CREATED,
+)
+async def invite_member_to_graduate(
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    req: GraduationInviteCreate,
+    request: Request,
+    current: CurrentUser = Depends(require_locked_family_admin),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> InvitationOut:
+    """Invite a MANAGED person to set up their own independent account and take their
+    health record with them (owner/admin).
+
+    The mirror image of ``invite_member(member_id=…)``: that gives someone a login *in
+    this family*; this hands the person their record and lets them leave with it. Accepting
+    (``POST /auth/opaque/invitations/finish``) creates their login and runs the move-out with
+    the ``retention``/``create_connection`` choices captured here — so what was offered is
+    exactly what happens."""
+    await get_member(session, family_id, member_id, detail="person not found in this unit")
+    _require_entry_keys(family_id)
+    # Outside the family lock, as every admission is; the next line takes it again.
+    await session.rollback()
+    await admit_graduation_invite(redis, family_id)
+    await _prove_sharing_then_lock(request, family_id, current, session, redis)
+    await _require_person_can_graduate(session, family_id, member_id, current)
 
     # At most ONE pending graduation invite per person, enforced here at mint time. Two
     # live links for the same person (a typo'd first address, say) would otherwise both be
@@ -878,21 +912,7 @@ async def invite_member_to_graduate(
     )
     session.add(invitation)
     await session.flush()
-    gk_suffix = ""
-    resolved_bundle = resolve_vault_bundle_for_family(family_id)
-    scoped_bundle = scope_graduation_bundle(resolved_bundle)
-    try:
-        invitation.graduation_key, scoped_bundle.graduation_seed = await mint_graduation_key(
-            family_id, key_epoch=scoped_bundle.key_epoch
-        )
-        gk = secrets.token_urlsafe(32)
-        invitation.wrapped_graduation_bundle = seal_graduation_bundle(
-            gk, invitation_id=invitation.id, bundle=scoped_bundle
-        )
-        gk_suffix = f"&gk={gk}"
-    finally:
-        scoped_bundle.zeroize()
-        resolved_bundle.zeroize()
+    link_key = await _seal_graduation_link(family_id, invitation)
     await record_audit(
         session,
         actor_type=ActorType.user,
@@ -904,8 +924,6 @@ async def invite_member_to_graduate(
     await session.commit()
 
     family = await get_family(session, family_id)
-    # NEVER include the graduation key (`gk_suffix`) in any server-sent email!
-    # The parent shares the full invite link (containing `&gk=...`) out-of-band.
     delivery = await _send_invite_email(
         email=invitation.email,
         token=raw_token,
@@ -914,9 +932,10 @@ async def invite_member_to_graduate(
         user_id=current.user_id,
         family_id=family_id,
         kind="graduation",
-        fragment_suffix="",
     )
-    return _invitation_out(invitation, raw_token=f"{raw_token}{gk_suffix}", email_delivery=delivery)
+    return _invitation_out(
+        invitation, raw_token=raw_token, link_key=link_key, email_delivery=delivery
+    )
 
 
 @router.get("/units/{family_id}/invitations", response_model=list[InvitationOut])
@@ -957,6 +976,7 @@ async def invitation_preview(session: AsyncSession, inv: Invitation | None) -> I
         # Accepting this graduation also links the two families (the inviter's "keep
         # connected" choice) — the accept page must say so first.
         keep_connected=inv.kind == "graduation" and bool(inv.moveout_connect),
+        needs_key=inv.wrapped_graduation_bundle is not None,
     )
 
 
@@ -1008,7 +1028,10 @@ async def resend_invitation(
     delivery. If that email fails, the earlier link keeps working until its own original
     expiry. At most two links work at once: when resends keep failing, the newest link and the
     one from before the first failure. A server that sends no email replaces the link at once.
-    Cancelling the invite stops every link. Accepted/revoked invites can't be resent."""
+    Cancelling the invite stops every link. Accepted/revoked invites can't be resent.
+
+    A graduation link also gets a new key, so it is made again as a new one is: the same checks
+    apply, and the earlier link ends at once. No email carries that link."""
 
     async def authorize(*, lock: bool = False) -> Invitation:
         inv = await session.get(
@@ -1019,7 +1042,11 @@ async def resend_invitation(
         await _require_invitation_manager(session, family_id, current.user.id, inv.role)
         return inv
 
-    await authorize()
+    graduation = (await authorize()).kind == "graduation"
+    if graduation:
+        _require_entry_keys(family_id)
+        await session.rollback()
+        await admit_graduation_invite(redis, family_id)
     await _prove_sharing_then_lock(request, family_id, current, session, redis)
     inv = await authorize(lock=True)  # an earlier resend's mail may be landing right now
     if inv.status != InvitationStatus.pending:
@@ -1030,10 +1057,15 @@ async def resend_invitation(
         member = await session.get(FamilyMember, inv.member_id)
         if member is not None:
             require_adult_account(member, tz=current.user.timezone, message=UNDERAGE_INVITE_MESSAGE)
+    link_key: str | None = None
+    if graduation and inv.member_id is not None:
+        await _require_person_can_graduate(session, family_id, inv.member_id, current)
+        link_key = await _seal_graduation_link(family_id, inv)
     raw_token = secrets.token_urlsafe(32)
     # Keep the link already in the invitee's inbox until the new one is on its way. When one is
-    # already kept, its replacement was never confirmed sent, so the kept one still wins.
-    if live_previous_token(inv) is None:
+    # already kept, its replacement was never confirmed sent, so the kept one still wins. A
+    # graduation link was never in an inbox, and its key opens nothing any more.
+    if not graduation and live_previous_token(inv) is None:
         inv.previous_token, inv.previous_expires_at = inv.token, inv.expires_at
     inv.token = hash_token(raw_token)
     inv.expires_at = datetime.now(tz=UTC) + _INVITE_TTL
@@ -1057,7 +1089,7 @@ async def resend_invitation(
         kind=inv.kind,
         resent_invitation_id=inv.id,
     )
-    return _invitation_out(inv, raw_token=raw_token, email_delivery=delivery)
+    return _invitation_out(inv, raw_token=raw_token, link_key=link_key, email_delivery=delivery)
 
 
 async def _family_memberships(session: AsyncSession, family_id: uuid.UUID) -> list[Membership]:

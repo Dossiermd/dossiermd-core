@@ -231,6 +231,7 @@ fun friendlyWriteError(e: Throwable, fallback: String): String {
     if (http.code() == 422 && code == "invalid_emergency_contact") return EMERGENCY_CONTACT_NEEDS
     if (http.code() == 503 && detail == "artifact_cleanup_deferred") return EXPORT_DELETE_RETRY_MESSAGE
     if (http.code() == 409 && detail == "export_authority_changed") return "Prepare a new archive."
+    if (detail?.startsWith("person_reserved") == true) return PERSON_RESERVED_COPY
     policyDeniedMessage(detail)?.let { return it }
     if (http.code() == 403 && body.contains("read-only access")) return VIEW_ONLY_MESSAGE
     if (http.code() == 422) measurementRefusalFromBody(body)?.let { return measurementRefusalMessage(it) }

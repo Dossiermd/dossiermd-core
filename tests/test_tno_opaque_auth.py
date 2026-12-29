@@ -919,7 +919,7 @@ async def _tno_admission_flow(
         handover = await parent.post(
             f"/families/{parent.fid}/members/{kid['id']}/graduation-invite", {"email": kid_email}
         )
-        token, key = handover["token"].split("&gk=", 1)
+        token, key = handover["token"], handover["link_key"]
         graduated = await accept(token, kid_email, kind="graduation", name=None, key=key)
         assert graduated["kind"] == "graduated"
     finally:

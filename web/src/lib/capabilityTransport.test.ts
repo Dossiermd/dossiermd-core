@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCapabilityMemory, type OpenPost } from "@/bootstrap/capability";
+import { createCapabilityMemory, openPastedLinks, setSignupRunning, type OpenPost } from "@/bootstrap/capability";
 import { parseAuthRetry } from "./authMessages";
 import { CAPABILITY_LANDINGS, captureAndClear, captureCapability, captureRescue, isCapabilityUnavailable, isRetiredCapability, RESCUE_LANDING, type CapturedCapability } from "./capabilityTransport";
 
@@ -7,6 +7,42 @@ const at = (url: string) => {
   const parsed = new URL(url, "https://app.test");
   return { pathname: parsed.pathname, search: parsed.search, hash: parsed.hash };
 };
+
+describe("openPastedLinks", () => {
+  it.each([
+    ["/accept-invite#token=whole-link&gk=graduationKeyBase64Url_1234567890", 1],
+    ["/secure-account#token=sentinel", 1],
+    ["/people/1#documents", 0],
+    ["/accept-invite", 0],
+  ])("a link pasted into an open tab loads as a new one: %s", (url, reloads) => {
+    const reload = vi.fn();
+    let changed = () => {};
+    openPastedLinks({
+      location: { ...at(url), reload },
+      addEventListener: (_: string, listener: () => void) => { changed = listener; },
+    } as never);
+    changed();
+    expect(reload).toHaveBeenCalledTimes(reloads);
+  });
+
+  it("keeps a sign-up in progress when the link from its code email is pasted into the same tab", () => {
+    setSignupRunning(true);
+    const reload = vi.fn(), replaceState = vi.fn();
+    let changed = () => {};
+    openPastedLinks({
+      location: { ...at("/accept-invite#token=proof&challenge_id=11111111-1111-4111-8111-111111111111&mode=create"), reload },
+      history: { replaceState },
+      addEventListener: (_: string, listener: () => void) => { changed = listener; },
+    } as never);
+    changed();
+    expect(reload).not.toHaveBeenCalled();
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", "/accept-invite");
+    // With no sign-up here the link is opened: it may be all a person with an account needs.
+    setSignupRunning(false);
+    changed();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+});
 
 describe("captureRescue", () => {
   it("takes only a lone fragment token on its own landing", () => {
@@ -49,6 +85,12 @@ describe("captureCapability: the ten landings", () => {
     const gk = " graduationKeyBase64Url_1234567890abcdef ".trim();
     expect(captureCapability(at(`/accept-invite#token=p-sentinel&gk=${gk}`))).toEqual({
       purpose: "invite", token: "p-sentinel", cleanPath: "/accept-invite", clientKey: gk,
+    });
+  });
+
+  it.each(["", "short", "has.a.dot.in.the.middle"])("treats a damaged handover key (%j) as missing and still opens the invitation", (gk) => {
+    expect(captureCapability(at(`/accept-invite#token=p-sentinel&gk=${gk}`))).toEqual({
+      purpose: "invite", token: "p-sentinel", cleanPath: "/accept-invite",
     });
   });
 

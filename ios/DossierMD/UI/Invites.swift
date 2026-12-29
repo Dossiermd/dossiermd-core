@@ -1,9 +1,12 @@
 import SwiftUI
 
 /// TWIN: web/src/lib/invites.ts ↔ Android ui/Invites.kt. Sending is not proof of receipt.
-func inviteDeliveryMessage(_ delivery: String?, _ name: String?, _ email: String) -> String {
+/// A handover email carries no link (the link holds the key to the record), and says so.
+func inviteDeliveryMessage(_ delivery: String?, _ name: String?, _ email: String, handover: Bool = false) -> String {
     let who = name ?? "them"
     switch delivery {
+    case "sent" where handover:
+        return "We've emailed \(email) to expect a link from you. The email doesn't contain the link, so copy it and send it to \(who) yourself."
     case "sent": return "We've sent an invite email to \(email). You can also copy the link and share it with \(who)."
     case "failed": return "We couldn't send the invite email to \(email). Copy the link and share it with \(who)."
     case "not_configured": return "No email was sent to \(email). Copy the link and share it with \(who)."
@@ -64,10 +67,11 @@ func webAppOrigin() -> String {
     return api.hasSuffix("/api") ? String(api.dropLast(4)) : api
 }
 
-/// The copyable invitation link: the tokenless accept page with the token in the fragment.
-func invitationLink(_ token: String, origin: String? = nil) -> String {
+/// The copyable invitation link: the tokenless accept page with the token in the fragment. A
+/// handover link also carries its key there, as a parameter of its own (`handover_fragments`).
+func invitationLink(_ token: String, origin: String? = nil, linkKey: String? = nil) -> String {
     let base = origin ?? webAppOrigin()
-    return "\(base)/accept-invite#\(capabilityFragment(token))"
+    return "\(base)/accept-invite#\(capabilityFragment(token))" + (linkKey.map { "&gk=\($0)" } ?? "")
 }
 
 /// One result for person invites, user invites and resends; the copy action never scrolls away.
@@ -79,8 +83,8 @@ struct InviteLinkResult: View {
         VStack(alignment: .leading, spacing: 8) {
             MutedText(inviteInboxRequirement())
             if let token = invite.token {
-                let link = invitationLink(token)
-                MutedText(inviteDeliveryMessage(invite.email_delivery, name, invite.email))
+                let link = invitationLink(token, linkKey: invite.link_key)
+                MutedText(inviteDeliveryMessage(invite.email_delivery, name, invite.email, handover: invite.link_key != nil))
                 HStack(spacing: 8) {
                     Text(link).font(.caption)  // the whole link, wrapped — never an ellipsis
                         .fixedSize(horizontal: false, vertical: true)

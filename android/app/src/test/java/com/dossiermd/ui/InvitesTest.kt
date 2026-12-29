@@ -26,6 +26,10 @@ class InvitesTest {
         assertEquals("We couldn't send the invite email to $email. Copy the link and share it with Robin.", inviteDeliveryMessage("failed", "Robin", email))
         assertEquals("No email was sent to $email. Copy the link and share it with Robin.", inviteDeliveryMessage("not_configured", "Robin", email))
         assertEquals("Copy the link and share it with them.", inviteDeliveryMessage(null, null, email))
+        assertEquals(
+            "We've emailed $email to expect a link from you. The email doesn't contain the link, so copy it and send it to Robin yourself.",
+            inviteDeliveryMessage("sent", "Robin", email, handover = true),
+        )
         assertEquals("The invite for $email was already created. Use Resend under Users for a fresh link.", inviteReplayMessage(email))
     }
 
@@ -40,6 +44,13 @@ class InvitesTest {
             val fragment = row.asJsonObject["fragment"].asString
             assertEquals(token, fragment, capabilityFragment(token))
             assertEquals("https://app.example.com$invitePath#$fragment", invitationLink(token, "https://app.example.com"))
+        }
+        for (row in fixture["handover_fragments"].asJsonArray) {
+            val fields = row.asJsonObject
+            assertEquals(
+                "https://app.example.com$invitePath#${fields["fragment"].asString}",
+                invitationLink(fields["token"].asString, "https://app.example.com", fields["link_key"].asString),
+            )
         }
         // The token never reaches a path or query: nothing before the fragment carries it.
         val link = invitationLink("secret-token", "https://app.example.com")

@@ -6,6 +6,7 @@
  *   what happened in THAT response: "sent" = an SMTP relay accepted the message (not proof the
  *   invitee got it), "not_configured" = this server sends no email (nothing left it), "failed" =
  *   the send raised, null/absent = no send happened. Every state points at the link to share.
+ *   A handover email carries no link (the link holds the key to the record), and says so.
  * - `friendlyClaimError` maps the server's 409 `PERSON_RESERVED` detail (defined in
  *   `app/services/journal.py`, starting with the machine code `person_reserved:`) to plain
  *   language. It replaces only that fixed string and never names the journal's author.
@@ -20,10 +21,12 @@ export function inviteDeliveryMessage(
   delivery: EmailDelivery | null | undefined,
   name: string | null | undefined,
   email: string,
+  handover = false,
 ): string {
   const who = name ?? "them";
   switch (delivery) {
     case "sent":
+      if (handover) return `We've emailed ${email} to expect a link from you. The email doesn't contain the link, so copy it and send it to ${who} yourself.`;
       return `We've sent an invite email to ${email}. You can also copy the link and share it with ${who}.`;
     case "failed":
       return `We couldn't send the invite email to ${email}. Copy the link and share it with ${who}.`;
@@ -50,9 +53,10 @@ export function capabilityFragment(token: string): string {
   return "token=" + encodeURIComponent(token).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-/** The copyable invitation link: the tokenless accept page with the token in the fragment. */
-export function invitationLink(origin: string, token: string): string {
-  return `${origin}/accept-invite#${capabilityFragment(token)}`;
+/** The copyable invitation link: the tokenless accept page with the token in the fragment. A
+ *  handover link also carries its key there, as a parameter of its own (`handover_fragments`). */
+export function invitationLink(origin: string, token: string, linkKey?: string | null): string {
+  return `${origin}/accept-invite#${capabilityFragment(token)}${linkKey ? `&gk=${linkKey}` : ""}`;
 }
 
 // TWIN: Android ui/Invites.kt ↔ iOS UI/Invites.swift. The "give login access" explanation: one
