@@ -1,7 +1,6 @@
 """Async route parsing through the authenticated runner; no local decoder escape."""
 
 import datetime
-import re
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -123,23 +122,21 @@ def candidate_header(
     )
 
 
-_TEXT_BYTES = 4 * 1024**2
-#: One piece of an over-long line. At most 8,000 characters (32,000 UTF-8 bytes), so a reading
-#: that spans two pieces still fits the reader's context. The first of these that is possible:
-#: the whole rest; a cut after a sentence or row; a cut between a unit or a plain word and a
-#: capitalised word (never inside "Blood Pressure" or "27 May"); after a space; anywhere.
-_LINE_PIECE = re.compile(
-    r".{1,8000}\Z"
-    r"|.{1,7999}(?<=[.;|])\s(?=[A-Z])"
-    r"|.{1,7000}\s[^\sA-Z\d]\S{0,900}\s(?=[A-Z][a-z])"
-    r"|.{1,7999}\s|.{1,8000}",
-    re.DOTALL,
-)
+def readable_lines(text: str) -> str:
+    """The text without the lines the reader refuses. Such a line (a minified file, base64, a
+    section on one line) is left empty, never cut: a cut can take a value from its name, unit or
+    date. The lab reader skips far shorter lines too, and the apps never say that a document
+    holds no result."""
+    from app.services.parser_limits import CONTEXT_BYTES
 
+    def fits(line: str) -> bool:
+        return len(line.encode("utf-8")) <= CONTEXT_BYTES
 
-def _short_lines(line: str) -> str:
-    """A line the reader would refuse (a clinical document's section, a minified file), split."""
-    return "\n".join(piece for part in line.splitlines() for piece in _LINE_PIECE.findall(part))
+    return "\n".join(
+        # Rows can end in CR alone.
+        line if fits(line) else "\n".join(r if fits(r) else "" for r in line.splitlines())
+        for line in text.split("\n")
+    )
 
 
 async def _candidates(
@@ -152,15 +149,10 @@ async def _candidates(
     wait: bool = False,
     reservation: parser_client.ClientReservation | None = None,
 ) -> CandidateResult:
-    from app.services.parser_limits import CONTEXT_BYTES, MAX_SECOND_READER_BYTES, admit_text
+    from app.services.parser_limits import MAX_SECOND_READER_BYTES, admit_text
 
-    admit_text(text, _TEXT_BYTES)
-    text = "\n".join(
-        _short_lines(line) if len(line.encode("utf-8")) > CONTEXT_BYTES else line
-        for line in text.split("\n")
-    )
-    # The added line breaks can pass the limit by a few hundred bytes.
-    text = text.encode("utf-8")[:_TEXT_BYTES].decode("utf-8", "ignore")
+    admit_text(text, 4 * 1024**2)
+    text = readable_lines(text)
     if not text:
         return CandidateResult((), (), None)  # e.g. a photo without text: nothing to read
     # Optional corrupt/oversized stored content is discarded, never a partial JSON prefix.

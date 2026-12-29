@@ -1411,8 +1411,9 @@ async def test_api_dicom_admission_evidence(client):
     [
         b"A" * 70_000 + b"\nBP 128/82 mmHg\n",
         b"word " * 14_000 + b"\rBP 128/82 mmHg",  # one line for the reader's limit
-        b"BP 128/82 mmHg\n" + b"word " * 900_000,  # past the text limit once it is split
+        b"BP 128/82 mmHg\n" + b"word " * 900_000,  # as long as a text can be
     ],
+    ids=["no spaces", "CR rows", "longest text"],
 )
 async def test_one_very_long_line_does_not_cost_a_document_its_readings(
     client, configured_parser_client, data
@@ -1453,39 +1454,15 @@ async def test_a_refused_or_killed_candidate_reader_still_raises(
         await parser_algorithms.extract_candidates_isolated("text", family_id=UUID(int=1))
 
 
-def test_a_split_line_keeps_every_word_and_fits_the_reader():
-    from app.services.parser_algorithms import _short_lines
-    from app.services.parser_limits import CONTEXT_BYTES
+def test_only_a_line_past_the_readers_limit_is_skipped():
+    from app.services.parser_algorithms import readable_lines
 
-    line = "Glucose 5.4 mmol/L é " * 10_000
-    pieces = _short_lines(line).split("\n")
-    assert len(pieces) > 1 and max(len(p.encode()) for p in pieces) <= CONTEXT_BYTES
-    assert " ".join(pieces).split() == line.split()
-    assert all(p.startswith("Glucose 5.4 mmol/L") for p in pieces)  # no value loses its unit
-    rows = "word " * 14_000 + "\rGlucose 95 mg/dL\rPotassium 5.9 mmol/L 3.5-5.1 H"
-    assert _short_lines(rows).split("\n")[-2:] == [
-        "Glucose 95 mg/dL",
-        "Potassium 5.9 mmol/L 3.5-5.1 H",
-    ]
-    assert max(len(p.encode()) for p in _short_lines("\U0001f600" * 70_000).split("\n")) <= (
-        CONTEXT_BYTES
-    )
-
-
-@pytest.mark.parametrize("end", ["", ". "])
-def test_a_long_line_is_never_cut_inside_a_reading(end):
-    from app.services.extract import extract_measurements
-    from app.services.parser_algorithms import _short_lines
-
-    row = "Blood Pressure 128/82 mmHg Heart Rate 72 bpm Mean Weight 70 kg on 27 May 2025 " + end
-    for shift in range(0, len(row), 7):  # the cut falls at another place in the row each time
-        pieces = _short_lines("x" * shift + " " + row * 300).split("\n")
-        assert len(pieces) > 1
-        for piece in pieces[1:]:
-            assert piece.startswith(("Blood Pressure", "Heart Rate", "Mean Weight"))
-    # A reading across a cut has both pieces as its context, here in a three-byte script.
-    text = "\u3042" * 7_990 + " weight 70 kg\u3002" + "\u3042" * 15_000
-    assert [c.value for c in extract_measurements(_short_lines(text))] == [70]
+    long = "word " * 14_000
+    assert readable_lines("a\r\nb\n") == "a\r\nb\n"
+    assert readable_lines(f"a\n{long}\nb") == "a\n\nb"
+    assert readable_lines(f"{long}\rGlucose 95 mg/dL") == "\nGlucose 95 mg/dL"
+    rows = "Glucose 95 mg/dL\r" * 5_000  # rows that end in CR alone are not one long line
+    assert readable_lines(rows) == ("Glucose 95 mg/dL\n" * 5_000)[:-1]
 
 
 async def test_a_document_without_text_has_no_suggestions(configured_parser_client):
