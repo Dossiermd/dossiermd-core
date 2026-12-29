@@ -86,21 +86,20 @@ fun MeasurementDataScreen(
     val seriesReadings by load(listOf(listOf(mid, refresh, "series"), displayZone().id)) {
         if (mid.isBlank()) emptyList() else repo.api.measurements(fid, memberId = mid, maxPoints = 100)
     }
-    val metrics = remember(seriesReadings) {
-        // Read-safe: the table shows its own read state.
-        (seriesReadings?.getOrNull().orEmpty()).map { seriesKeyOf(it) }
-            .distinct().sortedBy { seriesLabel(it).lowercase() }
+    // Read-safe: the table shows its own read state.
+    val series = seriesReadings?.getOrNull().orEmpty()
+    val metrics = remember(series) {
+        series.map { seriesKeyOf(it) }.distinct().sortedBy { seriesLabel(it).lowercase() }
     }
     // The selected chip's readings as the server stores them, so the raw pagination filters
     // SERVER-SIDE and isn't swamped by a dense CGM or sibling custom series. One chip can stand for
     // two spellings: Health Connect's resting heart rate is stored as a custom series.
-    val stored = remember(metricFilter, seriesReadings) {
+    val stored = remember(metricFilter, series) {
         if (metricFilter.isBlank()) listOf(null to null)
         else {
             // From the key, so readings older than the chips' window count too; the sample only adds
             // another casing of a name.
-            // Read-safe: the table shows its own read state.
-            val seen = seriesReadings?.getOrNull().orEmpty().filter { seriesKeyOf(it) == metricFilter }
+            val seen = series.filter { seriesKeyOf(it) == metricFilter }
                 .map { it.metric_type to it.custom_metric }
             val known = if (metricFilter.startsWith("other:")) listOf("other" to metricFilter.removePrefix("other:"))
                 else listOf(metricFilter to null) + PROMOTED_CUSTOM_METRICS.filterValues { it == metricFilter }.keys.map { "other" to it }
