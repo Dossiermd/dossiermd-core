@@ -47,6 +47,19 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
+        ("app.api.opaque_auth.release_recovery_escrow",),
+        ("multi_family", "row_lock"),
+        "the sorted crypto locks of every family the login may recover are taken before the "
+        "recovery-service call, dropped for it, and taken again before the account and hold row "
+        "locks; the hold's bindings, the eligible families and each family's key epoch are "
+        "rechecked under them, and the release is recorded in the same commit",
+        (
+            "tests/test_tno_escrow_release.py::test_release_rechecks_the_owner_still_may_recover",
+            "tests/test_tno_escrow_release.py::test_keys_changed_during_the_release_are_not_reported",
+            "tests/test_tno_escrow_release.py::test_a_release_during_or_right_after_a_key_change_gives_nothing",
+        ),
+    ),
+    OrchestrationCase(
         ("app.services.event_privacy.preserve_linked_event_privacy",),
         ("row_lock",),
         "caller holds the family freeze; every deletion candidate is row-locked before marking; "

@@ -187,7 +187,7 @@ final class MeasurementConsumersTests: XCTestCase {
         XCTAssertNil(measurementDailyForDisplay(day,"cups"))
         var mixed=day; mixed.unit=nil; mixed.mixed_units=true
         XCTAssertEqual(measurementDailyForDisplay(mixed,"°F"),mixed)
-        let us=try JSONDecoder().decode(Me.self,from:Data(#"{"id":"u","email":"a@example.com","display_name":"A","country":"US"}"#.utf8))
+        let us=try JSONDecoder().decode(Me.self,from:Data(#"{"id":"u","email":"a@example.com","display_name":"A","units":[],"country":"US"}"#.utf8))
         let rows=Array(try glucose().dropLast())
         let vital=try XCTUnwrap(WidgetRefresh.vitalsFrom([rows.last!],bySeries:["blood_glucose":rows],policies:[:],me:us).first)
         XCTAssertEqual(vital.unit,"mg/dL"); XCTAssertEqual(try XCTUnwrap(vital.latest),12*18.0182,accuracy:1e-6)
@@ -202,7 +202,7 @@ final class MeasurementConsumersTests: XCTestCase {
     // vital stories, Trends library or Me vitals rows (their Android sites are covered by
     // MeasurementConsumersTest.person_card_stories_trends_and_me_show_the_account_display_unit).
     func test_person_card_shows_the_account_display_unit() throws {
-        var us=try JSONDecoder().decode(Me.self,from:Data(#"{"id":"u","email":"a@example.com","display_name":"A","country":"US"}"#.utf8))
+        var us=try JSONDecoder().decode(Me.self,from:Data(#"{"id":"u","email":"a@example.com","display_name":"A","units":[],"country":"US"}"#.utf8))
         us.unit_system="imperial"
         let weights=try [row("weight",70,nil,nil,0),row("weight",72,nil,nil,1)]
         let card=personCardSeries(weights,"weight",us)

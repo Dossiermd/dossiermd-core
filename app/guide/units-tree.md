@@ -349,7 +349,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   previous link revoked; the one 404 once the connection, grant or link is gone or expired. That
   404 does not mean the old link is dead (a sealed copy still opens after its owner made new
   keys), so clients keep a held link on a refusal and offer a new request beside it. Disconnect
-  severs every grant between the pair; a grant whose connection is no longer accepted is FROZEN —
+  severs every grant between the pair. A family being deleted can't be given access or use what it
+  has, and the other family's grants list and request history leave it out; the sweep then severs the
+  grants before it deletes the connection, or a released link would open again without its request. A grant whose connection is no longer accepted is FROZEN —
   `PATCH …/break-glass-grants/{id}` accepts only `active=false` (anything else → 409 "this
   connection has ended — emergency access can only be switched off"), so the ex-family's request
   history can't be fed new terms. **A released link never outgrows its grant:** a
@@ -362,7 +364,15 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   (sections/private overwritten with what was minted at release); the grantee's history reads them.
   The owner family's activity log names the people: who asked (`break_glass_request`), who declined
   (`break_glass_veto`) and the admin whose poll or reissue received the link (`break_glass_release`,
-  not written when a grant without keys hands nothing over).
+  not written when a grant without keys hands nothing over). An actor from the other family is stored
+  with `AuditLog.actor_family_id` and labelled "Connected family: X · name" while the two are
+  connected, "Another family · name" afterwards (`app/api/audit.py`).
+  A link follows its receiver: `BreakGlassRequest.received_by_user_id` is set at each release and
+  reissue, and `report_share.current_report_link` checks that login's role and policy at each
+  opening. The person who asked can lose their role without ending somebody else's link.
+  Every write here (grant, request, sealed copy, release, reissue) checks the caller's session again
+  under the family locks (`refresh_current_user`), and `secops/response.end_planted` relies on that:
+  it ends a secured account's grants, links and pending requests, also those already under way.
   The services never publish — the API publishes after commit, to owner AND grantee (the other
   family only while the connection is accepted). Create/edit stay owner/admin, but the covered person's own login (member role
   or higher; viewers only list) can list, veto and delete grants and requests about themselves.
@@ -391,7 +401,9 @@ creating a hereditary record hands it to `dispatcher.propagate` (the worker's
 connected unit holding a blood relative of the subject within the owner unit's
 `SharingPolicy.max_degree` — gated by an enabled policy (hereditary-only by default), a
 record not `exclude_from_processing`, an accepted connection and a confirmed link, and skipped
-for a unit already holding an active share of it. Recipients read it through the Family
+for a unit already holding an active share of it. Someone whose waiting deletion removes them
+completely no longer counts, in either family, nor does a way that runs through them; someone whose
+place is kept does (`assemble_connected_tree(after_deletions=True)`). Recipients read it through the Family
 history endpoint above.
 
 `create_unit` in `app/services/units.py` is the single path for making any unit

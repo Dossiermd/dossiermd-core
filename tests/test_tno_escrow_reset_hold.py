@@ -35,8 +35,9 @@ from app.models.user import User
 from app.security.opaque import b64u_decode, b64u_encode
 from app.security.xwing import xwing_keygen
 from app.services import password_reset_hold as holds
-from app.services.password_reset_hold import HeldReset, hold_placed_mail, unseal_recovery_grant
+from app.services.password_reset_hold import unseal_recovery_grant
 from app.services.recovery_hsm_client import get_recovery_hsm_client
+from app.services.security_mail import hold_placed_mail
 from recovery_hsm import main as hsm_main
 from recovery_hsm.main import seal_tier1_to_recovery, unseal_tier1_from_recovery_release
 from tests.test_tno_account_reset import (
@@ -321,9 +322,9 @@ async def test_a_replacing_start_says_an_earlier_request_was_replaced(
 
 
 async def test_the_replaced_mail_names_no_family_or_person():
-    held = HeldReset(datetime(2027, 1, 4, 9, 30, tzinfo=UTC), "tok")
-    text = hold_placed_mail(held, escrow=True, replaced=True)["text"]
-    assert "2027-01-04 09:30 UTC" in text and "/secure-account#token=tok" in text
+    at = datetime(2027, 1, 4, 9, 30, tzinfo=UTC).isoformat()
+    _, text = hold_placed_mail("https://example.test/x", release_at=at, escrow=True, replaced=True)
+    assert "2027-01-04 09:30 UTC" in text and "https://example.test/x" in text
 
 
 # ---------------------------------------------------------------- 3
@@ -596,6 +597,17 @@ async def test_rescue_spends_the_link_under_the_lock_then_cancels_only_the_bound
     replay = await client.post("/auth/rescue", json={"token": link})
     assert replay.status_code != 200 or replay.json()["outcome"] != "reset_cancelled"
     assert [o for o in order if o.startswith("hsm")] == [f"hsm:{hold_id}:spent"]  # replay: none
+
+
+async def test_a_rescue_link_says_when_the_keys_were_already_released(client, mail, escrow):  # noqa: F811
+    account = await escrow.make_account("tno-rescue-late@example.com")
+    _, hold_id = await escrow.start(account)
+    link = await _rescue_link(mail, account["email"])
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    pressed = await client.post("/auth/rescue", json={"token": link})
+    assert pressed.status_code == 200, pressed.text
+    assert pressed.json() == {"outcome": "keys_released"}
 
 
 async def test_a_failed_recovery_service_cancel_leaves_the_rescue_link_spent(

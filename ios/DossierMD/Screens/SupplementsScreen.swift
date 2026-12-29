@@ -664,7 +664,7 @@ private struct LogEarlierDialog: View {
 
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -701,7 +701,7 @@ private struct LogEarlierDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.saving == true || write?.snapshot != nil)
+        .interactiveDismissDisabled(write?.saving == true || write?.unconfirmed == true)
         .presentationDetents([.medium])
     }
 }
@@ -1566,7 +1566,7 @@ private struct DoseChangeDialog: View {
                 med = sent.notes ?? ""; from = ""; to = ""; date = String(sent.started_at.prefix(10))
             }
         }
-        .interactiveDismissDisabled(saving || write.snapshot != nil)
+        .interactiveDismissDisabled(saving || write.unconfirmed)
         .presentationDetents([.medium, .large])
     }
 }

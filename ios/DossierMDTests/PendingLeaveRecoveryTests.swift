@@ -160,6 +160,32 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryURLProtocol.count("/leave"), 1)
     }
 
+    // TWIN: Android PendingLeaveCancellationTest.anotherSessionReadCannotEndTheReadAfterAFamilyIsDeleted.
+    @MainActor func testAnotherSessionReadCannotEndTheReadAfterAFamilyIsDeleted() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe, delay: 0.5))
+        let before = RecoveryURLProtocol.count("/me")
+        let adoption = Task { try await self.vm.adoptErasedFamilySession() }
+        try await waitUntil { RecoveryURLProtocol.count("/me") > before }
+        fixture.repository.invalidateFeatureFlags() // what a newer session read does first
+        try await adoption.value
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+    }
+
+    // TWIN: Android PendingLeaveCancellationTest.aLeaveThatStartsDuringTheReadAfterAFamilyIsDeletedTakesOver.
+    @MainActor func testALeaveThatStartsDuringTheReadAfterAFamilyIsDeletedTakesOver() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe, delay: 0.5))
+        let before = RecoveryURLProtocol.count("/me")
+        let adoption = Task { try await self.vm.adoptErasedFamilySession() }
+        try await waitUntil { RecoveryURLProtocol.count("/me") > before }
+        try await accept()
+        try await adoption.value
+        try await waitUntil { !self.vm.leaveSessionRefreshing }
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+        XCTAssertFalse(vm.leaveSessionRefreshFailed)
+    }
+
     @MainActor func testResponsiveSequentialReadsHaveSeparateDeadlines() async throws {
         vm.deadlines.leaveRead = 0.5
         RecoveryURLProtocol.route("/me", .init(body: movedMe, delay: 0.3))

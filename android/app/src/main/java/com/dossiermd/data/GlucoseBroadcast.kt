@@ -61,6 +61,10 @@ private val PACKAGE_RE = Regex("[A-Za-z0-9_.]{3,255}")
 /** How many pending readings the flush buffer holds before the oldest are dropped. */
 internal const val BUFFER_MAX = 60
 
+/** How long one flush POST may take. A slice is ten readings, so a link that needs longer is as good
+ *  as none. */
+internal const val FLUSH_SLICE_DEADLINE_MS = 60_000L
+
 /** The most readings one flush POST carries (~10 minutes on a 1-minute feed) — see [flushSlices]
  *  for why a full buffer is never sent in one request — and the count at which a buffer with no
  *  debounce clock is sent anyway ([shouldFlush]). */
@@ -91,13 +95,9 @@ private fun numberOf(v: Any?): Double? = when (v) {
  *
  * **A future timestamp is CLAMPED to now — never accepted, never merely rejected.** Both apps read
  * the same `System.currentTimeMillis()`, so a future reading is not clock skew; it is a broken or
- * hostile sender. Accepting one would be a silent denial of service: the ingest advances the
- * SHARED CGM watermark, `buildGlucoseDrafts` then filters `ms > watermark`, and every genuine
- * reading up to that future time is discarded. Worse, an empty draft list reports success, so the
- * buffer is cleared and those readings are gone with nothing surfaced — and because the watermark
- * is shared, the LibreLinkUp path is suppressed too. Re-sent periodically it would suppress
- * glucose indefinitely. (Contrast `LibreLinkUpClient`'s 5-minute future grace, which is right
- * there because those timestamps come from Abbott's *server* clock, not this device's.)
+ * hostile sender. The server refuses a future reading, and one at a wrong time does not belong in
+ * a chart. (Contrast `LibreLinkUpClient`'s 5-minute future grace, which is right there because
+ * those timestamps come from Abbott's *server* clock, not this device's.)
  */
 fun parseGlucodataBroadcast(
     extras: Map<String, Any?>,
@@ -132,6 +132,14 @@ fun broadcastSourceApp(extras: Map<String, Any?>, sentFromPackage: String?): Str
     // last segment, so a long dotless name comes back at full length (see SOURCE_APP_MAX).
     return healthConnectAppLabel(pkg).take(SOURCE_APP_MAX)
 }
+
+/**
+ * The label a pushed reading is stored with. None when the LibreView connection on this phone files
+ * to the same person: the server tells writers apart by this label, so a minute that both paths
+ * send would be stored twice.
+ */
+internal fun storedSourceApp(app: String?, targetMember: String, libreMember: String?): String? =
+    app.takeUnless { targetMember == libreMember }
 
 /** The family + person a pushed reading may be written to. */
 data class BroadcastTarget(val familyId: String, val memberId: String)
@@ -205,6 +213,8 @@ internal data class BufferState(
     val pending: List<GlucoseReading>,
     val since: Long,
     val flush: Boolean,
+    /** Readings that fell out of the full buffer and can no longer be sent. */
+    val dropped: Int = 0,
 )
 
 /**
@@ -217,36 +227,34 @@ internal data class BufferState(
  * `reading.measuredAt` would make the very first reading of a batch look overdue and collapse this
  * straight back into a POST per reading — the exact thing the buffer exists to prevent.
  *
- * Keeping the newest [BUFFER_MAX] bounds the stored pref if flushes keep failing.
+ * Keeping the newest [BUFFER_MAX] bounds the stored pref if flushes keep failing. A minute that waits
+ * already, or was sent ([sentMinutes]), is not added again: senders repeat a reading, and the repeats
+ * would push real readings out. Two apps that push one sensor would store each minute twice, because
+ * the server tells writers apart by their label.
  */
 internal fun bufferReading(
     existing: List<GlucoseReading>,
     existingSince: Long?,
     reading: GlucoseReading,
     receivedAtMillis: Long,
+    sentMinutes: Set<Long> = emptySet(),
 ): BufferState {
     val since = existingSince ?: receivedAtMillis
-    val pending = (existing + reading).takeLast(BUFFER_MAX)
-    return BufferState(pending, since, shouldFlush(pending.size, since, receivedAtMillis))
+    val known = reading.minute in sentMinutes || existing.any { it.minute == reading.minute }
+    val all = if (known) existing else existing + reading
+    val pending = all.takeLast(BUFFER_MAX)
+    return BufferState(pending, since, shouldFlush(pending.size, since, receivedAtMillis), all.size - pending.size)
 }
 
 /**
  * The pending buffer as the POSTs one flush sends: oldest first, at most [FLUSH_COUNT] each.
  *
- * **Why a full buffer is never one request.** The flush is bounded by the write deadline (it runs
- * inside `goAsync()`), and a full buffer is exactly what a flush carries after an outage — [BUFFER_MAX]
- * readings, plus the rows the server echoes back, over a link that is often still poor. Sent whole,
- * a batch the link can finish in 8 s but not in 6 was cut off on every attempt, and never drained
- * while the feed pushed the oldest readings out of the cap: the deadline turned "slow" into
- * "never". Slices small enough to finish inside it each commit on their own, so a slow link drains
- * the buffer over one flush or a few, and never loses progress.
+ * **Why a full buffer is never one request.** A full buffer is exactly what a flush carries after an
+ * outage — [BUFFER_MAX] readings, plus the rows the server echoes back, over a link that is often
+ * still poor. Each slice has its own [FLUSH_SLICE_DEADLINE_MS] and leaves the buffer as it lands, so
+ * a slow link drains the buffer over one flush or a few, and never loses progress.
  *
- * **Oldest first is essential.** A slice that lands advances the shared CGM watermark to its
- * newest reading, and the next attempt's drafts drop everything at or below it — that watermark is
- * how a flush cut off after its third slice knows not to send the first three again. Sent out of
- * order, a newer slice would push the watermark past older readings that never arrived. It is also
- * why, on an in-order feed, the readings that roll out of the capped buffer first are ones already
- * sent.
+ * **Oldest first**, because those are the next to roll out of the capped buffer.
  */
 internal fun flushSlices(pending: List<GlucoseReading>): List<List<GlucoseReading>> =
     pending.sortedBy { it.measuredAt }.chunked(FLUSH_COUNT)
@@ -268,6 +276,12 @@ internal fun remainingAfterFlush(
     return existing.filterNot { (it.measuredAt.toEpochMilli() to it.valueMgdl) in sentKeys }
 }
 
+/** The minute the server files a reading under. */
+internal val GlucoseReading.minute: Long get() = measuredAt.epochSecond / 60L
+
+/** Pushed readings that were dropped before they could be saved, and when the latest was dropped. */
+data class DroppedReadings(val count: Int, val latestAtMillis: Long)
+
 /**
  * Is the live foreground pull currently running and doing its job?
  *
@@ -287,7 +301,7 @@ internal fun liveSyncActive(heartbeatMillis: Long?, intervalMin: Int, nowMillis:
 internal fun encodeBufferedReadings(readings: List<GlucoseReading>): String {
     val arr = JSONArray()
     readings.takeLast(BUFFER_MAX).forEach {
-        arr.put(JSONObject().put("t", it.measuredAt.toEpochMilli()).put("v", it.valueMgdl))
+        arr.put(JSONObject().put("t", it.measuredAt.toEpochMilli()).put("v", it.valueMgdl).putOpt("a", it.sourceApp))
     }
     return arr.toString()
 }
@@ -306,7 +320,7 @@ internal fun decodeBufferedReadings(json: String?): List<GlucoseReading> {
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val t = o.optLong("t", 0L).takeIf { it > 0L } ?: return@mapNotNull null
             val v = o.optDouble("v", Double.NaN).takeIf { !it.isNaN() } ?: return@mapNotNull null
-            GlucoseReading(Instant.ofEpochMilli(t), v)
+            GlucoseReading(Instant.ofEpochMilli(t), v, o.optString("a").ifEmpty { null })
         }
     }.getOrDefault(emptyList())
 }

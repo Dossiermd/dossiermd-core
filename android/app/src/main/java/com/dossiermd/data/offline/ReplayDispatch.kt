@@ -97,3 +97,7 @@ internal fun replayAwaitsVaultKeys(status: Int, body: String?): Boolean {
     }.getOrNull()
     return code in VAULT_KEY_REFUSAL_CODES
 }
+
+/** True when a read was refused because this phone holds no key for the family, or an old one. */
+internal fun lacksFamilyKey(refused: retrofit2.HttpException): Boolean =
+    refused.code() == 428 && com.dossiermd.ui.httpDetailCode(refused) in setOf("vault_locked", "vault_key_epoch_mismatch")

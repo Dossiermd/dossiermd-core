@@ -295,12 +295,19 @@ class MainViewModel(
         (repo.tokens.reminderPublication.currentRetirement ?: reminderTeardown)?.finish()
     }
 
-    internal suspend fun adoptReminderSession(session: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
+    internal suspend fun adoptReminderSession(loaded: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
         if (repo.tokens.requiresRefreshSignIn()) { showRefreshSignIn(); return false }
         val publication = repo.tokens.reminderPublication
         val identity = repo.tokens.reminderAdoptionIdentity() ?: return false
-        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val previous = (auth as? AuthState.LoggedIn)?.session
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        val session = if (loaded.selfLocked && previous?.me?.id == loaded.me.id && previous.activeFamilyId == loaded.activeFamilyId) {
+            loaded.copy(selfMemberId = previous.selfMemberId ?: loaded.selfMemberId,
+                selfUnknown = loaded.selfUnknown && previous.selfUnknown)
+        } else {
+            loaded
+        }
+        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val oldLease = publication.capture()
         if ((oldLease != null && oldLease.scope != scope) ||
             (previous != null && (previous.me.id != session.me.id || previous.activeFamilyId != session.activeFamilyId))) {
@@ -387,10 +394,10 @@ class MainViewModel(
     internal var lastHealthSync by mutableStateOf<HealthSyncPresentation?>(null)
         private set
 
-    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now(), nights: Int = 0) {
+    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now(), nights: Int = 0, moreToSend: Boolean = false) {
         val member = session.selfMemberId ?: return
         val current = (auth as? AuthState.LoggedIn)?.session ?: return
-        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt, nights)
+        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt, nights, moreToSend)
         if (receipt.matches(current)) lastHealthSync = receipt
     }
 
@@ -1134,6 +1141,8 @@ class MainViewModel(
                                 com.dossiermd.data.offline.ReplayTrigger.SESSION_READY,
                             )
                         }
+                        // Without the family's key every read of the saved copy would be refused.
+                        if (fresh.selfLocked) return@launch
                         val publication = VaultRefreshGuard()
                         recoveryPublication = publication
                         recoverySnapshotOwner = owner
@@ -1379,22 +1388,36 @@ class MainViewModel(
      *  (a same-family reconnect); that guard means it would NEVER adopt a session whose family
      *  just changed underneath it. This unconditionally installs the fresh read instead. */
     suspend fun adoptErasedFamilySession() {
-        if (leaveSessionFamilyId != null) {
-            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other. The caller waits one
-            // read's time at most, and the refresh goes on behind it.
-            pauseLeaveRecovery()
-            refreshAfterLeave()
-            withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
-            return
-        }
-        stopRecovery()
         val epoch = reminderLifecycleEpoch
         val identity = repo.tokens.reminderAdoptionIdentity()
-        val fresh = repo.loadSession()
-        currentCoroutineContext().ensureActive()
-        if (sessionEnding || epoch != reminderLifecycleEpoch || identity != repo.tokens.reminderAdoptionIdentity()) return
-        adoptReminderSession(fresh)
+        fun current() = !sessionEnding && epoch == reminderLifecycleEpoch &&
+            identity == repo.tokens.reminderAdoptionIdentity()
+        var attempt = 1
+        while (true) {
+            if (leaveSessionFamilyId != null) {
+                // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+                // it reads after the erase; two reads at once would end each other. The caller waits one
+                // read's time at most, and the refresh goes on behind it.
+                pauseLeaveRecovery()
+                refreshAfterLeave()
+                withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
+                return
+            }
+            stopRecovery()
+            val fresh = try {
+                repo.loadSession()
+            } catch (ended: CancellationException) {
+                // A profile answer or another session read ended this one. Recovery never adopts a
+                // changed family, so read again, or the app stays on the deleted one.
+                currentCoroutineContext().ensureActive()
+                if (!current() || attempt == 3) throw ended
+                attempt += 1
+                continue
+            }
+            currentCoroutineContext().ensureActive()
+            if (current()) adoptReminderSession(fresh)
+            return
+        }
     }
 
     /** Recover an accepted leave through the normal guarded /me read, never another leave POST.
@@ -2704,6 +2727,7 @@ class MainViewModel(
         if (loggingIn || !authRetries.canRetry(action)) return
         startSignIn { heldBefore ->
             val session = try {
+                passkeys.requireSupported()
                 val begin = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { repo.passkeyFactorBegin(challenge) }
                 if (begin == null) { signInTimedOut(heldBefore); return@startSignIn }
                 val assertion = passkeys.assertion(begin.options.toString())
@@ -3673,15 +3697,16 @@ class MainViewModel(
         if (syncing) return
         syncing = true
         syncMessage = null
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
             val result = loginResult { repo.syncHealth(session) }
+            ensureActive()
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
             }
             result
                 .onSuccess { r ->
-                    recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
+                    recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported, moreToSend = r.moreToSend)
                     syncMessage = healthSyncMessage(r)
                 }
                 .onFailure { syncMessage = friendlyWriteError(it, "Sync failed.") }
@@ -3689,9 +3714,18 @@ class MainViewModel(
         }
     }
 
+    private var syncJob: kotlinx.coroutines.Job? = null
+
+    /** Stop the running Health Connect sync or re-import. What it has sent stays. */
+    fun cancelHealthSync() {
+        syncJob?.cancel()
+        syncing = false
+        syncMessage = "Sync cancelled. Everything sent so far is saved."
+    }
+
     private fun healthSyncMessage(r: com.dossiermd.data.HealthSyncResult): String = when {
-        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-        else -> healthSyncNothingNew(r) ?:
+        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect." + healthMoreNote(r) + healthRefusedNote(r)
+        else -> healthSyncNothingNew(r)?.plus(healthMoreNote(r)) ?:
             "Health Connect has no data yet — no app has written to it. In your " +
                 "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
                 "ON Health Connect sharing and open it once to sync. Tip: confirm in " +
@@ -3708,8 +3742,9 @@ class MainViewModel(
         if (syncing) return
         syncing = true
         syncMessage = null
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
             val result = loginResult { repo.resyncHealthFromScratch(session) }
+            ensureActive()
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3744,11 +3779,13 @@ class MainViewModel(
                 if (syncing || repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
                 autoSyncReports = false
+                syncJob = coroutineContext[kotlinx.coroutines.Job]
                 loginResult { repo.syncHealth(session) }
+                    .also { ensureActive() }
                     .onSuccess { r ->
-                        recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
+                        recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported, moreToSend = r.moreToSend)
                         if (autoSyncReports) syncMessage = healthSyncMessage(r)
-                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
+                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}." + healthMoreNote(r) + healthRefusedNote(r)
                     }
                     .onFailure { if (autoSyncReports) syncMessage = friendlyWriteError(it, "Sync failed.") }
                 syncing = false

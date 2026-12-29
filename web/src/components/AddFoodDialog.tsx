@@ -1,3 +1,4 @@
+import { GuardedDialog, type GuardedWrite } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { isDefiniteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -263,9 +264,10 @@ export function AddFoodDialog({
                 setOpen(false);
                 reset();
               }}
-            renderContent={(savedMealsTabContent) => (
-    <Dialog
+            renderContent={(savedMealsTabContent, savedMealWrites) => (
+    <GuardedDialog
       open={open}
+      writes={[log, logBatch, ...savedMealWrites]}
       onOpenChange={(o) => {
         setOpen(o);
         if (o && !log.snapshot && !logBatch.snapshot) reset();
@@ -335,7 +337,7 @@ export function AddFoodDialog({
         <FormWriteError id={logErrorId} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
         <FormWriteError id={logBatchErrorId} write={logBatch} onRetry={logBatch.retry} onStartNewAfterReview={logBatch.startNewAfterReview} />
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   )} />} />} />} />} />;
 }
 
@@ -969,7 +971,7 @@ function SavedMealsTab({
   lockMeal: boolean;
   keyFor: (target: string) => string;
   onLogged: () => void;
-  renderContent: (content: ReactNode) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
   active: boolean;
 }) {
   const qc = useQueryClient();
@@ -995,9 +997,11 @@ function SavedMealsTab({
   // presetLogSubmit (store row = day).
   type PresetLog = { payload: Parameters<typeof api.logMealPreset>[2]; target: string };
   const [presetTarget, setPresetTarget] = useState<string | null>(null);
+  const tappedMeals = useRef(new Set<string>());
   const [queuedPresetLog, setQueuedPresetLog] = useState<PresetLog | null>(null);
+  const logEndpoint = (id: string | null) => `meal-presets/${id ?? ""}/log/${loggedOn}`;
   const logPreset = useFormWrite<PresetLog, Awaited<ReturnType<typeof api.logMealPreset>>>({
- owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: `meal-presets/${presetTarget ?? ""}/log/${loggedOn}` },
+ owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: logEndpoint(presetTarget) },
  send: async ({owner, body, key}) => ({outcome:"confirmed",result:await api.logMealPreset(owner.familyId, body.target, body.payload, {idempotencyKey:key})}),
  onAcknowledged: () => {
       invalidate();
@@ -1018,7 +1022,7 @@ function SavedMealsTab({
   function submitLogPreset(id: string) {
  const captured: PresetLog = {payload:{ member_id: memberId, logged_on: loggedOn, meal }, target:id};
  // Another meal first becomes the hook's owner (parking this meal's attempt), then sends.
- if (id === presetTarget) sendPresetLog(captured); else { setPresetTarget(id); setQueuedPresetLog(captured); }
+ if (id === presetTarget) sendPresetLog(captured); else { if (presetTarget) tappedMeals.current.add(presetTarget); setPresetTarget(id); setQueuedPresetLog(captured); }
  }
   useEffect(() => {
     if (!queuedPresetLog || queuedPresetLog.target !== presetTarget) return;
@@ -1029,7 +1033,10 @@ function SavedMealsTab({
     sendPresetLog(queuedPresetLog);
   });
 
-  
+  // Another meal's log that still waits for its answer counts too when the form closes.
+  const logWrites: GuardedWrite[] = [logPreset, ...[...tappedMeals.current]
+    .filter((id) => id !== presetTarget && logPreset.waitsUnconfirmed({ endpoint: logEndpoint(id) }))
+    .map((id) => ({ busy: false, unconfirmed: true, reveal: () => { setCreating(false); setPresetTarget(id); } }))];
 
   return <SaveMealForm
         defaultMeal={meal}
@@ -1041,7 +1048,7 @@ function SavedMealsTab({
           qc.invalidateQueries({ queryKey: ["meal-presets", familyId] });
           setCreating(false);
         }}
-      renderContent={(content) => renderContent(creating ? content : (
+      renderContent={(content, saveWrites) => renderContent(creating ? content : (
     <div className="mt-3 space-y-3">
       <FormWriteError id={logPresetErrorId} write={logPreset} onRetry={logPreset.retry} onStartNewAfterReview={logPreset.startNewAfterReview} />
       {/* Only while the meal it is about is still listed. */}
@@ -1101,7 +1108,7 @@ function SavedMealsTab({
         )}
       </div>
     </div>
-  ))} />;
+  ), creating ? [...logWrites, ...saveWrites] : logWrites)} />;
 }
 
 /** Mini-form to save a new meal preset: name, optional "what's in it", a meal selector
@@ -1122,7 +1129,7 @@ function SaveMealForm({
   pending: boolean;
   onCancel: () => void;
   onSaved: () => void;
-  renderContent: (content: ReactNode) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
 }) {
   const [name, setName] = useState("");
   const [items, setItems] = useState("");
@@ -1222,7 +1229,7 @@ function SaveMealForm({
     </fieldset>
     <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
     </div>
-  ));
+  ), [save]);
 }
 
 function NutrientSummary({ n }: { n: Nutrients }) {

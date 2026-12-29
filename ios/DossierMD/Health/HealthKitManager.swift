@@ -384,7 +384,7 @@ final class HealthKitManager: HealthSyncing {
     private func emitDaily(_ pairs: [(Date, Double)], name: String, custom: String?, unit: String, until: Date, into out: inout [HcSample]) {
         for (day, v) in pairs where v > 0 {
             out.append(HcSample(metricType: name, value: v, unit: unit, measuredAt: dayTotalStamp(day, until: until),
-                                customMetric: custom, totalDay: isoDate(day)))
+                                customMetric: custom, totalDay: isoDate(day, in: .current)))
         }
     }
 

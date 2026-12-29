@@ -287,7 +287,7 @@ describe("one hub", () => {
     const snapshots = FIXTURES.hub_data.map((row) => ({
       ...row,
       hub: { ...row.hub, tiles: [{ id: "screen", kind: "screening" as const, width: "half" as const, height: "short" as const, keys: ["diabetic_eye_screening"] }] },
-      data: { ...row.data, tiles: [{ tile_id: "screen", kind: "screening" as const, status: "ok" as const, window: row.data.window, events: [{ id: "eye", member_id: row.hub.member_id, event_type: "screening", title: "Diabetic eye screening", status: "completed", scheduled_for: "2026-04-01", completed_on: "2026-04-01" }] }] },
+      data: { ...row.data, tiles: [{ tile_id: "screen", kind: "screening" as const, status: "ok" as const, window: row.data.window, events: [{ id: "eye", member_id: row.hub.member_id, event_type: "screening", title: "Diabetic eye screening", screening_key: "diabetic_eye_screening", status: "completed", scheduled_for: "2026-04-01", completed_on: "2026-04-01" }] }] },
     }));
     ingest(["boot", 0, fixtureBoot()]);
     for (const [key, rows] of Object.entries(FIXTURES)) {

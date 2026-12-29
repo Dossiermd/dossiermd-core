@@ -40,6 +40,12 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  Every API process runs one `RealtimeSubscriber` from startup (`app/main.py` `_arm_redis`), with or
+  without open streams: an event whose resource is in `_SEARCH_INVALIDATING` drops that family's
+  in-memory search index there, and a new subscription drops all of them. `publish_search_change`
+  does the same on `mm:events:search:<family_id>`, which no stream listens to, for a write that
+  tells clients nothing (a new record, a custom series logged by hand). Batch readings leave the
+  index to its TTL: phones sync custom series all day, and a rebuild decrypts a family's whole index.
   **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
   ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
   reconnects with its jittered backoff and resyncs. For the same reason `GET /events` waits (2 s at
@@ -48,6 +54,12 @@ Two complementary mechanisms, each the right tool for its case:
   hides comments from the page: web resyncs on the first delivery, not on `onopen`, and closes and
   reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
   have a read timeout for that and ignore the ping.
+  **Own echoes:** the web sends a random per-tab id (32 hex characters) as `X-Event-Origin` on its
+  writes; `EventOriginMiddleware` keeps it for the request and the family events that request
+  publishes carry it as `origin` inside Redis. The tab names the same id when it opens
+  `GET /events`, and that stream alone gets `own: true` with the event; the id never leaves the
+  server, so no member can see or claim another's. The tab absorbs only `own` events (`ownWrite`
+  in `web/src/lib/realtime.ts`). Worker events have none, and the phones neither send nor read it.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:
@@ -62,8 +74,9 @@ Two complementary mechanisms, each the right tool for its case:
   or family is going, `going_from` reads everyone who must hear it: `members` and `links` go with
   the tree hints, `connections` and `break-glass` to connected families, `shares` to families that
   share a record with it in either direction. When the worker has finished (or stopped), it sends
-  `members`, `links`, `tree` and `shares` again (`publish_swept`): the person's place may be shown
-  again without their name, or the links are gone. Closing an account also sends `shares` for every
+  `members`, `links`, `tree` and `shares` again, and `break-glass` and `notifications` to connected
+  families (`publish_swept`): the person's place may be shown again without their name, or the
+  links and emergency requests are gone. Closing an account also sends `shares` for every
   record it takes back.
   A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `notifications`, `shares`, `break-glass` and `members` — the

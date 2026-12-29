@@ -44,6 +44,7 @@ export function rescheduledEventCreate(event: CalendarEvent, date: string): Sche
     metric_type: event.metric_type ?? undefined,
     custom_metric: event.custom_metric ?? undefined,
     questionnaire_key: event.questionnaire_key ?? undefined,
+    screening_key: event.screening_key ?? undefined,
   };
 }
 

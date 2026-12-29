@@ -88,7 +88,7 @@ final class SearchRoutingTests: XCTestCase {
         }
         if case .Loading = vm.auth { XCTFail("The model never finished restoring") }
         try tokens.save(TokenPair(access_token: "search-access", refresh_token: "search-refresh", token_type: "bearer"))
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"fixture@example.com","display_name":"Sam","country":"GB"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"fixture@example.com","display_name":"Sam","units":[],"country":"GB"}"#.utf8))
         return (tokens, vm, Session(me: me, activeFamilyId: "family-1", selfMemberId: "mem-1",
                                    featureFlags: ["medications": true, "supplements": true], role: role,
                                    // A RouteView test passes .resolved: every flagged route waits for a

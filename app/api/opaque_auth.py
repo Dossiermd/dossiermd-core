@@ -33,7 +33,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, delete, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +56,7 @@ from app.models.device import UserDevice
 from app.models.email_challenge import EmailChallenge
 from app.models.family import Family, FamilyMember, Invitation, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
+from app.models.family_key_change import FamilyKeyChange
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.password_reset_authority import PasswordResetAuthority
 from app.models.password_reset_hold import PasswordResetHold
@@ -119,8 +120,10 @@ from app.services.account_rescue import email_reserved
 from app.services.api_key import lock_credential_user, revoke_all_for_user
 from app.services.cost_admission import run_kdf
 from app.services.device_hold import require_settled_device
-from app.services.email import MailIntent, send_email, spawn_email
+from app.services.email import MailIntent
+from app.services.email_outbox import queue_email
 from app.services.invitations import get_valid_invitation_by_hash
+from app.services.key_change import tell_owners
 from app.services.measurement import mark_rollups_current
 from app.services.members import get_member, readable_name
 from app.services.moveout import MoveOutError, prepare_move_out
@@ -1934,12 +1937,14 @@ async def start_recovery_escrow(
         )
         replaced = earlier is not None or locked.staged_credential is not None
         locked.staged_credential = None
-        held = await password_reset_hold.place_hold_locked(
+        await password_reset_hold.place_hold_locked(
             session,
             locked,
             password_hash=locked.password_hash,
             now=now,
             hsm_hold_id=UUID(str(hsm_out["hold_id"])),
+            hsm_release_at=datetime.fromtimestamp(int(hsm_out["release_at"]), UTC),
+            replaced=replaced,
         )
         await session.commit()
     except BaseException:
@@ -1950,11 +1955,7 @@ async def start_recovery_escrow(
         with contextlib.suppress(Exception):
             await queue_and_send_hold_end(session, user_id, hsm_out["hold_id"], reason="superseded")
         raise
-    # The owner is told when the RECOVERY SERVICE releases, which is what the mail says.
-    held = replace(held, release_at=datetime.fromtimestamp(int(hsm_out["release_at"]), UTC))
-    await password_reset_hold.notify_hold_placed(
-        session, redis, user_id=user_id, held=held, escrow=True, replaced=replaced
-    )
+    await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id)
     return RecoveryEscrowStartOut(
         hold_id=str(hsm_out["hold_id"]),
         release_at=int(hsm_out["release_at"]),
@@ -1975,6 +1976,11 @@ async def _escrow_family_ids(session: AsyncSession, user_id: UUID) -> set[UUID]:
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
                 *_usable_escrow_for(user_id),
+                # Until the purge the recovery service still holds the keys from before a change.
+                ~exists().where(
+                    FamilyKeyChange.family_id == FamilyKey.family_id,
+                    FamilyKeyChange.holds_to_purge.is_(True),
+                ),
             )
         )
     )
@@ -2079,7 +2085,8 @@ async def release_recovery_escrow(
         or live_hold.email_fingerprint != password_reset_hold.email_fingerprint(user.email)
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_SUPERSEDED)
-    if not await _escrow_family_ids(session, user.id):
+    owned = await _escrow_family_ids(session, user.id)
+    if not owned:
         # Strict mode, a demotion or a removal since the hold began: nothing may release.
         locked = await lock_credential_user(session, user.id)
         await password_reset_hold.cancel_escrow_hold(
@@ -2091,6 +2098,14 @@ async def release_recovery_escrow(
         await send_hold_ends(session, user_id=locked_id)
         raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_CLOSED)
     user_id = user.id
+    # Refused here while the keys change: the recovery service counts a release it answered.
+    await acquire_family_crypto_locks(session, owned)
+    epochs = {
+        family_id: epoch
+        for family_id, epoch in await session.execute(
+            select(FamilyKey.family_id, FamilyKey.key_epoch).where(FamilyKey.family_id.in_(owned))
+        )
+    }
     await session.rollback()  # no transaction held across the recovery-service call
     try:
         # Refusals (403/404 -> 404, 409, 425 with its timer) arrive as fixed-code errors.
@@ -2105,9 +2120,10 @@ async def release_recovery_escrow(
     pub_client_rec = released.get("pub_client_rec")
     if not isinstance(pub_client_rec, bytes):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN)
+    await acquire_family_crypto_locks(session, epochs)  # families before the login, as elsewhere
     locked = await lock_credential_user(session, user_id)
     now = datetime.now(UTC)
-    eligible = await _escrow_family_ids(session, locked.id)
+    eligible = await _escrow_family_ids(session, locked.id) & epochs.keys()
     hold = await session.scalar(
         select(PasswordResetHold)
         .where(PasswordResetHold.user_id == locked.id)
@@ -2115,6 +2131,14 @@ async def release_recovery_escrow(
         .execution_options(populate_existing=True)
     )
     replay = _replayable_grant(locked, req.hold_id, now) if hold is None else None
+    if replay is not None:  # only what the first release recorded
+        eligible &= set(
+            await session.scalars(
+                select(FamilyKey.family_id).where(
+                    FamilyKey.family_id.in_(eligible), FamilyKey.recovery_released_at.is_not(None)
+                )
+            )
+        )
     if not eligible or (
         replay is None
         and (
@@ -2157,12 +2181,34 @@ async def release_recovery_escrow(
         "staged_cred_version": locked.opaque_cred_version,
         "expires_at": (now + timedelta(seconds=_RECOVERY_GRANT_TTL_S)).isoformat(),
     }
+    # The owners are told until the keys change. Keys that changed during the call above are
+    # already retired, so what went out opens nothing current.
+    for item in families:
+        stamped = await session.scalar(
+            update(FamilyKey)
+            .where(
+                FamilyKey.family_id == item.family_id,
+                FamilyKey.key_epoch == epochs[item.family_id],
+            )
+            .values(recovery_released_at=now)
+            .returning(FamilyKey.family_id)
+        )
+        if stamped is not None:
+            await record_audit(
+                session,
+                actor_type=ActorType.user,
+                actor_id=str(locked.id),
+                action=AuditAction.recovery_keys_released,
+                family_id=item.family_id,
+            )
     # Built before the hold goes, so a failure below rolls back with the hold intact.
     out = RecoveryEscrowReleaseOut(
         hold_id=str(req.hold_id), families=families, sealed_recovery_grant=sealed_grant
     )
     await session.delete(hold)
     await session.commit()
+    with contextlib.suppress(Exception):  # realtime is best-effort
+        await tell_owners(redis, eligible)
     return out
 
 
@@ -2659,7 +2705,7 @@ async def opaque_invitation_finish(
     )
 
 
-class OpaqueProofStartIn(BaseModel):
+class OpaqueProofStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
@@ -2678,14 +2724,25 @@ class OpaqueProofStartOut(BaseModel):
 
 
 async def _charged_proof_start(
-    redis: Any, current: CurrentUser, request: Request, ke1: str, *, purpose: Any, prefix: str
+    redis: Any,
+    current: CurrentUser,
+    request: Request,
+    req: OpaqueProofStartIn | OpaqueChangePasswordStartIn,
+    *,
+    purpose: Any,
+    prefix: str,
 ) -> tuple[str, str]:
     """Open a current-credential proof and charge the account's failure budget for it now.
     ``KE2`` lets the caller test one password guess offline whether or not it ever sends
-    ``KE3``, so the charge cannot wait for the final message; a valid ``KE3`` clears it."""
-    reservation = await admit_authenticated(redis, current, request, purpose)
+    ``KE3``, so the charge cannot wait for the final message; a valid ``KE3`` clears it.
+
+    A mailed code's grant is spent here, because this step is the one that waits. It admits
+    this one proof, charged like any other; the request that carries the ``KE3`` needs no
+    admission of its own (``admit_authenticated``, ``charged_at_start``)."""
+    _decode_b64_exact(req.ke1, 98, "ke1")  # a malformed request spends no grant
+    reservation = await admit_authenticated(redis, current, request, purpose, owner_proof=req)
     try:
-        ceremony_id, ke2 = await start_credential_proof(redis, current.user, ke1, prefix=prefix)
+        ceremony_id, ke2 = await start_credential_proof(redis, current.user, req.ke1, prefix=prefix)
     except BaseException:
         with contextlib.suppress(Exception):
             await auth_finish(redis, reservation, outcome="cancelled")
@@ -2714,7 +2771,7 @@ async def opaque_reauth_start(
         else None
     )
     ceremony_id, ke2 = await _charged_proof_start(
-        redis, current, request, req.ke1, purpose="reauth", prefix="reauth"
+        redis, current, request, req, purpose="reauth", prefix="reauth"
     )
     if blinded is None:
         return OpaqueProofStartOut(ceremony_id=ceremony_id, ke2=ke2)
@@ -2772,7 +2829,7 @@ async def opaque_reauth_finish(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-class OpaqueChangePasswordStartIn(BaseModel):
+class OpaqueChangePasswordStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
     ke1: str = Field(max_length=200)  # proof of the CURRENT password
@@ -2830,7 +2887,7 @@ async def opaque_change_password_start(
         raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
     next_version = current.user.opaque_cred_version + 1
     ceremony_id, ke2 = await _charged_proof_start(
-        redis, current, request, req.ke1, purpose="credential_change", prefix="pwchange"
+        redis, current, request, req, purpose="credential_change", prefix="pwchange"
     )
     evaluation = await get_khs_client().evaluate_oprf(
         user_ref=str(current.user_id), cred_version=next_version, blinded_element=blinded
@@ -3329,23 +3386,11 @@ async def _apply_phrase_reset(
         )
     except password_reset_hold.SoleKeyHolderError:
         raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED) from None
+    await queue_email(session, "password_reset_by_phrase", user_id=user_id, to=email)
     await session.commit()
     await send_hold_ends(session, user_id=user_id)
     emit(SignalKind.RECOVERY_USED, request=request, user_id=user_id)
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=prior_epoch)
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user_id, None),
-            subject="Your DossierMD password was reset",
-            text=(
-                "Your DossierMD password was just reset using your recovery phrase. Every "
-                "device was signed out and your passkeys were removed.\n\nIf this wasn't you, "
-                "someone has your recovery phrase: reset your password now, then issue a new "
-                "phrase from Settings → Security."
-            ),
-        ),
-        label="recovery-reset",
-    )
     return OpaqueResetOut(held=False)
 
 
@@ -3615,13 +3660,13 @@ async def opaque_reset_finish(
         if authority_id is None:
             raise refused
         await _consume_reset_authority_locked(session, authority_id, now)
-        held = await password_reset_hold.stage_opaque_reset_locked(
+        release_at = await password_reset_hold.stage_opaque_reset_locked(
             session, locked, credential=credential, now=now
         )
         user_id = locked.id
         await session.commit()
-        await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id, held=held)
-        return OpaqueResetOut(held=True, release_at=held.release_at)
+        await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id)
+        return OpaqueResetOut(held=True, release_at=release_at)
     if not _live_grant(locked, req.recovery_grant, now) or (
         password_reset_hold.staged_for_current_credential(locked) or {}
     ).get("hsm_hold_id") != str(grant_hold_id):
@@ -3642,21 +3687,9 @@ async def opaque_reset_finish(
     # The reset is done: the released hold's row (address, device key, wrapped bundles) is
     # deleted after the commit, queued here so a failed call is retried by the minute cron.
     queue_hold_end(locked, grant_hold_id, reason="completed", op="complete")
+    await queue_email(session, "password_reset_by_recovery", user_id=user_id, to=email)
     await session.commit()
     await send_hold_ends(session, user_id=user_id)
     emit(SignalKind.RESET_COMPLETED, request=request, user_id=user_id)
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=prior_epoch)
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user_id, None),
-            subject="Your DossierMD password was reset",
-            text=(
-                "Your account recovery has finished and your new password is now in effect. "
-                "Every device was signed out and your passkeys were removed. Sign in with "
-                "your new password.\n\nIf this wasn't you, reset your password now and review "
-                "Settings → Security."
-            ),
-        ),
-        label="password-reset",
-    )
     return OpaqueResetOut(held=False)

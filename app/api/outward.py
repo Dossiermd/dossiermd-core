@@ -928,10 +928,12 @@ async def _snapshot_grant(
     """The grant a snapshot belongs to, under the cut's lock order, for a caller allowed to
     manage it: an owner/admin (who could create the grant), and for a private grant only its
     creator, whose device holds the private key."""
-    from app.models.connection import ConnectionStatus
+    from app.models.connection import ConnectionStatus, UnitConnection
     from app.services.breakglass import break_glass_enabled, is_sealed_grant, lock_grant
+    from app.services.connection_authority import connection_of
 
     grant, conn = await lock_grant(session, grant_id)
+    await refresh_current_user(session, current)
     if (
         grant is None
         or conn is None
@@ -948,6 +950,9 @@ async def _snapshot_grant(
     if (
         not grant.active
         or conn.status != ConnectionStatus.accepted
+        or not await session.scalar(
+            select(UnitConnection.id).where(UnitConnection.id == conn.id, connection_of(family_id))
+        )
         or not await break_glass_enabled(session, current.user_id, family_id)
     ):
         raise _run_conflict("grant_not_active", "This emergency access is switched off.")

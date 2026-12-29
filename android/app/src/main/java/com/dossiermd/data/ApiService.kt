@@ -170,7 +170,7 @@ interface ApiService {
 
     // The body proves it's you (password, or a passkey older than the reset).
     @HTTP(method = "DELETE", path = "auth/reset-hold", hasBody = true)
-    suspend fun cancelResetHold(@Body body: ResetHoldCancelRequest)
+    suspend fun cancelResetHold(@Body body: ResetHoldCancelRequest): ResetHoldCancelOut
 
     @GET("me/security-activity")
     suspend fun securityActivity(
@@ -1099,7 +1099,7 @@ interface ApiService {
     suspend fun measurementReference(): MeasurementReferenceOut
 
     /** The phone sync's batch: same route, counted receipt (with cloud precedence). */
-    @POST("families/{familyId}/measurements/batch?report_skipped_cloud=true")
+    @POST("families/{familyId}/measurements/batch?report_skipped_cloud=true&report_rejections=true")
     suspend fun batchDevice(
         @Path("familyId") familyId: String,
         @Body body: MeasurementBatch,

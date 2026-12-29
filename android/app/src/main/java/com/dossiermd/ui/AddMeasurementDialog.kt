@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.contentDescription
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -137,7 +139,8 @@ fun AddMeasurementDialog(
     var reviewed by remember(owner) { mutableStateOf(false) }
     val dismiss = {
         if (!displaySaving) {
-            if (creates && keyed.snapshot != null) leaving = true else onDismiss()
+            if (creates && (keyed.unconfirmed || keyed.phase == WritePhase.PARKED)) leaving = true
+            else { if (creates) keyed.invalidate(); onDismiss() }
         }
     }
     BackHandler(enabled = creates && (displaySaving || keyed.snapshot != null)) { dismiss() }
@@ -404,8 +407,7 @@ fun AddMeasurementDialog(
                 SegmentedControl(timeOptions.map { it.instantMs.toString() to "${fmtTime(it.time)} ${utcOffsetLabel(it.offsetMinutes)}" },
                     offsetAt?.toString().orEmpty(), onSelect = { if (!locked) offsetAt = it.toLong() })
             }
-            if (gapError != null) Text(gapError, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (gapError != null) WriteError(gapError)
             savedNote?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (creates) {
                 // Create-only: keeps the person, series and unit for the next reading.
@@ -461,6 +463,7 @@ fun AddMeasurementDialog(
             onMemberChange = if (locked) null else onMemberChange,
             saving = displaySaving,
             editsLocked = locked,
+            refused = creates && keyed.snapshot != null && !keyed.unconfirmed && keyed.phase != WritePhase.PARKED,
             error = draftError?.message ?: displayError,
             errorInFooter = creates && draftError == null,
             fieldError = draftError,
@@ -513,6 +516,8 @@ private fun ManualReadingPage(
     onMemberChange: ((String) -> Unit)?,
     saving: Boolean,
     editsLocked: Boolean,
+    /** DossierMD refused this reading: it was not stored, and closing drops it. */
+    refused: Boolean,
     error: String?,
     errorInFooter: Boolean,
     fieldError: MeasurementEntryError?,
@@ -563,8 +568,7 @@ private fun ManualReadingPage(
     val switchableMembers = memberOptions.filter { it.id != memberId }
     val takenProblem: @Composable () -> Unit = {
         takenError?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            WriteError(it)
         }
     }
 
@@ -572,6 +576,7 @@ private fun ManualReadingPage(
         title = { Text(title) },
         onDismiss = onDismiss,
         busy = saving,
+        dirty = refused,
         person = {
             Box {
                 TextButton(
@@ -633,7 +638,7 @@ private fun ManualReadingPage(
                 metricExtras()
             }
         }
-        if (!errorInFooter) error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (!errorInFooter) error?.let { WriteError(it) }
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),

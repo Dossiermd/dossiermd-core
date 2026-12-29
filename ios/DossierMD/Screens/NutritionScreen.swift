@@ -1579,15 +1579,17 @@ func formatMass(_ grams: Double, _ imperial: Bool) -> String {
     "\(trimNum(massToDisplay(grams, imperial))) \(massUnit(imperial))"
 }
 
-/// measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
-/// clamped to now so a morning log is never "in the future" (the server rejects future
+/// measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday in
+/// the account's zone, moved to where that UTC day starts when noon is before it (UTC+13 and up: the
+/// server's day buckets are UTC days), and clamped to now so a morning log is never "in the future" (the server rejects future
 /// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. A widget tap
 /// passes its own time as [now]: every send of one tap must carry the same body under its key.
-func hydrationMeasuredAt(_ day: String, now: Date = Date()) -> String {
+func hydrationMeasuredAt(_ day: String, now: Date = Date(), context: FormatContext = DateFormatPrefs.context) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime]
-    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? now
-    return fmt.string(from: noonUtc > now ? now : noonUtc)
+    let noon = fmt.date(from: civilNoonIso(day, context: context)) ?? now
+    let utcDay = fmt.date(from: "\(day)T00:00:00Z") ?? noon
+    return fmt.string(from: min(max(noon, utcDay), now))
 }
 
 /// Quick-add chips for one-tap logging, per system (label + ml).

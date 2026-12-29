@@ -508,6 +508,27 @@ it("sends the new outcome after two refusals that stored nothing", async () => {
   expect(state.resolveEvent.mock.calls.map((call) => call[2])).toEqual(["completed", "completed", "missed"]);
 });
 
+it("lets the reopened event take another outcome after a refusal", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(429, "Slow down", undefined, true)).mockResolvedValue(event());
+  const ev = event({ id: "refused-then-reopened", scheduled_for: addDaysIso(today(), -1) });
+  await expect(resolveEventKeyed("family-1", ev, "completed", "old-key-123")).rejects.toThrow("Slow down");
+  await resolveEventKeyed("family-1", ev, "missed", "other-key-123");
+  expect(state.resolveEvent.mock.calls.map((call) => call[2])).toEqual(["completed", "missed"]);
+});
+
+it("keeps the first outcome while another send of it is still under way", async () => {
+  let lose!: (reason: Error) => void;
+  state.resolveEvent.mockReturnValueOnce(new Promise((_, reject) => { lose = reject; }))
+    .mockRejectedValueOnce(new ApiError(429, "Slow down", undefined, true));
+  const ev = event({ id: "refused-beside-a-send", scheduled_for: addDaysIso(today(), -1) });
+  const first = resolveEventKeyed("family-1", ev, "completed", "old-key-123");
+  await expect(resolveEventKeyed("family-1", ev, "completed")).rejects.toThrow("Slow down");
+  lose(new Error("lost"));
+  await expect(first).rejects.toThrow("lost");
+  await expect(resolveEventKeyed("family-1", ev, "missed")).rejects.toMatchObject({ status: 409 });
+  expect(state.resolveEvent).toHaveBeenCalledTimes(2);
+});
+
 it("keeps the first outcome when a refusal follows a lost answer", async () => {
   const refusal = new ApiError(428, "Unlock first", { code: "vault_locked" }, true);
   state.resolveEvent.mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(refusal).mockResolvedValue(event());

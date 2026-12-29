@@ -34,7 +34,7 @@ export type DayRowDraft = {
   softAck: boolean;
 };
 export type DayRowState = {
-  phase: WritePhase; attempted: boolean; canRetry: boolean; locked: boolean;
+  phase: WritePhase; attempted: boolean; unconfirmed: boolean; canRetry: boolean; locked: boolean;
   error: string | null; failureRevision: number; busy: boolean;
 };
 export type DayRowWrite = FormWriteHandle<MeasurementCreateBody, MeasurementCreateResult>;
@@ -69,12 +69,14 @@ export function DayRowWriter({ id, owner, isCurrent, onAcknowledged, onState, on
   const write = useFormWrite<MeasurementCreateBody, MeasurementCreateResult>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
-      qc, snapshot.owner.familyId, "measurements", async () => {
+      qc, snapshot.owner.familyId, ["measurements", "notifications"], async () => {
         const created = await api.createMeasurement(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key })
           .catch((failure: unknown) => { onSendFailure(id, failure); throw failure; });
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
-      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
+      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true),
+      // The bell is the whole family's: a change of person must not hold back its refresh.
+      (resource) => resource === "notifications" || isCurrent(snapshot.owner),
     ) }),
     onAcknowledged: (ack, snapshot) => onAcknowledged(id, ack, snapshot),
   });
@@ -82,10 +84,10 @@ export function DayRowWriter({ id, owner, isCurrent, onAcknowledged, onState, on
   useEffect(() => () => expose(id, null), [id, expose]);
   const attempted = write.snapshot !== null || write.phase === "confirmed";
   useEffect(() => {
-    onState(id, { phase: write.phase, attempted, canRetry: write.canRetry,
+    onState(id, { phase: write.phase, attempted, unconfirmed: write.unconfirmed, canRetry: write.canRetry,
       locked: write.phase === "confirmed" || write.editsLocked, error: write.error,
       failureRevision: write.failureRevision, busy: write.busy });
-  }, [id, onState, write.phase, attempted, write.canRetry, write.editsLocked, write.error, write.failureRevision, write.busy]);
+  }, [id, onState, write.phase, attempted, write.unconfirmed, write.canRetry, write.editsLocked, write.error, write.failureRevision, write.busy]);
   return slot ? createPortal(<MeasurementDayRow {...view} write={write} />, slot) : null;
 }
 

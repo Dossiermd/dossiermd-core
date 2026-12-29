@@ -2,7 +2,8 @@
 
 **`Hub`** (`app/models/hub.py`): Tier-0 `family_id`/`member_id`/
 `record_id` (the linked condition — an id only, SET NULL)/`position`/`hidden`/`customized`/
-`version`/`inherited_private` (read-only, permanently ORed with source privacy); everything that could name a condition, metric, medication or analyte (title,
+`version`/`inherited_private` (read-only, permanently ORed with source privacy; such a hub's
+payload is sealed under the private key); everything that could name a condition, metric, medication or analyte (title,
 `template_key`, every tile) is ONE Tier-1 `payload_ciphertext` (AAD `hub:<id>`,
 `ENCRYPTED_MODELS`, `BACKUP_TABLES` minus `created_by_user_id`, `ARCHIVE_TABLES` →
 `data/hubs.json`; the move-out purge sweeps it mechanically). Contract: `app/schemas/hubs.py`
@@ -58,8 +59,8 @@ services `app/services/hubs/`.
   Egress also strips every SOURCE-record free text (dose/episode/assessment/supplement notes and
   prose, event notes + locations, document tags, episode free-text fields) — the archive keeps
   it, and a hub's own Note tile is shared as written. The screening tile carries only events
-  matching its keys (`hubs/screening.py`, the Python twin of `web/src/lib/screening.ts`), with
-  canonical catalog titles per matching key in egress; nutrient keys use `NUTRIENTS` and episode
+  whose `screening_key` is one of its keys (`hubs/screening.py`, the Python twin of
+  `web/src/lib/screening.ts`), with the catalog's title in egress; nutrient keys use `NUTRIENTS` and episode
   fields are omitted because no server registry defines their keys; assessment answer keys use
   the questionnaire catalog and sleep-stage labels use the documented `SleepStage` vocabulary. The
   trigger tile always analyses the app's 180 days; print renders `HubSharePreviewOut.tiles`.

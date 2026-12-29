@@ -87,8 +87,14 @@ async def close_binding(app: FastAPI, binding: Binding) -> None:
                 binding.timer.cancel()
 
 
+# How long a reservation may wait for its job. The app opens it before it reads and decrypts
+# the document, so slow storage or a slow key service must fit; a dead caller holds a slot
+# no longer than this.
+UNUSED_RESERVATION_SECONDS = 30
+
+
 async def expire_binding(app: FastAPI, binding: Binding) -> None:
-    await asyncio.sleep(5)
+    await asyncio.sleep(min(UNUSED_RESERVATION_SECONDS, binding.header.limits.wall_seconds))
     if not binding.used:
         await close_binding(app, binding)
         return

@@ -90,6 +90,7 @@ export function readFailureMessage(failure: ReadFailure): string {
     case "denied": return "You don't have access to this information.";
     case "removed": return "This information is no longer available.";
     case "unavailable": return "This information couldn't be loaded. Try again.";
+    case "keysChanged": return "This family's keys changed and this device could not get the new ones. Try again.";
   }
 }
 

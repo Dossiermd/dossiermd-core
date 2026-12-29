@@ -126,7 +126,7 @@ function CreateKeyDialog() {
       const { body, typed } = submitted.current!;
       const result = await api.createApiToken({
         ...body,
-        ...await passkeyReauth.reauth("current_password", typed),
+        ...await passkeyReauth.reauth("current_password", typed, owner.take),
       });
       if (!result.token) throw new Error("The server did not return the new API key.");
       return result;
@@ -238,7 +238,6 @@ function CreateKeyDialog() {
                 return;
               }
               submitted.current = { typed: password, body: {
-                ...owner.take(),
                 name: name.trim(),
                 family_id: activeUnit.id,
                 scopes: access === "custom" ? [...customScopes] : [access],

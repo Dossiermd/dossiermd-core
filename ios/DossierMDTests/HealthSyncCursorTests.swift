@@ -49,6 +49,7 @@ final class HealthSyncCursorTests: XCTestCase {
     }
 
     override func tearDown() {
+        VaultUnlockPrompt.shared.clear()
         tokens?.clear()
         RepoStubURLProtocol.reset()
     }

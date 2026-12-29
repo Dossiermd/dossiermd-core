@@ -51,6 +51,7 @@ class AuditAction(str, enum.Enum):
     password_reset_held = "password_reset_held"  # noqa: S105 - audit action label
     password_reset_hold_released = "password_reset_hold_released"  # noqa: S105 - audit label
     password_reset_hold_cancelled = "password_reset_hold_cancelled"  # noqa: S105 - audit label
+    recovery_keys_released = "recovery_keys_released"
     account_rescued = "account_rescued"
     security_hold_refused = "security_hold_refused"
     security_alert = "security_alert"
@@ -403,6 +404,7 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.password_reset_held,
         AuditAction.password_reset_hold_released,
         AuditAction.password_reset_hold_cancelled,
+        AuditAction.recovery_keys_released,
         AuditAction.account_rescued,
         AuditAction.security_hold_refused,
         AuditAction.security_alert,
@@ -616,6 +618,9 @@ class AuditLog(UUIDPrimaryKey, Timestamps, Base):
         Enum(AuditAction, native_enum=False, create_constraint=False, length=40), index=True
     )
     family_id: Mapped[uuid.UUID | None] = mapped_column(index=True, default=None)
+    # The family the person acted for, when it is not the entry's own. No foreign key: the entry
+    # must still read as an outsider's after that family is erased.
+    actor_family_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     resource: Mapped[str | None] = mapped_column(String(200), default=None)
     # Server-owned bounded template, never a clinical justification.
     reason: Mapped[str | None] = mapped_column(String(500), default=None)

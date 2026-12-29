@@ -19,6 +19,9 @@ class _Store:
         self.calls.append(("get", self.backend, ref))
         return b"ciphertext"
 
+    async def iter_chunks(self, ref):
+        yield await self.get(ref)
+
     async def delete(self, ref):
         self.calls.append(("delete", self.backend, ref))
 
@@ -57,7 +60,8 @@ async def test_member_photos_read_on_their_recorded_backend(calls):
 
 async def test_export_artifacts_read_and_delete_on_their_recorded_backend(calls):
     job = SimpleNamespace(id="job", storage_backend="s3", artifact_ref="fam/export")
-    assert await export_jobs.load_artifact(job) == b"ciphertext"
+    with await export_jobs.load_artifact(job) as stored:
+        assert stored.read() == b"ciphertext"
     await export_jobs.delete_artifact(job)
     assert calls == [("get", "s3", "fam/export"), ("delete", "s3", "fam/export")]
 

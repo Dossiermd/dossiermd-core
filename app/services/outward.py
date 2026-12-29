@@ -921,6 +921,8 @@ async def pending_work(
                 )
             )
     from app.deps import user_is_admin
+    from app.models.connection import UnitConnection
+    from app.services.connection_authority import connection_of
 
     # Emergency copies are managed by whoever could create the grant: an owner/admin.
     grants = (
@@ -929,6 +931,9 @@ async def pending_work(
                 select(BreakGlassGrant).where(
                     BreakGlassGrant.family_id == family_id,
                     BreakGlassGrant.active.is_(True),
+                    BreakGlassGrant.connection_id.in_(
+                        select(UnitConnection.id).where(connection_of(family_id))
+                    ),
                 )
             )
         )

@@ -157,6 +157,6 @@ async def load_document_source(
     # Fetch sensitive columns only after scope, feature and processing gates succeed.
     await session.refresh(document, ["text_ciphertext", "extraction_metadata_ciphertext"])
     async with open_family_cipher(
-        session, family_id, principal, reason="explain document source"
+        session, family_id, principal, reason="explain document source", for_write=False
     ) as cipher:
         return document_snapshot(document, cipher)

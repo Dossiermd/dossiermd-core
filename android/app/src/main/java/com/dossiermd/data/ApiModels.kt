@@ -574,12 +574,16 @@ data class Me(
     val mfa_enrolled: Boolean? = null,
     // Families this person owns whose recovery phrase nobody holds. Null in an old snapshot.
     val recovery_phrase_needed: List<String>? = null,
+    // Families this person owns whose current keys a 72-hour recovery gave to a device. Null in an old snapshot.
+    val keys_released: List<KeysReleasedOut>? = null,
     // When a held password reset takes effect; null = none waiting.
     val reset_hold_release_at: String? = null,
     // What is held: "reset" | "recovery" | "recovery_ready" (a 72-hour recovery whose keys were
     // released). Null = none, or an older server (a release time alone then means "reset").
     val reset_hold_kind: String? = null,
 )
+
+data class KeysReleasedOut(val family_id: String, val released_at: String, val can_change: Boolean)
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.
 data class SecurityActivityOut(
@@ -1850,6 +1854,7 @@ data class EventOut(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val created_at: String? = null,
     // Server-resolved: this event OR its linked record/document/supplement/treatment is "Keep
     // private". Glanceable surfaces show a neutral title for it. Absent on older servers.
@@ -2417,6 +2422,7 @@ data class EventCreate(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 
@@ -2639,7 +2645,16 @@ data class ChangeEmailRequest(
 
 // A password-never-sent account proves its current password without sending it
 // (`security/OpaqueAccount.kt`). TWIN: web api.gen.ts `OpaqueProofStartIn` … `OpaqueRebindRequest`.
-data class OpaqueProofStartIn(val ke1: String, val blinded_element: String? = null)
+/** `preauth_nonce` + `attempt_grant`: a mailed sign-in code's admission. It goes with this step,
+ *  the one that waits, never with the form that carries the proof. */
+data class OpaqueProofStartIn(
+    val ke1: String,
+    val blinded_element: String? = null,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
+) {
+    override fun toString() = "OpaqueProofStartIn([redacted])"
+}
 data class OpaqueProofStartOut(
     val ceremony_id: String,
     val ke2: String,
@@ -4030,6 +4045,8 @@ data class SupplementOut(
     val doses_today: Int = 0,
     // The times of today's reminders that a dose in doses_today was logged from.
     val answered_times: List<String> = emptyList(),
+    // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
+    val reminder_times_by_day: Map<String, List<String>> = emptyMap(),
     val target_per_day: Int? = null,
     // adherence_30d = doses taken / the doses the SCHEDULE expected over the days the regimen was
     // active (schedule-aware: a skipped day expects nothing). Its null means TWO different things
@@ -6163,6 +6180,8 @@ class ResetHoldCancelRequest(val current_password:String?=null,val passkey_handl
     val preauth_nonce:String?=null,val attempt_grant:String?=null) {
     override fun toString()="ResetHoldCancelRequest([redacted])"
 }
+/** `keys_released`: a recovery had already handed out the family keys. TWIN: iOS Data/ApiModelsCore.swift. */
+data class ResetHoldCancelOut(val keys_released: Boolean)
 class StepUpPasskeyBeginOut(val handle:String,val options:com.google.gson.JsonObject)
 
 
@@ -6350,6 +6369,12 @@ data class DemoVaultBundleOut(
     val priv_vault_private_seed: String? = null,
 )
 
+data class PendingFamilyKeyOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val code: String,
+)
+
 data class VaultKeysOut(
     val user_id: String,
     val has_secret_key: Boolean,
@@ -6358,6 +6383,8 @@ data class VaultKeysOut(
     val wrapped_user_keys: String? = null,
     val wrapped_vk_journal: String? = null,
     val family_keys: List<FamilyMemberKeyOut>? = null,
+    /** Families whose key an owner still has to share with this login. */
+    val pending_family_keys: List<PendingFamilyKeyOut>? = null,
     val demo_bundles: List<DemoVaultBundleOut>? = null,
     val vault_epoch: Map<String, Any?>,
 )
