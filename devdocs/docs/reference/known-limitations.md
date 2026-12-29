@@ -737,7 +737,10 @@ item says what does not work or is simplified and, where there is one, the worka
   import older history from a CSV file. Readings uploaded by older phone builds were rounded when
   converted to mmol/L, and that cannot be undone.
 - On Android, readings broadcast by a glucose app wait in a buffer of the newest 60 readings. During
-  a long upload outage, older readings are dropped.
+  a long upload outage, older readings are dropped. The Integrations card counts them.
+- When a glucose app and the LibreView connection on an Android phone both file to the same person,
+  their readings carry no source app. Readings the glucose app sent before LibreView was connected keep
+  their label, so the first LibreView sync can store some of the same minutes a second time.
 - Dexcom readings that come through Health Connect arrive on the Health Connect sync schedule, and
   the Dexcom app writes them late. Use the Dexcom connection for near-live readings.
 - Polar is off by default. Its sleep covers the last 28 days and its exercises the last 30 days of
@@ -901,7 +904,8 @@ item says what does not work or is simplified and, where there is one, the worka
   still about to share one.
 - Android release builds write nothing to the system log, so health data cannot leak there.
 - The opt-in live glucose service on Android does not restart after the phone reboots; it resumes
-  when the app is next opened. The periodic background sync covers the gap.
+  when the app is next opened. The periodic background sync covers the gap. With the screen off, a
+  check can come later than the chosen interval, because the phone is kept awake only during a check.
 - Android may delay background work after a network outage, so entries made offline can reach the
   server later than the connection returns while the app stays closed.
 - "Wi-Fi only" does not apply to glucose sync, reminders, offline-copy refresh, sending offline
