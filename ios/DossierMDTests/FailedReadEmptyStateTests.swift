@@ -46,8 +46,8 @@ import XCTest
 
     // MARK: Me
 
-    private func me(_ given: Session? = nil) throws -> DecimalFormHost<AnyView> {
-        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+    private func me(_ given: Session? = nil, vm: MainViewModel? = nil) throws -> DecimalFormHost<AnyView> {
+        let vm = vm ?? MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         let session = try given ?? session()
         return DecimalFormHost(AnyView(MeScreen(vm: vm, session: session, onOpenPerson: { _ in },
             onOpenMedications: { _ in }, onOpenSupplements: { _ in }, onOpenAllergies: { _ in },
@@ -74,8 +74,11 @@ import XCTest
         var profile = try session().me
         profile.mfa_enrolled = false
         profile.recovery_phrase_needed = ["family-1"]
-        let host = try me(Session(me: profile, activeFamilyId: "family-1", selfMemberId: "member-1", role: "owner", flagResolution: .resolved))
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let host = try me(Session(me: profile, activeFamilyId: "family-1", selfMemberId: "member-1", role: "owner", flagResolution: .resolved), vm: vm)
         defer { host.close() }
+        // A finished restore puts the app online, so it must not land after `markOffline` below.
+        try await host.waitFor { if case .LoggedIn = vm.auth { return true } else { return false } }
         try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
 
         let clock = Date()
@@ -84,8 +87,12 @@ import XCTest
         OfflineState.shared.markOffline(nil)
         try await host.waitFor { !self.has(host, RECOVERY_PROMPT_TITLE) && !self.has(host, MFA_PROMPT_TITLE) }
 
-        OfflineState.shared.markOnline()
-        try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
+        // Again at each check: a read answered from the saved copy marks the app offline when it ends,
+        // which can be after the first call, and the stopped clock would keep it there.
+        try await host.waitFor {
+            OfflineState.shared.markOnline()
+            return self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE)
+        }
     }
 
     func testMeRetryReadsAgainAndAnEmptyAnswerKeepsItsCopy() async throws {
