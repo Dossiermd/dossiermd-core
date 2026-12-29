@@ -950,24 +950,13 @@ async def test_unavailable_network_keeps_login_account_budget(
     "source,ip,expected",
     [("unavailable", None, "IP unavailable"), ("caddy", "203.0.113.7", "IP 203.0.113.7")],
 )
-async def test_patient_and_operator_signin_mail_uses_the_whole_identity_line(
-    monkeypatch, source, ip, expected
-):
+async def test_operator_signin_mail_uses_the_whole_identity_line(monkeypatch, source, ip, expected):
     from starlette.requests import Request
 
     from app.api import admin_auth
 
     identity = ratelimit.ClientIdentity(ip, source, ip is not None)
     monkeypatch.setattr(admin_auth, "client_identity", lambda request: identity)
-
-    async def patient():
-        await auth_api._send_signin_email(
-            "owner@example.com",
-            when="now",
-            ip_line=ratelimit.identity_ip_line(identity),
-            label="test device",
-            secure_url="https://example.test/secure-account#token=t",
-        )
 
     async def operator():
         admin_auth._spawn_security_email(
@@ -978,27 +967,9 @@ async def test_patient_and_operator_signin_mail_uses_the_whole_identity_line(
         )
         await drain_spawned_emails(timeout=5)
 
-    for module, send in ((auth_api, patient), (admin_auth, operator)):
-        mailer = AsyncMock()
-        monkeypatch.setattr(module, "send_email", mailer)
-        await send()
-        text = mailer.call_args.kwargs["text"]
-        assert f"\n{expected}\n" in text
-        assert "IP: None" not in text and "IP: IP unavailable" not in text
-
-
-async def test_spawned_alert_captures_the_memoized_observation_before_request_ends(monkeypatch):
-    from starlette.requests import Request
-
-    monkeypatch.setattr(get_settings(), "client_ip_mode", "direct")
-    request = Request({"type": "http", "client": ("203.0.113.7", 1234), "headers": []})
-    identity = ratelimit.client_identity(request)
-    send = AsyncMock()
-    monkeypatch.setattr(auth_api, "_send_signin_email", send)
-    auth_api._spawn_signin_email(
-        SimpleNamespace(email="owner@example.com", id="owner"), request, None, "rescue-token"
-    )
-    request.scope["client"] = ("198.51.100.99", 1234)
-    await drain_spawned_emails(timeout=5)
-    assert ratelimit.client_identity(request) is identity
-    assert send.call_args.kwargs["ip_line"] == "IP 203.0.113.7"
+    mailer = AsyncMock()
+    monkeypatch.setattr(admin_auth, "send_email", mailer)
+    await operator()
+    text = mailer.call_args.kwargs["text"]
+    assert f"\n{expected}\n" in text
+    assert "IP: None" not in text and "IP: IP unavailable" not in text

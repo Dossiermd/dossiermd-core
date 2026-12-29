@@ -583,6 +583,15 @@ async def send_report_schedules(ctx: dict[str, Any]) -> int:
     return sent
 
 
+async def recover_report_schedules(ctx: dict[str, Any]) -> int:
+    """Cron (hourly): finish the scheduled report emails whose worker died before it wrote the
+    outcome. Hourly because the mail event that says whether the email left lasts one day."""
+    async with SessionLocal() as session:
+        sent = await send_due_report_schedules(session, interrupted_only=True)
+        await session.commit()
+    return sent
+
+
 async def outward_sweep(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron (every 15 minutes): expire leases and device-sealed copies, retire copies whose
     link was revoked, and delete tombstoned bytes from storage (ADR-0061). Retried on the
@@ -1933,6 +1942,16 @@ async def deliver_security_notices_job(ctx: dict[str, Any]) -> int:
     return await deliver_security_notices(SessionLocal, redis=ctx.get("redis"))
 
 
+async def send_queued_emails(ctx: dict[str, Any]) -> int:
+    """Four times a minute: send the security emails committed with their change."""
+    from app.services.audit_sink import single_flight
+    from app.services.email_outbox import send_due_emails
+
+    # One run at a time: with a mail server that hangs, runs must not pile up on the job slots.
+    async with single_flight(ctx.get("redis"), "email_outbox:lock", 120) as acquired:
+        return await send_due_emails() if acquired else 0
+
+
 async def prune_sse_tickets_job(ctx: dict[str, Any]) -> int:
     """Every minute: delete event-stream tickets whose expiry is at least five minutes old,
     one committed batch at a time while batches come back full, up to
@@ -2030,6 +2049,13 @@ class WorkerSettings:
             minute=set(range(60)),
         ),
         cron(
+            instrument(send_queued_emails),  # type: ignore[arg-type]
+            minute=set(range(60)),
+            second={5, 20, 35, 50},
+            timeout=360,
+            max_tries=1,
+        ),
+        cron(
             instrument(release_password_reset_holds),  # type: ignore[arg-type]
             minute=set(range(60)),
         ),
@@ -2093,6 +2119,7 @@ class WorkerSettings:
         cron(instrument(weekly_digest), hour=18, minute=0),
         # Scheduled report emails — daily at 06:30, clear of the 03:00-05:10 cluster.
         cron(instrument(send_report_schedules), hour=6, minute=30),
+        cron(instrument(recover_report_schedules), minute=50),
         # Device-sealed copies (ADR-0061): lease/copy expiry and tombstoned bytes.
         cron(instrument(outward_sweep), minute={8, 23, 38, 53}),  # type: ignore[arg-type]
         # Flush yesterday's public-API usage counters into the durable rollup table
