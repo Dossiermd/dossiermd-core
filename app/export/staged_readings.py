@@ -156,9 +156,10 @@ class _JsonRows:
         self._at = 0
 
     def _more(self) -> bool:
-        chunk = self._source.read(_READ_BYTES)
+        # A long row is decoded again after each piece, so the pieces grow with it.
+        chunk = self._source.read(max(_READ_BYTES, len(self._text) - self._at))
         self._left -= len(chunk)
-        if self._left < 0 or len(self._text) - self._at > _ROW_CHARACTERS:
+        if self._left < 0:
             raise ArchiveTooLarge()
         self._text = self._text[self._at :] + self._decoder.decode(chunk, final=not chunk)
         self._at = 0
@@ -180,7 +181,7 @@ class _JsonRows:
                 value, self._at = _JSON.raw_decode(self._text, self._at)
                 return value
             except ValueError:  # it may go on in the next piece
-                if not self._more():
+                if len(self._text) - self._at > _ROW_CHARACTERS or not self._more():
                     raise
 
     def __iter__(self) -> Iterator[Any]:
@@ -200,9 +201,10 @@ class _JsonRows:
             raise ValueError("text after the list")
 
 
-def _storable(value: Any) -> bool:
+def _storable(field: str, value: Any) -> bool:
     if isinstance(value, str):
-        return not _BROKEN_TEXT.search(value)
+        # Only a note is long. The longest other column holds 256 characters.
+        return (field == "notes" or len(value) <= 1000) and not _BROKEN_TEXT.search(value)
     if isinstance(value, float):
         return math.isfinite(value)
     if isinstance(value, int):
@@ -216,6 +218,7 @@ class ImportedReadings:
     def __init__(self) -> None:
         self._file = tempfile.TemporaryFile()
         self._count = 0
+        self.series_names: dict[str, set[str]] = {}  # custom series by the archive's person id
 
     def load(self, source: IO[bytes], *, max_bytes: int, max_rows: int) -> None:
         """Slow: call it in a thread. A refusal names the row, never a value."""
@@ -235,9 +238,12 @@ class ImportedReadings:
             if not isinstance(row, dict):
                 raise ValueError(f"{_WHERE}, row {self._count} is not an object")
             known = {field: row[field] for field in FIELDS if field in row}
-            if not all(map(_storable, known.values())):
+            if not all(_storable(*item) for item in known.items()):
                 raise ValueError(f"{_WHERE}, row {self._count} has a value that cannot be stored")
-            self._file.write(json.dumps(known).encode() + b"\n")
+            if known.get("custom_metric"):
+                names = self.series_names.setdefault(str(known.get("member_id")), set())
+                names.add(str(known["custom_metric"]))
+            self._file.write(json.dumps(known, ensure_ascii=False).encode() + b"\n")
 
     def __len__(self) -> int:
         return self._count

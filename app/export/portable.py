@@ -39,7 +39,7 @@ from functools import partial
 from typing import IO, TYPE_CHECKING, Annotated, Any, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -3984,7 +3984,6 @@ async def apply_portable_import(
     created_member_ids: list[uuid.UUID] = []
     doc_id_map: dict[str, uuid.UUID] = {}
     # Events precede documents: defer links until the destination document ids exist.
-    reading_doc_links: list[tuple[uuid.UUID, str]] = []
     event_doc_links: list[tuple[CalendarEvent, str, dict[str, Any], str | None, str | None]] = []
     collection_id_map: dict[str, uuid.UUID] = {}
     panel_id_map: dict[str, uuid.UUID] = {}
@@ -4139,87 +4138,10 @@ async def apply_portable_import(
             await _added()
         await _barrier()  # care-provider/document link rows below reference record ids
 
-        from app.services.measurement import MeasurementValue, write_measurement_value
-        from app.services.measurement_units import (
-            MeasurementRefusal,
-            measurement_ingest_unit,
-            prepare_measurement_value,
-        )
-
-        # A supplied descriptor is evidence only; the server registry remains authoritative.
-        canonical_mismatches = int(
-            "measurement_units" in manifest
-            and manifest["measurement_units"] != measurement_registry_descriptor()
-        )
-        series_names: dict[uuid.UUID, set[str]] = {}
-        # Measurements retain originals and recompute derived fields under the target key.
-        for ms in measurements:
-            member_id = id_map.get(ms["member_id"])
-            if member_id is None:
-                continue
-            measured_at = datetime.datetime.fromisoformat(ms["measured_at"])
-            if measured_at.tzinfo is not None:
-                measured_at = measured_at.astimezone(datetime.UTC)
-            measurement = Measurement(
-                id=uuid.uuid4(),
-                family_id=target_family_id,
-                member_id=member_id,
-                metric_type=MetricType(ms["metric_type"]),
-                custom_metric=ms.get("custom_metric"),
-                unit=ms.get("unit"),
-                original_unit=ms.get("original_unit"),
-                measured_at=measured_at,
-                source=_enum(ObservationSource, ms.get("source")) or ObservationSource.manual,
-                source_app=ms.get("source_app"),
-                total_day=(
-                    datetime.date.fromisoformat(ms["total_day"]) if ms.get("total_day") else None
-                ),
-                value_ciphertext=b"",
-            )
-            if ms.get("document_id"):
-                reading_doc_links.append((measurement.id, ms["document_id"]))
-            if ms.get("custom_metric"):
-                series_names.setdefault(member_id, set()).add(ms["custom_metric"])
-            session.add(measurement)
-            write_measurement_value(
-                cipher,
-                measurement,
-                mode="archive",
-                reading=MeasurementValue(ms.get("value"), ms.get("value2"), ms.get("notes")),
-            )
-            supplied = {
-                key: ms[key]
-                for key in (
-                    "canonical_value",
-                    "canonical_value2",
-                    "canonical_unit",
-                    "canonical_status",
-                    "canonical_version",
-                )
-                if key in ms
-            }
-            if supplied:
-                try:
-                    canonical = prepare_measurement_value(
-                        measurement.metric_type,
-                        ms.get("value"),
-                        ms.get("value2"),
-                        measurement_ingest_unit(measurement.metric_type, measurement.unit),
-                    )
-                    expected = {key: getattr(canonical, key) for key in supplied}
-                except MeasurementRefusal:
-                    expected = {
-                        "canonical_value": None,
-                        "canonical_value2": None,
-                        "canonical_unit": None,
-                        "canonical_status": "unconvertible",
-                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
-                    }
-                canonical_mismatches += any(
-                    value != expected[key] for key, value in supplied.items()
-                )
-            counts["measurements"] += 1
-            await _added()
+        # The readings themselves follow their documents, below.
+        series_names = {
+            id_map[old]: names for old, names in measurements.series_names.items() if old in id_map
+        }
 
         # Per-person reference ranges (Tier-0; remap to the new member ids).
         for mr in metric_ranges:
@@ -5704,14 +5626,84 @@ async def apply_portable_import(
             counts["documents"] += 1
             await _added()
         await _barrier()  # claims reference policy + document ids
-        linked_readings = [
-            {"id": reading_id, "document_id": doc_id_map[old_doc_id]}
-            for reading_id, old_doc_id in reading_doc_links
-            if old_doc_id in doc_id_map
-        ]
-        if linked_readings:
-            await session.flush()
-            await session.execute(update(Measurement), linked_readings)
+        from app.services.measurement import MeasurementValue, write_measurement_value
+        from app.services.measurement_units import (
+            MeasurementRefusal,
+            measurement_ingest_unit,
+            prepare_measurement_value,
+        )
+
+        # A supplied descriptor is evidence only; the server registry remains authoritative.
+        canonical_mismatches = int(
+            "measurement_units" in manifest
+            and manifest["measurement_units"] != measurement_registry_descriptor()
+        )
+        # Measurements retain originals and recompute derived fields under the target key.
+        for ms in measurements:
+            member_id = id_map.get(ms["member_id"])
+            if member_id is None:
+                continue
+            measured_at = datetime.datetime.fromisoformat(ms["measured_at"])
+            if measured_at.tzinfo is not None:
+                measured_at = measured_at.astimezone(datetime.UTC)
+            measurement = Measurement(
+                id=uuid.uuid4(),
+                family_id=target_family_id,
+                member_id=member_id,
+                metric_type=MetricType(ms["metric_type"]),
+                custom_metric=ms.get("custom_metric"),
+                unit=ms.get("unit"),
+                original_unit=ms.get("original_unit"),
+                measured_at=measured_at,
+                source=_enum(ObservationSource, ms.get("source")) or ObservationSource.manual,
+                source_app=ms.get("source_app"),
+                total_day=(
+                    datetime.date.fromisoformat(ms["total_day"]) if ms.get("total_day") else None
+                ),
+                document_id=doc_id_map.get(ms.get("document_id")),
+                value_ciphertext=b"",
+            )
+            session.add(measurement)
+            write_measurement_value(
+                cipher,
+                measurement,
+                mode="archive",
+                reading=MeasurementValue(ms.get("value"), ms.get("value2"), ms.get("notes")),
+            )
+            supplied = {
+                key: ms[key]
+                for key in (
+                    "canonical_value",
+                    "canonical_value2",
+                    "canonical_unit",
+                    "canonical_status",
+                    "canonical_version",
+                )
+                if key in ms
+            }
+            if supplied:
+                try:
+                    canonical = prepare_measurement_value(
+                        measurement.metric_type,
+                        ms.get("value"),
+                        ms.get("value2"),
+                        measurement_ingest_unit(measurement.metric_type, measurement.unit),
+                    )
+                    expected = {key: getattr(canonical, key) for key in supplied}
+                except MeasurementRefusal:
+                    expected = {
+                        "canonical_value": None,
+                        "canonical_value2": None,
+                        "canonical_unit": None,
+                        "canonical_status": "unconvertible",
+                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
+                    }
+                canonical_mismatches += any(
+                    value != expected[key] for key, value in supplied.items()
+                )
+            counts["measurements"] += 1
+            await _added()
+
         for linked_event, old_doc_id, ev_raw, raw_ev_cm, raw_ev_qk in event_doc_links:
             linked_event.document_id = doc_id_map.get(old_doc_id)
             if linked_event.document_id is None and source_privacy["document_id"].get(

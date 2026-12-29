@@ -63,6 +63,12 @@ def test_values_and_their_types_are_kept():
         (b'[{"id": "a"}', "can't be read after row 1"),
         (b'[{"id": "a"},]', "can't be read after row 1"),
         (b'[{"id": "a"} {"id": "b"}]', "can't be read after row 1"),
+        (b'[{"id": bad}, ' + b'{"id": "a"},' * 200_000, "can't be read after row 0"),
+        (json.dumps([{"notes": "n" * (5 * 2**20)}]).encode(), "can't be read after row 0"),
+        (
+            json.dumps([{"document_id": "d" * 1001}]).encode(),
+            "row 1 has a value that cannot be stored",
+        ),
         (b"[" * 200_000, "can't be read after row 0"),
         (b'[{"later": ' + b"[" * 200_000, "can't be read after row 0"),
     ],
@@ -86,15 +92,13 @@ def test_rows_cut_anywhere_are_read_the_same(monkeypatch, piece):
         assert _load(raw.encode()) == rows
 
 
-def test_rows_bytes_and_one_huge_row_are_capped():
+def test_rows_and_bytes_are_capped():
     raw = json.dumps([{"id": "a"}] * 3).encode()
     assert len(_load(raw, max_bytes=len(raw), max_rows=3)) == 3
     with pytest.raises(ArchiveTooLarge):
         _load(raw, max_bytes=len(raw) - 1)
     with pytest.raises(ArchiveTooLarge):
         _load(raw, max_rows=2)
-    with pytest.raises(ArchiveTooLarge):
-        _load(json.dumps([{"notes": "n" * (5 * 2**20)}]).encode())
 
 
 def test_only_the_readings_may_pass_the_cap_of_one_file(monkeypatch):
