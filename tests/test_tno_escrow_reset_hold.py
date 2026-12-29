@@ -35,8 +35,9 @@ from app.models.user import User
 from app.security.opaque import b64u_decode, b64u_encode
 from app.security.xwing import xwing_keygen
 from app.services import password_reset_hold as holds
-from app.services.password_reset_hold import HeldReset, hold_placed_mail, unseal_recovery_grant
+from app.services.password_reset_hold import unseal_recovery_grant
 from app.services.recovery_hsm_client import get_recovery_hsm_client
+from app.services.security_mail import hold_placed_mail
 from recovery_hsm import main as hsm_main
 from recovery_hsm.main import seal_tier1_to_recovery, unseal_tier1_from_recovery_release
 from tests.test_tno_account_reset import (
@@ -321,9 +322,9 @@ async def test_a_replacing_start_says_an_earlier_request_was_replaced(
 
 
 async def test_the_replaced_mail_names_no_family_or_person():
-    held = HeldReset(datetime(2027, 1, 4, 9, 30, tzinfo=UTC), "tok")
-    text = hold_placed_mail(held, escrow=True, replaced=True)["text"]
-    assert "2027-01-04 09:30 UTC" in text and "/secure-account#token=tok" in text
+    at = datetime(2027, 1, 4, 9, 30, tzinfo=UTC).isoformat()
+    _, text = hold_placed_mail("https://example.test/x", release_at=at, escrow=True, replaced=True)
+    assert "2027-01-04 09:30 UTC" in text and "https://example.test/x" in text
 
 
 # ---------------------------------------------------------------- 3

@@ -41,6 +41,7 @@ const SHARES_ENDED_ROWS: [Exclude<keyof Schemas["RescueSharesEndedOut"], "incomp
   ["invitations", "invitation", "invitations"],
   ["schedules_paused", "scheduled report email (paused)", "scheduled report emails (paused)"],
   ["emergency_grants", "emergency access grant", "emergency access grants"],
+  ["emergency_requests", "request for an emergency report", "requests for an emergency report"],
 ];
 
 function sharesEndedLines(ended: SharesEnded): string[] {

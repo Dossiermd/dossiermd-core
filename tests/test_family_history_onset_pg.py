@@ -94,6 +94,7 @@ async def _seed(client, race, mail, mutation):
         ).one()
         case.shared = share.id
         assert (await sharing.read_shared(session, share, case.reader))["onset_age_years"] == 42
+        await session.commit()  # the read's shared lock is never upgraded
         await records.update_record(
             session,
             family_id=case.family,

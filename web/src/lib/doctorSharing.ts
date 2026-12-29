@@ -33,6 +33,8 @@ export const DOCTOR_SHARING_COPY = {
   PROTECTION_NONE: "No password: anyone holding the link can open it.",
   PRINT_SCOPE_UNSUPPORTED: "Printing this selection is not available here yet. Your selection has been kept.",
   INVENTORY_HEADING: "Logins and invitations",
+  MISSING_PICK: "Not every condition you picked can be shown here, and the report may be refused because of that. If you clear the hidden ones and pick no other, the report covers the whole profile.",
+  CLEAR_MISSING_PICK: "Clear hidden picks",
 } as const;
 
 export interface AccessKind {

@@ -823,7 +823,10 @@ async def lock_source_egress_families(
     sources: tuple[SourceRef, ...],
     additional_family_ids: frozenset[uuid.UUID] = frozenset(),
     source_family_ids: frozenset[uuid.UUID] = frozenset(),
+    shared: bool = False,
 ) -> tuple[uuid.UUID, ...]:
+    """Freeze the family and every family connected to it. ``shared``: for a read, see
+    ``lock_user_inbound_families``."""
     from app.models.connection import UnitConnection
     from app.models.share import SharedRecord
     from app.services.profile_sync import lock_profile_families
@@ -866,7 +869,7 @@ async def lock_source_egress_families(
     for _ in range(3):
         discovered = await discover()
         frozen = await lock_profile_families(
-            session, source_family_ids=discovered, acting_user_id=None
+            session, source_family_ids=discovered, acting_user_id=None, shared=shared
         )
         if await discover() <= set(frozen):
             return frozen

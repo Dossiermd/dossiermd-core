@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime
 import json
 import uuid
-from dataclasses import replace
+from dataclasses import astuple, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import CursorResult, delete, select, update
@@ -100,22 +100,24 @@ async def load_summary(
 ) -> InboundSummary:
     """Decrypt an item's summary. ``summary_ciphertext`` is deferred, so it is read with an
     explicit column select (a lazy load would raise under async)."""
-    await acquire_family_crypto_lock(session, msg.family_id, blocking=True)
-    blob = (
-        await session.execute(
-            select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)
-        )
-    ).scalar_one_or_none()
-    if not blob:
+    stored = select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)
+    if not await session.scalar(stored):
         return InboundSummary()
     async with open_family_cipher(
         session, msg.family_id, principal, reason=reason, for_write=False
     ) as cipher:
-        return decrypt_summary(cipher, msg, blob)
+        # Read again under the family lock, which opening the keys took: they may have changed.
+        blob = await session.scalar(stored)
+        return decrypt_summary(cipher, msg, blob) if blob else InboundSummary()
 
 
 async def load_matched_summary(
-    session: AsyncSession, msg: InboundMessage, *, principal: Principal, reason: str
+    session: AsyncSession,
+    msg: InboundMessage,
+    *,
+    principal: Principal,
+    reason: str,
+    today: datetime.date,
 ) -> InboundSummary:
     """The summary as its owner opens it, each proposal linked to the appointment it is about.
     Matching compares the words of appointments, which the worker has no key to read. Filing
@@ -135,9 +137,14 @@ async def load_matched_summary(
             family_id=msg.family_id,
             member_id=member_id,
             proposals=[
-                Proposal(**p.model_dump(), uid_hash=summary.proposal_uid_hashes.get(p.proposal_id))
+                Proposal(
+                    **p.model_dump(),
+                    uid_hash=summary.proposal_uid_hashes.get(p.proposal_id),
+                    visit_on=summary.proposal_visits_on.get(p.proposal_id),
+                )
                 for p in summary.proposals
             ],
+            today=today,
         )
     summary.proposals = [_proposal_out(p) for p in matched]
     return summary
@@ -200,9 +207,20 @@ def _proposal_out(p: Proposal) -> InboxProposalOut:
 
 
 def _prefer_ics_proposals(proposals: list[Proposal]) -> list[Proposal]:
-    """Keep ICS provenance when text describes the same wall-clock appointment."""
+    """Keep ICS provenance when text describes the same wall-clock appointment, and one
+    proposal for an invite that is in the email twice (inline and as a file)."""
     ics_slots = {(p.date, p.time) for p in proposals if p.source == "ics"}
-    return [p for p in proposals if p.source != "text" or (p.date, p.time) not in ics_slots]
+    seen: set[tuple[object, ...]] = set()
+    out: list[Proposal] = []
+    for p in proposals:
+        if p.source == "text" and (p.date, p.time) in ics_slots:
+            continue
+        same = astuple(replace(p, proposal_id=""))
+        if p.uid_hash and same in seen:
+            continue
+        seen.add(same)
+        out.append(p)
+    return out
 
 
 def _structural_summary(split: SplitResult) -> InboundSummary:
@@ -567,6 +585,7 @@ async def process_inbound_message(
         suggestion_reason=suggestion.reason,
         proposals=[_proposal_out(p) for p in proposals],
         proposal_uid_hashes={p.proposal_id: p.uid_hash for p in proposals if p.uid_hash},
+        proposal_visits_on={p.proposal_id: p.visit_on for p in proposals if p.visit_on},
     )
     result = await _finish(
         session,

@@ -183,6 +183,7 @@ def ics_text(
     summary: str = "Asthma review",
     location: str = "Clinic B",
     status: str | None = None,
+    extra: tuple[str, ...] = (),
 ) -> bytes:
     start = f"DTSTART;TZID={tzid}:{dtstart}" if tzid else f"DTSTART:{dtstart}"
     lines = [
@@ -201,6 +202,7 @@ def ics_text(
     ]
     if status:
         lines.append(f"STATUS:{status}")
+    lines += extra
     lines += ["END:VEVENT", "END:VCALENDAR", ""]
     return "\r\n".join(lines).encode()
 
@@ -214,10 +216,17 @@ def ics_request(
     tzid: str | None = "Europe/London",
     summary: str = "Asthma review",
     location: str = "Clinic B",
+    extra: tuple[str, ...] = (),
 ) -> bytes:
     m = _message(sender=sender, to=to, subject="Appointment booked", body="Invite attached.")
     data = ics_text(
-        method="REQUEST", uid=uid, dtstart=dtstart, tzid=tzid, summary=summary, location=location
+        method="REQUEST",
+        uid=uid,
+        dtstart=dtstart,
+        tzid=tzid,
+        summary=summary,
+        location=location,
+        extra=extra,
     )
     _attach(m, data, "text/calendar", "invite.ics")
     return m.as_bytes()
@@ -230,9 +239,12 @@ def ics_cancel(
     uid: str = "appt-1@clinic.example",
     dtstart: str = "20261014T093000",
     tzid: str | None = "Europe/London",
+    extra: tuple[str, ...] = (),
 ) -> bytes:
     m = _message(sender=sender, to=to, subject="Appointment cancelled", body="Cancelled.")
-    data = ics_text(method="CANCEL", uid=uid, dtstart=dtstart, tzid=tzid, status="CANCELLED")
+    data = ics_text(
+        method="CANCEL", uid=uid, dtstart=dtstart, tzid=tzid, status="CANCELLED", extra=extra
+    )
     _attach(m, data, "text/calendar", "cancel.ics")
     return m.as_bytes()
 

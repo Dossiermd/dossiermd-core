@@ -5,11 +5,12 @@ import Foundation
 /// Screening & prevention planner — catalog + coverage math.
 /// TWIN: web `web/src/lib/screening.ts` — keep entries and state logic in lockstep.
 ///
-/// Privacy design: no Tier-0 screening kind, no server
-/// plan endpoint. Matching runs client-side over DECRYPTED events + hereditary risk.
+/// Privacy design: no Tier-0 screening kind, no server plan endpoint. Which screening an event is
+/// (`screening_key`) is sealed with its title, so this runs client-side over DECRYPTED events +
+/// hereditary risk.
 struct ScreeningDef {
     let key: String
-    /// Also the event title "Schedule it" writes — the match anchor.
+    /// Also the event title "Schedule it" writes.
     let label: String
     let description: String
     let sex: String? // "male" | "female" | nil
@@ -17,8 +18,6 @@ struct ScreeningDef {
     let maxAge: Int?
     /// Recall interval; 0 = one-off (AAA).
     let intervalYears: Int
-    /// Extra lowercase title substrings that count as this screening.
-    let aliases: [String]
     /// Lowercase hereditary-risk title substrings that suggest starting earlier.
     let hereditaryTriggers: [String]
     /// Only surfaced by a condition hub that names it (e.g. diabetic eye/foot review) — kept out
@@ -33,7 +32,6 @@ struct ScreeningDef {
         _ minAge: Int,
         _ maxAge: Int?,
         _ intervalYears: Int,
-        _ aliases: [String],
         _ hereditaryTriggers: [String] = [],
         conditionOnly: Bool = false
     ) {
@@ -44,7 +42,6 @@ struct ScreeningDef {
         self.minAge = minAge
         self.maxAge = maxAge
         self.intervalYears = intervalYears
-        self.aliases = aliases
         self.hereditaryTriggers = hereditaryTriggers
         self.conditionOnly = conditionOnly
     }
@@ -54,75 +51,75 @@ let SCREENINGS = [
     ScreeningDef(
         "cervical_smear", "Cervical screening (smear test)",
         "Checks the health of the cervix and prevents cervical cancer.",
-        "female", 25, 64, 3, ["smear", "cervical"]
+        "female", 25, 64, 3
     ),
     ScreeningDef(
         "mammogram", "Breast screening (mammogram)",
         "X-ray check for early signs of breast cancer.",
-        "female", 50, 70, 3, ["mammogram", "breast screening"],
+        "female", 50, 70, 3,
         ["breast cancer", "brca"]
     ),
     ScreeningDef(
         "bowel_screening", "Bowel cancer screening",
         "A home stool test (FIT) for early signs of bowel cancer.",
-        nil, 50, 74, 2, ["bowel", "colonoscopy", "colorectal", "fit test"],
+        nil, 50, 74, 2,
         ["colorectal cancer", "bowel cancer", "colon cancer", "lynch"]
     ),
     ScreeningDef(
         "psa_discussion", "Prostate (PSA) discussion",
         "An informed-choice conversation about PSA testing — not automatic.",
-        "male", 50, nil, 2, ["psa", "prostate"],
+        "male", 50, nil, 2,
         ["prostate cancer", "brca"]
     ),
     ScreeningDef(
         "aaa_screen", "AAA screening (abdominal aortic aneurysm)",
         "A one-off ultrasound of the abdominal aorta.",
-        "male", 65, 74, 0, ["aaa", "aortic", "aneurysm"]
+        "male", 65, 74, 0
     ),
     ScreeningDef(
         "dental_check", "Dental check-up",
         "Routine dental examination and recall.",
-        nil, 2, nil, 1, ["dental", "dentist"]
+        nil, 2, nil, 1
     ),
     ScreeningDef(
         "eye_test", "Eye test (sight check)",
         "Routine sight test — also spots glaucoma and diabetes changes.",
-        nil, 3, nil, 2, ["eye test", "sight test", "optician", "optometrist"]
+        nil, 3, nil, 2
     ),
     ScreeningDef(
         "bp_check", "Blood pressure check",
         "A routine blood-pressure review (NHS Health Check cadence).",
-        nil, 40, nil, 5, ["blood pressure check", "health check"]
+        nil, 40, nil, 5
     ),
     // --- Condition-specific annual reviews (surfaced only on the hubs that name them) ---------
     ScreeningDef(
         "diabetic_eye_screening", "Diabetic eye screening (retinopathy)",
         "Annual retinal photography for diabetic retinopathy — separate from a sight test.",
-        nil, 0, nil, 1, ["retinopathy", "diabetic eye", "retinal screening"],
+        nil, 0, nil, 1,
         conditionOnly: true
     ),
     ScreeningDef(
         "diabetic_foot_check", "Diabetic foot check",
         "Annual foot exam for sensation and circulation to catch problems early.",
-        nil, 0, nil, 1, ["foot check", "foot assessment", "podiatry", "podiatrist", "monofilament"],
+        nil, 0, nil, 1,
         conditionOnly: true
     ),
     ScreeningDef(
         "urine_acr", "Urine ACR (kidney check)",
         "Annual urine albumin:creatinine ratio to monitor for diabetic kidney disease.",
-        nil, 0, nil, 1, ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
+        nil, 0, nil, 1,
         conditionOnly: true
     ),
     ScreeningDef(
         "ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy",
         "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
-        nil, 0, nil, 3, ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+        nil, 0, nil, 3,
         conditionOnly: true
     ),
     ScreeningDef(
         "bone_density_scan", "Bone density scan (DEXA)",
         "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
-        nil, 0, nil, 0, ["dexa", "dxa", "bone density"],
+        nil, 0, nil, 0,
         conditionOnly: true
     ),
 ]
@@ -172,17 +169,11 @@ private func screeningAge(_ member: MemberDto, _ today: String) -> Int? {
     return nil
 }
 
-private func matchesDef(_ title: String, _ def: ScreeningDef) -> Bool {
-    let t = title.lowercased()
-    if t.contains(def.label.lowercased()) { return true }
-    return def.aliases.contains { t.contains($0) }
-}
-
 private func addYears(_ day: String, _ years: Int) -> String {
     LocalDate.parse(day)?.plusYears(years).description ?? day
 }
 
-/// TWIN: web `screeningPlan`. Someone who has died gets no plan: what they had done is `.PAST`,
+/// TWIN: web `screeningPlan`. An event counts only for the screening chosen on it, never by its title. Someone who has died gets no plan: what they had done is `.PAST`,
 /// everything else `.NOT_APPLICABLE`.
 func screeningPlan(
     _ member: MemberDto,
@@ -197,12 +188,12 @@ func screeningPlan(
             (def.maxAge == nil || age! <= def.maxAge!) &&
             (def.sex == nil || member.sex == def.sex)
 
-        let mine = events.filter {
-            ["screening", "test", "appointment"].contains($0.event_type) && matchesDef($0.title, def)
-        }
+        let mine = events.filter { $0.screening_key == def.key }
         let doneDates = mine
             .filter { $0.status == "completed" }
-            .map { $0.completed_on ?? $0.scheduled_for }
+            // The planned day, or the day it was marked attended if that came first: marking a past
+            // screening attended later does not make it recent.
+            .map { min($0.completed_on ?? $0.scheduled_for, $0.scheduled_for) }
             .sorted()
         let lastDone = doneDates.last
         if member.is_deceased {

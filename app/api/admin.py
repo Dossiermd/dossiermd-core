@@ -98,7 +98,6 @@ from app.services.audit_retention import (
 )
 from app.services.catalog_releases import refreshed_on, update_available
 from app.services.cost_admission import admit_operator_privileged
-from app.services.email import spawn_email
 from app.services.erasure.cut import MembershipChangedError
 from app.services.erasure.guard import pending_login_erasure
 from app.services.erasure.login import LoginErasurePendingError, erase_login
@@ -606,8 +605,6 @@ async def admin_assign_family_owner(
             {"code": exc.code, "message": str(exc)},
         ) from None
     await session.commit()
-    for notice in family_owner.owner_notices(assignment):
-        spawn_email(notice, label="family owner assigned")
     await publish_change(redis, assignment.family_id, "memberships")
     await publish_user_change(redis, assignment.user_id, "profile")
     return AdminOwnerAssignedOut(family_id=assignment.family_id, user_id=assignment.user_id)

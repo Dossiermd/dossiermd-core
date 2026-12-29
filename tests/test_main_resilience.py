@@ -192,6 +192,8 @@ async def test_moving_cors_outward_leaves_ordinary_responses_unchanged():
         # and a graduation link's key on the invitation page.
         "x-vault-grant",
         "x-graduation-key",
+        # The tab's random id, echoed in the live events its writes cause.
+        "x-event-origin",
         # X-DossierMD-Background-Write is deliberately NOT here: only the native apps' background
         # sync sends it, and no browser code does. Add it with the first web caller.
     }

@@ -104,6 +104,7 @@ fun DoseScheduleEditor(
 
         if (value.pattern != "as_needed") {
             TimesSection(value, enabled, originalSchedule, refusal, onRefusalResolved, onChange)
+            val own = resolvedTimeZone()
             // The whole row is the switch, so TalkBack reads the label, the zone and the state
             // as one control.
             Row(
@@ -119,12 +120,21 @@ fun DoseScheduleEditor(
                     Text("Remind me at these times", style = MaterialTheme.typography.bodyMedium)
                     // The zone the times are in: an edited schedule keeps its own.
                     Text(
-                        scheduleZoneLine(value, resolvedTimeZone()),
+                        scheduleZoneLine(value, own),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(checked = value.remind, onCheckedChange = null, enabled = enabled)
+            }
+            if (scheduleZone(value, own) != own) {
+                OutlinedButton(enabled = enabled, modifier = Modifier.heightIn(min = 44.dp),
+                    onClick = { onChange(setZone(value, own)) }) {
+                    Text(adoptZoneLabel(own))
+                }
+                Text(adoptZoneHint(own), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

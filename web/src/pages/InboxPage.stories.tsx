@@ -125,6 +125,39 @@ export const ReadyItem: Story = {
   },
 };
 
+/** An email that cancels every visit of a repeating appointment: the series, or only this visit. */
+export const CancelledSeries: Story = {
+  decorators: [
+    withApp(
+      (qc) => {
+        seed(qc);
+        qc.setQueryData(["inbox", "fam_demo", "item_ready"], {
+          ...ready,
+          subject: "Fwd: Your appointments are cancelled",
+          proposals: [
+            { ...ready.proposals![0], kind: "cancel_series", title: "Asthma review", source: "ics", match_event_id: "ev_1" },
+          ],
+        } satisfies InboxItemDetail);
+      },
+      { route: "/inbox/item_ready", routePath: "/inbox/:itemId" },
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const choice = await canvas.findByRole("combobox", { name: "Cancelled repeating appointment" });
+    // The harness has no network, so the item starts private and offers only "Skip".
+    const keepPrivate = canvas.getByLabelText("Keep private");
+    await waitFor(() => expect(keepPrivate).toBeEnabled());
+    await userEvent.click(keepPrivate);
+    await expect(choice).toHaveDisplayValue("Cancel the whole series");
+    await expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Cancel the whole series",
+      "Cancel only this visit",
+      "Skip",
+    ]);
+  },
+};
+
 /** Adding a claim from the email: the canonical claim editor collects it, and a card holds it
  *  (linked to the attachment) until File. Nothing is saved before then. */
 export const ReadyWithRecords: Story = {

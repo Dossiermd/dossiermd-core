@@ -4080,10 +4080,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(["ibd_surveillance_colonoscopy", "bone_density_scan"], ibd.map(\.key))
         XCTAssertEqual(["IBD surveillance colonoscopy", "Bone density scan (DEXA)"], ibd.map(\.label))
         XCTAssertEqual([3, 0], ibd.map(\.intervalYears))
-        XCTAssertEqual(
-            [["colonoscopy", "chromoendoscopy", "ibd surveillance"], ["dexa", "dxa", "bone density"]],
-            ibd.map(\.aliases)
-        )
         XCTAssertTrue(ibd.allSatisfy(\.conditionOnly))
         XCTAssertFalse(GENERAL_SCREENINGS.contains { $0.key == "bone_density_scan" })
     }
@@ -5006,6 +5002,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Times are in Australia/Sydney", scheduleZoneLine(sydney, own: "Europe/London"))
         XCTAssertEqual("Uses your time zone: Australia/Sydney", scheduleZoneLine(sydney, own: "Australia/Sydney"))
         XCTAssertEqual("Uses your time zone: Europe/London", scheduleZoneLine(zoneless, own: "Europe/London"))
+        // Moving it is the person's own tap: only the zone changes, and saving keeps it.
+        let moved = setZone(sydney, "Europe/London")
+        var expected = sydney
+        expected.tz = "Europe/London"
+        XCTAssertEqual(expected, moved)
+        XCTAssertEqual(moved, normalizeForSave(moved, scheduleZone(moved, own: "Asia/Tokyo")))
     }
 
     // --- widget Meds slices (port twin: android widget/WidgetRefresh.kt medsSlices) ----------
@@ -5962,6 +5964,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(proposalKindLabel("new"), "New appointment")
         XCTAssertEqual(proposalKindLabel("reschedule"), "Changed appointment")
         XCTAssertEqual(proposalKindLabel("cancel"), "Cancelled appointment")
+        XCTAssertEqual(proposalKindLabel("cancel_series"), "Cancelled repeating appointment")
         XCTAssertEqual(proposalKindLabel("weird"), "weird")
         XCTAssertNil(homeInboxLine(0))
         XCTAssertEqual(homeInboxLine(1), "1 forwarded email to file")
@@ -6033,11 +6036,13 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(inboxAttentionCount(nil), 0)
         let actions: [(String, Bool, [String])] = [
             ("new", false, ["add", "skip"]),
-            ("new", true, ["add", "skip"]),
+            ("new", true, ["add", "update", "skip"]),
             ("reschedule", true, ["update", "add", "skip"]),
             ("reschedule", false, ["add", "skip"]),
             ("cancel", true, ["cancel", "skip"]),
             ("cancel", false, ["skip"]),
+            ("cancel_series", true, ["cancel_series", "cancel", "skip"]),
+            ("cancel_series", false, ["skip"]),
             ("weird", false, ["add", "skip"]),
         ]
         for (kind, matched, expected) in actions {
@@ -6049,6 +6054,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(proposalActionLabel("add", kind: "reschedule", matched: false), "Add to calendar")
         XCTAssertEqual(proposalActionLabel("update", kind: "reschedule", matched: true), "Update this event")
         XCTAssertEqual(proposalActionLabel("cancel", kind: "cancel", matched: true), "Cancel this event")
+        XCTAssertEqual(proposalActionLabel("cancel", kind: "cancel_series", matched: true), "Cancel only this visit")
+        XCTAssertEqual(proposalActionLabel("cancel_series", kind: "cancel_series", matched: true), "Cancel the whole series")
         XCTAssertEqual(proposalActionLabel("skip", kind: "new", matched: false), "Skip")
         XCTAssertEqual(proposalActionLabel("weird", kind: "new", matched: false), "weird")
     }

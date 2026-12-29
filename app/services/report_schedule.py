@@ -6,8 +6,13 @@ recipient — the report itself never rides the email, so a mailbox compromise e
 revocable, expiring capability rather than PHI. Minted links appear in the normal
 report-link lists and are revocable there; send outcomes are audited
 (``report_schedule_send``): the committed pre-email intent survives a rollback of
-the separate delivery outcome. Driven by the
-``send_report_schedules`` worker cron.
+the separate delivery outcome.
+
+The schedule row is the outbox: ``next_run_at`` moves on only once the outcome is known, so
+an occurrence whose worker died stays due with ``last_run_at >= next_run_at``
+(``_interrupted``). The link's token is never stored. A later pass asks the mail event what
+happened: a mail that may have left is never sent again, and one that never did gets a new link.
+Driven by the ``send_report_schedules`` and ``recover_report_schedules`` worker crons.
 """
 
 from __future__ import annotations
@@ -15,9 +20,10 @@ from __future__ import annotations
 import datetime
 import logging
 import uuid
+from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select, true
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +46,7 @@ from app.services.email import (
     send_email,
     send_link_email,
 )
+from app.services.email_budgets import EVENT_TTL_SECONDS
 from app.services.erasure.guard import SUBJECT_DELETING_STATUS, subject_erasure_pending
 from app.services.feature_flags import (
     POLICY_DENIED,
@@ -64,6 +71,7 @@ SCHEDULE_PRINCIPAL = Principal.worker("report-schedule")
 RECIPIENT_CHANGED_STATUS = "Recipient changed. Set a new password to resume sending."
 PASSWORD_REQUIRED_STATUS = "Set a password to resume sending this schedule."  # noqa: S105 — UI copy
 TEMPLATE_MISSING_STATUS = "template or person no longer exists"
+UNCONFIRMED_STATUS = "Link created; email delivery unconfirmed."
 DELIVERY_RETRY_STATUS = (
     "Email couldn't be delivered; no link was sent. The next run will try again."
 )
@@ -73,6 +81,11 @@ DELIVERY_SKIPPED_STATUS = (
 )
 #: Refusals of one run's email before the schedule moves to its next date.
 MAX_DELIVERY_ATTEMPTS = 3
+#: A send this recent may still be running in another worker (the mail lease is 5 minutes).
+IN_FLIGHT = datetime.timedelta(minutes=15)
+#: Mail event states after which the email may have left: never sent again.
+_MAY_HAVE_LEFT = frozenset({"body", "uncertain", "accepted"})
+MAIL_EVENT_LIFE = datetime.timedelta(seconds=EVENT_TTL_SECONDS)
 
 # The minted link outlives the next send slightly, so the recipient always holds one
 # working link per cadence period (weekly → 14d, fortnightly → 21d, monthly → 40d).
@@ -275,16 +288,83 @@ async def _send_notices(
             log.warning("mail purpose=ordinary outcome=failed error=%s", type(exc).__name__)
 
 
+def _interrupted(sched: ReportSchedule) -> bool:
+    """A link was made for the occurrence that is still due, and no outcome was written."""
+    return sched.last_run_at is not None and _aware(sched.last_run_at) >= _aware(sched.next_run_at)
+
+
+def _next_date_after(sched: ReportSchedule, at: datetime.datetime) -> datetime.datetime:
+    """The first date of the schedule after the one now due that is also later than ``at``."""
+    nxt = next_run_after(_aware(sched.next_run_at), sched.cadence)
+    while nxt <= at:
+        nxt = next_run_after(nxt, sched.cadence)
+    return nxt
+
+
+async def _record_send(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    schedule_id: uuid.UUID,
+    link_id: uuid.UUID | None,
+    outcome: str,
+) -> None:
+    await record_audit(
+        session,
+        actor_type=SCHEDULE_PRINCIPAL.actor_type,
+        actor_id=SCHEDULE_PRINCIPAL.actor_id,
+        action=AuditAction.report_schedule_send,
+        family_id=family_id,
+        resource=str(member_id),
+        reason=f"schedule {schedule_id} → link {link_id} ({outcome})",
+    )
+
+
+async def _has_newer_run(
+    session: AsyncSession, schedule_id: uuid.UUID, state: Literal["reserved", "prepared"]
+) -> bool:
+    """A device has prepared a copy that is not sent yet, or is uploading one right now."""
+    found = await session.scalar(
+        select(ReportScheduleRun.id)
+        .join(OutwardBlob, OutwardBlob.id == ReportScheduleRun.blob_id)
+        .where(
+            ReportScheduleRun.schedule_id == schedule_id,
+            ReportScheduleRun.state == state,
+            or_(ReportScheduleRun.state == "prepared", OutwardBlob.lease_expires_at > _now()),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
+async def _withdraw(
+    session: AsyncSession, run: ReportScheduleRun, link: ProfileShareLink, now: datetime.datetime
+) -> None:
+    """The link was never delivered: revoke it. Its sealed copy becomes this occurrence's
+    prepared run again, for a retry under a new link, unless a device has prepared a
+    newer one: a schedule keeps one, and the sweep retires a revoked link's copy. An upload that
+    is still running doesn't count, because it may never finish."""
+    link.revoked_at = link.revoked_at or now
+    if run.state == "sent" and not await _has_newer_run(session, run.schedule_id, "prepared"):
+        link.blob_id = None
+        run.state = "prepared"
+        run.link_id = None
+        run.sent_at = None
+
+
 async def send_due_report_schedules(
-    session: AsyncSession, *, now: datetime.datetime | None = None
+    session: AsyncSession, *, now: datetime.datetime | None = None, interrupted_only: bool = False
 ) -> int:
     """Send every active schedule whose ``next_run_at`` has passed; returns the number
     sent. Each link commits before email, with the outcome written afterwards.
     A definitely failed email is retried on the next sweeps. Once the relay has refused it
     ``MAX_DELIVERY_ATTEMPTS`` times the schedule moves to its next date (surfaced in
     ``last_status``) — a broken address must not be retried, minting a link each time, forever.
-    An outage or a temporary (4xx) answer is not a refusal and keeps retrying."""
+    An outage or a temporary (4xx) answer is not a refusal and keeps retrying.
+    ``interrupted_only`` finishes the sends whose worker died, and starts no other."""
     now = now or _now()
+    started = _now()
     demo_ids = await demo_family_ids(session)
     due = list(
         (
@@ -292,6 +372,9 @@ async def send_due_report_schedules(
                 select(ReportSchedule.id, ReportSchedule.family_id).where(
                     ReportSchedule.active.is_(True),
                     ReportSchedule.next_run_at <= now,
+                    ReportSchedule.last_run_at >= ReportSchedule.next_run_at
+                    if interrupted_only
+                    else true(),
                 )
             )
         ).all()
@@ -327,6 +410,7 @@ async def send_due_report_schedules(
                 or sched.family_id != family_id
                 or not sched.active
                 or _aware(sched.next_run_at) > now
+                or (interrupted_only and not _interrupted(sched))
                 or sched.family_id in demo_ids
             ):
                 # Demo schedules keep their status and cadence unchanged, including
@@ -424,16 +508,84 @@ async def send_due_report_schedules(
 
             # Advance from the SCHEDULED time (no drift); if the worker was down across
             # several periods, catch up to the future without sending a burst.
-            nxt = next_run_after(_aware(sched.next_run_at), sched.cadence)
-            while nxt <= now:
-                nxt = next_run_after(nxt, sched.cadence)
+            # A sweep can run for a while, so ``at`` is this schedule's own time: the next date
+            # is always later than ``last_run_at``, or a finished send would read as interrupted.
+            at = now + (_now() - started)
+            nxt = _next_date_after(sched, at)
             if sched.auth_verifier is None:
                 sched.next_run_at = nxt
                 if sched.last_status not in (RECIPIENT_CHANGED_STATUS, RESEAL_REQUIRED_STATUS):
                     sched.last_status = PASSWORD_REQUIRED_STATUS
                 await session.commit()
                 continue
-            prepared = await prepared_run(session, sched, _aware(sched.next_run_at))
+            run_at = _aware(sched.next_run_at)
+            intent = MailIntent(
+                "sharing",
+                sched.recipient_email,
+                f"schedule:{sched.id}:{run_at.isoformat()}",
+                family_id=sched.family_id,
+            )
+            if _interrupted(sched):
+                assert sched.last_run_at is not None  # noqa: S101 — _interrupted
+                if at - _aware(sched.last_run_at) < IN_FLIGHT:
+                    await session.commit()
+                    continue
+                try:
+                    state = (await reserve_email(intent)).state
+                except HTTPException:
+                    await session.commit()  # still due: the next pass asks again
+                    continue
+                run = await session.scalar(
+                    select(ReportScheduleRun)
+                    .where(
+                        ReportScheduleRun.schedule_id == sched.id,
+                        ReportScheduleRun.sent_at == sched.last_run_at,
+                    )
+                    .limit(1)
+                )
+                link = (
+                    await session.get(ProfileShareLink, run.link_id, populate_existing=True)
+                    if run is not None and run.link_id is not None
+                    else None
+                )
+                resealed = link is not None and link.auth_verifier != sched.auth_verifier
+                if (
+                    state in _MAY_HAVE_LEFT
+                    # The mail event is gone by now, so nothing says that it never left.
+                    or at - _aware(sched.last_run_at) >= MAIL_EVENT_LIFE
+                    # Withdrawn, or a source changed: this date's report is not sent. The sweep
+                    # deletes a revoked link's copy, and the run with it.
+                    or run is None
+                    or link is None
+                    or (link.revoked_at is not None and not resealed)
+                ):
+                    outcome = "sent" if state == "accepted" else UNCONFIRMED_STATUS
+                    # Only this occurrence is settled: a later date that is already due stays due.
+                    sched.next_run_at = _next_date_after(sched, _aware(sched.last_run_at))
+                    sched.delivery_failures = 0
+                    if sched.last_status == UNCONFIRMED_STATUS:  # an edit keeps its own status
+                        sched.last_status = outcome
+                    await _record_send(
+                        session,
+                        family_id=sched.family_id,
+                        member_id=template.member_id,
+                        schedule_id=sched.id,
+                        link_id=link.id if link is not None else None,
+                        outcome=outcome,
+                    )
+                    await session.commit()
+                    continue
+                # The email never left.
+                if await _has_newer_run(session, sched.id, "reserved"):
+                    await session.commit()  # a device is uploading: finish on the next pass
+                    continue
+                sched.last_run_at = None
+                # After a new password the copy can't be sent, and after a new recipient the
+                # event above was not this link's: the link stays as it is, like any sent one.
+                if not resealed:
+                    await _withdraw(session, run, link, now)
+                await session.flush()
+            prepared = await prepared_run(session, sched, run_at)
             if prepared is None:
                 notice_key = f"schedule-unprepared:{sched.id}:{_aware(sched.next_run_at)}"
                 notice_family = sched.family_id
@@ -443,16 +595,8 @@ async def send_due_report_schedules(
                 continue
             run, blob = prepared
 
-            run_at = _aware(sched.next_run_at)
             try:
-                reservation = await reserve_email(
-                    MailIntent(
-                        "sharing",
-                        sched.recipient_email,
-                        f"schedule:{sched.id}:{_aware(sched.next_run_at).isoformat()}",
-                        family_id=sched.family_id,
-                    )
-                )
+                reservation = await reserve_email(intent)
             except HTTPException:
                 # Keep the cadence anchor. Shared admission determines retry eligibility
                 # on the next sweep without minting links or shifting the schedule.
@@ -460,18 +604,16 @@ async def send_due_report_schedules(
                 await session.commit()
                 continue
 
-            if reservation.state in {"body", "uncertain", "accepted"}:
+            if reservation.state in _MAY_HAVE_LEFT:
                 sched.next_run_at = nxt
                 sched.delivery_failures = 0
                 sched.last_status = (
-                    "sent"
-                    if reservation.state == "accepted"
-                    else "Link created; email delivery unconfirmed."
+                    "sent" if reservation.state == "accepted" else UNCONFIRMED_STATUS
                 )
                 await session.commit()
                 continue
-            sched.next_run_at = nxt
-            refusals, sched.delivery_failures = sched.delivery_failures, 0
+            previous_run_at = sched.last_run_at
+            refusals = sched.delivery_failures
             link, raw_token = await create_report_link(
                 session,
                 family_id=sched.family_id,
@@ -493,7 +635,7 @@ async def send_due_report_schedules(
             blob.expires_at = link.expires_at
             run.state = "sent"
             run.link_id = link.id
-            run.sent_at = now
+            run.sent_at = at
             sched.not_prepared_since = None
             url = capability_link("report", raw_token)
             # Capture mail inputs before committing, and release the schedule lock before
@@ -512,18 +654,17 @@ async def send_due_report_schedules(
             run_id = run.id
             creator_id = sched.created_by_user_id
             family_id, member_id = sched.family_id, template.member_id
-            sched.last_run_at = now
-            sched.last_status = "Link created; email delivery unconfirmed."
+            sched.last_run_at = at
+            sched.last_status = UNCONFIRMED_STATUS
             await session.flush()  # link.id must exist before the send audit is built
             link_id = link.id
-            await record_audit(
+            await _record_send(
                 session,
-                actor_type=SCHEDULE_PRINCIPAL.actor_type,
-                actor_id=SCHEDULE_PRINCIPAL.actor_id,
-                action=AuditAction.report_schedule_send,
                 family_id=family_id,
-                resource=str(member_id),
-                reason=f"schedule {schedule_id} → link {link_id} ({sched.last_status})",
+                member_id=member_id,
+                schedule_id=schedule_id,
+                link_id=link_id,
+                outcome=UNCONFIRMED_STATUS,
             )
             await session.commit()
             # The mint commit ended the authority transaction. Freeze and re-read
@@ -534,6 +675,10 @@ async def send_due_report_schedules(
                 .where(ReportSchedule.id == schedule_id)
                 .execution_options(populate_existing=True)
             )
+            if sched is not None and (sched.last_run_at is None or _aware(sched.last_run_at) != at):
+                # Stalled so long that a recovery pass took this occurrence over: it is not ours.
+                await session.commit()
+                continue
             live_link = await session.get(ProfileShareLink, link_id, populate_existing=True)
             live_template = (
                 await session.get(ReportTemplate, sched.template_id, populate_existing=True)
@@ -578,7 +723,7 @@ async def send_due_report_schedules(
                     if sched.active:  # a cut's earlier pause keeps its own status
                         sched.active = False
                         sched.last_status = POLICY_DENIED
-                    sched.next_run_at = run_at
+                    sched.last_run_at = previous_run_at
                 if live_link is not None:
                     live_link.revoked_at = now
                 await session.commit()
@@ -609,7 +754,7 @@ async def send_due_report_schedules(
             outcome = (
                 "sent"
                 if ok
-                else "Link created; email delivery unconfirmed."
+                else UNCONFIRMED_STATUS
                 if uncertain
                 else DELIVERY_RETRY_STATUS
                 if refusals < MAX_DELIVERY_ATTEMPTS
@@ -633,48 +778,46 @@ async def send_due_report_schedules(
                 await session.commit()
                 continue
             # A replacement may have committed or still hold the row during SMTP. Preserve
-            # its status; a skipped outcome write keeps the accurate unconfirmed status.
+            # its status; a skipped outcome write keeps the accurate unconfirmed status, and
+            # the recovery pass settles it from the mail event.
             if (
                 sched is not None
-                and sched.active
-                and sched.auth_verifier == auth_verifier
                 and sched.last_run_at is not None
-                and _aware(sched.last_run_at) == _aware(now)
-                and sched.last_status == "Link created; email delivery unconfirmed."
+                and _aware(sched.last_run_at) == at
             ):
-                sched.last_status = outcome
-                if not ok and not uncertain:
-                    # Definite non-delivery: retry the same occurrence/event, with a
-                    # new capability (the original raw token was never stored). After the
-                    # last attempt the schedule keeps the next date it already moved to, and
-                    # a cadence edited during SMTP keeps the date the edit set.
-                    retrying = outcome == DELIVERY_RETRY_STATUS and _aware(sched.next_run_at) == nxt
-                    if retrying:
-                        sched.next_run_at = run_at
-                        sched.delivery_failures = refusals
-                    unsent_link = await session.get(ProfileShareLink, link_id)
-                    if unsent_link is not None:
-                        unsent_link.revoked_at = now
-                        # The sealed copy was never delivered: it stays this
-                        # occurrence's prepared run for the retry, under a new link.
-                        unsent_link.blob_id = None
+                # A cadence edited during SMTP keeps the date the edit set.
+                still_due = _aware(sched.next_run_at) == run_at
+                current = (
+                    sched.active
+                    and sched.auth_verifier == auth_verifier
+                    and sched.last_status == UNCONFIRMED_STATUS
+                )
+                retrying = current and still_due and outcome == DELIVERY_RETRY_STATUS
+                if retrying:
+                    # Definite non-delivery: the same occurrence/event stays due.
+                    sched.last_run_at = previous_run_at
+                    sched.delivery_failures = refusals
+                elif still_due:
+                    sched.next_run_at = nxt
+                    sched.delivery_failures = 0
+                if current:
+                    sched.last_status = outcome
+                    if not ok and not uncertain:
+                        unsent_link = await session.get(ProfileShareLink, link_id)
                         unsent_run = await session.get(ReportScheduleRun, run_id)
-                        if unsent_run is not None and unsent_run.state == "sent":
-                            unsent_run.state = "prepared"
-                            unsent_run.link_id = None
-                            unsent_run.sent_at = None
+                        if unsent_link is not None and unsent_run is not None:
+                            await _withdraw(session, unsent_run, unsent_link, now)
                         if not retrying:
                             # A copy made for a skipped date never goes out on a later
                             # one: a device prepares a new run.
                             await retire_schedule_runs(session, sched, reason="run skipped")
-            await record_audit(
+            await _record_send(
                 session,
-                actor_type=SCHEDULE_PRINCIPAL.actor_type,
-                actor_id=SCHEDULE_PRINCIPAL.actor_id,
-                action=AuditAction.report_schedule_send,
                 family_id=family_id,
-                resource=str(member_id),
-                reason=f"schedule {schedule_id} → link {link_id} ({outcome})",
+                member_id=member_id,
+                schedule_id=schedule_id,
+                link_id=link_id,
+                outcome=outcome,
             )
             await session.commit()
         except DBAPIError as exc:

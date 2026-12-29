@@ -63,21 +63,25 @@ async def test_assistant_read_serializes_with_rotation(pg_race, monkeypatch, end
             holder = reader if first == "read" else rotating
             waiter = rotating if first == "read" else reader
             real_lock = locks.acquire_family_crypto_lock
+            real_read_lock = locks.acquire_family_crypto_read_lock
             acquired = set()
 
-            async def gate(session, family_id, **kwargs):
+            async def gate(session, family_id, *, _lock=real_lock, **kwargs):
                 if (
                     family_id == seed.family_id
                     and session is waiter.session
                     and id(session) not in acquired
                 ):
                     waiting.arrived.set()
-                got = await real_lock(session, family_id, **kwargs)
-                if got and family_id == seed.family_id and id(session) not in acquired:
+                got = await _lock(session, family_id, **kwargs)
+                if got is not False and family_id == seed.family_id and id(session) not in acquired:
                     acquired.add(id(session))
                     if session is holder.session:
                         await held.pause()
                 return got
+
+            async def read_gate(session, family_id):
+                await gate(session, family_id, _lock=real_read_lock)
 
             for module in list(sys.modules.values()):
                 if module is not None and getattr(module, "__name__", "").startswith(
@@ -86,6 +90,8 @@ async def test_assistant_read_serializes_with_rotation(pg_race, monkeypatch, end
                     for name, value in list(vars(module).items()):
                         if value is real_lock:
                             monkeypatch.setattr(module, name, gate)
+                        elif value is real_read_lock:
+                            monkeypatch.setattr(module, name, read_gate)
 
             async def read(session):
                 if endpoint == "structured":

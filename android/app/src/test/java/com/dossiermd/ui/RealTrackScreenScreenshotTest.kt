@@ -308,13 +308,13 @@ class RealTrackScreenScreenshotTest {
             [
               {"id":"ev-1","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2021-06-14","status":"completed","completed_on":"2021-06-14",
-               "title":"Bowel cancer screening (FIT)"},
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"},
               {"id":"ev-2","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2023-09-02","status":"completed","completed_on":"2023-09-02",
-               "title":"Bowel cancer screening (FIT)"},
-              {"id":"ev-3","member_id":"mem-1","event_type":"appointment",
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"},
+              {"id":"ev-3","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2024-11-19","status":"completed","completed_on":"2024-11-19",
-               "title":"Abdominal aortic aneurysm scan"}
+               "title":"Abdominal aortic aneurysm scan","screening_key":"aaa_screen"}
             ]
             """.trimIndent(),
         )
@@ -344,10 +344,10 @@ class RealTrackScreenScreenshotTest {
             [
               {"id":"ev-1","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2021-06-14","status":"completed","completed_on":"2021-06-14",
-               "title":"Bowel cancer screening (FIT)"},
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"},
               {"id":"ev-2","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2023-09-02","status":"completed","completed_on":"2023-09-02",
-               "title":"Bowel cancer screening (FIT)"}
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"}
             ]
             """.trimIndent(),
         )

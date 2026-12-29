@@ -1008,8 +1008,8 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
     from app.main import app
     from app.models.email_challenge import EmailChallenge
     from app.services import email_verification as ev
-    from app.services.account_rescue import issue_rescue_link
     from tests.account_acceptance import valid_acceptance
+    from tests.account_takeover_support import rescue_token
     from tests.test_devices import _auth
 
     if redis is not None:
@@ -1120,7 +1120,7 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
         purpose = "rescue"
         async with db.SessionLocal() as session:
             user = (await session.execute(select(User).where(User.email == email))).scalar_one()
-            raw = await issue_rescue_link(session, user, "new_device")
+            raw = await rescue_token(session, user, "new_device")
             await session.commit()
         body = {"token": raw}
     elif target == "demo":

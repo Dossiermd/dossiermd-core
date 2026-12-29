@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.schedule import CalendarEvent, EventStatus, EventType, RecurrenceUnit
-from app.models.supplement import Supplement
+from app.models.supplement import Supplement, SupplementIntake
 from app.services import dose_schedule as ds
 from app.services.schedule import MAX_RECURRENCE_COUNT
 from app.services.supplement import compute_adherence, satisfied_supplement_days
@@ -549,6 +549,121 @@ async def test_reactivation_rearms_reminders(client):
     assert out["reminder_times"] == ["08:00"]
     events = await _events(sid)
     assert [(ev.scheduled_time, ev.timezone) for ev in events] == [("08:00", "Europe/London")]
+
+
+@pytest.mark.asyncio
+async def test_moving_a_schedule_to_another_zone_moves_its_reminders(client):
+    token, unit, me = await _ctx(client, "sched-move@example.com")
+    h = _auth(token)
+    schedule = {
+        "pattern": "daily",
+        "slots": [{"time": "18:00"}],
+        "remind": True,
+        "tz": "Australia/Sydney",
+    }
+    row = await _create(client, unit, h, {"member_id": me, "name": "Statin", "schedule": schedule})
+    out = await _patch(
+        client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": "Europe/London"}}
+    )
+    assert out["schedule"] == {**row["schedule"], "tz": "Europe/London"}
+    events = await _events(row["id"])
+    assert [(ev.scheduled_time, ev.timezone) for ev in events] == [("18:00", "Europe/London")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("old", "new", "days", "item"),
+    [
+        # Monday morning in Auckland is Sunday in Los Angeles: Monday must still ask.
+        ("Pacific/Auckland", "America/Los_Angeles", ["2026-09-06", "2026-09-06"], {}),
+        ("America/Los_Angeles", "Pacific/Auckland", ["2026-09-05", "2026-09-06"], {}),
+        # Monday's weekly dose still covers Monday, and the last dose of a run of days or of a
+        # course its own day.
+        (
+            "Pacific/Auckland",
+            "America/Los_Angeles",
+            ["2026-09-06", "2026-09-07"],
+            {"pattern": "weekdays", "weekdays": [6, 0]},
+        ),
+        (
+            "Pacific/Auckland",
+            "America/Los_Angeles",
+            ["2026-09-06", "2026-09-07"],
+            {"pattern": "weekdays", "weekdays": [0]},
+        ),
+        (
+            "Pacific/Auckland",
+            "America/Los_Angeles",
+            ["2026-09-06", "2026-09-07"],
+            {"ended_on": "2026-09-07"},
+        ),
+    ],
+)
+async def test_after_a_move_no_dose_hides_tomorrows_reminder(
+    client, monkeypatch, old, new, days, item
+):
+    import app.db as _db
+
+    at = datetime.datetime(2026, 9, 6, 21, 30, tzinfo=datetime.UTC)
+    token, unit, me = await _ctx(client, "move-ahead@example.com")
+    h = _auth(token)
+    _freeze_at(monkeypatch, at)
+    schedule = {"pattern": "daily", "slots": [{"time": "08:00"}], "remind": True, "tz": old}
+    item = dict(item)
+    body = {"member_id": me, "name": "Statin", "started_on": "2026-09-01"}
+    if ended_on := item.pop("ended_on", None):
+        body |= {"is_course": True, "ended_on": ended_on}
+    row = await _create(client, unit, h, body | {"schedule": schedule | item})
+    sid = uuid.UUID(row["id"])
+    # The course is over by the real clock, so it has no reminder to answer.
+    event = next(iter(await _events(row["id"])), None)
+    today = ds.local_today(old, at)
+    # Yesterday's and today's doses both answered the one reminder.
+    async with _db.SessionLocal() as session:
+        for day in (today - datetime.timedelta(days=1), today):
+            session.add(
+                SupplementIntake(
+                    family_id=uuid.UUID(unit),
+                    supplement_id=sid,
+                    member_id=uuid.UUID(me),
+                    taken_on=day,
+                    reminder_event_id=event and event.id,
+                    reminder_on=event and day,
+                )
+            )
+        await session.commit()
+    await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": new}})
+    async with _db.SessionLocal() as session:
+        filed = await session.scalars(
+            select(SupplementIntake.taken_on).where(SupplementIntake.supplement_id == sid)
+        )
+        assert sorted(map(str, filed)) == days
+
+
+@pytest.mark.asyncio
+async def test_a_weekly_row_without_a_start_date_is_sent_with_its_weekday(client):
+    """Every reader gets the day the item was added, so none has to guess the weekday."""
+    import app.db as _db
+
+    token, unit, me = await _ctx(client, "sched-undated@example.com")
+    async with _db.SessionLocal() as session:
+        supp = Supplement(
+            family_id=uuid.UUID(unit),
+            member_id=uuid.UUID(me),
+            kind="supplement",
+            active=True,
+            frequency="weekly",
+            started_on=None,
+            schedule=None,
+            payload_ciphertext=b"",
+            created_at=datetime.datetime(2026, 9, 8, 12, tzinfo=datetime.UTC),  # a Tuesday
+        )
+        session.add(supp)
+        await session.commit()
+        sid = str(supp.id)
+    listed = (await client.get(f"/families/{unit}/supplements", headers=_auth(token))).json()
+    row = next(s for s in listed if s["id"] == sid)
+    assert (row["schedule"]["weekdays"], row["schedule"]["anchor_date"]) == ([1], "2026-09-08")
 
 
 @pytest.mark.asyncio

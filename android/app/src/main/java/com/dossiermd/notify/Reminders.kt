@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -20,6 +21,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -113,6 +115,7 @@ object Reminders {
     private const val NEXT_DUE = "reminder-next-due"
     private const val HEALTH_PERIODIC = "mm-health-sync"
     private const val CGM_PERIODIC = "mm-cgm-sync"
+    internal const val GLUCOSE_FLUSH = "mm-glucose-flush"
     private const val SCREENTIME_PERIODIC = "mm-screentime-sync"
     private fun net() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -206,9 +209,24 @@ object Reminders {
         )
     }
 
-    /** Stop the periodic CGM pull (on disconnect / logout). */
+    /** Stop the periodic CGM pull and the sending of pushed readings (on disconnect / logout). */
     fun cancelCgmSync(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(CGM_PERIODIC)
+        WorkManager.getInstance(context).cancelUniqueWork(GLUCOSE_FLUSH)
+    }
+
+    /** Send the pushed glucose readings that wait, as soon as there is a network. KEEP: a run that is
+     *  sending or waiting to try again takes the new readings with it. Expedited work needs a notification
+     *  before Android 12, so there it is an ordinary job. */
+    fun sendGlucoseNow(context: Context) {
+        val work = OneTimeWorkRequestBuilder<GlucoseFlushWorker>()
+            .setConstraints(net())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            }
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(GLUCOSE_FLUSH, ExistingWorkPolicy.KEEP, work)
     }
 
     /** Periodic on-device screen-time sync (Android UsageStats). Screen time is a daily metric,
@@ -334,11 +352,11 @@ class HealthSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         if (!runCatching { repo.health.canReadInBackground() }.getOrDefault(false)) return Result.success()
         val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS, background = true) }.getOrElse { return failedRun(it, runAttemptCount) }
         if (session.selfMemberId == null) return Result.success()
-        runCatching { repo.syncHealth(session) }.getOrElse { return failedRun(it, runAttemptCount) }
+        val result = runCatching { repo.syncHealth(session) }.getOrElse { return failedRun(it, runAttemptCount) }
         // Same reasoning as the CGM worker: a wearable's readings should reach the widgets and the
         // wrist when they land, not at the next 3-hourly reminder tick.
         runCatching { com.dossiermd.widget.refreshMeasurements(applicationContext, repo, session) }
-        return Result.success()
+        return result.blockedBy?.let { failedRun(it, runAttemptCount) } ?: Result.success()
     }
 }
 
@@ -385,6 +403,20 @@ class CgmSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             }
         }
         return Result.success()
+    }
+}
+
+/** Sends the glucose readings that [GlucoseBroadcastReceiver] buffered. After [QUICK_RETRIES] the next
+ *  due reading asks again, at most five minutes later: the buffer holds an hour, and WorkManager's
+ *  own wait keeps growing. */
+class GlucoseFlushWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? DossierMDApp ?: return Result.success()
+        return try {
+            if (app.repository.sendBroadcastGlucose() || runAttemptCount >= QUICK_RETRIES) Result.success() else Result.retry()
+        } catch (_: LoginEndedException) {
+            Result.success()
+        }
     }
 }
 
