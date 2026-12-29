@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 import { eeWeb } from "#extension/web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Lock, LockOpen, ShieldCheck, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronRight, Download, Lock, LockOpen, ShieldCheck, Upload } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArchiveContents } from "@/components/ArchiveContents";
 import { BackgroundExports } from "@/components/BackgroundExports";
@@ -10,15 +10,16 @@ import { ClaimSelfDialog } from "@/components/ClaimSelfDialog";
 import { EraseFamilyCard } from "@/components/EraseFamilyDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
-import { SectionCard, SectionLabel } from "@/components/ui/section";
+import { DividedList, ListRow, SectionCard, SectionLabel } from "@/components/ui/section";
 import { api, ApiError, sessionIdentity } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
+import { useUnitRole } from "@/lib/roles";
 import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
 import { ARCHIVE_PASSPHRASE_REFUSED, ArchiveRefused, archivePassphraseAccepted, archivePassphraseTooShort, protectArchive } from "@/lib/archivePassphrase";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
@@ -78,6 +79,16 @@ function bytes(n: number): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function BringInRow({ to, title, subtitle }: { to: string; title: string; subtitle: string }) {
+  const id = useId();
+  return (
+    <Link to={to} aria-label={title} aria-describedby={id} className="block transition-colors hover:bg-accent/40">
+      <ListRow wrap title={title} subtitle={<span id={id}>{subtitle}</span>}
+        trailing={<ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />} />
+    </Link>
+  );
 }
 
 export function DataExportPage() {
@@ -203,6 +214,8 @@ function DataExportContent() {
     },
   });
 
+  const { canEdit } = useUnitRole();
+
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -216,7 +229,6 @@ function DataExportContent() {
     <div>
       <PageHeader
         title="Your data"
-        actions={<><WriteGate><Link className={buttonVariants({variant: "outline"})} to="/import-data">Import data</Link></WriteGate><Link className={buttonVariants({variant: "outline"})} to="/integrations">Integrations</Link></>}
         description="Everything here is yours to take, whenever you want it — no request, no waiting, no lock-in."
       />
 
@@ -394,19 +406,28 @@ function DataExportContent() {
           </div>
         </Disclosure>
 
+        {/* TWIN: Android DataPortabilityCard (Screens.kt) ↔ iOS DataExportScreen, "Bring data in". */}
+        <SectionCard label="Bring data in">
+          <DividedList>
+            {canEdit && (
+              <BringInRow to="/import-data" title="Import data" subtitle="Files and exports from other apps" />
+            )}
+            <BringInRow to="/integrations" title="Integrations" subtitle="Connected apps and devices" />
+          </DividedList>
+        </SectionCard>
+
         {/* ── IMPORT — off by default at launch (DM_ARCHIVE_IMPORT_ENABLED); the backend
              endpoints 404 and this card is hidden until the operator enables it. ───────── */}
         {usage.data?.archive_import_enabled && (
         <WriteGate block>
-          <SectionCard label="Bring data in">
+          <SectionCard label="Import an archive">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex min-w-[min(280px,100%)] flex-1 gap-3">
                 <span className="mt-0.5 shrink-0 text-sage [&_svg]:size-[18px]" aria-hidden="true">
                   <Upload />
                 </span>
                 <div>
-                  <p className="text-[15px] font-semibold leading-snug">Import an archive</p>
-                  <p className="mt-1 max-w-[58ch] text-[13.5px] leading-relaxed text-muted-foreground">
+                  <p className="max-w-[58ch] text-[13.5px] leading-relaxed text-muted-foreground">
                     Merge a previously exported archive back in — from another DossierMD, an older
                     version, or a backup of this one. Nothing is overwritten: everything is added
                     and re-protected under this family's key.

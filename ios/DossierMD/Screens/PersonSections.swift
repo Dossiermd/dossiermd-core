@@ -797,6 +797,7 @@ struct PersonHealthSections: View {
                     catalog: labCatalog.value,
                     refresh: labRefresh
                 )
+                Divider().overlay(Color.brandBorder)
                 ForEach(list.sorted { $0.collected_on > $1.collected_on }) { p in
                     LabPanelRow(
                         panel: p,

@@ -149,6 +149,7 @@ async def test_detail_returns_the_decrypted_summary(client, monkeypatch):
     )
     assert body["proposals"] == []
     assert "proposal_uid_hashes" not in body
+    assert "proposal_visits_on" not in body
 
 
 @pytest.mark.asyncio

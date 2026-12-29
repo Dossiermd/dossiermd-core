@@ -1432,6 +1432,7 @@ private fun PersonHealthSections(
                 refresh = labRefresh,
                 session = session,
             )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             list.sortedByDescending { it.collected_on }.forEach { p ->
                 LabPanelRow(
                     panel = p,

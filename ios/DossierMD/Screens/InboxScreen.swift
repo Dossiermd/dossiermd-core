@@ -58,12 +58,11 @@ func buildFileRequest(
                                  password: on && password?.isEmpty == false ? password : nil)
         },
         appointments: d.proposals.map { p in
-            let action = privateItem ? "skip" : (actions[p.proposal_id]
-                ?? defaultProposalAction(kind: p.kind, matched: p.match_event_id != nil))
+            let action = privateItem ? "skip" : currentProposalAction(p, actions[p.proposal_id])
             let edit = privateItem ? nil : edits[p.proposal_id]
             return InboxFileAppointment(
                 proposal_id: p.proposal_id, action: action,
-                event_id: action == "update" || action == "cancel" ? p.match_event_id : nil,
+                event_id: ["update", "cancel", "cancel_series"].contains(action) ? p.match_event_id : nil,
                 date: edit?.scheduled_for, time: edit?.scheduled_time, title: edit?.title, location: edit?.location,
                 // An edited optional field inherits nothing: nil becomes explicit null.
                 clear: edit == nil ? [] : ["time", "location"]
@@ -576,8 +575,8 @@ private struct InboxItemContent: View {
                 onSave: { body, _ in
                     guard detail.value?.status == "ready", !missing else { return }
                     itemState.edits[p.proposal_id] = body
-                    if (itemState.actions[p.proposal_id] ?? "skip") == "skip" {
-                        itemState.actions[p.proposal_id] = defaultProposalAction(kind: p.kind, matched: p.match_event_id != nil)
+                    if itemState.actions[p.proposal_id] == "skip" {
+                        itemState.actions[p.proposal_id] = nil  // back to the default
                     }
                     itemState.editing = nil
                 },
@@ -864,7 +863,7 @@ private struct InboxItemContent: View {
                     .font(.subheadline)
                     .fontWeight(.semibold)
                 Spacer(minLength: 0)
-                if p.kind != "cancel" {
+                if !p.kind.hasPrefix("cancel") {
                     Button {
                         itemState.editing = p
                     } label: {
@@ -884,7 +883,7 @@ private struct InboxItemContent: View {
                 options: proposalActions(kind: p.kind, matched: matched).map {
                     ($0, proposalActionLabel($0, kind: p.kind, matched: matched))
                 },
-                selected: keepPrivate ? "skip" : (itemState.actions[p.proposal_id] ?? defaultProposalAction(kind: p.kind, matched: matched))
+                selected: keepPrivate ? "skip" : currentProposalAction(p, itemState.actions[p.proposal_id])
             ) { itemState.actions[p.proposal_id] = $0 }
         }
         .padding(.vertical, 4)
@@ -1104,9 +1103,6 @@ private struct InboxItemContent: View {
         for p in fileableParts(d.parts, isPrivate: d.is_private) {
             itemState.included[p.part_id] = true
             itemState.partTypes[p.part_id] = p.suggested_type ?? "letter"
-        }
-        for p in d.proposals {
-            itemState.actions[p.proposal_id] = defaultProposalAction(kind: p.kind, matched: p.match_event_id != nil)
         }
     }
 

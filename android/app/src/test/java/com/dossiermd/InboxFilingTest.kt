@@ -42,7 +42,7 @@ import com.dossiermd.ui.noFileLabel
 import com.dossiermd.ui.applyEventEdit
 import com.dossiermd.ui.buildFileRequest
 import com.dossiermd.ui.canFile
-import com.dossiermd.ui.defaultProposalChoice
+import com.dossiermd.ui.currentChoice
 import com.dossiermd.ui.draftFor
 import com.dossiermd.ui.fmtDate
 import com.dossiermd.ui.fmtTime
@@ -123,11 +123,19 @@ class InboxFilingTest {
 
     @Test
     fun `new proposals default to add, matched changes update or cancel, an unmatched cancel skips`() {
-        assertEquals(ProposalChoice("add"), defaultProposalChoice(proposal("a", "new")))
-        assertEquals(ProposalChoice("update", "ev-1"), defaultProposalChoice(proposal("b", "reschedule", "ev-1")))
-        assertEquals(ProposalChoice("add"), defaultProposalChoice(proposal("c", "reschedule")))
-        assertEquals(ProposalChoice("cancel", "ev-2"), defaultProposalChoice(proposal("d", "cancel", "ev-2")))
-        assertEquals(ProposalChoice("skip"), defaultProposalChoice(proposal("e", "cancel")))
+        assertEquals(ProposalChoice("add"), currentChoice(proposal("a", "new"), null))
+        assertEquals(ProposalChoice("update", "ev-1"), currentChoice(proposal("b", "reschedule", "ev-1"), null))
+        assertEquals(ProposalChoice("add"), currentChoice(proposal("c", "reschedule"), null))
+        assertEquals(ProposalChoice("cancel", "ev-2"), currentChoice(proposal("d", "cancel", "ev-2"), null))
+        assertEquals(ProposalChoice("skip"), currentChoice(proposal("e", "cancel"), null))
+        val series = proposal("f", "cancel_series", "ev-3")
+        assertEquals(ProposalChoice("cancel_series", "ev-3"), currentChoice(series, null))
+        assertEquals(ProposalChoice("cancel", "ev-3"), withAction(series, null, "cancel"))
+        assertEquals(ProposalChoice("skip"), withAction(series, null, "skip"))
+        // Read again: the event is the one on screen, and an action no longer offered is dropped.
+        val chosen = withAction(series, null, "cancel")
+        assertEquals(ProposalChoice("cancel", "ev-4"), currentChoice(series.copy(match_event_id = "ev-4"), chosen))
+        assertEquals(ProposalChoice("skip"), currentChoice(series.copy(match_event_id = null), chosen))
     }
 
     @Test

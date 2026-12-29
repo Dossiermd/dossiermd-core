@@ -350,8 +350,7 @@ _PHQ9 = Questionnaire(
             advice=(
                 "You answered that you have had thoughts of being better off dead, or of "
                 "hurting yourself. That matters on its own, whatever the total score says. "
-                "Please talk to someone today — a healthcare professional, or one of the "
-                "lines below."
+                "Please talk to someone today — a healthcare professional or a crisis line."
             ),
             crisis=True,
         ),
