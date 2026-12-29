@@ -62,7 +62,7 @@ describe("importSummary", () => {
       duplicate_reminders_off: 1,
       record_document_links_dropped: 1,
       meal_photos_dropped_malware: 1,
-      record_explanations_skipped_no_file: 1,
+      workout_values_dropped: 1,
     };
     expect(importSummary(counts)).toMatch(/^Imported 0 items\. Left out 1 impossible date and /);
   });
