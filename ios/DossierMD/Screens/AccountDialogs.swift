@@ -1073,6 +1073,7 @@ struct IntimacyDialog: View {
     let repo: DossierMDRepository
     let familyId: String
     let memberId: String
+    var memberName: String? = nil
     var onViewHistory: (() -> Void)? = nil
     /// The shell's flag when the dialog is retained behind it, so one keyed attempt survives a close.
     var isPresented: Binding<Bool>? = nil
@@ -1129,6 +1130,7 @@ struct IntimacyDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
+                        if let memberName { MutedText("For \(memberName).") }
                         MutedText("Record sexual activity for a day.")
                         MutedText("Saved in Intimacy, and never included in reports or shares.")
                         if let onViewHistory {

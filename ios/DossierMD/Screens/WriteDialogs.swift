@@ -590,7 +590,7 @@ struct AddEventDialog: View {
                 if multiMember {
                     MutedText("People")
                     MultiChipRow(
-                        options: members.map { ($0.id, $0.display_name) },
+                        options: personOptions(members),
                         selected: selectedMembers
                     ) { id in
                         if selectedMembers.contains(id) {
@@ -610,9 +610,10 @@ struct AddEventDialog: View {
                 } else {
                     MutedText("Person")
                     ChipRow(
-                        options: members.map { ($0.id, $0.display_name) },
+                        options: personOptions(members),
                         selected: memberId
                     ) { memberId = $0 }
+                    DeceasedNotice(person: members.first { $0.id == memberId }, advice: DECEASED_NO_REMINDERS)
                 }
             }
             if !reminderMode && !draftMode && !custom {

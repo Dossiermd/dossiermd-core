@@ -209,7 +209,7 @@ fun ImportFromFileCard(
             if (list.size > 1) {
                 Text("Whose readings?", style = MaterialTheme.typography.bodyMedium)
                 ChipRow(
-                    options = list.map { it.id to it.display_name },
+                    options = personOptions(list),
                     selected = memberId ?: "",
                     onSelect = { memberOverride = it },
                 )

@@ -168,7 +168,7 @@ struct UploadDocumentDialog: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if !members.isEmpty {
                             MutedText("For")
-                            ChipRow(options: members.map { ($0.id, $0.display_name) }, selected: memberId) {
+                            ChipRow(options: personOptions(members), selected: memberId) {
                                 if !locked { memberId = $0 }
                             }
                             .disabled(locked)
@@ -475,7 +475,7 @@ struct UploadCollectionDialog: View {
                             .disabled(locked)
                         if !members.isEmpty {
                             MutedText("For")
-                            ChipRow(options: members.map { ($0.id, $0.display_name) }, selected: memberId) {
+                            ChipRow(options: personOptions(members), selected: memberId) {
                                 if !locked { memberId = $0 }
                             }
                             .disabled(locked)

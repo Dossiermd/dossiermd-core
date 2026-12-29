@@ -873,6 +873,8 @@ struct AddMeasurementDialog: View {
     /// The person's display name, named by the capture line's range editor ("" when the caller has
     /// none). TWIN: Android AddMeasurementDialog `memberName`.
     var memberName: String? = nil
+    /// Whose reading this is, when the roster is at hand.
+    var member: MemberDto? = nil
     // TWIN: Android AddMeasurementDialog saves the attempt beside its fields on recreation. The
     // attempt lives in the session's CreateSubmitStore: a person switch
     // hides an unresolved reading, returning restores it and reseeds the form.
@@ -947,7 +949,8 @@ struct AddMeasurementDialog: View {
         onReadingSaved: (() -> Void)? = nil,
         importRoute: String? = nil,
         onImport: ((String) -> Void)? = nil,
-        memberName: String? = nil
+        memberName: String? = nil,
+        member: MemberDto? = nil
     ) {
         self.memberId = memberId
         self.onDismiss = onDismiss
@@ -971,6 +974,7 @@ struct AddMeasurementDialog: View {
         self.importRoute = importRoute
         self.onImport = onImport
         self.memberName = memberName
+        self.member = member
         self._mode = State(initialValue: editing == nil ? initialMode : .single)
         let m = editing?.metric_type ?? lockedMetric ?? defaultMetric
         self._metric = State(initialValue: m)
@@ -1150,6 +1154,7 @@ struct AddMeasurementDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
+                        DeceasedNotice(person: member)
                         if lockedMetric == nil && editing == nil {
                             ChipRow(
                                 options: METRIC_OPTIONS.map { ($0.0, prettyMetric($0.0, nil)) } +
