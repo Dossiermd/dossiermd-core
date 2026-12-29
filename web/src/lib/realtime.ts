@@ -119,9 +119,9 @@ export function realtimeQueryKeys(resource: string, familyId: string): QueryKey[
 /** Cancel THEN invalidate: TanStack's invalidate only cancels an in-flight fetch of a query that
  *  already has data, so without the cancel a response requested before a revoke could land
  *  afterwards and be cached as fresh. */
-export async function refreshQuery(qc: QueryClient, queryKey: QueryKey): Promise<void> {
-  await qc.cancelQueries({ queryKey });
-  await qc.invalidateQueries({ queryKey });
+export async function refreshQuery(qc: QueryClient, queryKey: QueryKey, exact = false): Promise<void> {
+  await qc.cancelQueries({ queryKey, exact });
+  await qc.invalidateQueries({ queryKey, exact });
 }
 
 /** Refresh every view of these resources for one family (the SSE bridge and local mutations). */
@@ -151,8 +151,12 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
     const queryKey = [resource, familyId];
     // An invalidate joins a first load still under way, which may answer from before the change.
     // Only an own write replaces it: a phone syncing batch after batch would restart it for ever.
-    const loading = own && qc.isFetching({ queryKey, predicate: (q) => q.state.data === undefined }) > 0;
-    void (loading ? refreshQuery(qc, queryKey) : qc.invalidateQueries({ queryKey }));
+    const firstLoads = own
+      ? qc.getQueryCache().findAll({ queryKey, fetchStatus: "fetching", predicate: (q) => q.state.data === undefined })
+      : [];
+    // At once for the rest: `awaitOwnRefresh` waits for these reads.
+    void qc.invalidateQueries({ queryKey, predicate: (q) => !firstLoads.includes(q) });
+    for (const q of firstLoads) void refreshQuery(qc, q.queryKey, true);
   }
   if (isExplanationSourceResource(resource)) {
     void qc.invalidateQueries({ queryKey: ["record-explanation-source", familyId] });

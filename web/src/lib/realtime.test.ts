@@ -315,6 +315,24 @@ describe("own-write echo coalescing", () => {
     expect(qc.getQueryData(["nutrition", "f1"])).toEqual(["new entry"]);
   });
 
+  it("awaitOwnRefresh waits for a loaded list while another view is still loading", async () => {
+    const answers: ((rows: string[]) => void)[] = [];
+    const list = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
+    const slow = vi.fn(() => new Promise<string[]>(() => {}));
+    const key = ["measurements", "f1", "mood"];
+    unsubscribes.push(new QueryObserver(qc, { queryKey: key, queryFn: list }).subscribe(() => {}));
+    answers[0](["old"]);
+    await flush();
+    unsubscribes.push(new QueryObserver(qc, { queryKey: ["measurements", "f1"], queryFn: slow }).subscribe(() => {}));
+    await ownWrite(qc, "f1", "measurements", async () => "ok");
+    const fresh = awaitOwnRefresh(qc, key).then(() => qc.getQueryData(key));
+    await flush();
+    answers[1](["new"]);
+    expect(await fresh).toEqual(["new"]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(slow).toHaveBeenCalledTimes(2);
+  });
+
   it("someone else's changes never restart a first load, however many arrive", async () => {
     const read = vi.fn(() => new Promise<string[]>(() => {}));
     unsubscribes.push(new QueryObserver(qc, { queryKey: ["measurements", "f1"], queryFn: read }).subscribe(() => {}));
