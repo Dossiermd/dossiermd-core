@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,8 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +76,9 @@ import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.toneColor
@@ -139,7 +139,7 @@ private fun MeasurementsContent(
 
     if (memberId == null) {
         ScreenColumn("Measurements", eyebrow = "Track · Measurements") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -845,7 +845,7 @@ private fun MeasurementsContent(
                         val request = com.dossiermd.data.MeasurementAnnotationCreate(
                             member_id = memberId, metric_type = activeMetric,
                             custom_metric = if (activeMetric == "other") activeCustom else null,
-                            at = "${noteDate}T12:00:00Z", note = noteText.trim())
+                            at = measuredAtIso(noteDate, readClock()), note = noteText.trim())
                         noteWrite.runKeyed(repo, fid, memberId, "measurement-annotations", request,
                             write = { frozen -> repo.api.createAnnotation(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { noteText = ""; refresh++ })
@@ -1127,10 +1127,7 @@ fun MeasurementSparklines(
                 // Cumulative metrics (steps/distance/calories) chart as DAILY TOTALS — the tile
                 // must match, else it shows the last partial reading (~0) vs the chart's total.
                 if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {
-                    val zone = java.time.ZoneId.systemDefault()
-                    val dayOf = { m: MeasurementOut ->
-                        java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString()
-                    }
+                    val dayOf = { m: MeasurementOut -> accountDay(measuredMillis(m.measured_at)).toString() }
                     val byDay = LinkedHashMap<String, Double>()
                     countedInDayTotal(sorted, dayOf).forEach { m ->
                         val d = dayOf(m)
@@ -1205,7 +1202,6 @@ fun MeasurementSparklines(
                     tile.headline,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
                 )
                 Spacer(Modifier.height(4.dp))
                 val vals = tile.vals.takeLast(24)
@@ -1220,8 +1216,9 @@ fun MeasurementSparklines(
                         singleReadingTileLine(tile.count, tile.latestAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.height(28.dp).wrapContentHeight(Alignment.CenterVertically),
+                        maxLines = if (largeText) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.heightIn(min = 28.dp).wrapContentHeight(Alignment.CenterVertically),
                     )
                 } else {
                     Canvas(Modifier.fillMaxWidth().height(28.dp)) {
@@ -1319,10 +1316,9 @@ internal fun chartReadingCount(n: Int?, current: Boolean, grain: Grain, promoted
     n?.takeIf { current && grain == Grain.RAW && !promoted && !cumulative }
 
 /** The END of the window the chart's notes may reach: the later of the chart domain's end and
- *  the UTC end of the window's last date. A note added here is stamped `<date>T12:00:00Z` — after
- *  "now" for a note dated today in most zones — while "now" covers a note another client stamped at a
- *  real instant in a UTC-minus evening. Twin: iOS `notesUntilMs`, web MeasurementsPage `notesUntil`. */
-internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domainEndMs, dateEndMillis(winEnd))
+ *  the end of the window's last date in the account's zone, so a note added today still draws after
+ *  "now" has moved on. Twin: iOS `notesUntilMs`, web MeasurementsPage `notesUntil`. */
+internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domainEndMs, dateEndMillis(winEnd, displayZone()))
 
 /** A recent reading's line under its value: its date AND time in the account's zone and format, so
  *  two same-day readings can be told apart (it was the bare UTC date), then its source.
@@ -1700,7 +1696,7 @@ fun EditRangeDialog(
         title = { Text("Reference range · $label") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                write.error?.let { Text(if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.", color = MaterialTheme.colorScheme.error) }
+                write.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.") }
                 if (memberName.isNotBlank()) MutedText(memberName)
                 if (noteBand != null) {
                     MutedText(RangeCopy.suggestionNote(noteBand, u, noteSource))
@@ -1742,12 +1738,7 @@ fun EditRangeDialog(
                     DecimalGroupHint()
                     // Announced as it appears (web: role="alert").
                     bandError?.takeUnless { it == DECIMAL_HINT }?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                        WriteError(it)
                     }
                     DecimalField(value = target, label = "Target (optional)", enabled = !saving,
                             onChange = { raw, _ -> target = raw }, error = rangeFieldError(target), showHint = false,

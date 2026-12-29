@@ -5,7 +5,7 @@ boundary); the schedule (the dose-schedule JSON — ``app/services/dose_schedule
 active/dates) is Tier-0 so "due today" and adherence are computable without a key.
 Reminders reuse the calendar: optional recurring ``CalendarEvent``s (event_type=supplement)
 are created alongside. Logging a dose never completes or advances one — a reminder's doneness
-for a day is computed from the doses logged on it (``satisfied_supplement_days``), as a
+for a day is computed from the doses logged on it (``covered_dose_reminders``), as a
 measurement reminder's is from the readings.
 """
 
@@ -18,13 +18,14 @@ import json
 import math
 import unicodedata
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import Row, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -80,7 +81,13 @@ from app.services.dose_schedule import (
 from app.services.dose_schedule import (
     ScheduleLabelTimeConflict as ScheduleLabelTimeConflict,
 )
-from app.services.schedule import EventContent, create_event
+from app.services.schedule import (
+    MAX_RECURRENCE_COUNT,
+    EventContent,
+    create_event,
+    next_occurrence_date,
+    recurs_from,
+)
 from app.services.supplement_classify import classify_supplement as classify_supplement
 from app.services.supply import (
     apply_supply_settings,
@@ -1174,6 +1181,18 @@ async def clear_reminders(session: AsyncSession, supp: Supplement) -> None:
     await session.flush()
 
 
+def _slot_times(schedule: DoseSchedule) -> list[str]:
+    return sorted({slot.time for slot in schedule.slots if slot.time})
+
+
+def _retimed(old: Sequence[str | None], new: Sequence[str]) -> dict[str | None, str]:
+    """Which new time each changed one became, in the order of the day. Empty when an edit also
+    added or removed times, as nothing then says which is which."""
+    was = [t for t in old if t not in new]
+    now = [t for t in new if t not in old]
+    return dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
+
+
 async def set_reminders(
     session: AsyncSession,
     *,
@@ -1184,6 +1203,7 @@ async def set_reminders(
     principal: Principal,
     today: datetime.date,
     until: datetime.date | None = None,
+    previous_times: Sequence[str] = (),
     cipher: FamilyCipher | None = None,
 ) -> None:
     """Replace this supplement's reminders with the recurring events its schedule asks for
@@ -1191,10 +1211,44 @@ async def set_reminders(
     slot), each carrying the schedule's timezone so its clock time means that zone's wall
     clock. ``today`` is the first day a reminder may land on (see ``_reminder_start``).
     ``until`` stops the recurrence on that date — a finite course doesn't nudge forever, and
-    a cycle phase whose first day falls after it is never armed at all."""
+    a cycle phase whose first day falls after it is never armed at all.
+    ``previous_times`` are the schedule's times before this edit, for when no reminder is left
+    to say what they were."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
+    # Doses logged from the reminders replaced here, late ones included, by those reminders' times.
+    # One whose reminder is already gone (a pause, or reminders off) kept the time itself.
+    answers = (
+        await session.execute(
+            select(
+                SupplementIntake,
+                func.coalesce(CalendarEvent.scheduled_time, SupplementIntake.reminder_time),
+            )
+            .outerjoin(
+                CalendarEvent,
+                (SupplementIntake.reminder_event_id == CalendarEvent.id)
+                & (CalendarEvent.supplement_id == supp.id),
+            )
+            .where(
+                SupplementIntake.supplement_id == supp.id,
+                SupplementIntake.reminder_event_id.is_not(None),
+                SupplementIntake.taken_on >= today - datetime.timedelta(days=1),
+                or_(CalendarEvent.id.is_(None), CalendarEvent.status == EventStatus.scheduled),
+            )
+        )
+    ).all()
+    old_times = (
+        await session.scalars(
+            select(CalendarEvent.scheduled_time)
+            .where(
+                CalendarEvent.supplement_id == supp.id,
+                CalendarEvent.status == EventStatus.scheduled,
+            )
+            .distinct()
+            .order_by(CalendarEvent.scheduled_time)
+        )
+    ).all()
     await clear_reminders(session, supp)
 
     created_events: list[CalendarEvent] = []
@@ -1221,6 +1275,19 @@ async def set_reminders(
         )
         ev.timezone = schedule.tz
         created_events.append(ev)
+    # They answer the new reminder at the same time, or the one that time was changed to, so an edit
+    # doesn't ask for them again.
+    new_times = sorted({ev.scheduled_time for ev in created_events if ev.scheduled_time})
+    retimed = _retimed(old_times or previous_times, new_times)
+    moved: set[tuple[uuid.UUID, datetime.date | None]] = set()
+    for intake, old_clock in answers:
+        clock = old_clock if old_clock in new_times else retimed.get(old_clock)
+        same = [ev for ev in created_events if ev.scheduled_time == clock]
+        same.sort(key=lambda ev: ev.scheduled_for != intake.taken_on)
+        if same and (intake.reminder_on is None or (same[0].id, intake.reminder_on) not in moved):
+            moved.add((same[0].id, intake.reminder_on))
+            intake.reminder_event_id = same[0].id
+            intake.reminder_time = clock
     if supp.exclude_from_processing and created_events:
         async with family_cipher_scope(
             session,
@@ -1731,11 +1798,22 @@ async def update_supplement(
             principal=principal,
             today=_reminder_start(schedule, supp.started_on, today),
             until=until,
+            previous_times=_slot_times(current_schedule),
             cipher=cipher,
         )
     elif schedule_changed:
-        # Reminders turned off, or the item is inactive: nothing left to nudge for.
+        # Reminders turned off, or the item is inactive: nothing left to nudge for. A logged dose
+        # still follows its time, for when they come back.
         await clear_reminders(session, supp)
+        retimed = _retimed(_slot_times(current_schedule), _slot_times(schedule))
+        for intake in await session.scalars(
+            select(SupplementIntake).where(
+                SupplementIntake.supplement_id == supp.id,
+                SupplementIntake.reminder_time.in_([t for t in retimed if t]),
+                SupplementIntake.taken_on >= today - datetime.timedelta(days=1),
+            )
+        ):
+            intake.reminder_time = retimed[intake.reminder_time]
     previous_update = (
         previous_update.replace(tzinfo=datetime.UTC)
         if previous_update.tzinfo is None
@@ -1749,11 +1827,17 @@ async def update_supplement(
 
 async def regimen_schedules(
     session: AsyncSession, supps: list[Supplement], today: datetime.date
-) -> tuple[dict[uuid.UUID, DoseSchedule], dict[uuid.UUID, uuid.UUID], dict[uuid.UUID, list[str]]]:
+) -> tuple[
+    dict[uuid.UUID, DoseSchedule],
+    dict[uuid.UUID, uuid.UUID],
+    dict[uuid.UUID, list[str]],
+    list[Row[Any]],
+]:
     """Each row's effective schedule, its first scheduled reminder event and its reminder clock
-    times, from ONE query over the rows' scheduled reminder events (a pre-0156 row's slot times
-    and weekly weekday come from them). The list and the refill-alert worker share it, so an
-    alert projects a supply on the schedule the person's list shows."""
+    times, and those with a clock time as rows, from ONE query over the rows' scheduled reminder
+    events (a pre-0156 row's slot times and weekly weekday come from them). The list and the
+    refill-alert worker share it, so an alert projects a supply on the schedule the person's list
+    shows."""
     reminder_rows = (
         await session.execute(
             select(
@@ -1761,6 +1845,11 @@ async def regimen_schedules(
                 CalendarEvent.id,
                 CalendarEvent.scheduled_time,
                 CalendarEvent.scheduled_for,
+                CalendarEvent.recurrence_interval,
+                CalendarEvent.recurrence_unit,
+                CalendarEvent.recurrence_weekdays,
+                CalendarEvent.recurrence_until,
+                CalendarEvent.recurrence_count,
             )
             .where(
                 CalendarEvent.supplement_id.in_([s.id for s in supps]),
@@ -1773,7 +1862,7 @@ async def regimen_schedules(
     reminder_times_of: dict[uuid.UUID, list[str]] = {}
     # A pre-0156 weekly row's weekday is the one its reminder fires on.
     first_event_day: dict[uuid.UUID | None, datetime.date] = {}
-    for sid, eid, stime, sday in reminder_rows:
+    for sid, eid, stime, sday, *_ in reminder_rows:
         reminder_of.setdefault(sid, eid)
         first_event_day.setdefault(sid, sday)
         if _is_clock_time(stime) and stime not in reminder_times_of.setdefault(sid, []):
@@ -1787,7 +1876,49 @@ async def regimen_schedules(
         )
         for s in supps
     }
-    return schedule_of, reminder_of, reminder_times_of
+    timed: list[Any] = [row for row in reminder_rows if _is_clock_time(row.scheduled_time)]
+    return schedule_of, reminder_of, reminder_times_of, timed
+
+
+def _occurrences_until(reminder: Row[Any], last: datetime.date) -> set[datetime.date]:
+    """The dates a reminder still falls on, from its current one to ``last``. One further behind
+    than the bound isn't due yet either: the reminder job moves on by the same number a time."""
+    at: Any = SimpleNamespace(**reminder._mapping)
+    days: set[datetime.date] = set()
+    for _ in range(MAX_RECURRENCE_COUNT):
+        if at.scheduled_for > last:
+            break
+        days.add(at.scheduled_for)
+        following = next_occurrence_date(at)
+        if following is None:
+            break
+        at.scheduled_for = following
+        if at.recurrence_count is not None:
+            at.recurrence_count -= 1
+    return days
+
+
+def reminder_times_by_day(
+    reminders: Sequence[Row[Any]], times: list[str], today: datetime.date
+) -> dict[datetime.date, list[str]]:
+    """The reminder times of each day the phones look at, yesterday's late doses to the week they
+    schedule ahead, where they differ from ``times``, the item's as a whole. A cycle has one
+    reminder per on-day, so one moved in the calendar changes that day alone."""
+    out: dict[datetime.date, list[str]] = {}
+    if not reminders:  # paused: ``times`` are the ones its schedule turns on again
+        return out
+    ahead = [(r, _occurrences_until(r, today + datetime.timedelta(days=6))) for r in reminders]
+    for offset in range(-1, 7):
+        day = today + datetime.timedelta(days=offset)
+        # A reminder already answered has moved on, so today and yesterday also look back.
+        found = {
+            r.scheduled_time
+            for r, days in ahead
+            if day in days or (offset <= 0 and day < r.scheduled_for and recurs_from(r, day))
+        }
+        if found != set(times):
+            out[day] = sorted(found)
+    return out
 
 
 async def supply_snapshot(
@@ -1809,7 +1940,7 @@ async def supply_snapshot(
         return {}
     supps = [s for s, _ in tracked]
     today = account_day(account_tz, now)
-    schedule_of, _, _ = await regimen_schedules(session, supps, today)
+    schedule_of, _, _, _ = await regimen_schedules(session, supps, today)
     day_of = {sid: schedule_today(schedule, now, today) for sid, schedule in schedule_of.items()}
     doses_today = dict.fromkeys(day_of, 0)
     for sid, taken_on, n in (
@@ -1918,7 +2049,13 @@ async def list_supplements(
         return []
     ids = [s.id for s in supps]
 
-    schedule_of, reminder_of, reminder_times_of = await regimen_schedules(session, supps, today)
+    schedule_of, reminder_of, reminder_times_of, reminders = await regimen_schedules(
+        session, supps, today
+    )
+    clock_of = {r.id: r.scheduled_time for r in reminders}
+    reminders_of: dict[uuid.UUID, list[Row[Any]]] = {}
+    for r in reminders:
+        reminders_of.setdefault(r.supplement_id, []).append(r)
     # Span history, one query for the whole list (never per row — that would be an N+1).
     spans_of = await spans_by_supplement(session, ids)
     at = now or datetime.datetime.now(datetime.UTC)
@@ -1928,18 +2065,31 @@ async def list_supplements(
     # (counting multiple doses per day, since twice/thrice-daily expects more than one).
     window = datetime.timedelta(days=_ADHERENCE_WINDOW - 1)
     daily_counts: dict[uuid.UUID, dict[datetime.date, int]] = {}
-    for sid, taken_on, n in (
+    answered_of: dict[uuid.UUID, list[str]] = {}
+    for sid, taken_on, event_id, n in (
         await session.execute(
-            select(SupplementIntake.supplement_id, SupplementIntake.taken_on, func.count())
+            select(
+                SupplementIntake.supplement_id,
+                SupplementIntake.taken_on,
+                SupplementIntake.reminder_event_id,
+                func.count(),
+            )
             .where(
                 SupplementIntake.supplement_id.in_(ids),
                 SupplementIntake.taken_on >= min(day_of.values()) - window,
                 SupplementIntake.taken_on <= max(day_of.values()),
             )
-            .group_by(SupplementIntake.supplement_id, SupplementIntake.taken_on)
+            .group_by(
+                SupplementIntake.supplement_id,
+                SupplementIntake.taken_on,
+                SupplementIntake.reminder_event_id,
+            )
         )
     ).all():
-        daily_counts.setdefault(sid, {})[taken_on] = n
+        counts = daily_counts.setdefault(sid, {})
+        counts[taken_on] = counts.get(taken_on, 0) + n
+        if event_id in clock_of and taken_on == day_of[sid]:
+            answered_of.setdefault(sid, []).extend([clock_of[event_id]] * n)
     doses_today_of = {s.id: daily_counts.get(s.id, {}).get(day_of[s.id], 0) for s in supps}
     complete_of = {s.id: course_complete(s, day_of[s.id]) for s in supps}
 
@@ -2027,9 +2177,13 @@ async def list_supplements(
                         else None
                     ),
                     reminder_times=reminder_times,
+                    reminder_times_by_day=reminder_times_by_day(
+                        reminders_of.get(s.id, []), reminder_times, day
+                    ),
                     reminder_event_id=reminder_of.get(s.id),
                     supply=supply_of.get(s.id),
                     schedule_from=s.schedule_from,
+                    answered_times=sorted(answered_of.get(s.id, [])),
                 )
             )
     await record_audit(
@@ -2052,20 +2206,26 @@ async def log_intake(
     taken_at: datetime.datetime | None = None,
     dose: str | None = None,
     reminder_event_id: uuid.UUID | None = None,
+    reminder_time: str | None = None,
 ) -> SupplementIntake:
     """Record one logged dose. **Decoupled from reminders**: logging never resolves,
     completes, or advances a calendar reminder — it only writes the intake. A
     reminder's per-day "doneness" is computed from intakes instead (see
-    ``satisfied_supplement_days`` + ``schedule.advance_due_reminders``), which is
+    ``covered_dose_reminders`` + ``schedule.advance_due_reminders``), which is
     what stops a single dose from ticking off a differently-dated occurrence.
 
-    ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves."""
+    ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves.
+    ``reminder_time`` names it by its clock time instead; a dose whose reminder is gone, or
+    already has its dose that day, is logged without one."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
     # Voice can create the regimen and log its first intake in one transaction.
     await session.flush([supp])
     await session.refresh(supp)
+    if reminder_event_id is None and reminder_time is not None:
+        reminder_event_id = await _unanswered_reminder(session, supp, reminder_time, taken_on)
+    reminder = await session.get(CalendarEvent, reminder_event_id) if reminder_event_id else None
     intake = SupplementIntake(
         family_id=supp.family_id,
         supplement_id=supp.id,
@@ -2075,6 +2235,7 @@ async def log_intake(
         source=source,
         reminder_event_id=reminder_event_id,
         reminder_on=taken_on if reminder_event_id is not None else None,
+        reminder_time=reminder.scheduled_time if reminder is not None else None,
     )
     session.add(intake)
     await session.flush()
@@ -2099,16 +2260,49 @@ async def log_intake(
     return intake
 
 
-async def satisfied_supplement_days(
+async def _unanswered_reminder(
+    session: AsyncSession, supp: Supplement, clock: str, day: datetime.date
+) -> uuid.UUID | None:
+    """The item's live reminder at ``clock``, unless a dose already answers its ``day``. Under the
+    family lock, so two doses can't both take it."""
+    events = (
+        await session.scalars(
+            select(CalendarEvent)
+            .where(
+                CalendarEvent.family_id == supp.family_id,
+                CalendarEvent.supplement_id == supp.id,
+                CalendarEvent.scheduled_time == clock,
+                CalendarEvent.status == EventStatus.scheduled,
+            )
+            .order_by(CalendarEvent.id)
+        )
+    ).all()
+    # A cycle has one event per on-day, all at the same clock time. One already rolled on to its
+    # next date still answers for the day it left.
+    event = next(
+        (e for e in events if e.scheduled_for == day),
+        next((e for e in events if recurs_from(e, day)), None),
+    )
+    if event is None:
+        return None
+    answered = await session.scalar(
+        select(SupplementIntake.id).where(
+            SupplementIntake.family_id == supp.family_id,
+            SupplementIntake.reminder_event_id == event.id,
+            SupplementIntake.reminder_on == day,
+        )
+    )
+    return event.id if answered is None else None
+
+
+async def _doses_by_day(
     session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
-) -> set[tuple[uuid.UUID, datetime.date]]:
-    """Of the given ``(supplement_id, date)`` pairs, the subset where the supplement
-    already met its per-day target that date — i.e. its reminder is "done" for the
-    day (decoupled model: doneness comes from intakes, not from completing an event).
-    The target is the schedule's dose count that day (every slot); as-needed, or a day the
-    schedule expects nothing, is satisfied by any one dose."""
+) -> dict[tuple[uuid.UUID, datetime.date], tuple[int, list[uuid.UUID | None]]]:
+    """Each ``(supplement_id, date)`` pair's dose target and, per dose logged for that date, the
+    reminder it answered (None when it was logged elsewhere). The target is the schedule's dose
+    count that day (every slot); as-needed, or a day the schedule expects nothing, asks for one."""
     if not pairs:
-        return set()
+        return {}
     sup_ids = {sid for sid, _ in pairs}
     days = {d for _, d in pairs}
     schedules = {
@@ -2125,25 +2319,92 @@ async def satisfied_supplement_days(
             )
         ).all()
     }
-    counts: dict[tuple[uuid.UUID, datetime.date], int] = {}
-    for sid, day, n in (
+    logged: dict[tuple[uuid.UUID, datetime.date], list[uuid.UUID | None]] = {}
+    for sid, day, event_id in (
         await session.execute(
-            select(SupplementIntake.supplement_id, SupplementIntake.taken_on, func.count())
-            .where(
+            select(
+                SupplementIntake.supplement_id,
+                SupplementIntake.taken_on,
+                SupplementIntake.reminder_event_id,
+            ).where(
                 SupplementIntake.supplement_id.in_(sup_ids),
                 SupplementIntake.taken_on.in_(days),
             )
-            .group_by(SupplementIntake.supplement_id, SupplementIntake.taken_on)
         )
     ).all():
-        counts[(sid, day)] = n
-    satisfied: set[tuple[uuid.UUID, datetime.date]] = set()
+        logged.setdefault((sid, day), []).append(event_id)
+    out: dict[tuple[uuid.UUID, datetime.date], tuple[int, list[uuid.UUID | None]]] = {}
     for sid, day in pairs:
         schedule = schedules.get(sid)
         target = max(1, (expected_doses(schedule, day) if schedule else None) or 1)
-        if counts.get((sid, day), 0) >= target:
-            satisfied.add((sid, day))
-    return satisfied
+        out[(sid, day)] = (target, logged.get((sid, day), []))
+    return out
+
+
+async def satisfied_supplement_days(
+    session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
+) -> set[tuple[uuid.UUID, datetime.date]]:
+    """Of the given ``(supplement_id, date)`` pairs, the subset where the supplement
+    already met its per-day target that date (decoupled model: doneness comes from intakes,
+    not from completing an event)."""
+    return {
+        pair
+        for pair, (target, logged) in (await _doses_by_day(session, pairs)).items()
+        if len(logged) >= target
+    }
+
+
+async def covered_dose_reminders(
+    session: AsyncSession, reminders: Iterable[tuple[CalendarEvent, datetime.date]]
+) -> set[tuple[uuid.UUID, datetime.date]]:
+    """Of the given dose reminders, each with the day it is for, the ``(event_id, day)`` pairs that
+    a logged dose already covers. A day whose target is met covers them all. Before that, a dose
+    logged from a reminder covers that reminder, and every other dose, which names no slot, uses
+    up the day's earliest one, after any slots that have no reminder.
+
+    TWIN: ``doseCover`` (Android notify/DoseAlarms.kt, iOS Notify/DoseNotices.swift)."""
+    asked = [(ev, ev.supplement_id, day) for ev, day in reminders if ev.supplement_id is not None]
+    doses = await _doses_by_day(session, {(sid, day) for _, sid, day in asked})
+    # Only a day that is part done needs the item's other reminders.
+    part_done = {sid for (sid, _), (n, logged) in doses.items() if 0 < len(logged) < n}
+    answered_ids = {i for _, logged in doses.values() for i in logged if i is not None}
+    others: dict[uuid.UUID | None, list[CalendarEvent]] = {}
+    if part_done:
+        for other in (
+            await session.scalars(
+                select(CalendarEvent).where(
+                    CalendarEvent.supplement_id.in_(part_done),
+                    or_(
+                        CalendarEvent.status == EventStatus.scheduled,
+                        # A course's last reminder is completed by the dose it logged.
+                        CalendarEvent.id.in_(answered_ids),
+                    ),
+                )
+            )
+        ).all():
+            if _is_clock_time(other.scheduled_time):
+                others.setdefault(other.supplement_id, []).append(other)
+    covered: set[tuple[uuid.UUID, datetime.date]] = set()
+    for event, sid, day in asked:
+        target, logged = doses[(sid, day)]
+        if len(logged) >= target or event.id in logged:
+            covered.add((event.id, day))
+            continue
+        # A cycle has one event per on-day: only this day's count.
+        time_of = {
+            e.id: e.scheduled_time or ""
+            for e in others.get(sid, [])
+            if e.id == event.id or e.id in logged or e.scheduled_for == day or recurs_from(e, day)
+        }
+        answered = [time_of[i] for i in logged if i is not None and i in time_of]
+        if event.scheduled_time in answered:
+            covered.add((event.id, day))
+            continue
+        left = sorted(set(time_of.values()) - set(answered))
+        untimed = max(0, target - len(set(time_of.values())))
+        if event.scheduled_time in left[: max(0, len(logged) - len(answered) - untimed)]:
+            covered.add((event.id, day))
+    return covered
 
 
 async def search_catalog(

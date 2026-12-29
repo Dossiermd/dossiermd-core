@@ -76,6 +76,8 @@ export interface Me {
   mfa_enrolled?: Schemas["MeResponse"]["mfa_enrolled"];
   // Families this person owns whose recovery phrase nobody holds.
   recovery_phrase_needed?: Schemas["MeResponse"]["recovery_phrase_needed"];
+  // Families this person owns whose current keys a 72-hour recovery gave to a device.
+  keys_released?: Schemas["MeResponse"]["keys_released"];
   // When a held password reset takes effect; null or absent when none waits.
   reset_hold_release_at?: Schemas["MeResponse"]["reset_hold_release_at"];
   reset_hold_kind?: Schemas["MeResponse"]["reset_hold_kind"];

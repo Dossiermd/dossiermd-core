@@ -50,9 +50,6 @@ describe("utils date helpers are timezone-safe", () => {
   });
 
   it("today() and localDaysAgo() return YYYY-MM-DD dates a fixed span apart", () => {
-    // today() reads the display zone and localDaysAgo() the device's; the two only agree on the
-    // day when they are the same zone (UTC+5:30 is already "tomorrow" for 5½ hours of every UTC
-    // day, so an unpinned display zone made this fail from 18:30 UTC).
     setUserTimeZone("Asia/Kolkata");
     try {
       expect(today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);

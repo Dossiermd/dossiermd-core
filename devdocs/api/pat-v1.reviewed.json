@@ -33,8 +33,8 @@
     },
     {
       "method": "post", "path": "/measurements/batch", "scope": "measurements:write", "group": "measurements",
-      "operation_sha256": "6bf1fb57e75cf011c9a490d2a06aeb8ea05c3b3e24a33c49dc4e889e768b8541",
-      "notes": ["An empty measurements array is accepted only with a source_id: it records that the source synced.", "The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud, skipped_stored and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
+      "operation_sha256": "553bc0d21286d1db77c7c9a5faf688f4b176bec8fcef44cff444d8ae3c5e372d",
+      "notes": ["An empty measurements array is accepted only with a source_id: it records that the source synced.", "With keep_stored=true, a reading without overwrite that is already stored (same person, metric, time and writer) is left out. The token also needs measurements:read, because the answer tells what is stored; without it the request returns 403.", "The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud, skipped_stored and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
     },
     {
       "method": "get", "path": "/records", "scope": "records:read", "group": "records",
@@ -50,8 +50,8 @@
     },
     {
       "method": "post", "path": "/supplements/{supplement_id}/log", "scope": "supplements:write", "group": "supplements",
-      "operation_sha256": "8a026fbb197a537645b51999b65162019e67a21e59f28700b646042391af3699",
-      "notes": ["Unknown ids and ids from another family return the same 404.", "Supports Idempotency-Key: the same key again answers with the first dose, with dose null, and logs nothing more. A key already used for another item, or for a dose that was removed, gets 409.", "Without taken_on, the dose is filed under the day of taken_at on the item's own schedule, never a coming day."]
+      "operation_sha256": "ce16d7c358a0b0556e6833dc61caf945cb24f3fc9b06eecd848012ebb9439a39",
+      "notes": ["Unknown ids and ids from another family return the same 404.", "Supports Idempotency-Key: the same key again answers with the first dose, with dose null, and logs nothing more. A key already used for another item, or for a dose that was removed, gets 409.", "Without taken_on, the dose is filed under the day of taken_at on the item's own schedule, never a coming day.", "reminder_time (HH:MM) and reminder_on name the reminder this dose answers, so that one stops instead of the day's earliest. Without reminder_on it is the day the dose is filed under. A reminder that doesn't exist, or is for another day, is ignored."]
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",

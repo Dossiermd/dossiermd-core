@@ -17,7 +17,7 @@ export function FavoriteHubButton({ hubId, className }: { hubId: string; classNa
   const { user, refreshUser } = useAuth();
   const { activeUnit } = useUnit();
   const favs = user?.favorite_hubs ?? [];
-  const resolved = useHubFavoriteAliases(activeUnit?.id ?? "", [...favs, hubId]);
+  const resolved = useHubFavoriteAliases(activeUnit?.id ?? "", favs, hubId);
   const canonicalId = resolved.aliases.get(hubId) ?? hubId;
   const aliases = [...resolved.aliases].filter(([, id]) => id === canonicalId).map(([id]) => id);
   const favorite = isHubFavorite(favs, canonicalId, aliases);

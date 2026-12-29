@@ -41,6 +41,7 @@ import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
@@ -283,7 +284,7 @@ fun CalendarScreen(
                         if (monthRead?.loading == true) {
                             MutedText(MONTH_LOADING)
                         } else if (monthRead?.failed == true) {
-                            Text(MONTH_FAILED, color = MaterialTheme.colorScheme.error)
+                            WriteError(MONTH_FAILED)
                             TextButton(onClick = monthRead.onRetry) { Text("Retry month") }
                         }
                         MonthGrid(
@@ -764,7 +765,7 @@ private fun EventAgendaContent(
                     )
                 }
             }
-            mutationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            mutationError?.let { WriteError(it) }
             if (reminderLayout) {
                 TextButton(onClick = {
                     if (
@@ -786,7 +787,7 @@ private fun EventAgendaContent(
                 if (retryingEvents) {
                     MutedText("Loading calendar…")
                 } else {
-                    Text("Couldn't load the calendar. Try again.", color = MaterialTheme.colorScheme.error)
+                    WriteError("Couldn't load the calendar. Try again.")
                     Button(
                         shape = RoundedCornerShape(12.dp),
                         onClick = {

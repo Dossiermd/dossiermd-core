@@ -176,7 +176,7 @@ export const createRetryExerciseCases: CreateRetryCase[] = [
       selectFile("…or files / a .zip", [file(), new File([new Uint8Array([4, 5, 6])], "fictional-second.txt", { type: "text/plain" })]);
       input("Study name", "Fictional café 🌱");
     },
-    submit: () => click("Upload 2 file(s)"),
+    submit: () => click("Upload 2 files"),
     result: () => ({ id: "saved-collection", name: "Fictional café 🌱", documents: documentResult(), document_count: 2 }),
     draft: () => ({ name: (screen.getByLabelText("Study name") as HTMLInputElement).value, files: fileDraft("…or files / a .zip") }),
   }),

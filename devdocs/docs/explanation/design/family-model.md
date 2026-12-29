@@ -288,7 +288,8 @@ budget of 50 households. What a family sees of that combined tree is decided by 
 `visible_logical_ids`. The families it is directly linked with are shown in full. A household
 reached only through another link shows only the people the degree walk places within four
 degrees of the person the tree is drawn from. Farther families are never named, and their ids
-never reach a client. A family that holds its own keys has names only its devices can open, so its
+never reach a client. From the moment a family asks to delete a person, the tree it gives connected
+families leaves its record of that person out, even while the deletion is waiting. A family that holds its own keys has names only its devices can open, so its
 people appear in another family's tree without a name, as "Relative from" that family. A tree node carries only identity and demographics, never a medical fact.
 
 Hereditary auto-share follows the same tree. A record flagged hereditary is shared with a

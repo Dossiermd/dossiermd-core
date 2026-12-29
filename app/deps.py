@@ -14,7 +14,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.log import activate_key_unwrap_aggregation
 from app.config import get_settings
 from app.db import get_session
 from app.models.admin_user import ADMIN_ROLE_RANK, AdminRole, AdminUser
@@ -184,10 +183,6 @@ async def get_current_user(
         )
         if not (hub_read or ("/documents/" in path and path.endswith("/extract"))):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "the demo account is read-only")
-    # A live request fans out many crypto-boundary opens; fold their key_unwrap audit
-    # rows into one aggregated row for this request (no-op for worker/CLI, which never
-    # pass through here). Scoped to this request's session — see activate_… docstring.
-    activate_key_unwrap_aggregation(session)
     # check the request's vault grant against the family's key commitments
     # before any handler reads it. It never writes and raises no signal (no membership yet).
     from app.security.grant_context import check_request_grant
@@ -645,7 +640,9 @@ async def resolve_api_caller(
     request.state.api_rate_limit = rl_status
     request.state.api_key_id = row.id
     await maybe_bump_last_used(redis, session, row)
-    activate_key_unwrap_aggregation(session)
+    from app.security.grant_context import note_token_owner
+
+    note_token_owner(user.id)
     await grant_session_rls_family(session, row.family_id)
 
     return ApiCaller(

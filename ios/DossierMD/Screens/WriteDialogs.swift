@@ -54,11 +54,17 @@ struct CreateSubmit {
     /// part was refused. Its fields stay as sent and leaving the sheet reads again.
     private(set) var maybeStored = false
     private var uncertain = false
+    /// Part of the attempt was stored; a later refusal of its Retry does not undo that.
+    private var partlyStored = false
     private var correctable = false
     private var lastWall: Int64?
     private var startedMono: Int64 = 0
     private var initialAge: Int64 = 0
     var editsLocked: Bool { snapshot != nil && (saving || uncertain || !correctable) }
+    /// The held attempt may have stored something: its answer is still due or never came, or only part
+    /// of it was refused. Leaving the form asks first (`leaveFormPrompt`); after a refusal that stored
+    /// nothing it closes at once. TWIN: web useFormWrite `unconfirmed` / Android FormWriteState.unconfirmed.
+    var unconfirmed: Bool { snapshot != nil && (saving || uncertain || partlyStored) }
     /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
     /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
     var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
@@ -109,7 +115,7 @@ struct CreateSubmit {
         if let outcome, failure == nil {
             phase = outcome == .SYNCED ? .CONFIRMED : .QUEUED
             snapshot = nil; key = UUID().uuidString; error = nil
-            uncertain = false; correctable = false; lastWall = nil
+            uncertain = false; partlyStored = false; correctable = false; lastWall = nil
             return
         }
         guard let failure else { return }
@@ -119,6 +125,7 @@ struct CreateSubmit {
         let refused = failure as? LocalWriteRefusal
         // Part of the attempt is stored: definite, but locked with Retry (never correctable).
         let partial = failure as? PartialWriteRefusal
+        if partial != nil { partlyStored = true }
         // Only DossierMD's own JSON 404/409 spends the key; a gateway's page with that status says
         // nothing about the write, so its outcome is unknown (Retry). TWIN: Android FormWriteState.
         // An exact quota refusal stored nothing (the server rolled the key's reservation
@@ -166,7 +173,7 @@ struct CreateSubmit {
 
     mutating func clear() {
         key = UUID().uuidString; saving = false; error = nil; lastFailure = nil; snapshot = nil; phase = .EDITING
-        uncertain = false; correctable = false; lastWall = nil; attempt += 1
+        uncertain = false; partlyStored = false; correctable = false; lastWall = nil; attempt += 1
     }
 
     /// This submit's key, or nil while the previous submit is still in flight: a second tap on
@@ -553,7 +560,7 @@ struct AddEventDialog: View {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
         let daily = customReminder || defaultType == "measurement"
-        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; screeningKey = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; screeningKey = ""; date = today(); time = ""; title = ""; notes = ""; location = ""
         reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }
@@ -566,7 +573,7 @@ struct AddEventDialog: View {
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline, localOnly: draftMode),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? {
@@ -1104,7 +1111,7 @@ struct AddRecordDialog: View {
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
@@ -1379,7 +1386,7 @@ struct AddRelationshipDialog: View {
             error: submit.error,
             blockedReason: offline.offline ? "Connect to save this relationship. Your draft is kept." : nil,
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,

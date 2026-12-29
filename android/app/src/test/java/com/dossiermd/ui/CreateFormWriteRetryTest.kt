@@ -660,7 +660,7 @@ class CreateFormWriteRetryTest {
             compose.awaitText("Retry")
             if (status == 403 && id.contains("PersistedLabPanelDialog")) {
                 val first = site.wire().single()
-                tap("Cancel"); tap("Leave form"); tap("Add lab panel")
+                tap("Cancel"); tap("Add lab panel") // refused: nothing to ask
                 site.assertFieldsLocked()
                 compose.onNodeWithText("Try again", substring = false).assertDoesNotExist()
                 Assert.assertEquals(listOf(first), site.wire())
@@ -982,6 +982,20 @@ class CreateFormWriteRetryTest {
         }
     }
     @Test fun trackingMeasurement() = recover(source("AddMeasurementDialog", "AddMeasurementDialog", "logMeasurement"))
+    /** Closing drops the rows of the day sheet, so refused ones are never dropped without a word. */
+    @Test fun refusedDaySheetRowsAskBeforeTheyAreDropped() {
+        val site = measurementDaySheetCase()
+        site.mount(); site.fill()
+        api.onMethodResponse("$base/measurements", "POST") {
+            MockResponse().setResponseCode(429).setHeader("Content-Type", "application/json").setBody("""{"detail":"Slow down"}""")
+        }
+        tap("Save readings"); compose.awaitText("Retry")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.awaitText("Discard this entry?")
+        tap("Keep editing")
+        locked("Heart rate", "70")
+        Assert.assertEquals(0, completed)
+    }
     @Test fun trackingMeasurementDaySheet() = recover(source("MeasurementDaySheet", "MeasurementDaySheet", "logMeasurement"))
 
     // Explicit JUnit entry points: one RED domain cannot prevent another source site running.
@@ -1769,7 +1783,7 @@ class CreateFormWriteRetryTest {
             }, host = { Picked(picker) { DocumentsScreen(vm, session, onOpenCollection = {}) } },
             fill = {
                 tap("Choose a file"); if (collection) { tap("Folder or scan series"); text("Study name (e.g. Brain MRI 2024)", "Fictional scans"); tap("Choose files or a .zip") } else tap("Choose file")
-            }, save = { tap(if (collection) "Upload 1 file(s)" else "Upload") },
+            }, save = { tap(if (collection) "Upload 1 file" else "Upload") },
             locked = { if (collection) locked("Study name (e.g. Brain MRI 2024)", "Fictional scans") else actionLocked("Choose another") })
     }
     private fun mealPhotoCase(declaration: String, call: String, occurrence: Int, camera: Boolean): CreateRetryCase {

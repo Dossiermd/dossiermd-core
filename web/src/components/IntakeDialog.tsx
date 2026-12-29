@@ -90,9 +90,9 @@ export function IntakeDialog({
     },
   });
   const onOpenChange = (next: boolean) => {
-    if (!next && write.snapshot) { setConfirmLeave(true); return; }
+    if (!next && write.unconfirmed) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next) { write.clear(); setGeneration((n) => n + 1); setReviewed(false); }
+    if (!next && !write.snapshot) { write.clear(); setGeneration((n) => n + 1); setReviewed(false); }
   };
   const ownerScope = [familyId, user?.id, epoch, member.id].join(":");
   const previousScope = useRef(ownerScope);

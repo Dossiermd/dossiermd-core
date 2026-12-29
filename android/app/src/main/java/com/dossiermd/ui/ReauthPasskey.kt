@@ -34,9 +34,12 @@ fun isPasskeyRequired(error: Throwable): Boolean =
 /** Runs the `reauth` ceremony (POST /auth/step-up/passkey/begin, then the platform prompt). */
 suspend fun reauthPasskeyProof(api: ApiService, familyId: String, passkeys: StepUpPasskeys): ReauthPasskeyProof {
     val begin = try {
+        passkeys.requireSupported()
         api.stepUpPasskeyBegin(StepUpPasskeyBeginRequest(familyId, "reauth"))
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (_: StepUpPasskeysUnavailable) {
+        throw ReauthPasskeyRefusal(PASSKEY_FACTOR_UNAVAILABLE)
     } catch (_: Exception) {
         throw ReauthPasskeyRefusal(RECENT_AUTH_FAILED)
     }

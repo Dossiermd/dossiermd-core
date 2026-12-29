@@ -173,7 +173,7 @@ def next_occurrence_date(event: CalendarEvent | Row[Any]) -> datetime.date | Non
     return nxt
 
 
-def recurs_from(event: CalendarEvent, day: datetime.date) -> bool:
+def recurs_from(event: CalendarEvent | Row[Any], day: datetime.date) -> bool:
     """Whether ``day`` is an earlier date of the recurrence that has reached the event's
     ``scheduled_for``. Any count or end date is ignored: the row has already got there."""
     interval, unit = event.recurrence_interval, event.recurrence_unit

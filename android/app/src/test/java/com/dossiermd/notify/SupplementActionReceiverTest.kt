@@ -413,13 +413,43 @@ class SupplementActionReceiverTest {
         val today = java.time.LocalDate.now()
         val days = listOf(today.minusDays(1), today, today.plusDays(1)).map { it.toString() }
         days.forEachIndexed { i, day ->
-            deliver(contextWithApp(repo), intent(notifId = 760 + i).putExtra(SupplementActionReceiver.EXTRA_DUE_ON, day))
+            deliver(contextWithApp(repo), intent(notifId = 760 + i).putExtra(SupplementActionReceiver.EXTRA_DUE_ON, day)
+                .putExtra(SupplementActionReceiver.EXTRA_REMINDER_TIME, "08:00"))
                 .get(10, java.util.concurrent.TimeUnit.SECONDS)
         }
         val filed = runBlockingWithTimeout { repo.offlineQueue()!!.snapshot() }
             .map { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.SupplementIntakeCreate::class.java) }
         assertEquals(listOf(days[0], days[1], null), filed.map { it.taken_on })
+        assertEquals("the reminder it answers", days.map { "08:00" to it }, filed.map { it.reminder_time to it.reminder_on })
         assertEquals("yesterday's time is not known", listOf(false, true, true), filed.map { it.taken_at != null })
+    }
+
+    /** These two zones never share a date, so the device's own zone can match at most one of them. */
+    @Test fun aTapThatStartsTheAppUsesTheStoredAccountZone() {
+        listOf("Pacific/Kiritimati", "Pacific/Pago_Pago").forEachIndexed { i, zone ->
+            api = FakeApi().onMethod("families/$FAMILY_ID/supplements/sup-1/log", "POST", "{}", statusCode = 503)
+            val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+            val vault = OfflineVault(java.io.File(tmp.root, "zone-$i")) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+            vault.setActiveScope("user-1", FAMILY_ID)
+            val repo = DossierMDRepository(api.service(), TokenStore(ctx), HealthConnectManager(ctx), vault = vault)
+            runBlockingWithTimeout {
+                repo.tokens.save(TokenPair("access", "refresh")); adopt(repo)
+                val generation = repo.tokens.displayGeneration()
+                assertTrue(repo.tokens.cacheAccountDisplay(
+                    com.dossiermd.data.AccountDisplaySnapshot(userId = "user-1", country = "NZ", dateStyle = null, timeStyle = null, timezone = zone),
+                    generation, repo.tokens.reserveFormatRevision(generation)))
+            }
+            val today = java.time.LocalDate.now(java.time.ZoneId.of(zone))
+            val days = listOf(today.minusDays(1), today).map { it.toString() }
+            days.forEachIndexed { n, day ->
+                deliver(contextWithApp(repo), intent(notifId = 770 + 2 * i + n).putExtra(SupplementActionReceiver.EXTRA_DUE_ON, day))
+                    .get(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            val filed = runBlockingWithTimeout { repo.offlineQueue()!!.snapshot() }
+                .map { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.SupplementIntakeCreate::class.java) }
+            assertEquals(zone, days, filed.map { it.taken_on })
+            assertEquals(zone, listOf(false, true), filed.map { it.taken_at != null })
+        }
     }
 
     @Test fun queuedTakenCannotLogOrCancelAfterFamilyOrAccountAdoption() {

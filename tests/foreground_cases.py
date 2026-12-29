@@ -392,7 +392,7 @@ class MintCases:
         from sqlalchemy import func
 
         import app.db as _appdb
-        from app.models.audit import AuditLog
+        from app.models.audit import AuditAction, AuditLog
         from app.models.document import DocumentShareLink
         from app.models.intake import IntakeLink
         from app.models.report import ProfileShareLink, ReportSchedule
@@ -404,10 +404,14 @@ class MintCases:
                 ProfileShareLink,
                 IntakeLink,
                 ReportSchedule,
-                AuditLog,
             ):
                 total += await session.scalar(select(func.count()).select_from(model))
-            return total
+            # A refused request keeps the log of the family keys it opened.
+            return total + await session.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action != AuditAction.key_unwrap)
+            )
 
     async def run(self, entry: str, *, saturated: bool) -> MintObservation:
         import contextlib

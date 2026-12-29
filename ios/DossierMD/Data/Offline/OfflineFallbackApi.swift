@@ -462,7 +462,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     func supplementIntakesCovered(_ familyId: String, supplementId: String? = nil, memberId: String? = nil,
         start: String? = nil, end: String? = nil, limit: Int? = nil,
         dayTimezone: String? = nil) async throws -> IntakeHistoryRead {
-        let day = LocalDate.now(in: .current)
+        let day = LocalDate.now()
         let fetchStart = start ?? day.minusDays(366).description
         let fetchEnd = end ?? day.description
         var coverage: IntakeCoverage? = liveIntakeCoverage(fetchStart, fetchEnd, limit: limit, dayTimezone: dayTimezone)

@@ -42,6 +42,7 @@ import com.dossiermd.notify.ReminderScope
 import com.dossiermd.notify.ReminderRetirement
 import com.dossiermd.notify.resumeReminderPolling
 import com.dossiermd.notify.Reminders
+import com.dossiermd.ui.design.plural
 import com.dossiermd.ui.design.UndoQueue
 import com.dossiermd.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -294,12 +295,19 @@ class MainViewModel(
         (repo.tokens.reminderPublication.currentRetirement ?: reminderTeardown)?.finish()
     }
 
-    internal suspend fun adoptReminderSession(session: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
+    internal suspend fun adoptReminderSession(loaded: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
         if (repo.tokens.requiresRefreshSignIn()) { showRefreshSignIn(); return false }
         val publication = repo.tokens.reminderPublication
         val identity = repo.tokens.reminderAdoptionIdentity() ?: return false
-        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val previous = (auth as? AuthState.LoggedIn)?.session
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        val session = if (loaded.selfLocked && previous?.me?.id == loaded.me.id && previous.activeFamilyId == loaded.activeFamilyId) {
+            loaded.copy(selfMemberId = previous.selfMemberId ?: loaded.selfMemberId,
+                selfUnknown = loaded.selfUnknown && previous.selfUnknown)
+        } else {
+            loaded
+        }
+        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val oldLease = publication.capture()
         if ((oldLease != null && oldLease.scope != scope) ||
             (previous != null && (previous.me.id != session.me.id || previous.activeFamilyId != session.activeFamilyId))) {
@@ -1133,6 +1141,8 @@ class MainViewModel(
                                 com.dossiermd.data.offline.ReplayTrigger.SESSION_READY,
                             )
                         }
+                        // Without the family's key every read of the saved copy would be refused.
+                        if (fresh.selfLocked) return@launch
                         val publication = VaultRefreshGuard()
                         recoveryPublication = publication
                         recoverySnapshotOwner = owner
@@ -1378,22 +1388,36 @@ class MainViewModel(
      *  (a same-family reconnect); that guard means it would NEVER adopt a session whose family
      *  just changed underneath it. This unconditionally installs the fresh read instead. */
     suspend fun adoptErasedFamilySession() {
-        if (leaveSessionFamilyId != null) {
-            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other. The caller waits one
-            // read's time at most, and the refresh goes on behind it.
-            pauseLeaveRecovery()
-            refreshAfterLeave()
-            withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
-            return
-        }
-        stopRecovery()
         val epoch = reminderLifecycleEpoch
         val identity = repo.tokens.reminderAdoptionIdentity()
-        val fresh = repo.loadSession()
-        currentCoroutineContext().ensureActive()
-        if (sessionEnding || epoch != reminderLifecycleEpoch || identity != repo.tokens.reminderAdoptionIdentity()) return
-        adoptReminderSession(fresh)
+        fun current() = !sessionEnding && epoch == reminderLifecycleEpoch &&
+            identity == repo.tokens.reminderAdoptionIdentity()
+        var attempt = 1
+        while (true) {
+            if (leaveSessionFamilyId != null) {
+                // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+                // it reads after the erase; two reads at once would end each other. The caller waits one
+                // read's time at most, and the refresh goes on behind it.
+                pauseLeaveRecovery()
+                refreshAfterLeave()
+                withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
+                return
+            }
+            stopRecovery()
+            val fresh = try {
+                repo.loadSession()
+            } catch (ended: CancellationException) {
+                // A profile answer or another session read ended this one. Recovery never adopts a
+                // changed family, so read again, or the app stays on the deleted one.
+                currentCoroutineContext().ensureActive()
+                if (!current() || attempt == 3) throw ended
+                attempt += 1
+                continue
+            }
+            currentCoroutineContext().ensureActive()
+            if (current()) adoptReminderSession(fresh)
+            return
+        }
     }
 
     /** Recover an accepted leave through the normal guarded /me read, never another leave POST.
@@ -2703,6 +2727,7 @@ class MainViewModel(
         if (loggingIn || !authRetries.canRetry(action)) return
         startSignIn { heldBefore ->
             val session = try {
+                passkeys.requireSupported()
                 val begin = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { repo.passkeyFactorBegin(challenge) }
                 if (begin == null) { signInTimedOut(heldBefore); return@startSignIn }
                 val assertion = passkeys.assertion(begin.options.toString())
@@ -2977,9 +3002,9 @@ class MainViewModel(
                 } else {
                     // Web's toast reads "Document uploaded & encrypted — checking it now".
                     message = if (docs.any { it.scan_status == "pending" }) {
-                        "Uploaded ${docs.size} file(s) — checking it now"
+                        "Uploaded ${plural(docs.size, "file")} — checking it now"
                     } else {
-                        "Uploaded ${docs.size} file(s)."
+                        "Uploaded ${plural(docs.size, "file")}."
                     }
                     UploadOutcome.Success(docs.size)
                 }
@@ -3037,7 +3062,7 @@ class MainViewModel(
                 if (study == null) {
                     uploadTimedOut().also { message = it.message }
                 } else {
-                    message = "Uploaded \"${study.name}\" — ${study.document_count} file(s)."
+                    message = "Uploaded \"${study.name}\" — ${plural(study.document_count, "file")}."
                     UploadOutcome.Success(study.document_count)
                 }
             },
@@ -3697,8 +3722,7 @@ class MainViewModel(
                 "Health Connect → Browse data, then sync here again."
     }
 
-    /** Clear previously-synced Health Connect readings + re-import de-duplicated daily
-     *  totals (fixes inflated steps/calories from before the de-dup fix). */
+    /** Send the last year from Health Connect again, each reading in place of the stored one. */
     fun resyncHealth(
         session: Session,
         integrationsOwner: IntegrationsUiOwner? = null,
@@ -3715,7 +3739,7 @@ class MainViewModel(
                 return@launch
             }
             result
-                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
+                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = healthReimportMessage(r) }
                 .onFailure { syncMessage = friendlyWriteError(it, "Re-import failed.") }
             syncing = false
         }

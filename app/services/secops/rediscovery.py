@@ -34,6 +34,7 @@ WORKER_NAMES: frozenset[str] = frozenset(
         "cli",
         "demo",
         "document-parser",
+        "erasure",
         "export",
         "graduation",
         "inbound-mail",

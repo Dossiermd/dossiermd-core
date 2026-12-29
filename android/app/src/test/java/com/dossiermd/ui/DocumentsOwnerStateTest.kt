@@ -629,7 +629,7 @@ class DocumentsOwnerStateTest {
         const val NEXT_DOCUMENT_FILENAME = "Current family record.pdf"
         const val NEXT_DOCUMENT_TITLE = "Current family record"
         const val OLD_COLLECTION_NAME = "Previous private scan"
-        const val OLD_UPLOAD_RECEIPT = "Uploaded \"Previous private scan\" — 1 file(s)."
+        const val OLD_UPLOAD_RECEIPT = "Uploaded \"Previous private scan\" — 1 file."
 
         const val SHARED_DOCUMENT_ID = "colliding-document"
         const val OLD_SHARE_FILENAME = "Previous private report.pdf"

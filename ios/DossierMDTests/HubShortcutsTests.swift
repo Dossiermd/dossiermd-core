@@ -63,6 +63,31 @@ final class HubShortcutsTests: XCTestCase {
         XCTAssertTrue(api.requestedIds.isEmpty)
     }
 
+    func testAPrivateHubWithoutItsKeyLeavesTheOtherPinsWorking() async throws {
+        let current = HubSummaryOut(id: "uuid", member_id: "m", record_id: "record", title: "Mine")
+        let api = HubFavoriteRedirectApi()
+        api.refusals["r:private:0"] = .http(status: 428, body: #"{"detail":{"code":"vault_private_key_required"}}"#, contentType: "application/json")
+        let ids = ["r:private:0", "r:record:0"]
+        let snapshot = try await resolveHubFavorites(api, "f", ids, [current])
+        XCTAssertEqual(["r:record:0": "uuid"], snapshot.aliases)
+        XCTAssertEqual([current], pinnedHubs(ids, snapshot.hubs, aliases: snapshot.aliases))
+        // Its star stays in the list that the next star writes.
+        XCTAssertEqual(["r:private:0"], toggledFavoriteHubs(ids, "uuid", aliases: ["r:record:0"]))
+    }
+
+    func testAnyOtherRefusalOfAPinStillFailsTheWholeResolution() async throws {
+        for (status, body) in [(428, #"{"detail":{"code":"vault_locked"}}"#), (403, #"{"detail":"Refused"}"#)] {
+            let api = HubFavoriteRedirectApi()
+            api.refusals["r:private:0"] = .http(status: status, body: body, contentType: "application/json")
+            do {
+                _ = try await resolveHubFavorites(api, "f", ["r:private:0"], [])
+                XCTFail("Expected the refusal to be thrown")
+            } catch let error as ApiError {
+                XCTAssertEqual(status, error.status)
+            }
+        }
+    }
+
     func testMalformedVirtualPinsNeverBecomeHubRequests() async throws {
         let api = HubFavoriteRedirectApi()
         let snapshot = try await resolveHubFavorites(api, "f", ["opaque", "r:../outside:0", "r:record:bad"], [])
@@ -142,7 +167,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testAliasPublicationCannotCrossFamilyOrSessionTeardown() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         _ = favorites.sync(session)
@@ -160,7 +185,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testStaleSessionCannotReplaceAConfirmedPinReceipt() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         XCTAssertFalse(favorites.sync(session))
@@ -175,7 +200,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testTeardownRejectsAnInFlightProfileReceipt() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         _ = favorites.sync(session)
@@ -284,9 +309,11 @@ private final class HubRecordsApi: ApiService, @unchecked Sendable {
 
 private final class HubFavoriteRedirectApi: ApiService, @unchecked Sendable {
     private(set) var requestedIds: [String] = []
+    var refusals: [String: ApiError] = [:]
     init() { super.init(tokens: TokenStore()) }
     override func hub(_ familyId: String, _ hubId: String) async throws -> HubOut {
         requestedIds.append(hubId)
+        if let refusal = refusals[hubId] { throw refusal }
         return try JSONDecoder().decode(HubOut.self, from: Data(#"{"id":"uuid","member_id":"m","record_id":"record","title":"Mine","default_window":{"preset":"90d"}}"#.utf8))
     }
 }

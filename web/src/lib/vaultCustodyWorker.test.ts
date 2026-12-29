@@ -79,4 +79,39 @@ describe("vault custody with a SharedWorker", () => {
     expect(await custody.heldKeyEpoch(familyId)).toBe(2);
     expect(await custody.hasJournalKey(userId)).toBe(true);
   });
+
+  it("still knows after a reload which family's key doesn't open, and forgets it at sign-out", async () => {
+    const other = "22222222-3333-4444-5555-666666666666";
+    await custody.storeVaultBundles([bundle()], await signedEpoch());
+    sessionStorage.setItem("dm-unreadable-families-v1", JSON.stringify([[other, 3]])); // as the page before the reload left it
+    await handleRequest({ id: 0, type: "CLEAR" });
+    expect(await custody.restoreVaultCustodyFromReloadShare()).toBe(true);
+    expect(custody.familyKeyState(other)).toBe("unreadable");
+    expect(custody.familyKeyState(familyId)).toBeNull();
+
+    // Another tab opens it in the shared worker: this one finds out when it looks again.
+    await custody.recheckUnreadableFamily(other);
+    expect(custody.familyKeyState(other)).toBe("unreadable");
+    await handleRequest({ id: 0, type: "STORE_BUNDLES", bundles: [{ ...bundle(), familyId: other, keyEpoch: 3 }], epoch: null });
+    await custody.recheckUnreadableFamily(other);
+    expect(custody.familyKeyState(other)).toBeNull();
+
+    sessionStorage.setItem("dm-unreadable-families-v1", JSON.stringify([[other, 5]]));
+    await handleRequest({ id: 0, type: "CLEAR" });
+    await custody.restoreVaultCustodyFromReloadShare();
+    // The family's keys changed since: the copy that didn't open says nothing about the new one.
+    custody.noteNeededKeyEpoch(other, 5);
+    expect(custody.familyKeyState(other)).toBe("unreadable");
+    custody.noteNeededKeyEpoch(other, 6);
+    expect(custody.familyKeyState(other)).toBeNull();
+
+    sessionStorage.setItem("dm-unreadable-families-v1", JSON.stringify([[other, 5]]));
+    await handleRequest({ id: 0, type: "CLEAR" });
+    await custody.restoreVaultCustodyFromReloadShare();
+    custody.notePendingFamilyKeys({ family_keys: [{ family_id: other, key_epoch: 5 }] as never });
+    expect(custody.familyKeyState(other)).toBe("unreadable");
+    await custody.clearVaultCustody();
+    expect(custody.familyKeyState(other)).toBeNull();
+    expect(sessionStorage.getItem("dm-unreadable-families-v1")).toBeNull();
+  });
 });

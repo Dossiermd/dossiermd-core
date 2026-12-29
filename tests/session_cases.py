@@ -465,6 +465,12 @@ async def session_case(
         yield case
     finally:
         async with harness.observer() as session:
+            # The app's lock order, context before user: a sign-out may still be running.
+            await session.execute(
+                select(BrowserAuthContext.id)
+                .where(BrowserAuthContext.id == context_id)
+                .with_for_update()
+            )
             # Auth FKs cascade; audit IDs are not FKs and must be explicitly removed.
             await session.execute(delete(AuditLog).where(AuditLog.actor_id == str(principal_id)))
             if realm == "user":

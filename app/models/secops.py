@@ -280,7 +280,9 @@ class SecopsBlock(UUIDPrimaryKey, Base):
 
 
 class SecopsUnwrapHourly(Base):
-    """Decrypting requests per actor per hour, as absolute values."""
+    """Decrypting units of work per actor per hour (``key_unwrap`` rows), as absolute values.
+
+    One user request adds one per transaction that opened a key; a job adds one per open."""
 
     __tablename__ = "secops_unwrap_hourly"
 

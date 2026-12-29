@@ -160,6 +160,7 @@ from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import (
     MeasurementDraft,
     MeasurementValue,
+    Overwrite,
     RollupKey,
     _custom_key,
     _folds_custom_name,
@@ -196,6 +197,7 @@ from app.services.measurement import (
     rollup_coverage,
     rollup_key,
     rollup_stats,
+    stored_already,
     stored_custom_name,
     stored_spelling,
     update_measurement_value,
@@ -450,6 +452,10 @@ async def _source_document(
     return req.document_id
 
 
+def _may_read_measurements(current: CurrentUser) -> bool:
+    return current.scopes is None or "measurements:read" in current.scopes
+
+
 async def _held_copies(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -459,7 +465,7 @@ async def _held_copies(
     """``find_held_copies`` for a caller that may read measurements. Its answer tells whether the
     value sent equals the stored one, so for an API token that may only write nothing is compared
     and the overwrite goes ahead."""
-    if current.scopes is not None and "measurements:read" not in current.scopes:
+    if not _may_read_measurements(current):
         return [None] * len(items)
     return await find_held_copies(
         session, family_id=family_id, items=items, principal=current.principal
@@ -685,14 +691,18 @@ async def log_measurement(
     # document re-parse replaces rather than duplicates. A copy mirrored from another unit
     # that already holds this reading stays: replacing it would mirror a duplicate back there.
     elif req.overwrite:
-        replacing = await find_overwrite_measurements(
+        [replacing] = await find_overwrite_measurements(
             session,
             family_id=family_id,
-            member_id=req.member_id,
-            metric_type=req.metric_type,
-            custom_metric=custom_metric,
-            measured_at=measured_at,
-            typed_name=typed_name,
+            overwrites=[
+                Overwrite(
+                    member_id=req.member_id,
+                    metric_type=req.metric_type,
+                    custom_metric=custom_metric,
+                    measured_at=measured_at,
+                    typed_name=typed_name,
+                )
+            ],
             principal=current.principal,
         )
         if typed_name and replacing:
@@ -819,12 +829,17 @@ async def batch_log_measurements(
         vault_locked_exception,
     )
 
+    # The answer tells which readings are stored, whoever sent them.
+    if req.keep_stored and not _may_read_measurements(current):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "keep_stored needs measurements:read")
     # A keyless write is taken only from a request that says so (the background-write marker).
     accept_background_write(family_id)
     await lock_profile_families(
         session, source_family_ids={family_id}, acting_user_id=current.user_id
     )
     await require_profile_source_write(session, family_id=family_id, acting_user_id=current.user_id)
+    if req.keep_stored and await lacks_keys_to_replace(session, family_id):
+        raise vault_locked_exception(family_id=family_id)
     # req.source_id lands on EVERY draft below (and is passed to _bump_source). Two
     # different cases hide behind "the source doesn't resolve" and they get different
     # treatment — do not collapse them back together:
@@ -875,8 +890,9 @@ async def batch_log_measurements(
             ObservationSource,
             str | None,
         ],
-        int,
+        list[int],
     ] = {}
+    superseded: set[int] = set()
     # Typed series names: each member's spellings on file (plus the new ones in this batch), and
     # the names sent before they took one of them, by overwrite and by series and instant.
     spellings: dict[uuid.UUID, set[str]] = {}
@@ -975,16 +991,35 @@ async def batch_log_measurements(
             measurement_writer_source(draft.source),
             draft.source_app,
         )
-        if item.overwrite and key in draft_by_key:
-            idx = draft_by_key[key]
+        if (item.overwrite or req.keep_stored) and key in draft_by_key:
+            # It replaces every reading this batch already has there, not only the last one.
+            *earlier, idx = draft_by_key[key]
+            superseded.update(earlier)
+            draft_by_key[key] = [idx]
             drafts[idx] = draft
             draft_members[idx] = member
-            draft_overwrites[idx] = item.overwrite
+            draft_overwrites[idx] |= item.overwrite
         else:
-            draft_by_key[key] = len(drafts)
+            draft_by_key.setdefault(key, []).append(len(drafts))
             drafts.append(draft)
             draft_members.append(member)
             draft_overwrites.append(item.overwrite)
+    drafts = [d for i, d in enumerate(drafts) if i not in superseded]
+    draft_members = [m for i, m in enumerate(draft_members) if i not in superseded]
+    draft_overwrites = [o for i, o in enumerate(draft_overwrites) if i not in superseded]
+    if req.keep_stored:
+        adding = [i for i, overwrite in enumerate(draft_overwrites) if not overwrite]
+        known = await stored_already(
+            session,
+            family_id=family_id,
+            drafts=[drafts[i] for i in adding],
+            principal=current.principal,
+        )
+        left_out = {i for i, stored in zip(adding, known, strict=True) if stored}
+        skipped_stored = len(left_out)
+        drafts = [d for i, d in enumerate(drafts) if i not in left_out]
+        draft_members = [m for i, m in enumerate(draft_members) if i not in left_out]
+        draft_overwrites = [o for i, o in enumerate(draft_overwrites) if i not in left_out]
     if any(draft_overwrites) and await lacks_keys_to_replace(session, family_id):
         # Without the marker the caller asked to replace, so it must learn that nothing was: a
         # phone keeps the reading (a day's fuller total) for a sync that has the keys.
@@ -1022,7 +1057,7 @@ async def batch_log_measurements(
     )
     # Only the matched rows are deleted (overwrite_chunk_readings), and each is checked here:
     # another writer's untouched mirror must not prevent this write.
-    matches: dict[int, list[Measurement]] = {}
+    lookups: list[Overwrite] = []
     for draft in raw_overwrites:
         # A name sent in two spellings for one instant is not folded any further: which stored
         # series each spelling meant is a guess, so both match only the name they resolved to.
@@ -1031,21 +1066,24 @@ async def batch_log_measurements(
             at = (draft.member_id, _custom_key(typed_name), _utc_us(draft.measured_at))
             if len(sent_spellings[at]) > 1:
                 typed_name = None
-        replacing = await find_overwrite_measurements(
-            session,
-            family_id=family_id,
-            member_id=draft.member_id,
-            metric_type=draft.metric_type,
-            custom_metric=draft.custom_metric,
-            measured_at=draft.measured_at,
-            writer_source=measurement_writer_source(draft.source),
-            source_app=draft.source_app,
-            filter_source=True,
-            typed_name=typed_name,
-            principal=current.principal,
-            total_day=draft.total_day,
+        lookups.append(
+            Overwrite(
+                member_id=draft.member_id,
+                metric_type=draft.metric_type,
+                custom_metric=draft.custom_metric,
+                measured_at=draft.measured_at,
+                writer_source=measurement_writer_source(draft.source),
+                source_app=draft.source_app,
+                typed_name=typed_name,
+                total_day=draft.total_day,
+            )
         )
-        if typed_name and replacing:
+    found = await find_overwrite_measurements(
+        session, family_id=family_id, overwrites=lookups, principal=current.principal
+    )
+    matches: dict[int, list[Measurement]] = {}
+    for draft, lookup, replacing in zip(raw_overwrites, lookups, found, strict=True):
+        if lookup.typed_name and replacing:
             draft.custom_metric = stored_custom_name(replacing[0])
         matches[id(draft)] = replacing
     # A reading with a copy in a unit this person can't write to is edited where it is, like an

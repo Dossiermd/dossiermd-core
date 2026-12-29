@@ -1756,6 +1756,8 @@ export const api = {
     round: () => Promise<T>,
     /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
     prompt?: () => Promise<void>,
+    /** Aborted when the person leaves the page: a round that fails then drops the key. */
+    signal?: AbortSignal,
   ): Promise<T> => {
     let release = () => {};
     try {
@@ -1763,7 +1765,7 @@ export const api = {
         await prompt?.();
         release = holdForVaultOpening();
         return round();
-      });
+      }, signal);
       if (muk) await unlockAfterOpaqueSignin(muk);
       else if (lapsed) throw await abandonSignin(null);
       return result;
@@ -1911,7 +1913,7 @@ export const api = {
   rescueAccount: (token: string) =>
     request<Schemas["AccountRescueOut"]>("/auth/rescue", { method: "POST", body: { token }, auth: false, retry: false }),
   // Cancelling needs the current password or a passkey made before the reset was requested.
-  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<void>("/auth/reset-hold", { method: "DELETE", body }),
+  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<Schemas["ResetHoldCancelOut"]>("/auth/reset-hold", { method: "DELETE", body }),
   securityActivity: (params: { limit?: number; before?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.limit !== undefined) query.set("limit", String(params.limit));
@@ -3502,7 +3504,8 @@ export const api = {
     id: string,
     // `dose` records a different dose than the regimen's; `taken_at` an ISO time
     // other than now. Both optional — {} logs the standard dose as-prescribed.
-    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string },
+    // `reminder_time` and `reminder_on` name the reminder the dose answers.
+    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string; reminder_time?: string; reminder_on?: string },
     opts?: CreateOptions,
   ) =>
     request<SupplementIntake>(`/families/${seg(familyId)}/supplements/${seg(id)}/log`, {
@@ -4379,7 +4382,7 @@ async function sealVoiceJournalAction(
   const author = seal?.sealAuthorUserId?.trim() || null;
   const ownMemberId = seal?.sealMemberId;
   const ownJournal = ownMemberId === undefined || action.member_id == null || action.member_id === ownMemberId;
-  if (!author || !ownJournal || !(await mustSealOwnJournal(author))) return action;
+  if (!author || !ownJournal || !mustSealOwnJournal(author)) return action;
   const memberId = action.member_id ?? ownMemberId;
   if (!memberId) throw journalKeyLockedError();
 

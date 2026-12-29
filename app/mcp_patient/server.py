@@ -41,6 +41,7 @@ from app.mcp.registry import Registry, ResolvedCredential, ToolContext
 from app.mcp_patient import reads, search, writes
 from app.mcp_patient.prompts import PATIENT_INSTRUCTIONS, PROMPTS
 from app.models.audit import ActorType, AuditAction
+from app.security.grant_context import note_token_owner
 from app.services.cost_admission import (
     admit_mcp_patient,
     admit_mcp_patient_family,
@@ -121,6 +122,8 @@ async def resolve_patient(request: Request, session: AsyncSession) -> ResolvedCr
     )
     # The grant's last_used_at; also ends the row lock that write took before any tool runs.
     await session.commit()
+    # As for an API token (app/deps.py): key uses are logged under the owner's name.
+    note_token_owner(resolved.user.id)
     return credential
 
 

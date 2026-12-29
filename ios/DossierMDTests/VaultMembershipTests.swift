@@ -223,6 +223,9 @@ final class VaultMembershipTests: XCTestCase {
             .init(status: 503, contentType: "text/html", body: "<html>Down</html>"),
             .init(status: 403, contentType: "text/html", body: "<html>Sign in</html>"),
             .init(contentType: "text/html", body: "<html>Sign in</html>"),
+            // The right account, but no word about its families: not "in none".
+            .init(body: #"{"id":"user-1","email":"test@example.com","display_name":"Live account"}"#),
+            .init(body: #"{"id":"user-1","email":"test@example.com","display_name":"Live account","units":null}"#),
             .init(failure: .timedOut)
         ]
         for reply in replies {

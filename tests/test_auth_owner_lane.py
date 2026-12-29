@@ -1102,3 +1102,243 @@ async def test_a_passkey_alone_gets_no_bulk_receipt_under_protection(monkeypatch
     assert refused.value.detail["code"] == "reauth_failed"
     verify_step_up.assert_not_awaited()
     assert finish.await_args.kwargs["outcome"] == "cancelled"
+
+
+# --- issue 1341: a password-confirmed form's own proof starts with the step that waits -----------
+
+
+class WaitingAccount:
+    """A signed-in account that somebody else is guessing at, on real Redis."""
+
+    def __init__(self, client, redis, member):
+        self.client, self.redis, self.member = client, redis, member
+        self.email = member["email"]
+        self.headers = tno.bearer(member["tokens"])
+        self.ledger = f"auth:v1:fail:{admission.auth_account_key(self.email)}"
+
+    async def guessed(self) -> None:
+        ready = int((await self.redis.time())[0]) * 1000 + 600_000
+        await self.redis.hset(self.ledger, mapping={"failures": 20, "ready_at_ms": ready})
+        await self.redis.expire(self.ledger, 900)
+
+    async def failures(self) -> int:
+        return int(await self.redis.hget(self.ledger, "failures") or 0)
+
+    async def grant(self, *, stage="reauth") -> dict[str, str]:
+        """Exchange a new code, dropping what the account held before: codes come a minute apart."""
+        from app.services import auth_links
+
+        user = await account(email=self.email)
+        await self.redis.delete(auth_links._state_key(admission.auth_account_key(self.email)))
+        token = secrets.token_urlsafe(32)
+        assert await auth_links.store_signin_authority(
+            self.redis,
+            account_key=admission.auth_account_key(self.email),
+            user_id=user.id,
+            credential_epoch=auth_links.auth_credential_epoch(user),
+            email_epoch=auth_links.auth_email_epoch(self.email),
+            token=token,
+            code=auth_links._new_code(),
+        )
+        return await exchanged(self.client, token, stage=stage, headers=self.headers)
+
+    async def start(self, path="reauth", *, password=PASSWORD, headers=None, **extra):
+        state = tno.proof_start(password, self.email)
+        response = await self.client.post(
+            f"/auth/opaque/{path}/start",
+            headers=headers or self.headers,
+            json={"ke1": b64u_encode(state.ke1), **extra},
+        )
+        return state, response
+
+    @staticmethod
+    def proof(state, started) -> dict[str, str]:
+        body = started.json()
+        return {
+            "opaque_ceremony_id": body["ceremony_id"],
+            "opaque_ke3": tno.proof_finish(state, body["ke2"]),
+        }
+
+    async def mint(self, proof):
+        """A form that needs the password: a new API key."""
+        return await self.client.post(
+            "/me/api-tokens",
+            headers={**self.headers, **tno.vault_grant(self.member, "POST", "/me/api-tokens")},
+            json={"name": "Automation", "current_password": "", **proof},
+        )
+
+
+@pytest.fixture
+async def waiting(client, real_auth_redis, monkeypatch):
+    from app.config import get_settings
+    from app.deps import get_redis
+    from app.main import app
+
+    monkeypatch.setattr(get_settings(), "client_ip_mode", "direct")
+    monkeypatch.setitem(app.dependency_overrides, get_redis, lambda: real_auth_redis)
+    email = f"owner-{uuid.uuid4().hex}@example.com"
+    member = await tno.register(client, email=email, password=PASSWORD)
+    return WaitingAccount(client, real_auth_redis, member)
+
+
+@pytest.mark.foundation_redis
+@pytest.mark.parametrize("form", ["password form", "email change", "password change", "unlock"])
+async def test_real_redis_a_mailed_code_admits_one_password_proof(waiting, form):
+    """The grant goes with the start, the step that waits. The form's own request needs no
+    admission, however many guesses arrive in between."""
+    from app.security.opaque import oprf_blind
+
+    path, extra, scalar = "reauth", {}, None
+    if form in {"email change", "password change"}:
+        path = "change-password" if form == "password change" else "reauth"
+        new_password = "Entirely-New-Words-41!" if form == "password change" else PASSWORD
+        scalar, blinded = oprf_blind(new_password)
+        extra = {"blinded_element": b64u_encode(blinded)}
+    grant = await waiting.grant()
+    await waiting.guessed()
+    assert (await waiting.start(path, **extra))[1].status_code == 429
+    state, started = await waiting.start(path, **extra, **grant)
+    assert started.status_code == 200, started.text
+    # Charged like any other attempt, and the grant is spent.
+    assert await waiting.failures() == 21
+    assert (await waiting.start(path, **extra, **grant))[1].status_code == 400
+    await waiting.guessed()
+
+    proof = waiting.proof(state, started)
+    if form == "password form":
+        done = await waiting.mint(proof)
+    elif form == "unlock":
+        done = await waiting.client.post(
+            "/auth/opaque/reauth/finish",
+            headers=waiting.headers,
+            json={"ceremony_id": proof["opaque_ceremony_id"], "ke3": proof["opaque_ke3"]},
+        )
+    else:
+        new_email = f"next-{waiting.email}" if form == "email change" else waiting.email
+        answer = started.json()
+        credential = tno.new_credential(
+            new_password,
+            email=new_email,
+            user_id=waiting.member["user_id"],
+            blind_scalar=scalar,
+            evaluated_element=answer["evaluated_element"],
+            server_public_key=answer["server_public_key"],
+            user_seeds=(waiting.member["xwing_seed"], waiting.member["ed_seed"]),
+        )["body"]
+        record = {
+            "cred_version": answer["cred_version"],
+            "opaque_record": credential["opaque_record"],
+            "wrapped_user_keys": credential["wrapped_user_keys"],
+        }
+        if form == "email change":
+            done = await waiting.client.post(
+                "/auth/change-email",
+                headers=waiting.headers,
+                json={
+                    "new_email": new_email,
+                    "current_password": "",
+                    "opaque_rebind": record,
+                    **proof,
+                },
+            )
+        else:
+            done = await waiting.client.post(
+                "/auth/opaque/change-password/finish",
+                headers=waiting.headers,
+                json={
+                    "ceremony_id": proof["opaque_ceremony_id"],
+                    "ke3": proof["opaque_ke3"],
+                    **record,
+                },
+            )
+    assert done.status_code in {200, 201, 202, 204}, done.text
+    assert not await waiting.redis.exists(waiting.ledger)
+
+
+@pytest.mark.foundation_redis
+@pytest.mark.parametrize("path", ["reauth", "change-password"])
+async def test_real_redis_a_password_proof_takes_only_its_own_sessions_grant(waiting, path):
+    from app.security.opaque import oprf_blind
+
+    extra = (
+        {"blinded_element": b64u_encode(oprf_blind(PASSWORD)[1])}
+        if path == "change-password"
+        else {}
+    )
+    primary = await waiting.grant(stage="primary")
+    await waiting.guessed()
+    assert (await waiting.start(path, **extra, **primary))[1].status_code == 400
+    grant = await waiting.grant()
+    other = {"Authorization": f"Bearer {await issue_access(waiting.member['user_id'])}"}
+    await waiting.guessed()
+    # None of these spends the grant.
+    assert (await waiting.start(path, headers=other, **extra, **grant))[1].status_code == 400
+    for half in grant:
+        refused = (await waiting.start(path, **extra, **{half: grant[half]}))[1]
+        assert refused.status_code == 422
+    malformed = await waiting.client.post(
+        f"/auth/opaque/{path}/start", headers=waiting.headers, json={"ke1": "A", **extra, **grant}
+    )
+    assert malformed.status_code == 422, malformed.text
+    assert await waiting.failures() == 20
+    assert (await waiting.start(path, **extra, **grant))[1].status_code == 200
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_a_reauth_grant_never_starts_a_sign_in(waiting):
+    grant = await waiting.grant()
+    state = tno.proof_start(PASSWORD, waiting.email)
+    refused = await waiting.client.post(
+        "/auth/opaque/login/start",
+        json={"email": waiting.email, "ke1": b64u_encode(state.ke1), **grant},
+    )
+    assert refused.status_code == 400, refused.text
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_an_admitted_proof_buys_one_guess(waiting):
+    """A wrong password found on the device, or a wrong code, leaves the charge and the wait."""
+    from app.security import totp
+
+    grant = await waiting.grant()
+    await waiting.guessed()
+    started = (await waiting.start(password="Not-The-Password-7!", **grant))[1]
+    assert started.status_code == 200, started.text
+    assert await waiting.failures() == 21
+    assert (await waiting.start())[1].status_code == 429
+
+    async with db.SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == waiting.email))
+        user.totp_enabled, user.totp_secret = True, totp.generate_secret()
+        await session.commit()
+    grant = await waiting.grant()
+    state, started = await waiting.start(**grant)
+    assert started.status_code == 200, started.text
+    proof = waiting.proof(state, started)
+    refused = await waiting.mint({**proof, "totp_code": "not-a-code"})
+    assert refused.status_code == 400, refused.text
+    assert await waiting.failures() > 21
+    assert (await waiting.start())[1].status_code == 429
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_a_started_passkey_registration_ends_without_a_second_wait(waiting):
+    """The device has made its passkey by then: a wait would leave one the server never stored."""
+    path = "/auth/passkeys/register"
+    body = {"credential": {}, "name": "Phone"}
+    grant = await waiting.grant()
+    await waiting.guessed()
+    # Nothing was started: this waits like any other request.
+    unstarted = await waiting.client.post(f"{path}/complete", headers=waiting.headers, json=body)
+    assert unstarted.status_code == 429, unstarted.text
+    state, started = await waiting.start(**grant)
+    begun = await waiting.client.post(
+        f"{path}/begin",
+        headers=waiting.headers,
+        json={"current_password": "", **waiting.proof(state, started)},
+    )
+    assert begun.status_code == 200, begun.text
+    await waiting.guessed()
+    ended = await waiting.client.post(f"{path}/complete", headers=waiting.headers, json=body)
+    assert ended.status_code == 400, ended.text  # an empty credential, refused on its own account
+    assert await waiting.failures() == 20

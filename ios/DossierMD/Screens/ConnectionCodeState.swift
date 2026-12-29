@@ -23,5 +23,7 @@ final class ConnectionCodeState: ObservableObject {
         return true
     }
     func expire() { issued = nil }
+    /// The display timer of `shown`. A replacement that arrived meanwhile stays.
+    func expire(_ shown: ConnectionCodeIssued) { if issued?.code == shown.code { expire() } }
     func clear() { generation += 1; owner = nil; expire() }
 }

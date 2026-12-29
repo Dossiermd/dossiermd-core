@@ -117,6 +117,7 @@ export function TakeAssessmentDialog({
   const dirtyRef = useRef<{ answered: number; total: number } | null>(null);
   const savingRef = useRef(false);
   const attemptRef = useRef(false);
+  const unconfirmedRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [scheduling, setScheduling] = useState<QuestionnaireDef | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -165,7 +166,9 @@ export function TakeAssessmentDialog({
   }, [open, schedule.snapshot]);
   const requestClose = () => {
     if (savingRef.current || schedule.busy) return;
-    if (schedule.snapshot || attemptRef.current) { setConfirmLeave(true); return; }
+    if (schedule.unconfirmed || unconfirmedRef.current) { setConfirmLeave(true); return; }
+    // Refused: the answers stay for the next open.
+    if (schedule.snapshot || attemptRef.current) { setOpen(false); return; }
     const dirty = dirtyRef.current;
     if (dirty) setConfirmDiscard(dirty);
     else { setScheduling(null); setOpen(false); }
@@ -186,6 +189,7 @@ export function TakeAssessmentDialog({
             <TakeAssessmentBody
               key={`${ownerScope}|${generation}`}
               attemptRef={attemptRef}
+              unconfirmedRef={unconfirmedRef}
               renderContent={(content) => open ? <DialogContent
                 hideClose={saving || schedule.busy}
                 className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-none max-sm:rounded-none sm:max-w-xl"
@@ -246,6 +250,7 @@ function TakeAssessmentBody({
   schedule,
   isCurrent,
   attemptRef,
+  unconfirmedRef,
   renderContent,
 }: {
   familyId: string;
@@ -262,6 +267,7 @@ function TakeAssessmentBody({
   schedule: FormWriteHandle<Schemas["EventCreate"], Awaited<ReturnType<typeof api.createEvent>>>;
   isCurrent: () => boolean;
   attemptRef: React.MutableRefObject<boolean>;
+  unconfirmedRef: React.MutableRefObject<boolean>;
   renderContent: (content: React.ReactNode) => React.ReactNode;
 }) {
   const qc = useQueryClient();
@@ -350,6 +356,7 @@ function TakeAssessmentBody({
     },
   });
   attemptRef.current = save.snapshot !== null;
+  unconfirmedRef.current = save.unconfirmed;
   const submit = () => {
     setAttemptDef(def ?? null);
     const body = { member_id: memberId, questionnaire_key: def!.key, taken_on: takenOn, answers, notes: notes.trim() || null };
@@ -498,7 +505,7 @@ function TakeAssessmentBody({
           <DialogDescription>{def.instructions}</DialogDescription>
         </DialogHeader>
         <p className="mt-2 text-xs font-medium tabular-nums text-muted-foreground">
-          {answeredCount} of {def.questions.length} answered
+          For {memberName} · {answeredCount} of {def.questions.length} answered
         </p>
       </div>
 

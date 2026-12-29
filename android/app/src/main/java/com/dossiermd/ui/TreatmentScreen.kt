@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +55,7 @@ import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
+import com.dossiermd.ui.design.OutlinedTextField
 
 // Treatment-cycle math — the "C3D8 of FOLFOX" computation. TWIN: web/src/lib/treatment.ts and
 // iOS Screens/TreatmentScreen.swift (cycleStatus, cycleStartDate, nextInfusion, cycleSchedule,
@@ -337,7 +337,7 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
 
     ScreenColumn("Treatment cycles", eyebrow = "Track · Regimen",
         intro = "Cycle-based regimens for ${person.display_name}.") {
-        mutationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        mutationError?.let { WriteError(it) }
         mutationMessage?.let { MutedText(it) }
 
 

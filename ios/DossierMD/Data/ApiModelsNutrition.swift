@@ -345,6 +345,10 @@ struct SupplementOut: Codable, Hashable, Identifiable {
     // doses per dose day (the schedule's slot count; null only for as_needed).
     @DefaultFalse var taken_today: Bool = false
     @DefaultZeroInt var doses_today: Int = 0
+    // The times of today's reminders that a dose in doses_today was logged from.
+    var answered_times: [String]?
+    // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
+    var reminder_times_by_day: [String: [String]]?
     var target_per_day: Int?
     // adherence_30d = doses taken / expected over the days the regimen was active, schedule-aware
     // (the expected count comes from the dose schedule). Its nil means TWO different things and must
@@ -687,6 +691,9 @@ struct SupplementIntakeCreate: Codable, Hashable {
     var taken_at: String?
     // Free-text dose taken when it differed from the regimen (e.g. "10 mg").
     var dose: String?
+    // The reminder this dose answers: its clock time and its day.
+    var reminder_time: String?
+    var reminder_on: String?
 }
 
 struct SupplementCatalogItemOut: Codable, Hashable, Identifiable {

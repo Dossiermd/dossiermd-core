@@ -633,11 +633,11 @@ let SLEEP_METRICS = [
         extract: { $0.awakenings.map(Double.init) }
     ),
     SleepMetric(
-        key: "nocturia", label: "Nocturia", unit: "", axisLabel: "Nocturia (count)",
+        key: "nocturia", label: "Times up to pee", unit: "", axisLabel: "Times up to pee (count)",
         extract: { $0.nocturia.map(Double.init) }
     ),
     SleepMetric(
-        key: "latency", label: "Latency", unit: "min", axisLabel: "Time to sleep (minutes)",
+        key: "latency", label: "Time to fall asleep", unit: "min", axisLabel: "Time to fall asleep (minutes)",
         extract: { $0.latency_min }
     ),
 ]
@@ -1264,7 +1264,7 @@ private func sleepSubtitle(_ entry: SleepEntryOut) -> String {
     if let l = entry.latency_min { parts.append("\(trim(l)) min to sleep") }
     // Zero awakenings / zero nocturia is the unremarkable case; listing it read as a finding.
     if let a = entry.awakenings, a > 0 { parts.append("\(a) awakening\(a == 1 ? "" : "s")") }
-    if let n = entry.nocturia, n > 0 { parts.append("\(n)× nocturia") }
+    if let n = entry.nocturia, n > 0 { parts.append("Up \(n)× in the night") }
     if let eff = timedEfficiency(entry) { parts.append("\(Int(mathRound(eff)))% efficiency") }
     // "Health app", not the raw `health_app` wire value — the shared provenance helper.
     if let label = sleepSourceLabel(entry.source, entry.source_app) { parts.append(label) }
@@ -1407,9 +1407,9 @@ struct SleepSummaryTiles: View {
             ("Eligible asleep nights", "\(summary.eligibleNights)"),
             ("Timed nights", "\(summary.inBedNights)"),
             ("Avg quality", avgQuality.map { String(format: "%.1f/5", $0) } ?? "—"),
-            ("Time to sleep", avgLatency.map { String(format: "%.0f min", $0) } ?? "—"),
+            ("Time to fall asleep", avgLatency.map { String(format: "%.0f min", $0) } ?? "—"),
             ("Avg awakenings", avgAwakenings.map { String(format: "%.1f", $0) } ?? "—"),
-            ("Avg nocturia", avgNocturia.map { String(format: "%.1f", $0) } ?? "—"),
+            ("Avg times up to pee", avgNocturia.map { String(format: "%.1f", $0) } ?? "—"),
             ("Nights logged", "\(nights)"),
         ]
 
@@ -1710,7 +1710,7 @@ private struct AddSleepDialog: View {
     @State private var leaving = false
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     @State private var nightOf: String
@@ -1857,7 +1857,7 @@ private struct AddSleepDialog: View {
                             keyboard: .numberPad
                         )
                         Field(
-                            "Nocturia",
+                            "Times up to pee",
                             text: Binding(get: { nocturia }, set: { nocturia = $0.filter(\.isNumber); changed.insert("nocturia") }),
                             keyboard: .numberPad
                         )
@@ -1941,7 +1941,7 @@ private struct AddSleepDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.editsLocked == true)
+        .interactiveDismissDisabled(write?.unconfirmed == true)
         .formPresentation(isPresented)
         .presentationDetents([.medium, .large])
     }

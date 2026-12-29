@@ -58,6 +58,15 @@ describe("useRegimenOverlay", () => {
     expect(result.current.lanes[0].id).toBe("sup:sup1");
   });
 
+  it("draws nothing while a custom date is still being typed", () => {
+    const wrapper = wrap((qc) => {
+      qc.setQueryData(["regimen-supplements", "fam1", "mem1"], [SUPPLEMENT]);
+    });
+    const range = { preset: "custom", start: "2026-07-01", end: "20266-07-07" };
+    const { result } = renderHook(() => useRegimenOverlay({ familyId: "fam1", memberId: "mem1", range }), { wrapper });
+    expect(result.current.lanes).toEqual([]);
+  });
+
   it("returns nothing and issues no query while disabled", async () => {
     const wrapper = wrap((qc) => {
       qc.setQueryData(["regimen-supplements", "fam1", "mem1"], [SUPPLEMENT]);

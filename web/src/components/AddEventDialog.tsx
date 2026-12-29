@@ -20,6 +20,7 @@ import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api"
 import { clinicalTextFieldErrors } from "@/lib/clinicalText";
 import { useFormWrite, type FormWriteHandle, type WriteSnapshot } from "@/lib/useFormWrite";
 import { newIdempotencyKey } from "@/lib/idempotency";
+import { DECEASED_NO_REMINDERS, DeceasedNotice } from "@/components/DeceasedNotice";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
@@ -30,6 +31,7 @@ import { EVENT_TYPES, METRICS, metricLabel, reminderZoneMissing } from "@/lib/sc
 import { useOptionalOperatorFlag } from "@/lib/featureFlags";
 import { SCREENINGS } from "@/lib/screening";
 import { cn, effectiveTimeZone, today } from "@/lib/utils";
+import { livingFirst } from "@/components/MemberChip";
 import type { CalendarEvent, EventDraft, EventType, Member, MetricType, RecurrenceUnit } from "@/lib/types";
 
 // Mon=0 … Sun=6 (Python/back-end weekday convention).
@@ -287,9 +289,10 @@ export function AddEventDialog({
     setOpen(false); reset(); onSaved?.();
   };
   const requestOpen = (next: boolean) => {
-    if (!next && attempts.length > 0) { setConfirmLeave(true); return; }
+    if (!next && attempts.some(({ owner: { subjectId } }) =>
+      !acknowledged.current.has(subjectId) && (writes[subjectId]?.unconfirmed ?? true))) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next && !isEdit) reset();
+    if (!next && !isEdit && attempts.length === 0) reset();
   };
   useEffect(() => {
     if (controlledOpen !== undefined && controlledOpen !== open) requestOpen(controlledOpen);
@@ -423,6 +426,7 @@ export function AddEventDialog({
                         <span>
                           {m.display_name}
                           {m.is_self ? " (you)" : ""}
+                          {m.is_deceased ? " (deceased)" : ""}
                         </span>
                       </label>
                     ))}
@@ -440,13 +444,15 @@ export function AddEventDialog({
                     onChange={(e) => setMemberId(e.target.value)}
                   >
                     <option value="">Select…</option>
-                    {members.map((m) => (
+                    {livingFirst(members).map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.display_name}
                         {m.is_self ? " (you)" : ""}
+                        {m.is_deceased ? " (deceased)" : ""}
                       </option>
                     ))}
                   </Select>
+                  <DeceasedNotice person={members.find((m) => m.id === memberId)}>{DECEASED_NO_REMINDERS}</DeceasedNotice>
                 </Field>
               ))}
             {!reminderMode && !collect && !custom && (
