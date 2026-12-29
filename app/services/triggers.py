@@ -30,7 +30,8 @@ import datetime
 import json
 import math
 import uuid
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,7 +55,11 @@ from app.services.condition_pack_catalog import (
     Feature,
 )
 from app.services.day_total_sources import counted_in_day_total
-from app.services.measurement import measurement_computation, read_series
+from app.services.measurement import (
+    MeasurementReadTooLarge,
+    measurement_computation,
+    read_series,
+)
 from app.services.measurement_policy import is_cumulative_metric
 from app.services.sleep import decrypt_sleep, eligible_asleep_minutes, sleep_payload_for_read
 from app.services.unreadable_day import unreadable_reason
@@ -417,12 +422,16 @@ async def compute_triggers(
     end: datetime.date,
     exclude_private: bool = False,
     zone: datetime.tzinfo = datetime.UTC,
+    too_dense: Collection[str] = (),
 ) -> dict:
     """Assemble a person's attacks + daily exposures over ``[start, end]`` through the given
     (already-open, audited) cipher, then run :func:`analyze_pack`. Mirrors
     ``hereditary.compute_hereditary_risk``: the caller owns the crypto boundary + its audit.
     ``zone`` is the reader's: ``start``/``end`` are its days, and an attack or a reading counts on
-    its date there, the calendar that nights, check-ins and cycle days are logged on."""
+    its date there, the calendar that nights, check-ins and cycle days are logged on.
+
+    A metric with more readings than one read may open is left out of the analysis and named in
+    ``features_unavailable``. ``too_dense`` are metrics the caller already found to be so."""
     start_dt, end_dt = day_bounds(start, end, zone)
 
     def _day(at: datetime.datetime) -> datetime.date:
@@ -453,6 +462,7 @@ async def compute_triggers(
                 latest_change = (day, data.get("notes") or None)
 
     measurement_excluded = 0
+    unavailable: list[str] = []
     series: dict[str, dict[datetime.date, float]] = {}
 
     def _need(source: str) -> bool:
@@ -489,17 +499,24 @@ async def compute_triggers(
     for f in pack.features:
         if f.source != SRC_MEASUREMENT or not f.metric:
             continue
+        if f.metric in too_dense:
+            unavailable.append(f.metric)
+            continue
         mtype, custom = _measurement_spec(f.metric)
-        result = await read_series(
-            session,
-            family_id=family_id,
-            cipher=cipher,
-            member_id=member_id,
-            metric_type=mtype,
-            custom_metric=custom,
-            start=start_dt,
-            end=end_dt,
-        )
+        try:
+            result = await read_series(
+                session,
+                family_id=family_id,
+                cipher=cipher,
+                member_id=member_id,
+                metric_type=mtype,
+                custom_metric=custom,
+                start=start_dt,
+                end=end_dt,
+            )
+        except MeasurementReadTooLarge:
+            unavailable.append(f.metric)
+            continue
         cumulative = is_cumulative_metric(mtype, custom)
         buckets: dict[datetime.date, list[float]] = {}
         projected = [(m, measurement_computation(m, mv)) for m, mv in result.items]
@@ -613,6 +630,13 @@ async def compute_triggers(
                 observed = weather[f.metric]
                 series[f.key] = {d: observed[u] for d, u in utc_days.items() if u in observed}
 
+    # Left out, not "not enough data": the person has too much of it.
+    pack = replace(
+        pack,
+        features=tuple(
+            f for f in pack.features if f.source != SRC_MEASUREMENT or f.metric not in unavailable
+        ),
+    )
     if pack.analysis_mode == "interrupted_time_series":
         result = analyze_its(
             pack,
@@ -624,4 +648,5 @@ async def compute_triggers(
     else:
         result = analyze_pack(pack, attacks, series, (start, end))
     result["measurement_excluded_unconvertible"] = measurement_excluded
+    result["features_unavailable"] = unavailable
     return result

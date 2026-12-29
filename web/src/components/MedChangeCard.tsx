@@ -14,6 +14,7 @@ import { Field } from "@/components/ui/label";
 import { SectionCard } from "@/components/ui/section";
 import { api, sessionEpoch } from "@/lib/api";
 import { doseChangeStart } from "@/lib/episodes";
+import { tooManyReadings } from "@/lib/triggers";
 import { today as todayIso } from "@/lib/utils";
 
 /**
@@ -30,6 +31,7 @@ export function MedChangeCard({ familyId, memberId }: { familyId: string; member
   });
   const [logOpen, setLogOpen] = useState(false);
   const a = analysis.data;
+  const leftOut = tooManyReadings(a?.features_unavailable);
   const measured = (a?.findings ?? []).filter((f) => f.before != null && f.after != null);
 
   return (
@@ -79,6 +81,7 @@ export function MedChangeCard({ familyId, memberId }: { familyId: string; member
             energy so the before/after comparison can fill in.
           </p>
         ) : null}
+        {leftOut && <p className="text-xs text-muted-foreground">{leftOut}</p>}
 
         <p className="text-xs text-muted-foreground">
           Describes what followed your doctor's change — it never suggests a dose.

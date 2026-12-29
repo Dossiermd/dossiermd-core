@@ -15386,6 +15386,8 @@ export interface components {
         };
         /** ImmunizationCreate */
         ImmunizationCreate: {
+            /** Brand */
+            brand?: string | null;
             /** Dose Number */
             dose_number?: number | null;
             /** Given On */
@@ -15408,6 +15410,8 @@ export interface components {
         };
         /** ImmunizationOut */
         ImmunizationOut: {
+            /** Brand */
+            brand?: string | null;
             /** Dose Number */
             dose_number?: number | null;
             /** Given On */
@@ -22693,6 +22697,8 @@ export interface components {
             change_label?: string | null;
             /** Disclaimer */
             disclaimer: string;
+            /** Features Unavailable */
+            features_unavailable?: string[];
             /** Findings */
             findings?: components["schemas"]["ReportTriggerFinding"][];
             /** Label */
@@ -26528,6 +26534,8 @@ export interface components {
             change_at?: string | null;
             /** Change Label */
             change_label?: string | null;
+            /** Features Unavailable */
+            features_unavailable?: string[];
             /**
              * Findings
              * @default []

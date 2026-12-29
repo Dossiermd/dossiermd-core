@@ -257,8 +257,10 @@ class DecimalLifestyleFormsTest {
         compose.renderScreen { key(scenario.value) { EpisodesScreen(repo, testSession(), preselectMemberId = "mem-1") } }
         for ((raw, expected) in valid) {
             compose.awaitText("Log episode"); tap("Log episode")
-            if (raw == valid.first().first) rejects("How long (hours)", "Save", path)
-            replace("How long (hours)", raw); val before = writes(path).size; tap("Save")
+            compose.waitUntilShowing(20_000) { compose.onAllNodesWithText("Hours", substring = false).fetchSemanticsNodes().isNotEmpty() }
+            tap("Hours")
+            if (raw == valid.first().first) rejects("Duration (hours)", "Save", path)
+            replace("Duration (hours)", raw); val before = writes(path).size; tap("Save")
             compose.waitUntil(10_000) { writes(path).size == before + 1 }
             val body = JsonParser.parseString(writes(path).last().third).asJsonObject
             assertEquals((expected * 60).toLong() * 60_000.0, (measuredMillis(body["ended_at"].asString) - measuredMillis(body["started_at"].asString)).toDouble(), 1.0)
@@ -343,7 +345,7 @@ class DecimalLifestyleFormsTest {
                 capturedAtEpochMs = 1L, failureStatus = 422)) }
             compose.runOnIdle { scenario.value++ }
             compose.awaitText("Review episode"); tap("Review episode")
-            field("How long (hours)").assertTextContains("6.2"); replace("How long (hours)", "6,2"); tap("Save")
+            field("Duration (minutes)").assertTextContains("372"); tap("Hours"); replace("Duration (hours)", "6,2"); tap("Save")
             compose.waitUntil(10_000) { kotlinx.coroutines.runBlocking { queue.snapshot() }.any { it.failureStatus == null } }
             val captured = kotlinx.coroutines.runBlocking { queue.snapshot() }.single { it.failureStatus == null }
             val body = JsonParser.parseString(captured.bodyJson).asJsonObject

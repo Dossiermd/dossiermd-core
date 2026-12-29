@@ -1,6 +1,6 @@
 import { Activity } from "lucide-react";
 import { DividedList, ListRow } from "@/components/ui/section";
-import { associationPhrase, isNotable, TIER_LABEL, tierBadgeClass, type TriggerAnalysis } from "@/lib/triggers";
+import { associationPhrase, isNotable, TIER_LABEL, tierBadgeClass, tooManyReadings, type TriggerAnalysis } from "@/lib/triggers";
 import { cn } from "@/lib/utils";
 
 /** Shown where the pack catalog (and so the pack's own disclaimer) isn't reachable — a shared
@@ -42,6 +42,7 @@ export function TriggerFindings({
 }) {
   const notable = (a?.findings ?? []).filter((f) => isNotable(f.tier));
   const insufficient = (a?.findings ?? []).filter((f) => f.tier === "insufficient");
+  const leftOut = tooManyReadings(a?.features_unavailable);
   return (
     <div className="space-y-4">
       {a?.status === "locked" ? (
@@ -81,6 +82,7 @@ export function TriggerFindings({
               Not enough data yet to assess: {insufficient.map((f) => f.label).join(", ")}.
             </p>
           )}
+          {leftOut && <p className="text-xs text-muted-foreground">{leftOut}</p>}
         </>
       ) : null}
       {disclaimer && (

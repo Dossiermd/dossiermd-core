@@ -38,7 +38,7 @@ class Immunization(UUIDPrimaryKey, Timestamps, Base):
     dose_number: Mapped[int | None] = mapped_column(Integer, default=None)
     given_on: Mapped[datetime.date | None] = mapped_column(Date, default=None, index=True)
 
-    # --- Tier 1: encrypted details (JSON {lot, provider, site, notes}) ----------
+    # --- Tier 1: encrypted details (JSON {brand, lot, provider, site, notes}) ---
     payload_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
 
     def aad_context(self, column: str) -> bytes:

@@ -24,3 +24,9 @@ it.each([["Pacific/Auckland", "2026-09-07T00:00:00.000Z"], ["Pacific/Honolulu", 
     expect(save.mock.calls[0][1]).toMatchObject({ kind: "dose_change", started_at: startedAt });
   },
 );
+
+it("names a metric that the comparison left out", async () => {
+  vi.spyOn(api, "getTriggerAnalysis").mockResolvedValue({ status: "ready", findings: [], features_unavailable: ["hrv"] } as never);
+  render(<QueryClientProvider client={new QueryClient()}><MedChangeCard familyId="f" memberId="m" /></QueryClientProvider>);
+  expect(await screen.findByText("HRV (RMSSD) had too many readings to include in this analysis.")).toBeTruthy();
+});

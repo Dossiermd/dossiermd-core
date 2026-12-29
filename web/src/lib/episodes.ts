@@ -1,5 +1,5 @@
 import { alignByDay, pearson } from "@/lib/analytics";
-import { getUserTimeZone, today, zonedIso } from "@/lib/utils";
+import { formatDate, formatDecimalInput, getUserTimeZone, parseNumber, today, zonedHhmm, zonedIso } from "@/lib/utils";
 
 // Shared episode/flare helpers. TWIN: keep in lockstep with Android `ui/EpisodesScreen.kt`
 // and iOS `Screens/EpisodesScreen.swift` (EPISODE_KINDS + episodeKindLabel + episodeDay).
@@ -16,6 +16,113 @@ export function episodeWindow(date: string, time: string, hours: number | null, 
     ? new Date(Date.parse(started) + Math.round(hours * 60) * 60_000).toISOString()
     : null;
   return { started, ended };
+}
+
+export type DurationUnit = "minutes" | "hours";
+
+/** The longest episode that can be typed: 30 days. Anything longer is an ongoing one that ended.
+ *  TWIN: Android and iOS `EPISODE_MAX_HOURS`. */
+export const EPISODE_MAX_HOURS = 720;
+
+/** Quick-pick durations, so a finished episode is one tap. TWIN: Android and iOS. */
+export const EPISODE_DURATION_PRESETS: { label: string; value: string; unit: DurationUnit }[] = [
+  { label: "20 min", value: "20", unit: "minutes" },
+  { label: "30 min", value: "30", unit: "minutes" },
+  { label: "1 hour", value: "1", unit: "hours" },
+  { label: "2 hours", value: "2", unit: "hours" },
+];
+
+/** A typed duration in whole minutes; null unless it is a number from one minute to
+ *  `EPISODE_MAX_HOURS`. TWIN: Android and iOS `episodeMinutes`. */
+export function episodeMinutes(raw: string, unit: DurationUnit): number | null {
+  const typed = parseNumber(raw);
+  if (typed == null) return null;
+  const minutes = unit === "hours" ? typed * 60 : typed;
+  return minutes <= EPISODE_MAX_HOURS * 60 && Math.round(minutes) >= 1 ? Math.round(minutes) : null;
+}
+
+/** What is wrong with a typed duration; null for a good one and for an empty field.
+ *  TWIN: Android and iOS `episodeDurationError`. */
+export function episodeDurationError(raw: string, unit: DurationUnit): string | null {
+  if (raw.trim() === "" || episodeMinutes(raw, unit) != null) return null;
+  return (parseNumber(raw) ?? 0) * (unit === "hours" ? 60 : 1) > EPISODE_MAX_HOURS * 60
+    ? `Enter ${EPISODE_MAX_HOURS} hours (30 days) or less.`
+    : "Enter a positive duration.";
+}
+
+/** What the form shows and the person can change. `kind` is the stored value. */
+export interface EpisodeDraft {
+  kind: string;
+  date: string;
+  time: string;
+  ongoing: boolean;
+  duration: string;
+  unit: DurationUnit;
+  severity: number | null;
+  notes: string;
+  aura: boolean;
+}
+
+/** A stored episode as the form shows it: whole hours as hours, anything else as minutes.
+ *  TWIN: Android and iOS `episodeDraft`. */
+export function episodeDraft(e: EpisodeItem): EpisodeDraft {
+  const minutes = e.ended_at ? Math.round((Date.parse(e.ended_at) - Date.parse(e.started_at)) / 60_000) : null;
+  const unit = minutes && minutes % 60 === 0 ? "hours" : "minutes";
+  return {
+    kind: e.kind,
+    date: episodeDay(e),
+    time: zonedHhmm(e.started_at),
+    ongoing: !e.ended_at,
+    duration: minutes == null ? "" : formatDecimalInput(unit === "hours" ? minutes / 60 : minutes),
+    unit,
+    severity: e.severity,
+    notes: e.notes ?? "",
+    aura: e.fields?.aura === "yes",
+  };
+}
+
+/** Whether the draft still holds the episode's own length: it needs no check, so a stored one that
+ *  is longer than can be typed doesn't block another change. TWIN: Android and iOS. */
+export function keepsEpisodeLength(e: EpisodeItem, draft: EpisodeDraft): boolean {
+  const was = episodeDraft(e);
+  if (draft.ongoing || was.ongoing) return false;
+  const typed = episodeMinutes(draft.duration, draft.unit);
+  return typed != null
+    ? typed === episodeMinutes(was.duration, was.unit)
+    : draft.duration === was.duration && draft.unit === was.unit;
+}
+
+/** Only what the person changed, for PATCH: an untouched start or length keeps its seconds, a
+ *  moved start keeps the length, and every other key in `fields` stays. TWIN: Android and iOS
+ *  `episodeChanges`. */
+export function episodeChanges(e: EpisodeItem, draft: EpisodeDraft): Record<string, unknown> {
+  const was = episodeDraft(e);
+  const changes: Record<string, unknown> = {};
+  const moved = draft.date !== was.date || draft.time !== was.time;
+  const started = moved ? episodeWindow(draft.date, draft.time, null).started : e.started_at;
+  if (moved) changes.started_at = started;
+  if (draft.ongoing) {
+    if (e.ended_at) changes.ended_at = null;
+  } else {
+    const kept = keepsEpisodeLength(e, draft);
+    if (moved || !kept) {
+      const length = kept
+        ? Date.parse(e.ended_at!) - Date.parse(e.started_at)
+        : (episodeMinutes(draft.duration, draft.unit) ?? 0) * 60_000;
+      changes.ended_at = new Date(Date.parse(started) + length).toISOString();
+    }
+  }
+  if (draft.kind !== was.kind) changes.kind = draft.kind;
+  if (draft.severity !== was.severity) changes.severity = draft.severity;
+  if (draft.notes !== was.notes) changes.notes = draft.notes.trim() || null;
+  // The switch is shown only for some kinds: a new kind without it drops the answer.
+  const aura = AURA_KINDS.has(draft.kind) ? draft.aura : was.aura && draft.kind === was.kind;
+  if (aura !== was.aura) {
+    const { aura: _was, ...others } = e.fields ?? {};
+    const fields = aura ? { ...others, aura: "yes" } : others;
+    changes.fields = Object.keys(fields).length > 0 ? fields : null;
+  }
+  return changes;
 }
 
 /** When a dose change on `date` is stamped: midday in the account's zone, so the marker stays on the
@@ -71,6 +178,11 @@ export const EPISODE_KINDS: { value: string; label: string }[] = [
   { value: "dose_change", label: "Medication dose change" },
 ];
 
+/** 0-10 severity anchors as a plain word. TWIN: Android and iOS `episodeSeverityWord`. */
+export const severityWord = (v: number) => (v === 0 ? "None" : v <= 3 ? "Mild" : v <= 6 ? "Moderate" : "Severe");
+/** Kinds where an "aura" flag is meaningful (migraine hub badge). TWIN: Android and iOS. */
+export const AURA_KINDS = new Set(["migraine", "headache"]);
+
 const KIND_LABEL = Object.fromEntries(EPISODE_KINDS.map((k) => [k.value, k.label]));
 
 export function episodeKindLabel(kind: string): string {
@@ -103,6 +215,35 @@ export function episodeDuration(e: EpisodeItem): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m ? `${h} h ${m} m` : `${h} h`;
+}
+
+/** The value stored for a typed kind: a listed one's own, else the text itself. */
+export function episodeKindValue(text: string): string {
+  const typed = text.trim().toLowerCase();
+  return EPISODE_KINDS.find((k) => k.label.toLowerCase() === typed)?.value ?? typed.replace(/\s+/g, "_");
+}
+
+/** The hour before an episode to the hour after it, or to now while it is ongoing: where its
+ *  glucose readings are looked for. TWIN: Android and iOS `episodeSurroundings`. */
+export function episodeSurroundings(e: EpisodeItem, now: number = Date.now()): { start: string; end: string } {
+  const hour = 3_600_000;
+  return {
+    start: new Date(Date.parse(e.started_at) - hour).toISOString(),
+    end: new Date(e.ended_at ? Date.parse(e.ended_at) + hour : now).toISOString(),
+  };
+}
+
+/** The label under a month's bar: "May", and "Jan 2027" where a year begins.
+ *  TWIN: Android and iOS `episodeMonthLabel`. */
+export function episodeMonthLabel(month: string): string {
+  return formatDate(`${month}-01`, month.endsWith("-01") ? { month: "short", year: "numeric" } : { month: "short" });
+}
+
+/** The month counts in words, for a screen reader. TWIN: Android and iOS `episodeMonthsSpoken`. */
+export function episodeMonthsSpoken(monthly: { month: string; count: number }[]): string {
+  return monthly
+    .map((m) => `${formatDate(`${m.month}-01`, { month: "short", year: "numeric" })}: ${m.count} ${m.count === 1 ? "episode" : "episodes"}`)
+    .join(", ");
 }
 
 /** Episodes-per-month counts (newest last) over the trailing `months`, for the

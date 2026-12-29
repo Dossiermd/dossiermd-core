@@ -1,16 +1,26 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { pearson } from "./analytics";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dailySeriesMap, pearson } from "./analytics";
+import type { Measurement } from "./types";
 import { setUserTimeZone } from "./utils";
 import {
   doseChangeStart,
   EPISODE_KINDS,
   type EpisodeItem,
+  episodeChanges,
   episodeDay,
+  episodeDraft,
   episodeDuration,
+  episodeDurationError,
   episodeKindLabel,
+  episodeKindValue,
+  episodeMinutes,
+  episodeMonthLabel,
+  episodeMonthsSpoken,
+  episodeSurroundings,
   episodesPerMonth,
   episodeTriggerCorrelations,
   episodeWindow,
+  keepsEpisodeLength,
 } from "./episodes";
 
 // Twin of Android ui/Analytics.kt pearson + ui/EpisodesScreen.kt trigger math —
@@ -217,5 +227,102 @@ describe("episodeWindow", () => {
   it("means noon in the account zone without a clock time", () => {
     expect(episodeWindow("2026-09-07", "", null, "Pacific/Auckland").started).toBe("2026-09-07T00:00:00.000Z");
     expect(episodeWindow("2026-09-07", "12:00", null, "Pacific/Honolulu").started).toBe("2026-09-07T22:00:00.000Z");
+  });
+});
+
+// TWIN: Android EpisodeEditTest.kt, iOS EpisodeEditTests.swift, the same cases.
+describe("typed durations", () => {
+  it("counts whole minutes in either unit, up to 30 days", () => {
+    expect(episodeMinutes("20", "minutes")).toBe(20);
+    expect(episodeMinutes("6,2", "hours")).toBe(372);
+    expect(episodeMinutes("720", "hours")).toBe(43_200);
+    for (const [raw, unit] of [["720.1", "hours"], ["1000000000000", "hours"], ["43201", "minutes"]] as const) {
+      expect(episodeMinutes(raw, unit)).toBeNull();
+      expect(episodeDurationError(raw, unit)).toBe("Enter 720 hours (30 days) or less.");
+    }
+    for (const raw of ["0", "0.1", "-5", "1e3", "abc"]) {
+      expect(episodeMinutes(raw, "minutes")).toBeNull();
+      expect(episodeDurationError(raw, "minutes")).toBe("Enter a positive duration.");
+    }
+    expect(episodeDurationError("", "hours")).toBeNull();
+    expect(episodeDurationError("20", "minutes")).toBeNull();
+  });
+});
+
+describe("editing an episode", () => {
+  beforeEach(() => setUserTimeZone("Europe/Athens"));
+  afterEach(() => setUserTimeZone(undefined));
+  // 23:30:20 on 7 September in Athens, for two hours.
+  const stored: EpisodeItem = {
+    ...ep("2026-09-07T20:30:20Z", "2026-09-07T22:30:20Z"), notes: "Bad", fields: { supplement_id: "s1", aura: "yes" },
+  };
+  const changed = (change: object, e = stored) => episodeChanges(e, { ...episodeDraft(e), ...change });
+
+  it("shows whole hours as hours and anything else as minutes", () => {
+    expect(episodeDraft(stored)).toMatchObject({ date: "2026-09-07", time: "23:30", duration: "2", unit: "hours", ongoing: false, aura: true });
+    expect(episodeDraft(ep("2026-09-07T20:00:00Z", "2026-09-07T21:30:00Z"))).toMatchObject({ duration: "90", unit: "minutes" });
+    expect(episodeDraft(ep("2026-09-07T20:00:00Z"))).toMatchObject({ duration: "", unit: "minutes", ongoing: true });
+  });
+
+  it("sends only what changed", () => {
+    expect(changed({})).toEqual({});
+    expect(changed({ severity: null, notes: " " })).toEqual({ severity: null, notes: null });
+    expect(changed({ duration: "120", unit: "minutes" })).toEqual({});
+    expect(changed({ kind: "headache" })).toEqual({ kind: "headache" });
+    expect(changed({ duration: "20", unit: "minutes" })).toEqual({ ended_at: "2026-09-07T20:50:20.000Z" });
+    expect(changed({ time: "22:00" })).toEqual({ started_at: "2026-09-07T19:00:00.000Z", ended_at: "2026-09-07T21:00:00.000Z" });
+    expect(changed({ ongoing: true })).toEqual({ ended_at: null });
+    expect(changed({ ongoing: false, duration: "1", unit: "hours" }, ep("2026-09-07T20:00:00Z"))).toEqual({ ended_at: "2026-09-07T21:00:00.000Z" });
+  });
+
+  it("keeps the fields it does not know", () => {
+    expect(changed({ aura: false })).toEqual({ fields: { supplement_id: "s1" } });
+    expect(changed({ kind: "flu" })).toEqual({ kind: "flu", fields: { supplement_id: "s1" } });
+    expect(changed({ aura: true }, { ...stored, fields: { supplement_id: "s1" } })).toEqual({ fields: { supplement_id: "s1", aura: "yes" } });
+    expect(changed({ aura: false }, { ...stored, fields: { aura: "yes" } })).toEqual({ fields: null });
+  });
+
+  it("lets a stored length longer than can be typed stay", () => {
+    const long = ep("2026-01-01T00:00:00Z", "2026-03-02T00:00:00Z");
+    expect(keepsEpisodeLength(long, episodeDraft(long))).toBe(true);
+    expect(keepsEpisodeLength(long, { ...episodeDraft(long), duration: "721" })).toBe(false);
+    expect(changed({ notes: "x" }, long)).toEqual({ notes: "x" });
+  });
+
+  it("looks for glucose from an hour before to an hour after, or to now", () => {
+    expect(episodeSurroundings(stored)).toEqual({ start: "2026-09-07T19:30:20.000Z", end: "2026-09-07T23:30:20.000Z" });
+    expect(episodeSurroundings(ep("2026-09-07T20:00:00Z"), Date.parse("2026-09-07T20:10:00Z")))
+      .toEqual({ start: "2026-09-07T19:00:00.000Z", end: "2026-09-07T20:10:00.000Z" });
+  });
+
+  it("stores a listed kind's own value, and custom text as a key", () => {
+    expect(episodeKindValue("ibd flare ")).toBe("ibd_flare");
+    expect(episodeKindValue("Cluster  headache")).toBe("cluster_headache");
+  });
+});
+
+describe("month labels", () => {
+  it("shows the year where it begins and speaks every year", () => {
+    expect(["2026-12", "2027-01"].map(episodeMonthLabel)).toEqual(["Dec", "Jan 2027"]);
+    expect(episodeMonthsSpoken([{ month: "2026-05", count: 0 }, { month: "2026-06", count: 1 }])).toBe("May 2026: 0 episodes, Jun 2026: 1 episode");
+  });
+});
+
+describe("dailySeriesMap", () => {
+  afterEach(() => setUserTimeZone(undefined));
+
+  it("files a reading on the account's day, like an episode", () => {
+    const at = (measured_at: string, value: number) => ({
+      metric_type: "heart_rate", unit: "bpm", value, value2: null, canonical_value: value, canonical_value2: null,
+      canonical_unit: "bpm", canonical_status: "ready", canonical_version: 1, measured_at,
+    }) as unknown as Measurement;
+    const series = [at("2026-06-30T21:30:00Z", 60), at("2026-07-01T04:30:00Z", 80)];
+    // 23:30 ahead of UTC, and 00:30 behind it.
+    setUserTimeZone("Europe/Berlin");
+    expect(Object.fromEntries(dailySeriesMap(series))).toEqual({ "2026-06-30": 60, "2026-07-01": 80 });
+    setUserTimeZone("America/New_York");
+    expect(Object.fromEntries(dailySeriesMap(series))).toEqual({ "2026-06-30": 60, "2026-07-01": 80 });
+    setUserTimeZone("America/Los_Angeles");
+    expect(Object.fromEntries(dailySeriesMap(series))).toEqual({ "2026-06-30": 70 });
   });
 });

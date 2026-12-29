@@ -16,10 +16,11 @@
  *   free-text note stay in the app, never in a report.
  * * Journal entries have no report section at all, by design.
  *
- * Two sections the backend derives but an archive cannot: `hereditary` (needs the
- * cross-unit relatedness BFS in `app/services/tree.py`) and `triggers` (needs the
- * case-crossover engine). Both come back empty rather than half-computed, and neither is
- * listed in `sections` by default, so the report never claims to show them.
+ * `hereditary` (off until ticked) names relatives by relationship only, as on the server.
+ *
+ * One section the backend derives but an archive cannot: `triggers` (needs the case-crossover
+ * engine). It comes back empty rather than half-computed and is never offered, so the report
+ * never claims to show it.
  *
  * A report is about ONE person, as on the server. Several people are several reports.
  */
@@ -38,6 +39,7 @@ import { cycleStatus } from "@/lib/treatment";
 import { formatDistance, sessionDistanceM, sessionDurationSeconds } from "@/lib/workouts";
 import type {
   FoodSource,
+  Relationship,
   Report,
   ReportAssessment,
   ReportDocument,
@@ -62,6 +64,7 @@ import { archivedReference, foodInterpretationFor } from "./nutrientReference";
 import {
   archivePolicies, archiveSummaryState, policyFor, reduceMeasurementSummary, seriesKeyOf, type SummaryWindow,
 } from "./measurementSummary";
+import { hereditaryRisk } from "./tree";
 
 /** Per-series cap on charted readings, mirroring the backend's downsample budget: enough
  *  to draw a real line, few enough that a decade of CGM doesn't freeze a print preview. */
@@ -72,9 +75,9 @@ const MAX_ASSESSMENTS = 40;
 const MAX_WORKOUTS = 60;
 
 /** Sections this builder can genuinely fill from an archive (web's canonical registry, which
- *  carries `documents` now, minus the two a server computes). */
+ *  carries `documents` now, minus the one a server computes). */
 export const VIEWER_REPORT_SECTIONS: ReportSection[] = REPORT_SECTION_KEYS.filter(
-  (key) => key !== "hereditary" && key !== "triggers",
+  (key) => key !== "triggers",
 );
 
 /** What a fresh offline report holds: the doctor-v1 safe defaults this builder can fill — no
@@ -192,9 +195,9 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
       policy.status === "unsupported" ? "Unsupported measurement registry — calculations unavailable." : null,
     labs: want("labs") ? labsOf(rows, memberId) : [],
     immunizations: want("records") ? ofPerson(rows.immunizations, memberId).map(toReportImmunization) : [],
-    // Hereditary risk needs the degree-of-relatedness walk that lives server-side; an
-    // archive carries the relationships but not that algorithm, so the section stays out.
-    hereditary: [],
+    hereditary: want("hereditary")
+      ? hereditaryRisk(rows.members ?? [], (rows.relationships ?? []) as Relationship[], rows.records ?? [], memberId)
+      : [],
     supplements: want("supplements") ? supplementsOf(rows, memberId, generatedAt) : [],
     treatments: want("treatments") ? treatmentsOf(rows, memberId, generatedAt) : [],
     lifestyle: want("lifestyle") ? lifestyleOf(rows, memberId, generatedAt) : null,

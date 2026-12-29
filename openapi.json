@@ -16521,6 +16521,18 @@
       },
       "ImmunizationCreate": {
         "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
           "dose_number": {
             "anyOf": [
               {
@@ -16615,6 +16627,17 @@
       },
       "ImmunizationOut": {
         "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
           "dose_number": {
             "anyOf": [
               {
@@ -36191,6 +36214,13 @@
             "title": "Disclaimer",
             "type": "string"
           },
+          "features_unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features Unavailable",
+            "type": "array"
+          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/ReportTriggerFinding"
@@ -47112,6 +47142,13 @@
               }
             ],
             "title": "Change Label"
+          },
+          "features_unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features Unavailable",
+            "type": "array"
           },
           "findings": {
             "default": [],

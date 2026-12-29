@@ -70,7 +70,26 @@ import com.dossiermd.ui.design.TextButton
 
 private fun yrs(n: Int): Int = n * 12
 
-data class DoseWait(val weeks: Int = 0, val months: Int = 0)
+data class DoseWait(
+    val weeks: Int = 0,
+    val months: Int = 0,
+    /** Months after the wait ends at which the dose is overdue, 1 when not given. */
+    val overdueAfter: Int? = null,
+)
+
+/** A dose that finishes its series, whatever doses are left. */
+data class CompletingDose(
+    /** At least this many doses, this one included. */
+    val count: Int,
+    /** At least this long after the dose before it, when there is one. */
+    val gap: DoseWait,
+    /** Given at this age or later. */
+    val fromMonths: Int? = null,
+    /** The first dose was given at this age or later. */
+    val firstFromMonths: Int? = null,
+    /** The first dose was given before this age. */
+    val firstBeforeMonths: Int? = null,
+)
 
 data class LateWait(
     val after: DoseWait,
@@ -78,6 +97,8 @@ data class LateWait(
     val fromMonths: Int? = null,
     /** For a dose before given at this age or later, and then not before [fromMonths] either. */
     val previousFromMonths: Int? = null,
+    /** The same, for a first dose given at this age or later. */
+    val firstFromMonths: Int? = null,
 )
 
 data class VaccineDose(
@@ -86,6 +107,8 @@ data class VaccineDose(
     /** Human age label. One starting "+" ("+6 months later") counts from the dose before, so age
      *  alone never dates it. */
     val label: String,
+    /** Last month of the usual age range ("12–15 months" runs through 15), when it is not [months]. */
+    val throughMonths: Int? = null,
     /** Shortest wait after the dose before; [late] replaces it from an age of either dose.
      *  CLINICAL REFERENCE DATA from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers
      *  several cases of the table, the longest stands, so a dated dose never brings the next one too early.
@@ -95,6 +118,11 @@ data class VaccineDose(
     /** Age in months before which the wait never ends: a hepatitis A dose given for travel before
      *  the first birthday does not count, so dose 2 is never due before 18 months. */
     val minMonths: Int? = null,
+    /** Shortest wait after the FIRST dose, on top of [after]. */
+    val afterFirst: DoseWait? = null,
+    /** Not needed once two or more doses were given and every one was this brand. CLINICAL REFERENCE
+     *  DATA from the CDC child notes (July 2025), pinned by the shared fixture's `brands`. */
+    val notAfterBrand: String? = null,
 )
 
 data class Vaccine(
@@ -105,8 +133,7 @@ data class Vaccine(
     /** Age in months from which the ROUTINE schedule no longer applies (`yrs(7)` = closed on the 7th
      *  birthday). null = open-ended.
      *  Without this, `ageMonths >= dose.months + 1` stays true forever and a 47-year-old is told
-     *  he is overdue for rotavirus. Catch-up dose counts are deliberately out of scope —
-     *  this catalog is a tracking convenience, not medical advice.
+     *  he is overdue for rotavirus. This catalog is a tracking convenience, not medical advice.
      *
      *  CLINICAL REFERENCE DATA: a routine-schedule default pending clinical review
      *  (tracked as an issue). The tests assert behaviour, never these numbers, so any one of them
@@ -117,7 +144,23 @@ data class Vaccine(
     /** Last day of life, in days, on which the series may start. Past it, a series with no dose on
      *  record is closed: it is not a missed dose. */
     val lastStartDays: Int? = null,
+    /** Any one of these finishes the series, so the doses not given are not needed. CLINICAL
+     *  REFERENCE DATA for a healthy child, from the CDC catch-up table and notes (ages 18 or younger,
+     *  July 2025) and the CDC's CDSi supporting data 4.66. Pinned by the shared fixture's `complete_when`.
+     *  https://www.cdc.gov/vaccines/hcp/imz-schedules/child-adolescent-catch-up.html
+     *  https://www.cdc.gov/iis/cdsi/index.html */
+    val completeWhen: List<CompletingDose> = emptyList(),
+    /** The brands to choose from where one of them changes which doses are needed. */
+    val brands: List<String> = emptyList(),
     val doses: List<VaccineDose>,
+)
+
+/** Hib and PCV: one dose from [fromMonths], two when both came after the first birthday, or a third
+ *  dose after it. */
+private fun completeAfterFirstBirthday(fromMonths: Int) = listOf(
+    CompletingDose(1, DoseWait(weeks = 8), fromMonths = fromMonths),
+    CompletingDose(2, DoseWait(weeks = 8), fromMonths = 12, firstFromMonths = 12),
+    CompletingDose(3, DoseWait(weeks = 8), fromMonths = 12),
 )
 
 val VACCINES: List<Vaccine> = listOf(
@@ -126,8 +169,8 @@ val VACCINES: List<Vaccine> = listOf(
         maxMonths = yrs(19), // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 0, "Birth"),
-            VaccineDose(2, 1, "1–2 months", after = DoseWait(weeks = 4)),
-            VaccineDose(3, 6, "6–18 months", after = DoseWait(weeks = 12)), // 8 weeks, and 16 after dose 1
+            VaccineDose(2, 1, "1–2 months", throughMonths = 2, after = DoseWait(weeks = 4)),
+            VaccineDose(3, 6, "6–18 months", throughMonths = 18, after = DoseWait(weeks = 12)), // 8 weeks, and 16 after dose 1
         ),
     ),
     Vaccine(
@@ -135,71 +178,78 @@ val VACCINES: List<Vaccine> = listOf(
         maxMonths = 8, // the last dose is given by 8 months, 0 days
         openOnMaxDay = true,
         lastStartDays = 104, // 14 weeks, 6 days
+        brands = listOf("Rotarix", "RotaTeq"),
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
-            VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4)),
+            VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4), notAfterBrand = "Rotarix"),
         ),
     ),
     Vaccine(
         "dtap", "DTaP (diphtheria, tetanus, pertussis)", "childhood",
         maxMonths = yrs(7), // DTaP is for under-7s; Tdap covers older
+        completeWhen = listOf(CompletingDose(4, DoseWait(months = 6), fromMonths = yrs(4))),
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
             VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4)),
-            VaccineDose(4, 15, "15–18 months", after = DoseWait(months = 6)),
-            VaccineDose(5, yrs(4), "4–6 years", after = DoseWait(months = 6)),
+            VaccineDose(4, 15, "15–18 months", throughMonths = 18, after = DoseWait(months = 6)),
+            VaccineDose(5, yrs(4), "4–6 years", throughMonths = yrs(7) - 1, after = DoseWait(months = 6)),
         ),
     ),
     Vaccine(
         "hib", "Hib (Haemophilus influenzae b)", "childhood",
         maxMonths = 60, // routine series ends at 59 months
+        completeWhen = completeAfterFirstBirthday(15),
+        brands = listOf("PedvaxHIB"),
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), previousFromMonths = 12)),
-            VaccineDose(3, 12, "12–15 months", after = DoseWait(weeks = 8)),
+            VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), fromMonths = 12, firstFromMonths = 7), notAfterBrand = "PedvaxHIB"),
+            VaccineDose(4, 12, "12–15 months", throughMonths = 15, after = DoseWait(weeks = 8)),
         ),
     ),
     Vaccine(
         "pcv", "Pneumococcal (PCV)", "childhood",
         maxMonths = 60, // routine PCV series ends at 59 months
+        completeWhen = completeAfterFirstBirthday(24),
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), previousFromMonths = 12)),
             VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), fromMonths = 12, previousFromMonths = 7)),
-            VaccineDose(4, 12, "12–15 months", after = DoseWait(weeks = 8)),
+            VaccineDose(4, 12, "12–15 months", throughMonths = 15, after = DoseWait(weeks = 8)),
         ),
     ),
     Vaccine(
         "ipv", "Polio (IPV)", "childhood",
         maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        completeWhen = listOf(CompletingDose(3, DoseWait(months = 6), fromMonths = yrs(4))),
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
-            VaccineDose(3, 6, "6–18 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(months = 6), fromMonths = yrs(4))),
-            VaccineDose(4, yrs(4), "4–6 years", after = DoseWait(months = 6)),
+            VaccineDose(3, 6, "6–18 months", throughMonths = 18, after = DoseWait(weeks = 4), late = LateWait(DoseWait(months = 6), fromMonths = yrs(4))),
+            VaccineDose(4, yrs(4), "4–6 years", throughMonths = yrs(7) - 1, after = DoseWait(months = 6)),
         ),
     ),
     Vaccine(
         "mmr", "MMR (measles, mumps, rubella)", "childhood",
         doses = listOf(
-            VaccineDose(1, 12, "12–15 months"),
-            VaccineDose(2, yrs(4), "4–6 years", after = DoseWait(weeks = 4)),
+            VaccineDose(1, 12, "12–15 months", throughMonths = 15),
+            VaccineDose(2, yrs(4), "4–6 years", throughMonths = yrs(7) - 1, after = DoseWait(weeks = 4)),
         ),
     ),
     Vaccine(
         "varicella", "Varicella (chickenpox)", "childhood",
         doses = listOf(
-            VaccineDose(1, 12, "12–15 months"),
-            VaccineDose(2, yrs(4), "4–6 years", after = DoseWait(months = 3), late = LateWait(DoseWait(weeks = 4), previousFromMonths = yrs(13))),
+            VaccineDose(1, 12, "12–15 months", throughMonths = 15),
+            VaccineDose(2, yrs(4), "4–6 years", throughMonths = yrs(7) - 1, after = DoseWait(months = 3), late = LateWait(DoseWait(weeks = 4), previousFromMonths = yrs(13))),
         ),
     ),
     Vaccine(
         "hepa", "Hepatitis A", "childhood",
         maxMonths = yrs(19), // routine childhood series, catch-up through 18
         doses = listOf(
-            VaccineDose(1, 12, "12–23 months"),
+            VaccineDose(1, 12, "12–23 months", throughMonths = 23),
             VaccineDose(2, 18, "+6 months later", after = DoseWait(months = 6), minMonths = 18),
         ),
     ),
@@ -209,22 +259,25 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "tdap", "Tdap booster", "adolescent",
-        doses = listOf(VaccineDose(1, yrs(11), "11–12 years")),
+        doses = listOf(VaccineDose(1, yrs(11), "11–12 years", throughMonths = yrs(13) - 1)),
     ),
     Vaccine(
         "hpv", "HPV", "adolescent",
         maxMonths = yrs(27), // routine catch-up through 26
+        completeWhen = listOf(CompletingDose(2, DoseWait(months = 5), firstBeforeMonths = yrs(15))),
         doses = listOf(
-            VaccineDose(1, yrs(11), "11–12 years"),
-            VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 and a third dose from age 15", after = DoseWait(months = 6), late = LateWait(DoseWait(weeks = 4), previousFromMonths = yrs(15))),
+            VaccineDose(1, yrs(11), "11–12 years", throughMonths = yrs(13) - 1),
+            VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 from age 15", after = DoseWait(months = 6, overdueAfter = 7), late = LateWait(DoseWait(weeks = 4, overdueAfter = 2), previousFromMonths = yrs(15))),
+            VaccineDose(3, yrs(15) + 6, "+6 months after dose 1", after = DoseWait(weeks = 12), afterFirst = DoseWait(months = 6)),
         ),
     ),
     Vaccine(
         "menacwy", "Meningococcal (MenACWY)", "adolescent",
         maxMonths = yrs(24), // routine series ends at 23
+        completeWhen = listOf(CompletingDose(1, DoseWait(weeks = 8), fromMonths = yrs(16))),
         doses = listOf(
-            VaccineDose(1, yrs(11), "11–12 years"),
-            VaccineDose(2, yrs(16), "16 years", after = DoseWait(weeks = 8)),
+            VaccineDose(1, yrs(11), "11–12 years", throughMonths = yrs(13) - 1),
+            VaccineDose(2, yrs(16), "16 years", throughMonths = yrs(17) - 1, after = DoseWait(weeks = 8)),
         ),
     ),
     Vaccine(
@@ -261,11 +314,14 @@ enum class DoseStatus {
      *  absence is not a missed dose. */
     NO_RECORD,
 
+    /** The doses on record already finish the series, so this one is not needed. */
+    NOT_NEEDED,
+
     /** No date of birth, so nothing about timing can be derived. */
     UNKNOWN,
 
     /** The routine window for this vaccine has closed for this person, or its series can no longer be
-     *  started (rotavirus). Spelled like the sibling `ScreeningState` so the two schedule-style features share one vocabulary. */
+     *  started (rotavirus), or a missing dose before it would finish the series at this age. Spelled like the sibling `ScreeningState` so the two schedule-style features share one vocabulary. */
     NOT_APPLICABLE,
 }
 
@@ -282,34 +338,88 @@ data class ScheduleDose(
     val afterBooked: Boolean = false,
 )
 
-private const val OVERDUE_GRACE_MONTHS = 1
-
 /** A dose counted from the dose before ("+6 months later"), not from an age. TWIN: web/iOS. */
 private fun countsFromDoseBefore(dose: VaccineDose) = dose.label.startsWith("+")
 
 /** From this age a dose that isn't on record reads "No record", never due or overdue. */
 const val ADULT_AGE_MONTHS = 18 * 12
 
-/** The first day [dose] may follow a dose given on [previousOn]. TWIN: web/iOS. */
+private fun java.time.LocalDate.plusWait(w: DoseWait?) =
+    plusMonths((w?.months ?: 0).toLong()).plusWeeks((w?.weeks ?: 0).toLong())
+
+/** The CDC counts a dose given up to four days before a minimum age or interval. */
+private const val GRACE_DAYS = 4L
+
+/** [days] in order, without a dose sooner than four weeks after the one before: records of one dose
+ *  under different dates must not count twice. TWIN: web/iOS. */
+private fun distinctDoses(
+    days: List<java.time.LocalDate>, graceOn: (java.time.LocalDate) -> Long = { GRACE_DAYS },
+): List<java.time.LocalDate> {
+    val doses = mutableListOf<java.time.LocalDate>()
+    for (day in days.sorted()) {
+        if (doses.isEmpty() || day >= doses.last().plusDays(28 - graceOn(day))) doses.add(day)
+    }
+    return doses
+}
+
+/** Whether doses given on [days], and any [planned], finish the series. A planned day gets no grace.
+ *  TWIN: web/iOS. */
+private fun completes(
+    vaccine: Vaccine, days: List<java.time.LocalDate>, born: java.time.LocalDate,
+    planned: List<java.time.LocalDate> = emptyList(),
+): Boolean {
+    fun graceOn(day: java.time.LocalDate) = if (day in planned) 0L else GRACE_DAYS
+    fun reached(day: java.time.LocalDate, from: java.time.LocalDate) = day >= from.minusDays(graceOn(day))
+    fun age(months: Int) = born.plusMonths(months.toLong())
+    val doses = distinctDoses(days + planned, ::graceOn)
+    return vaccine.completeWhen.any { c ->
+        doses.isNotEmpty() &&
+            (c.firstFromMonths == null || reached(doses[0], age(c.firstFromMonths))) &&
+            (c.firstBeforeMonths == null || doses[0] < age(c.firstBeforeMonths)) &&
+            doses.withIndex().any { (i, day) ->
+                i + 1 >= c.count &&
+                    (c.fromMonths == null || reached(day, age(c.fromMonths))) &&
+                    (i == 0 || reached(day, doses[i - 1].plusWait(c.gap)))
+            }
+    }
+}
+
+private class Spaced(val on: java.time.LocalDate, val overdueOn: java.time.LocalDate)
+
+/** The first day [dose] may follow a dose given on [previousOn] in a series begun on [firstOn]
+ *  (null when an earlier dose has no date), and the day it is overdue by that wait. TWIN: web/iOS. */
 private fun spacedFrom(
-    dose: VaccineDose, previousOn: java.time.LocalDate, born: java.time.LocalDate?, today: java.time.LocalDate,
-): java.time.LocalDate {
-    fun plus(w: DoseWait?) = previousOn.plusMonths((w?.months ?: 0).toLong()).plusWeeks((w?.weeks ?: 0).toLong())
-    val earliest = dose.minMonths?.let { born?.plusMonths(it.toLong()) }
-    val on = plus(dose.after).let { if (earliest != null) maxOf(it, earliest) else it }
+    dose: VaccineDose, previousOn: java.time.LocalDate, firstOn: java.time.LocalDate?,
+    born: java.time.LocalDate?, today: java.time.LocalDate,
+): Spaced {
+    fun spaced(wait: DoseWait?, vararg notBefore: java.time.LocalDate?): Spaced {
+        val on = notBefore.filterNotNull().fold(previousOn.plusWait(wait)) { a, b -> maxOf(a, b) }
+        return Spaced(on, on.plusMonths((wait?.overdueAfter ?: 1).toLong()))
+    }
+    val usual = spaced(
+        dose.after, dose.minMonths?.let { born?.plusMonths(it.toLong()) }, dose.afterFirst?.let { firstOn?.plusWait(it) },
+    )
     val late = dose.late
-    if (late == null || born == null) return on
+    if (late == null || born == null) return usual
     val lateFrom = late.fromMonths?.let { born.plusMonths(it.toLong()) }
-    if (late.previousFromMonths != null && previousOn >= born.plusMonths(late.previousFromMonths.toLong())) {
-        return plus(late.after).let { if (lateFrom != null) maxOf(it, lateFrom) else it }
+    if ((late.previousFromMonths != null && previousOn >= born.plusMonths(late.previousFromMonths.toLong())) ||
+        (late.firstFromMonths != null && firstOn != null && firstOn >= born.plusMonths(late.firstFromMonths.toLong()))
+    ) {
+        return spaced(late.after, lateFrom)
     }
     // The age that counts is the one on the day the dose could be given.
-    return if (lateFrom != null && maxOf(on, today) >= lateFrom) plus(late.after) else on
+    return if (lateFrom != null && maxOf(usual.on, today) >= lateFrom) spaced(late.after) else usual
 }
 
 /** Resolve every catalog dose to a status for one person on [today], from their birth date and the
- *  doses already recorded. A dose also waits out its interval after the dose before (`spacedOn`),
- *  and is overdue only a month after BOTH its age and that wait allow it. A "+" dose goes by the
+ *  doses already recorded.
+ *
+ *  Once the dated doses finish the series (`completeWhen`) the others are NOT_NEEDED. A child's
+ *  missing dose is planned for its due day, or today when that has passed: if it would finish the
+ *  series, the ones after it are NOT_APPLICABLE. An undated dose never finishes anything.
+ *
+ *  A dose also waits out its interval after the dose before (`spacedOn`), and is overdue only once
+ *  its usual age range has passed AND that wait ended a month ago. A "+" dose goes by the
  *  interval alone; with no date to count from it is never overdue, and it stays upcoming until the
  *  dose before is on record. Every catalog dose gets a row, always — an aged-out one carries
  *  NOT_APPLICABLE and the SCREEN drops it, so the maths stays total and only the rendering
@@ -341,6 +451,19 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
         val startClosed = born != null && vaccine.lastStartDays != null &&
             today.isAfter(born.plusDays(vaccine.lastStartDays.toLong()))
         val lastOpenDay = vaccine.maxMonths?.let { born?.plusMonths(it.toLong())?.minusDays(if (vaccine.openOnMaxDay) 0 else 1) }
+        // A date before birth is a typing mistake and one in the future is only booked, so neither counts.
+        fun counted(day: String?) = day?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            ?.takeIf { (born == null || it >= born) && it <= tomorrow }
+        val givenDays = given.mapNotNull { counted(it.given_on) }
+        val complete = born != null && completes(vaccine, givenDays, born)
+        // The records of the doses before the one looked at.
+        val earlier = mutableListOf<ImmunizationOut>()
+        fun brandSkips(dose: VaccineDose) = dose.notAfterBrand != null &&
+            earlier.all { it.brand == dose.notAfterBrand } &&
+            distinctDoses(earlier.mapNotNull { counted(it.given_on) }).size >= 2
+        // The day each missing dose so far could be given.
+        val plannedDays = mutableListOf<java.time.LocalDate>()
+        var lastPlanned: java.time.LocalDate? = null
         // The latest day an earlier dose was given.
         var lastGivenOn: java.time.LocalDate? = null
         // `lastGivenOn`, or for a missing dose the first day it could be given.
@@ -351,16 +474,22 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
                 ?: unnumbered.getOrNull(nextUnnumbered)?.also { nextUnnumbered++ }
-            val spacedOn = previousOn?.let { spacedFrom(dose, it, born, today) }
+            val undated = earlier.any { it.given_on.isNullOrEmpty() }
+            val spaced = previousOn?.let {
+                spacedFrom(dose, it, if (undated) null else givenDays.firstOrNull() ?: it, born, today)
+            }
+            val spacedOn = spaced?.on
             val byInterval = countsFromDoseBefore(dose)
             val byAge = !byInterval || spacedOn == null
             val status = when {
                 // A dose that was actually given is a fact, and it outranks any catalog window.
                 rec != null ->
                     if (vaccine.recurring && rec.given_on.isNullOrEmpty()) DoseStatus.DATE_UNKNOWN else DoseStatus.GIVEN
-                ageMonths == null -> DoseStatus.UNKNOWN
+                ageMonths == null || born == null -> DoseStatus.UNKNOWN
+                complete || brandSkips(dose) -> DoseStatus.NOT_NEEDED
                 (lastOpenDay != null && today > lastOpenDay) ||
                     (startClosed && (dose.dose == 1 || given.isEmpty())) -> DoseStatus.NOT_APPLICABLE
+                ageMonths < ADULT_AGE_MONTHS && completes(vaccine, givenDays, born, plannedDays) -> DoseStatus.NOT_APPLICABLE
                 byAge && ageMonths < dose.months -> DoseStatus.UPCOMING
                 ageMonths >= ADULT_AGE_MONTHS -> DoseStatus.NO_RECORD
                 afterBooked -> DoseStatus.UPCOMING
@@ -368,21 +497,30 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                 lastOpenDay != null && spacedOn != null && spacedOn > lastOpenDay -> DoseStatus.NOT_APPLICABLE
                 spacedOn != null && today < spacedOn -> DoseStatus.UPCOMING
                 byInterval && spacedOn == null -> if (previousGiven) DoseStatus.DUE else DoseStatus.UPCOMING
-                (byAge && ageMonths < dose.months + OVERDUE_GRACE_MONTHS) ||
-                    (spacedOn != null && today.isBefore(spacedOn.plusMonths(OVERDUE_GRACE_MONTHS.toLong()))) -> DoseStatus.DUE
+                (byAge && ageMonths <= (dose.throughMonths ?: dose.months)) ||
+                    (spaced != null && today < spaced.overdueOn) -> DoseStatus.DUE
                 else -> DoseStatus.OVERDUE
             }
             out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn, afterBooked))
-            val givenOn = rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-            // A date before birth is a typing mistake, so nothing is counted from it.
-            if (givenOn != null && (born == null || givenOn >= born) && givenOn <= tomorrow) {
+            if (rec == null && born != null && status != DoseStatus.NOT_NEEDED) {
+                val first = if (undated) null else (givenDays + plannedDays).minOrNull()
+                val waited = lastPlanned?.let { spacedFrom(dose, it, first, born, today).on }
+                val dueDay = born.plusMonths(dose.months.toLong()).takeUnless { byInterval && waited != null }
+                val planned = listOfNotNull(dueDay, waited, today).max()
+                lastPlanned = planned
+                plannedDays.add(planned)
+            }
+            val givenOn = counted(rec?.given_on)
+            if (givenOn != null) {
+                lastPlanned = maxOf(givenOn, lastPlanned ?: givenOn)
                 lastGivenOn = maxOf(givenOn, lastGivenOn ?: givenOn)
                 previousOn = lastGivenOn
-            } else {
+            } else if (status != DoseStatus.NOT_NEEDED) {
                 previousOn = if (rec == null) spacedOn?.let { maxOf(it, today) } else spacedOn
             }
             previousGiven = rec != null
-            if (givenOn != null) afterBooked = givenOn > tomorrow
+            if (rec != null) earlier.add(rec)
+            rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }?.let { afterBooked = it > tomorrow }
         }
     }
     return out
@@ -412,6 +550,7 @@ val STATUS_LABEL = mapOf(
     DoseStatus.GIVEN to "Given",
     DoseStatus.DATE_UNKNOWN to "Given, date unknown",
     DoseStatus.NO_RECORD to "No record",
+    DoseStatus.NOT_NEEDED to "Not needed",
     DoseStatus.DUE to "Due now",
     DoseStatus.OVERDUE to "Overdue",
     DoseStatus.UPCOMING to "Upcoming",
@@ -429,7 +568,7 @@ fun doseStatusLabel(s: ScheduleDose): String {
 /** The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
  *  shorter month, or the day its interval after the dose before allows (`spacedOn`) when that is
  *  later. A "+" dose goes by the interval alone. Null unless the dose is upcoming, due or overdue:
- *  an adult's "No record" is not a missed dose, so it never gets a date. Null too for a repeating
+ *  an adult's "No record" is not a missed dose, so it never gets a date, nor does one not needed. Null too for a repeating
  *  vaccine, and for a "+" dose with no dated dose before it. TWIN: web/iOS `doseDueOn`. */
 fun doseDueOn(s: ScheduleDose, birthDate: String?): String? {
     if (s.status !in setOf(DoseStatus.UPCOMING, DoseStatus.DUE, DoseStatus.OVERDUE) || s.vaccine.recurring || s.afterBooked) return null
@@ -461,10 +600,13 @@ fun nextDoseLine(schedule: List<ScheduleDose>, birthDate: String?): String? {
     return "Next: ${s.vaccine.name}${if (s.vaccine.doses.size > 1) " dose ${s.dose.dose}" else ""}$due"
 }
 
-/** Who gave a recorded dose, its lot and its site, when known. TWIN: web/iOS `doseDetails`. */
+/** A recorded dose's brand, who gave it, its lot and its site, when known. TWIN: web/iOS `doseDetails`. */
 fun doseDetails(im: ImmunizationOut): String =
-    listOf(im.provider, im.lot?.takeIf { it.isNotEmpty() }?.let { "lot $it" }, im.site)
+    listOf(im.brand, im.provider, im.lot?.takeIf { it.isNotEmpty() }?.let { "lot $it" }, im.site)
         .filterNot { it.isNullOrEmpty() }.joinToString(" · ")
+
+/** The brand choice that stores no brand. TWIN: web/iOS. */
+const val NO_BRAND = "Not sure or another brand"
 
 /** The action on a "No record" row: saves the dose with no date. TWIN: web/iOS. */
 const val HAD_IT_DATE_UNKNOWN = "I've had this, date unknown"
@@ -482,6 +624,7 @@ private fun doseTone(s: DoseStatus): Tone = when (s) {
     // window is not a claim.
     DoseStatus.DATE_UNKNOWN -> Tone.MUTED
     DoseStatus.NO_RECORD -> Tone.MUTED
+    DoseStatus.NOT_NEEDED -> Tone.MUTED
     DoseStatus.UNKNOWN -> Tone.MUTED
     DoseStatus.NOT_APPLICABLE -> Tone.MUTED
 }
@@ -539,8 +682,8 @@ fun ImmunizationsScreen(
     // user has unsaved context. Back now closes the editor and leaves the summary standing.
     androidx.activity.compose.BackHandler(enabled = showDetails) { showDetails = false }
     var confirmRemove by remember(accountScope, memberId) { mutableStateOf<ImmunizationOut?>(null) }
-    // The scheduled dose being marked as given, and the day chosen for it.
-    var marking by remember(accountScope, memberId) { mutableStateOf<Pair<ScheduleDose, String>?>(null) }
+    // The scheduled dose being marked as given, and the day and brand chosen for it.
+    var marking by remember(accountScope, memberId) { mutableStateOf<Triple<ScheduleDose, String, String>?>(null) }
     val doseWrite = rememberFormWrite(listOf(accountScope, memberId))
     // Either answer opens the page at once, also when it can't be saved (offline): the schedule must
     // never stay behind the card.
@@ -561,16 +704,18 @@ fun ImmunizationsScreen(
     val createMemory = rememberCreateFormMemory(repo, fid, listOf(accountScope, memberId))
     val recordWrite = rememberCreateFormWrite(repo, fid, listOf(memberId, "record-dose"), memory = createMemory)
     var markTargets by createMemory.state("mark-targets") { emptySet<String>() }
+    // The Record card's brand: it decides which doses are asked for, so it never carries over to the next dose.
+    var recordBrand by createMemory.state("record/brand") { "" }
     // Landed deletes: a delete may remove the very dose a lost create filed under a held key, and
     // a replay of a deleted dose's receipt answers 404 for good — so a landed delete retires every
     // create key on this screen (markKeys, and the Record card's key below).
-    fun markGiven(s: ScheduleDose, givenOn: String?) {
+    fun markGiven(s: ScheduleDose, givenOn: String?, brand: String? = null) {
         if (memberId == null) return
         val target = "${s.vaccine.code}/${s.dose.dose}"
         val write = createMemory.write("mark/$target")
         markTargets = markTargets + target
         write.runKeyed(repo, fid, memberId, "immunizations", ImmunizationCreate(member_id = memberId,
-            vaccine_code = s.vaccine.code, dose_number = s.dose.dose, given_on = givenOn),
+            vaccine_code = s.vaccine.code, dose_number = s.dose.dose, given_on = givenOn, brand = brand),
             write = { frozen -> repo.api.createImmunization(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
             onSuccess = { refresh++ })
     }
@@ -686,7 +831,7 @@ fun ImmunizationsScreen(
                     RecordDoseCard(write = recordWrite, memory = createMemory, today = currentDay.toString(),
                         onSave = { create -> recordWrite.runKeyed(repo, fid, memberId.orEmpty(), "immunizations", create.copy(member_id = memberId.orEmpty()),
                             write = { frozen -> repo.api.createImmunization(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
-                            onSuccess = { refresh++ }) })
+                            onSuccess = { recordBrand = ""; refresh++ }) })
                 }
             }
             item("recorded-label") { Text("Recorded doses", modifier = Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall) }
@@ -722,35 +867,39 @@ fun ImmunizationsScreen(
                     val open = editable && !createMemory.write("mark/${dose.vaccine.code}/${dose.dose.dose}").editsLocked
                     ScheduleRow(dose, member.birth_date, onMark = if (open) ({ undated ->
                         if (undated) markGiven(dose, null)
-                        // A refused dose opens again on the date that was sent.
-                        else marking = dose to (createMemory.write("mark/${dose.vaccine.code}/${dose.dose.dose}").snapshot
-                            ?.decoded<ImmunizationCreate>()?.given_on ?: currentDay.toString())
+                        else {
+                            // A refused dose opens again on what was sent.
+                            val sent = createMemory.write("mark/${dose.vaccine.code}/${dose.dose.dose}").snapshot
+                                ?.decoded<ImmunizationCreate>()
+                            marking = Triple(dose, sent?.given_on ?: currentDay.toString(), sent?.brand.orEmpty())
+                        }
                     }) else null)
                 }
             }
             }
         }
         if (!deceased) item("guidance") {
-            MutedText("The schedule shown is a general routine guide, not medical advice — vaccine timing varies by country and individual circumstances. Follow your clinician and national immunisation schedule.")
+            MutedText("The schedule shown is a general routine guide, not medical advice — vaccine timing varies by country and individual circumstances, and some health conditions need more doses. Follow your clinician and national immunisation schedule.")
         }
         }
     }
     }
-    marking?.let { (dose, givenOn) ->
+    marking?.let { (dose, givenOn, brand) ->
         com.dossiermd.ui.design.FormDialog(
             onDismissRequest = { marking = null },
             title = { Text("Record ${dose.vaccine.name} — ${dose.dose.label}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MutedText("When was this dose given?")
-                    DateField("Date given", givenOn, maxDate = currentDay.toString()) { marking = dose to it }
+                    DateField("Date given", givenOn, maxDate = currentDay.toString()) { marking = Triple(dose, it, brand) }
+                    BrandChoice(dose.vaccine, brand) { marking = Triple(dose, givenOn, it) }
                     FormActionMessage(error = null, blockedReason = networkFormBlockReason(OfflineState.offline))
                 }
             },
             confirmButton = {
                 TextButton(enabled = givenOn.isNotBlank() && !OfflineState.offline, onClick = {
                     marking = null
-                    markGiven(dose, givenOn)
+                    markGiven(dose, givenOn, brand.ifEmpty { null })
                 }) { Text("Record dose") }
             },
             dismissButton = { TextButton(onClick = { marking = null }) { Text("Cancel") } },
@@ -867,6 +1016,14 @@ private fun ScheduleRow(s: ScheduleDose, birthDate: String?, onMark: ((undated: 
     }
 }
 
+/** The optional brand of a dose, for a vaccine whose brands need different doses. */
+@Composable
+private fun BrandChoice(vaccine: Vaccine, brand: String, enabled: Boolean = true, onChange: (String) -> Unit) {
+    if (vaccine.brands.isEmpty()) return
+    MutedText("Brand (optional)")
+    ChipRow(vaccine.brands.map { it to it } + ("" to NO_BRAND), brand, enabled = enabled, onSelect = onChange)
+}
+
 @Composable
 private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, today: String, onSave: (ImmunizationCreate) -> Unit) {
     var code by memory.state("record/code") { VACCINES.first().code }
@@ -874,13 +1031,15 @@ private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, toda
     var givenOn by memory.state("record/givenOn") { today }
     var provider by memory.state("record/provider") { "" }
     var lot by memory.state("record/lot") { "" }
+    var brand by memory.state("record/brand") { "" }
 
     SectionCard(title = "Record a dose") {
         FormActionMessage(error = write.error, blockedReason = networkFormBlockReason(OfflineState.offline),
             onRetry = if (write.canRetry) write::retry else null, retryEnabled = !write.busy, failureRevision = write.failureRevision,
             onStartNewAfterReview = if (write.phase == WritePhase.PARKED) write::startNewAfterReview else null)
         MutedText("Vaccine")
-        ChipRow(VACCINES.map { it.code to it.name }, code, enabled = !write.editsLocked) { if (!write.editsLocked) code = it }
+        ChipRow(VACCINES.map { it.code to it.name }, code, enabled = !write.editsLocked) { if (!write.editsLocked) { code = it; brand = "" } }
+        BrandChoice(VACCINE_BY_CODE.getValue(code), brand, enabled = !write.editsLocked) { if (!write.editsLocked) brand = it }
         field(dose, "Dose #", enabled = !write.editsLocked) { if (!write.editsLocked) dose = it.filter { c -> c.isDigit() } }
         DateField("Date given", givenOn, maxDate = today, enabled = !write.editsLocked) { if (!write.editsLocked) givenOn = it }
         if (givenOn.isNotBlank()) {
@@ -898,6 +1057,7 @@ private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, toda
                     vaccine_code = code,
                     dose_number = dose.trim().toIntOrNull(),
                     given_on = givenOn.ifBlank { null },
+                    brand = brand.ifEmpty { null },
                     provider = provider.trim().ifBlank { null },
                     lot = lot.trim().ifBlank { null },
                 )

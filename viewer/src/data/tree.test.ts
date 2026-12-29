@@ -9,8 +9,9 @@ import { treeToGraphData } from "@/lib/treeGraph";
 import { describe, expect, it } from "vitest";
 import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
 import blended from "../../../tests/fixtures/blended_family_degrees_v1.json";
+import hereditary from "../../../tests/fixtures/hereditary_report_v1.json";
 import type { MemberRow } from "./datasets";
-import { buildTreeResponse } from "./tree";
+import { buildTreeResponse, hereditaryRisk } from "./tree";
 
 let seq = 0;
 function rel(
@@ -217,5 +218,25 @@ describe("the archive's family tree", () => {
       { from: MAYA, to: THEO, relation_type: "parent" },
     ]);
     expect(graph.nodes.find((n) => n.id === MAYA)?.isRoot).toBe(true);
+  });
+});
+
+describe("hereditary conditions for the report", () => {
+  it("lists what the server's report lists for the shared family", () => {
+    const items = hereditaryRisk(
+      hereditary.members.map((m) => member(m.key, { sex: m.sex as MemberRow["sex"] })),
+      hereditary.relationships.map((r) =>
+        rel(r.from, r.to, r.type as Relationship["relation_type"], { half: r.half ?? false, biological: r.biological ?? true }),
+      ),
+      hereditary.records.map(({ member: person, ...fields }, i) => ({
+        ...FIXTURES.records[1], id: `rec-${i}`, member_id: person, is_hereditary: true, exclude_from_processing: false,
+        inheritance_pattern: null, occurred_on: null, date_precision: fields.occurred_on ? "day" : "unknown", occurred_year: null,
+        onset_age_years: null, onset_age_precision: "unknown", ...fields,
+      }) as (typeof FIXTURES.records)[number]),
+      hereditary.subject,
+    );
+    const keys = Object.keys(hereditary.expected[0]) as (keyof (typeof items)[number])[];
+    expect(items.map((item) => Object.fromEntries(keys.map((k) => [k, item[k]])))).toEqual(hereditary.expected);
+    expect(items.every((item) => item.relative_name === null)).toBe(true);
   });
 });

@@ -126,12 +126,6 @@
       "parseWeekdays": ["( csv ?? \"\" ) . split ( \",\" ) . map ( Number )"]
     }
   },
-  "E02: Discrete severity selection, not duration.": {
-    "web/src/pages/EpisodesPage.tsx": {
-      "AddEpisodeDialog": ["Number ( severity )"],
-      "AddEpisodeDialog.submitSave.capturedBody": ["Number ( severity )"]
-    }
-  },
   "E02: Existing procedure-year integer branch; medication dose delegates to DecimalField.": {
     "android/app/src/main/java/com/dossiermd/ui/IntakeWizard.kt": {
       "IntakeFieldInput": ["text . filter { it . isDigit ( ) || it == \".\" }"]
@@ -978,11 +972,17 @@
     "ios/DossierMD/Screens/DicomViewer.swift": {
       "DicomSeriesViewer.body": ["Double ( index )", "Double ( max ( docs . count - 1 , 1 ) )"]
     },
+    "ios/DossierMD/Screens/EpisodeDetail.swift": {
+      "episodeChanges": ["Double ( $0 )"],
+      "episodeDraft": ["Double ( started )"],
+      "episodeDraft.minutes": ["Double ( measuredMillis ( $0 ) - started )"],
+      "episodeDurationError": ["Double ( EPISODE_MAX_HOURS * 60 )"],
+      "episodeInstant": ["Double ( millis )"],
+      "episodeMinutes": ["Double ( EPISODE_MAX_HOURS * 60 )"],
+      "episodeResend.stored": ["Double ( $0 )"]
+    },
     "ios/DossierMD/Screens/EpisodesScreen.swift": {
-      "AddEpisodeDialog.body.ended": ["Double ( measuredMillis ( ended ) - measuredMillis ( initial . started_at ) )"],
-      "AddEpisodeDialog.body.started": ["Double ( measuredMillis ( initial . started_at ) )"],
-      "AddEpisodeDialog.save.initial.instant": ["Double ( measuredMillis ( initial . started_at ) )"],
-      "AddEpisodeDialog.save.initial.originalHours": ["Double ( measuredMillis ( $0 ) - measuredMillis ( initial . started_at ) )"],
+      "EpisodesScreen.content": ["Double ( $0 )"],
       "EpisodesScreen.severitySection.points": ["Double ( e . severity ! )"],
       "episodeDay": ["Double ( measuredMillis ( e . started_at ) )"],
       "episodeDuration.mins": ["Double ( ms )"]

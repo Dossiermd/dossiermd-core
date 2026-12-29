@@ -7,6 +7,7 @@ import io
 import json
 import uuid
 import zipfile
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select, update
@@ -27,6 +28,8 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     enforced_mode,
     mint_report_link,
 )
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 pytestmark = pytest.mark.usefixtures("enforced_mode")
 
@@ -476,6 +479,46 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
     (row,) = (await client.get(path, headers=_auth(token))).json()
     assert row["code_system"] is None and row["code"] is None
     # No relative name leaks anywhere in the section.
+    assert all(i["relative_name"] is None for i in items)
+
+
+@pytest.mark.asyncio
+async def test_report_lists_the_shared_familys_hereditary_conditions(client):
+    """The offline viewer builds the same section from an archive: `hereditaryRisk` in
+    viewer/src/data/tree.ts reads the same example."""
+    example = json.loads((FIXTURES / "hereditary_report_v1.json").read_text())
+    token, unit_id, self_id = await _ctx(client, "hered-shared@example.com")
+    ids = {example["subject"]: self_id}
+
+    async def add(path: str, body: dict) -> str:
+        made = await client.post(f"/families/{unit_id}/{path}", json=body, headers=_auth(token))
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    for m in example["members"]:
+        if m["key"] not in ids:
+            ids[m["key"]] = await add("members", {"display_name": m["key"], "sex": m["sex"]})
+    for r in example["relationships"]:
+        await add(
+            "relationships",
+            {
+                "from_member_id": ids[r["from"]],
+                "to_member_id": ids[r["to"]],
+                "relation_type": r["type"],
+                "half": r.get("half", False),
+                "biological": r.get("biological", True),
+                "link_shared_parents": False,
+            },
+        )
+    for r in example["records"]:
+        fields = {k: v for k, v in r.items() if k != "member"}
+        body = {"record_type": "condition", "is_hereditary": True, **fields}
+        await add("records", {"member_id": ids[r["member"]], **body})
+
+    sections = {"sections": ["hereditary"], "password_protect": False}
+    link = await mint_report_link(client, unit_id, self_id, sections, _auth(token))
+    items = (await report_content(client, _token(link.json()["url"]))).json()["hereditary"]
+    assert [{k: i[k] for k in example["expected"][0]} for i in items] == example["expected"]
     assert all(i["relative_name"] is None for i in items)
 
 

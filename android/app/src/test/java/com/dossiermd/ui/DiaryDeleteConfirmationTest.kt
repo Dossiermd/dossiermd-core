@@ -61,12 +61,14 @@ class DiaryDeleteConfirmationTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
     private fun open(journalScreen: Boolean, index: Int = 0) {
-        // The episode history delete is a labelled icon button, not a bare "✕".
         if (journalScreen) {
             compose.onAllNodesWithText("Delete", substring = false)[index].performScrollTo().performClick()
         } else {
-            compose.onAllNodesWithContentDescription("Delete ", substring = true)[index]
-                .performScrollTo().performClick()
+            // An episode is deleted from its details, never by the tap that opens it.
+            compose.onNodeWithText(episodes[index].notes!!, substring = true).performScrollTo().performClick()
+            compose.awaitText("Delete episode")
+            compose.onNodeWithText("Delete episode").performClick()
+            compose.awaitText("This can't be undone")
         }
         compose.onNode(isDialog()).assertExists()
     }

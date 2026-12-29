@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import com.dossiermd.data.episodeHistory
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
@@ -37,13 +36,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EpisodeCreate
 import com.dossiermd.data.EpisodeOut
-import com.dossiermd.data.EpisodeUpdate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
@@ -51,6 +51,7 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.SegmentedControl
 import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.launch
 
@@ -98,14 +99,6 @@ fun episodeSeverityWord(v: Int): String =
 
 /** Kinds where an "aura" flag is meaningful (migraine hub badge). TWIN: web `AURA_KINDS`. */
 val EPISODE_AURA_KINDS = setOf("migraine", "headache")
-
-/** Quick-pick durations (hours) for the log dialog. TWIN: web `DURATION_PRESETS`. */
-val EPISODE_DURATION_PRESETS = listOf(
-    "< 1h" to 0.5,
-    "1–4h" to 2.0,
-    "4–12h" to 8.0,
-    "~1 day" to 24.0,
-)
 
 /** TWIN: web `episodeKindLabel`. */
 fun episodeKindLabel(kind: String): String =
@@ -259,6 +252,9 @@ fun EpisodesScreen(
     var refresh by remember { mutableStateOf(0) }
     var kindFilter by remember { mutableStateOf("") }
     var confirmDelete by remember(session.me.id, fid, memberId) { mutableStateOf<EpisodeOut?>(null) }
+    // The episode opened from its row, and the one being edited, each as it was when tapped.
+    var opened by remember(session.me.id, fid, memberId) { mutableStateOf<EpisodeOut?>(null) }
+    var editing by remember(session.me.id, fid, memberId) { mutableStateOf<EpisodeOut?>(null) }
     // One retained create attempt for the logger: the frozen original survives the sheet closing
     // and rotation, its fields lock once sent, and the form closes only once the episode is saved
     // — here or on this device. TWIN: web EpisodesPage AddEpisodeDialog / iOS EpisodesScreen.
@@ -317,7 +313,7 @@ fun EpisodesScreen(
             onRetry = { refresh++ },
         ) { list ->
             val kinds = list.map { it.kind }.distinct()
-            if (kinds.size > 1) {
+            if (kinds.size > 1 || kindFilter.isNotBlank()) {
                 ChipRow(
                     listOf("" to "All") + kinds.map { it to episodeKindLabel(it) },
                     kindFilter,
@@ -357,7 +353,7 @@ fun EpisodesScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f).clickable(onClickLabel = "Open") { opened = e }) {
                                     Text(
                                         episodeKindLabel(e.kind),
                                         style = MaterialTheme.typography.bodyLarge,
@@ -384,7 +380,7 @@ fun EpisodesScreen(
                                                     repo.api.updateEpisode(
                                                         fid,
                                                         e.id,
-                                                        EpisodeUpdate(ended_at = nowIso()),
+                                                        episodePatch(mapOf("ended_at" to nowIso())),
                                                     )
                                                 }.onSuccess { refresh++ }
                                                     .onFailure { mutationError = friendlyWriteError(it, "Could not end episode.") }
@@ -419,7 +415,7 @@ fun EpisodesScreen(
                 val max = maxOf(1, monthly.maxOf { it.second })
                 MutedText("Episodes per month")
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = episodeMonthsSpoken(monthly) },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
@@ -438,7 +434,7 @@ fun EpisodesScreen(
                                         RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
                                     ),
                             )
-                            MutedText(fmtMonthName(key.takeLast(2).toInt()))
+                            MutedText(episodeMonthLabel(key))
                         }
                     }
                 }
@@ -458,6 +454,7 @@ fun EpisodesScreen(
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .clickable(onClickLabel = "Open") { opened = e }
                                 .padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -479,18 +476,6 @@ fun EpisodesScreen(
                                 )
                                 queuedStatus[e.id]?.let { (label, tone) -> StatusTag(label, tone) }
                             }
-                            // The same confirmation the swipe reaches, for anyone who does not
-                            // swipe — a screen reader announces it by name, not as "✕".
-                            if (editable && e.id !in queuedIds) {
-                                IconButton(onClick = { confirmDelete = e }) {
-                                    Icon(
-                                        Icons.Outlined.Delete,
-                                        contentDescription =
-                                            "Delete ${episodeKindLabel(e.kind).lowercase()} of " +
-                                                fmtInstant(measuredMillis(e.started_at)),
-                                    )
-                                }
-                            }
                         }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -503,6 +488,9 @@ fun EpisodesScreen(
                     MutedText("Patterns unavailable — complete recent history could not be loaded.")
                 }
             // "What tends to come before these?" — local, zero egress, honestly framed.
+            // Worked out once per read: there can be thousands, and the screen draws again on every tap.
+            // Read-safe: patterns are drawn only when both reads landed.
+            val readingDays = remember(factorReadings) { measurementDailyFactors(factorReadings?.getOrNull().orEmpty()) }
             val factors = buildList {
                 // Read-safe: patterns are drawn only when both reads landed.
                 val sleepByDay = sleep?.getOrNull().orEmpty()
@@ -511,8 +499,7 @@ fun EpisodesScreen(
                 if (sleepByDay.isNotEmpty()) {
                     add("Short/long sleep the night before" to sleepByDay)
                 }
-                // Read-safe: patterns are drawn only when both reads landed.
-                measurementDailyFactors(factorReadings?.getOrNull().orEmpty()).forEach { (label,days) ->
+                readingDays.forEach { (label,days) ->
                     add("$label the day before" to days)
                 }
             }
@@ -556,16 +543,24 @@ fun EpisodesScreen(
         AddEpisodeDialog(
             personName = person.display_name,
             // An unresolved attempt reopens on exactly what was sent.
-            initial = addWrite.snapshot?.decoded<EpisodeCreate>() ?: reviewEpisode?.decodedBody<EpisodeCreate>(),
+            initial = (addWrite.snapshot?.decoded<EpisodeCreate>() ?: reviewEpisode?.decodedBody<EpisodeCreate>())?.let {
+                EpisodeOut("", memberId, it.started_at, it.ended_at, it.kind, it.severity, it.notes, it.fields)
+            },
             busy = addWrite.busy,
             error = addWrite.error,
             createWrite = addWrite,
             onDismiss = { if (!addWrite.busy) { addOpen = false; if (addWrite.snapshot == null) addWrite.clear() } },
-            onSave = { create ->
+            onSave = { draft ->
                 // The keyed runner drops a tap while the last one is in flight and retries only
                 // the frozen original, so a slow link cannot log the same attack twice.
                 var captured: CaptureReceipt? = null
-                val body = create.copy(member_id = memberId)
+                val minutes = if (draft.ongoing) null else episodeMinutes(draft.duration, draft.unit)
+                val (started, ended) = episodeWindow(draft.date, draft.time, minutes?.let { it / 60.0 })
+                val body = EpisodeCreate(
+                    member_id = memberId, started_at = started, ended_at = ended, kind = draft.kind, severity = draft.severity,
+                    notes = draft.notes.trim().ifBlank { null },
+                    fields = if (draft.kind in EPISODE_AURA_KINDS && draft.aura) mapOf("aura" to "yes") else null,
+                )
                 val refused = reviewEpisode
                 addWrite.runKeyed(addWrite.snapshotFor(repo, fid, memberId, "episodes", body),
                     write = { frozen ->
@@ -582,6 +577,40 @@ fun EpisodesScreen(
                         if (captured?.outcome == QuickLogOutcome.SYNCED) refresh++
                     },
                 )
+            },
+        )
+    }
+
+    opened?.let { e ->
+        // Also after it has synced: this copy still has the queue's id, which the server doesn't know.
+        val changeable = editable && !e.id.startsWith("queued:")
+        EpisodeDetailSheet(
+            repo, session, e, person.display_name,
+            onDismiss = { opened = null },
+            onEdit = if (changeable) ({ opened = null; editing = e }) else null,
+            onDelete = if (changeable) ({ opened = null; confirmDelete = e }) else null,
+        )
+    }
+
+    editing?.let { e ->
+        val editWrite = rememberFormWrite(listOf(session.me.id, fid, memberId, e.id, "edit"))
+        var sent by remember(e.id) { mutableStateOf(emptySet<String>()) }
+        AddEpisodeDialog(
+            personName = person.display_name,
+            initial = e,
+            edits = true,
+            busy = editWrite.busy,
+            error = editWrite.error,
+            onDismiss = { if (!editWrite.busy) { editing = null; if (sent.isNotEmpty()) refresh++ } },
+            onSave = { draft ->
+                val changes = episodeResend(e, sent, episodeChanges(e, draft))
+                if (changes.isEmpty()) editing = null
+                else {
+                    sent = changes.keys
+                    editWrite.run("Could not save the episode.",
+                        write = { repo.api.updateEpisode(fid, e.id, episodePatch(changes)) },
+                        onSuccess = { editing = null; refresh++ })
+                }
             },
         )
     }
@@ -608,34 +637,35 @@ fun EpisodesScreen(
 private fun nowIso(): String =
     java.time.OffsetDateTime.now().withNano(0).toString()
 
+/** The one form that logs an episode and, with [edits], changes [initial]. */
 @Composable
 private fun AddEpisodeDialog(
     personName: String,
-    initial: EpisodeCreate? = null,
+    initial: EpisodeOut? = null,
+    edits: Boolean = false,
     busy: Boolean = false,
     error: String? = null,
     createWrite: FormWriteState? = null,
     onDismiss: () -> Unit,
-    onSave: (EpisodeCreate) -> Unit,
+    onSave: (EpisodeDraft) -> Unit,
 ) {
     // Every control locks once an attempt is in flight or unresolved; the sheet still scrolls.
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    val started = initial?.let { java.time.Instant.ofEpochMilli(measuredMillis(it.started_at)).atZone(displayZone()) }
-    var kind by remember { mutableStateOf(initial?.kind?.takeIf { k -> EPISODE_KINDS.any { it.first == k } } ?: if (initial == null) "migraine" else "custom") }
-    var customKind by remember { mutableStateOf(initial?.kind.orEmpty()) }
-    var date by remember { mutableStateOf(started?.toLocalDate()?.toString() ?: today()) }
-    var time by remember { mutableStateOf(started?.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) ?: nowClock()) }
-    var ongoing by remember { mutableStateOf(initial != null && initial.ended_at == null) }
-    var durationH by remember { mutableStateOf(initial?.ended_at?.let { formatDecimalInput((measuredMillis(it) - measuredMillis(initial.started_at)) / 3_600_000.0) }.orEmpty()) }
-    var severity by remember { mutableStateOf(initial?.severity?.toString().orEmpty()) }
-    var aura by remember { mutableStateOf(initial?.fields?.get("aura") == "yes") }
-    var notes by remember { mutableStateOf(initial?.notes.orEmpty()) }
+    var draft by remember { mutableStateOf(initial?.let(::episodeDraft) ?: EpisodeDraft(kind = "migraine", date = today(), time = nowClock())) }
+    val shownKind = initial?.kind.orEmpty().replace('_', ' ')
+    var custom by remember { mutableStateOf(EPISODE_KINDS.none { it.first == draft.kind }) }
+    var customKind by remember { mutableStateOf(if (custom) shownKind else "") }
+    val openedKind = remember { if (custom) "custom" else draft.kind }
 
-    val finalKind =
-        if (kind == "custom") customKind.trim().lowercase().replace(Regex("\\s+"), "_") else kind
-    val valid = finalKind.isNotBlank() && date.isNotBlank() &&
-        (ongoing || parseNumber(durationH) != null)
+    val finalKind = when {
+        !custom -> draft.kind
+        initial != null && customKind == shownKind -> initial.kind
+        else -> episodeKindValue(customKind)
+    }
+    val lengthKept = edits && initial != null && keepsEpisodeLength(initial, draft)
+    val valid = finalKind.isNotBlank() && draft.date.isNotBlank() &&
+        (draft.ongoing || lengthKept || episodeMinutes(draft.duration, draft.unit) != null)
 
     FullPageForm(
         onDismissRequest = close,
@@ -647,34 +677,14 @@ private fun AddEpisodeDialog(
                 style = MaterialTheme.typography.labelLarge,
             )
         },
-        title = { Text("Log an episode") },
+        title = { Text(if (edits) "Edit episode" else "Log an episode") },
         confirmButton = {
             Button(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 enabled = valid && !locked,
-                onClick = {
-                    if (locked) return@Button
-                    val hours = if (ongoing) null else parseNumber(durationH)
-                    val (started, ended) = episodeWindow(date, time.ifBlank { "12:00" }, hours)
-                    onSave(
-                        EpisodeCreate(
-                            member_id = "",
-                            started_at = started,
-                            ended_at = ended,
-                            kind = finalKind,
-                            severity = severity.trim().toIntOrNull(),
-                            notes = notes.trim().ifBlank { null },
-                            fields =
-                                if (finalKind in EPISODE_AURA_KINDS && aura) {
-                                    mapOf("aura" to "yes")
-                                } else {
-                                    null
-                                },
-                        ),
-                    )
-                },
-            ) { Text(if (busy) "Saving…" else "Save") }
+                onClick = { if (!locked) onSave(draft.copy(kind = finalKind)) },
+            ) { Text(if (busy) "Saving…" else if (edits) "Save changes" else "Save") }
         },
         text = {
             // No scroll of its own: the entry page already scrolls the body between the pinned
@@ -691,16 +701,17 @@ private fun AddEpisodeDialog(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    (EPISODE_KINDS + ("custom" to "Other…")).forEach { (value, label) ->
+                    // An opened entry's own kind comes first: further along it would be out of sight.
+                    (EPISODE_KINDS + ("custom" to "Other…")).sortedBy { it.first != openedKind }.forEach { (value, label) ->
                         FilterChip(
                             enabled = !locked,
-                            selected = kind == value,
-                            onClick = { kind = value },
+                            selected = if (value == "custom") custom else !custom && draft.kind == value,
+                            onClick = { custom = value == "custom"; if (!custom) draft = draft.copy(kind = value) },
                             label = { Text(label) },
                         )
                     }
                 }
-                if (kind == "custom") {
+                if (custom) {
                     OutlinedTextField(
                         enabled = !locked,
                         value = customKind,
@@ -710,8 +721,8 @@ private fun AddEpisodeDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                DateField("Date", date, enabled = !locked) { date = it }
-                TimeField("Start time", time, enabled = !locked) { time = it }
+                DateField("Date", draft.date, enabled = !locked) { draft = draft.copy(date = it) }
+                TimeField("Start time", draft.time, enabled = !locked) { draft = draft.copy(time = it) }
 
                 MutedText("How bad? (0–10, optional)")
                 Row(
@@ -721,45 +732,47 @@ private fun AddEpisodeDialog(
                     (0..10).forEach { i ->
                         FilterChip(
                             enabled = !locked,
-                            selected = severity == i.toString(),
-                            onClick = { severity = if (severity == i.toString()) "" else i.toString() },
+                            selected = draft.severity == i,
+                            onClick = { draft = draft.copy(severity = if (draft.severity == i) null else i) },
                             label = { Text(i.toString()) },
                         )
                     }
                 }
-                severity.trim().toIntOrNull()?.let { MutedText(episodeSeverityWord(it)) }
+                draft.severity?.let { MutedText(episodeSeverityWord(it)) }
 
                 MutedText("Status")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(enabled = !locked, selected = ongoing, onClick = { ongoing = true }, label = { Text("Ongoing") })
-                    FilterChip(enabled = !locked, selected = !ongoing, onClick = { ongoing = false }, label = { Text("Resolved") })
+                    FilterChip(enabled = !locked, selected = draft.ongoing, onClick = { draft = draft.copy(ongoing = true) }, label = { Text("Ongoing") })
+                    FilterChip(enabled = !locked, selected = !draft.ongoing, onClick = { draft = draft.copy(ongoing = false) }, label = { Text("Resolved") })
                 }
-                if (!ongoing) {
+                if (!draft.ongoing) {
                     MutedText("How long did it last?")
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        EPISODE_DURATION_PRESETS.forEach { (label, hours) ->
+                        EPISODE_DURATION_PRESETS.forEach { (label, value, unit) ->
                             FilterChip(
                                 enabled = !locked,
-                                selected = durationH == formatDecimalInput(hours),
-                                onClick = { durationH = formatDecimalInput(hours) },
+                                selected = draft.duration == value && draft.unit == unit,
+                                onClick = { draft = draft.copy(duration = value, unit = unit) },
                                 label = { Text(label) },
                             )
                         }
                     }
-                    DecimalField(value = durationH, label = "How long (hours)", onChange = { raw, _ -> durationH = raw },
-                        error = if (durationH.isNotBlank() && parseNumber(durationH) == null) "Enter a number." else null,
+                    SegmentedControl(listOf("minutes" to "Minutes", "hours" to "Hours"), draft.unit,
+                        onSelect = { draft = draft.copy(unit = it) }, enabled = !locked)
+                    DecimalField(value = draft.duration, label = "Duration (${draft.unit})", onChange = { raw, _ -> draft = draft.copy(duration = raw) },
+                        error = if (lengthKept) null else episodeDurationError(draft.duration, draft.unit),
                         modifier = Modifier.fillMaxWidth(), enabled = !locked)
                 }
                 if (finalKind in EPISODE_AURA_KINDS) {
-                    ToggleRow("Aura beforehand?", aura, enabled = !locked) { aura = it }
+                    ToggleRow("Aura beforehand?", draft.aura, enabled = !locked) { draft = draft.copy(aura = it) }
                 }
                 OutlinedTextField(
                     enabled = !locked,
-                    value = notes,
-                    onValueChange = { notes = it },
+                    value = draft.notes,
+                    onValueChange = { draft = draft.copy(notes = it) },
                     label = { Text("Notes (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                 )

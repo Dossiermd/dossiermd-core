@@ -1845,7 +1845,8 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "families/\(p(familyId))/episodes", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func updateEpisode(_ familyId: String, _ episodeId: String, _ body: EpisodeUpdate) async throws -> EpisodeOut {
+    /// Only the keys sent change; a null clears one (`episodeChanges`).
+    func updateEpisode(_ familyId: String, _ episodeId: String, _ body: [String: JSONValue]) async throws -> EpisodeOut {
         try await request("PATCH", "families/\(p(familyId))/episodes/\(p(episodeId))", body: body)
     }
 
