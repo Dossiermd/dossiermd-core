@@ -340,11 +340,11 @@ internal fun UploadDocumentDialog(
                 DocumentUploadRoutes(route, enabled = !locked, onCollection = onCollectionRoute) { route = it }
                 if (pickedUri != null) TextButton(onClick = { launchRoute() }, enabled = !locked) { Text("Choose another") }
                 if (LocalDensity.current.fontScale > 1.3f) {
-                    if (members.isNotEmpty()) SearchablePickerField("Belongs to", memberId, members.map { it.id to it.display_name }, { if (!locked) memberId = it }, enabled = !locked)
+                    if (members.isNotEmpty()) SearchablePickerField("Belongs to", memberId, personOptions(members), { if (!locked) memberId = it }, enabled = !locked)
                     SearchablePickerField("Type", type, DOC_TYPES, { if (!locked) type = it }, enabled = !locked)
                 } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.cardGap)) {
                     if (members.isNotEmpty()) Box(Modifier.weight(1f)) {
-                        SearchablePickerField("Belongs to", memberId, members.map { it.id to it.display_name }, { if (!locked) memberId = it }, enabled = !locked)
+                        SearchablePickerField("Belongs to", memberId, personOptions(members), { if (!locked) memberId = it }, enabled = !locked)
                     }
                     Box(Modifier.weight(1f)) { SearchablePickerField("Type", type, DOC_TYPES, { if (!locked) type = it }, enabled = !locked) }
                 }
@@ -498,7 +498,7 @@ internal fun UploadCollectionDialog(
                 field(name, "Study name (e.g. Brain MRI 2024)", enabled = !locked) { name = it }
                 if (members.isNotEmpty()) {
                     MutedText("For")
-                    ChipRow(members.map { it.id to it.display_name }, memberId, enabled = !locked) { memberId = it }
+                    ChipRow(personOptions(members), memberId, enabled = !locked) { memberId = it }
                 }
                 MutedText("Type")
                 ChipRow(DOC_TYPES, type, enabled = !locked) { type = it }
