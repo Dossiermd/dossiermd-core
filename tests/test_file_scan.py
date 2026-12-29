@@ -6,6 +6,7 @@ scanner configured (the row starts not_scanned) and then flipping the status in 
 HTTP upload → pending → scan path is tested separately.
 """
 
+import contextlib
 import datetime as dt
 import uuid
 
@@ -385,6 +386,51 @@ async def test_a_verdict_clears_the_interruption_count(scanning_pending, monkeyp
     await _set(Document, doc_id, scan_status=ScanStatus.pending)
     assert await _run_job(redis, 1, doc_id) == "retry"
     assert redis.store == {_counter_key(doc_id): 1}
+
+
+@pytest.mark.parametrize("change", ["replace", "remove"])
+async def test_a_new_photo_starts_with_no_interruptions(
+    scanning_pending, app_session, monkeypatch, change
+):
+    """The count is kept per person, so a replaced or removed photo must take it along."""
+    from app.deps import get_redis
+    from app.main import app
+
+    token, unit, member_id = await _pending_photo(scanning_pending)
+    redis = FakeRedis()
+    drops = file_scan.SCAN_INTERRUPT_MAX_TRIES - 1
+
+    async def interrupted():
+        return await file_scan.scan_stored_file(
+            app_session,
+            "member_photo",
+            member_id,
+            scanner=ScriptedScanner("interrupted"),
+            dispatcher=RecordingDispatcher(),
+            redis=redis,
+        )
+
+    for _ in range(drops):
+        assert await interrupted() == "unreachable"
+    key = f"scan_interrupt:member_photo:{member_id}"
+    assert redis.store[key] == drops
+
+    monkeypatch.setitem(app.dependency_overrides, get_redis, lambda: redis)
+    path = f"/families/{unit}/members/{member_id}/photo"
+    if change == "remove":
+        r = await scanning_pending.delete(path, headers=_auth(token))
+        assert r.status_code == 204, r.text
+        assert key not in redis.store
+        return
+    photo = (CORPUS / "control.png").read_bytes()
+    r = await scanning_pending.put(
+        path, files={"file": ("avatar.png", photo, "image/png")}, headers=_auth(token)
+    )
+    assert r.status_code == 200, r.text
+    assert key not in redis.store
+    await _set(FamilyMember, member_id, photo_scan_status=ScanStatus.pending)
+    assert await interrupted() == "unreachable"
+    assert redis.store[key] == 1
 
 
 async def test_the_inline_path_never_counts_an_interruption_as_a_limit(
@@ -952,6 +998,48 @@ async def test_committed_unreadable_file_logs_its_error_class(
 
 
 @pytest.mark.security_foundation
+@pytest.mark.parametrize("with_ticket", [False, True])
+async def test_a_failed_scan_keeps_the_log_that_the_key_was_opened(scanning_pending, with_ticket):
+    import app.db as _appdb
+    from app.security.worker_ticket import ensure_sealing_key, seal_file_dek_ticket
+
+    _, _, doc_id = await _pending_doc(scanning_pending)
+    async with _appdb.SessionLocal() as s:
+        doc = await s.get(Document, doc_id)
+        # Damaged where it is stored: the key opens, the file doesn't.
+        stored = await s.scalar(select(Document.content_ciphertext).where(Document.id == doc_id))
+        doc.content_ciphertext = stored + b"\x00"
+        family_id = doc.family_id
+        assert doc.wrapped_file_dek is not None
+        await s.commit()
+    ticket = None
+    if with_ticket:
+        await ensure_sealing_key()
+        ticket = seal_file_dek_ticket(
+            family_id=family_id, file_id=doc_id, kind="document", file_dek=bytes(32)
+        )
+    opened = select(func.count(AuditLog.id)).where(
+        AuditLog.action == AuditAction.key_unwrap,
+        AuditLog.family_id == family_id,
+        AuditLog.actor_id == file_scan.SCAN_PRINCIPAL.actor_id,
+    )
+    async with _appdb.SessionLocal() as s:
+        before = await s.scalar(opened)
+    with contextlib.suppress(Exception):
+        async with _appdb.SessionLocal() as s:
+            await file_scan.scan_stored_file(
+                s,
+                "document",
+                doc_id,
+                scanner=ScriptedScanner(),
+                dispatcher=RecordingDispatcher(),
+                worker_ticket=ticket,
+            )
+    async with _appdb.SessionLocal() as s:
+        assert await s.scalar(opened) == before + 1
+        assert (await s.get(Document, doc_id)).scan_status is ScanStatus.pending
+
+
 async def test_missing_pending_photo_bytes_never_reach_scanner(scanning_pending, app_session):
     _, _, member_id = await _pending_photo(scanning_pending)
     await _set(FamilyMember, member_id, photo_ciphertext=None)

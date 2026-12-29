@@ -103,7 +103,7 @@ struct EventDetailDialog: View {
     }
 
     /// An attempt that may still be saved or sent. A moved event was refused with nothing saved.
-    private var unresolved: Bool { write?.snapshot != nil && write?.error != EVENT_MOVED }
+    private var unresolved: Bool { write?.unconfirmed == true }
 
     var body: some View {
         let scheduled = e.status == "scheduled"

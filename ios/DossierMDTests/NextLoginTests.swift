@@ -34,7 +34,6 @@ final class NextLoginTests: XCTestCase {
         tokens.setHealthSourceId("health-source-\(member)")
         tokens.setLastSync("2026-01-01T00:00:00Z")
         tokens.setHealthGranted(true)
-        UserDefaults.standard.set(true, forKey: "health_first_sync_started")
     }
 
     private static func anotherLoginBegins(_ tokens: TokenStore) {
@@ -87,7 +86,6 @@ final class NextLoginTests: XCTestCase {
         XCTAssertNil(tokens.healthSourceId())
         XCTAssertNil(tokens.lastSync())
         XCTAssertFalse(tokens.healthGranted())
-        XCTAssertFalse(UserDefaults.standard.bool(forKey: "health_first_sync_started"))
         // What describes the phone, not the person, stays.
         XCTAssertTrue(tokens.bgWifiOnly())
     }

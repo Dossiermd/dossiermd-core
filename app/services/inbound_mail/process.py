@@ -56,6 +56,7 @@ from app.services.inbound_mail.types import MemberRef, Proposal, SplitPart, Spli
 from app.services.malware import MalwareFound, ScanInconclusive, get_email_in_scanner
 from app.services.parser_algorithms import extract_candidates_isolated
 from app.services.processing_names import processing_name as opaque_processing_name
+from parser_runner.contract import ParserCode, ParserFailure
 
 if TYPE_CHECKING:
     from app.services.ai_queue import AiJobClaim
@@ -99,18 +100,15 @@ async def load_summary(
 ) -> InboundSummary:
     """Decrypt an item's summary. ``summary_ciphertext`` is deferred, so it is read with an
     explicit column select (a lazy load would raise under async)."""
-    await acquire_family_crypto_lock(session, msg.family_id, blocking=True)
-    blob = (
-        await session.execute(
-            select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)
-        )
-    ).scalar_one_or_none()
-    if not blob:
+    stored = select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)
+    if not await session.scalar(stored):
         return InboundSummary()
     async with open_family_cipher(
         session, msg.family_id, principal, reason=reason, for_write=False
     ) as cipher:
-        return decrypt_summary(cipher, msg, blob)
+        # Read again under the family lock, which opening the keys took: they may have changed.
+        blob = await session.scalar(stored)
+        return decrypt_summary(cipher, msg, blob) if blob else InboundSummary()
 
 
 async def load_matched_summary(
@@ -541,11 +539,19 @@ async def process_inbound_message(
                 part.content_type, processing_name, part.data, family_id=family_id
             )
         )
-        hint = (
-            len((await extract_candidates_isolated(text, family_id=family_id, wait=True)).labs)
-            if text
-            else 0
-        )
+        hint = 0
+        if text:
+            try:
+                found = await extract_candidates_isolated(text, family_id=family_id, wait=True)
+                hint = len(found.labs)
+            except ParserFailure as exc:
+                # Only a hint: text past the reader's limits never costs the person the email.
+                # A reader killed for memory gives the same code, so earlier attempts retry.
+                from app.services.ai_queue import MAX_ATTEMPTS
+
+                last = claim is None or claim.attempt >= MAX_ATTEMPTS
+                if exc.code != ParserCode.input_limit_exceeded or not last:
+                    raise
         if text:
             texts.append(text[:AI_TEXT_MAX])
         parts.append(

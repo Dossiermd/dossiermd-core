@@ -122,7 +122,7 @@ it("a password on a passkey account runs the assertion, then carries on to the i
   await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
   await waitFor(() => expect(start).toHaveBeenCalled());
   expect(completePasskeyFactor).toHaveBeenCalledTimes(2);
-  expect(completePasskeyFactor).toHaveBeenCalledWith("factor-challenge");
+  expect(completePasskeyFactor).toHaveBeenCalledWith("factor-challenge", expect.any(AbortSignal));
 });
 
 it.each(["create", "graduate", "login", "factor", "accept"])("holds the denied invitation %s action", async (action) => {

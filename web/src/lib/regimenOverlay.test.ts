@@ -12,6 +12,7 @@ import {
   isoDay,
   laneAriaLabel,
   laneDetailFor,
+  lanesInView,
   type RegimenInput,
   type RegimenSupplement,
 } from "./regimenOverlay";
@@ -37,12 +38,7 @@ const LISINOPRIL: RegimenSupplement = {
 };
 
 describe("dayCell", () => {
-  it("anchors a day at noon UTC, matching the rollup day bucket", () => {
-    expect(dayCell("2026-03-01")).toBe(Date.parse("2026-03-01T12:00:00Z"));
-    expect(isoDay(dayCell("2026-03-01"))).toBe("2026-03-01");
-  });
-
-  it("round-trips across a DST boundary — UTC has no DST, which is why it is the key", () => {
+  it("round-trips across a DST boundary", () => {
     for (const d of ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"]) {
       expect(isoDay(dayCell(d))).toBe(d);
     }
@@ -50,6 +46,20 @@ describe("dayCell", () => {
 });
 
 describe("buildRegimenLanes", () => {
+  it("draws a medication started today before noon", () => {
+    const now = dayCell("2026-07-20") - 3 * 3_600_000;
+    const started = { ...LISINOPRIL, started_on: "2026-07-20", spans: [{ started_on: "2026-07-20", ended_on: null }] };
+    const lanes = buildRegimenLanes(input({ supplements: [started] }), { startMs: dayCell("2026-06-20"), endMs: now }, { nowMs: now });
+    expect(lanes[0].days?.map((d) => d.day)).toEqual([dayCell("2026-07-20")]);
+    // A chart that ends on this morning's reading still draws the day.
+    const [shown] = lanesInView(lanes, dayCell("2026-06-20"), now);
+    expect([shown.days?.[0].day, shown.marks[0].at, shown.spans[0].start]).toEqual([now, now, now]);
+    // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+    const dose = { ...lanes[0], marks: [{ at: now + 5 * 3_600_000, type: "dose" as const, label: "insulin" }] };
+    expect(lanesInView([dose], dayCell("2026-06-20"), now)[0].marks).toEqual(dose.marks);
+    expect(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000)[0].days?.[0].day).toBe(dayCell("2026-07-20"));
+  });
+
   it("builds one lane per supplement, labelled with its dose", () => {
     const lanes = buildRegimenLanes(input({ supplements: [LISINOPRIL] }), WIN, { nowMs: NOW });
     expect(lanes).toHaveLength(1);

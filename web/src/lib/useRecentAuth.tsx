@@ -115,12 +115,12 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
       }
       else
         // The password, or (an account whose password is never sent) its one-request proof.
-        body = { ...base, totp_code, ...await provePassword(password ?? "") };
+        body = { ...base, totp_code, ...await provePassword(password ?? "", admission.take) };
       if (pending.current !== request)
         return;
-      // Twins: Android ui/RecentAuthDialog.kt / iOS UI/RecentAuth.swift: consume proof
-      // for either method only on completion submission, never a cancelled prompt.
-      const result = await api.stepUp({ ...body, ...admission.take() });
+      // Twins: Android ui/RecentAuthDialog.kt / iOS UI/RecentAuth.swift: a password spends the mailed
+      // code on its proof above; a passkey spends it here, never on a cancelled prompt.
+      const result = await api.stepUp({ ...body, ...(method === "passkey" ? admission.take() : undefined) });
       if (pending.current !== request)
         return;
       pending.current = null;

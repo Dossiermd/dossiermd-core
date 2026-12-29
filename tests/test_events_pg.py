@@ -387,6 +387,9 @@ async def test_removed_family_cannot_emit_after_fresh_authorization(
             pause.release.set()
             await publish_change(c.redis, own_family, "journal")  # the surviving marker
             frame = await target.next_data()
+            # The removal's own hint to the removed person; it names no family.
+            assert json.loads(frame.removeprefix("data: ")) == {"resource": "profile"}
+            frame = await target.next_data()
             assert json.loads(frame.removeprefix("data: ")) == {
                 "resource": "journal",
                 "family_id": str(own_family),

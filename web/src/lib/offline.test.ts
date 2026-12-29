@@ -831,7 +831,7 @@ describe("assistantChatStream", () => {
 describe("mintEventStreamUrl", () => {
   it("returns the stream URL for a minted ticket", async () => {
     fetchMock.mockResolvedValueOnce(resp(200, { ticket: "t 1" }));
-    await expect(mintEventStreamUrl()).resolves.toMatch(/\/events\?ticket=t%201$/);
+    await expect(mintEventStreamUrl()).resolves.toMatch(/\/events\?ticket=t%201&origin=[0-9a-f]{32}$/);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/events\/ticket$/);
     expect(init.method).toBe("POST");
@@ -844,7 +844,7 @@ describe("mintEventStreamUrl", () => {
     fetchMock.mockResolvedValueOnce(resp(200, { ticket: opaque }));
     const url = await mintEventStreamUrl();
     const query = new URL(url!, "https://health.example.org").searchParams;
-    expect([...query.keys()]).toEqual(["ticket"]);
+    expect([...query.keys()]).toEqual(["ticket", "origin"]);
     expect(query.get("ticket") === opaque).toBe(true);
     const stored = Object.keys(localStorage)
       .map((k) => localStorage.getItem(k) ?? "")

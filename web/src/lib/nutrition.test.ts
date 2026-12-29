@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import vectors from "../../../tests/fixtures/nutrient_interpretation.json";
 import { effectiveTargets, resolvePreset } from "./dri";
 import type { Measurement, Nutrients, NutritionGoal } from "./types";
+import { civilNoonIso } from "./utils";
 import {
   ageBand,
   NUTRIENT_UPPER_LIMITS,
@@ -64,7 +65,7 @@ const hydrationReading = (over: Partial<Measurement>): Measurement =>
   }) as Measurement;
 
 describe("hydrationMeasuredAt (water log timestamp — never in the future)", () => {
-  it("clamps to now when midday-UTC of today is still ahead (the before-noon bug)", () => {
+  it("clamps to now when midday of today is still ahead (the before-noon bug)", () => {
     const day = "2026-07-09";
     const eightAmUtc = Date.parse(`${day}T08:00:00Z`); // logging at 08:00 UTC — noon is future
     const at = hydrationMeasuredAt(day, eightAmUtc);
@@ -72,11 +73,9 @@ describe("hydrationMeasuredAt (water log timestamp — never in the future)", ()
     expect(at).toBe(new Date(eightAmUtc).toISOString());
   });
 
-  it("anchors a past day to midday UTC so it files under that calendar date", () => {
+  it("anchors a past day to its midday so it files under that calendar date", () => {
     const now = Date.parse("2026-07-20T00:00:00Z");
-    const at = hydrationMeasuredAt("2026-07-09", now);
-    expect(at).toBe("2026-07-09T12:00:00.000Z");
-    expect(at.slice(0, 10)).toBe("2026-07-09");
+    expect(hydrationMeasuredAt("2026-07-09", now)).toBe(civilNoonIso("2026-07-09"));
   });
 });
 
@@ -357,7 +356,7 @@ describe("nutritionChartData", () => {
       metric_type: "other",
       custom_metric: "nutrition_calcium_mg",
       unit: "mg",
-      measured_at: "2026-08-01T12:00:00",
+      measured_at: civilNoonIso("2026-08-01"),
       value: 600,
     });
   });

@@ -76,6 +76,25 @@ describe("the calendar", () => {
     expect(screen.queryByText(/overdue/i)).toBeNull();
   });
 
+  it.each(["scheduled", "completed", "missed", "cancelled"])(
+    "repeats a weekly event only while it is scheduled: %s",
+    (status) => {
+      deliverFixtureArchive({}, ["events"]);
+      const weekly = { recurrence_interval: 1, recurrence_unit: "week" };
+      ingest([
+        "events",
+        0,
+        { rows: [{ ...FIXTURES.events[0], ...weekly, scheduled_for: "2026-09-02", status }] },
+      ]);
+      show();
+      const days = [...screen.getByRole("grid").querySelectorAll<HTMLElement>("[data-date]")]
+        .filter((d) => d.getAttribute("aria-label")?.includes("Asthma review"))
+        .map((d) => d.dataset.date);
+      const later = ["2026-09-09", "2026-09-16", "2026-09-23", "2026-09-30", "2026-10-07"];
+      expect(days).toEqual(["2026-09-02", ...(status === "scheduled" ? later : [])]);
+    },
+  );
+
   it("never lets a decrypted note close the script tag it rode in on", () => {
     deliverFixtureArchive();
     showMember(THEO);

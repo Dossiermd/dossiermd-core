@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import {
   ActionLink,
@@ -22,13 +23,14 @@ import { api, ApiError } from "@/lib/api";
 import { readBudgetErrorMessage } from "@/lib/readBudgetMessages";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { integrationFlagKey } from "@/lib/integrations";
-import type { ImportPreview, ImportRun, SourceKind } from "@/lib/types";
+import type { HealthSource, ImportPreview, ImportRun, SourceKind } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { importForPersonBanner } from "@/lib/measurementBackEntry";
+import { ownWrite } from "@/lib/realtime";
 import { seriesLabel } from "@/lib/schedule";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useUnit } from "@/providers/UnitProvider";
 
 /**
@@ -199,7 +201,9 @@ export function ImportDataPage() {
   const familyId = activeUnit?.id;
   const importEnabled = flag(integrationFlagKey("file_import"));
 
+  const navigate = useNavigate();
   const [expanded, setExpanded] = useState(false);
+  const [confirmSource, setConfirmSource] = useState<HealthSource | null>(null);
   const limit = expanded ? 100 : 20;
 
   const runs = useQuery({
@@ -235,14 +239,15 @@ export function ImportDataPage() {
   });
 
   const commit = useMutation({
-    mutationFn: (runId: string) => api.commitMeasurementImport(familyId!, runId),
+    mutationFn: (runId: string) =>
+      ownWrite(qc, familyId!, ["measurements", "import-runs"], () => api.commitMeasurementImport(familyId!, runId),
+        // A file with nothing new changes no reading, and the server says so.
+        (run, resource) => resource === "import-runs" || run.created > 0),
     onSuccess: (run) => {
       qc.setQueryData<ImportStaging | null>(importStagingKey(familyId!), (prev) =>
         prev ? { ...prev, run } : null,
       );
-      qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       qc.invalidateQueries({ queryKey: ["health-sources", familyId] });
-      qc.invalidateQueries({ queryKey: ["import-runs", familyId] });
       toast.success(`Imported ${run.created} reading${run.created === 1 ? "" : "s"}`);
     },
     onError: (err) => toast.error(readBudgetErrorMessage(err)
@@ -256,6 +261,7 @@ export function ImportDataPage() {
       toast.success("Source removed");
     },
     onError: () => toast.error("Could not remove source."),
+    onSettled: () => setConfirmSource(null),
   });
 
   if (!activeUnit) return null;
@@ -320,6 +326,7 @@ export function ImportDataPage() {
                   }
                   onCommit={() => commit.mutate(stage.preview.run_id)}
                   onDone={clearStage}
+                  onViewReadings={() => navigate(`/measurements/${stage.preview.member_id}`)}
                 />
               ) : (
                 !target ? (members.length === 0 ? (
@@ -457,7 +464,8 @@ export function ImportDataPage() {
                           size="icon"
                           className="size-7"
                           aria-label={`Remove ${s.label}`}
-                          onClick={() => removeSource.mutate(s.id)}
+                          disabled={removeSource.isPending}
+                          onClick={() => setConfirmSource(s)}
                         >
                           <Trash2 />
                         </Button>
@@ -494,6 +502,17 @@ export function ImportDataPage() {
           </div>
         </SectionCard>
       </div>
+
+      <ConfirmDialog
+        open={!!confirmSource}
+        onOpenChange={(o) => !o && !removeSource.isPending && setConfirmSource(null)}
+        destructive
+        title={confirmSource ? `Remove ${confirmSource.label}?` : ""}
+        description="This removes it from your sources list. Readings already imported stay in your record."
+        confirmLabel="Remove source"
+        loading={removeSource.isPending}
+        onConfirm={() => confirmSource && removeSource.mutate(confirmSource.id)}
+      />
     </div>
   );
 }

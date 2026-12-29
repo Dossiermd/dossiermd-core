@@ -1156,6 +1156,14 @@
   },
   {
     "path": "app/api/opaque_auth.py",
+    "function": "release_recovery_escrow",
+    "action": "AuditAction.recovery_keys_released",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/opaque_auth.py",
     "function": "opaque_change_password_finish.replace_locked",
     "action": "AuditAction.password_change",
     "arguments": {},
@@ -1750,7 +1758,7 @@
     "function": "_collect",
     "action": "AuditAction.data_export",
     "arguments": {
-      "reason": "f\"portable archive: {len(records_out)} records, {len(measurements_out)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
+      "reason": "f\"portable archive: {len(records_out)} records, {len(z.readings)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -2977,18 +2985,7 @@
   },
   {
     "path": "app/services/report_schedule.py",
-    "function": "send_due_report_schedules",
-    "action": "AuditAction.report_schedule_send",
-    "arguments": {
-      "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({sched.last_status})\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/report_schedule.py",
-    "function": "send_due_report_schedules",
+    "function": "_record_send",
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",

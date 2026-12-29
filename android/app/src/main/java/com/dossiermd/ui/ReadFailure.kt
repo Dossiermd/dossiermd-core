@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.VAULT_KEYS_CHANGED
+import com.dossiermd.data.VAULT_KEY_EPOCH_CODE
+import com.dossiermd.data.VAULT_KEY_EPOCH_STATUS
 import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.google.gson.JsonParseException
 import com.google.gson.stream.MalformedJsonException
@@ -11,7 +14,7 @@ import retrofit2.HttpException
 
 // Twins: web/src/lib/readFailure.ts ↔ ios/DossierMD/UI/ReadFailure.swift.
 // SAVED_COPY is phones only: web keeps no offline copy.
-internal enum class ReadFailureKind { CONNECTION, SERVER, UNAVAILABLE, DENIED, REMOVED, SAVED_COPY }
+internal enum class ReadFailureKind { CONNECTION, SERVER, UNAVAILABLE, DENIED, REMOVED, KEYS_CHANGED, SAVED_COPY }
 internal data class ReadFailure(val kind: ReadFailureKind, val requestId: String? = null)
 
 private val REQUEST_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -39,6 +42,7 @@ internal fun readFailure(error: Throwable?): ReadFailure {
                 status >= 500 -> ReadFailureKind.SERVER
                 status == 401 || status == 403 -> ReadFailureKind.DENIED
                 status == 404 || status == 410 -> ReadFailureKind.REMOVED
+                status == VAULT_KEY_EPOCH_STATUS && httpDetailCode(cause) == VAULT_KEY_EPOCH_CODE -> ReadFailureKind.KEYS_CHANGED
                 else -> ReadFailureKind.UNAVAILABLE
             }
             val references = response?.headers()?.values("X-Request-ID")
@@ -89,6 +93,10 @@ internal suspend fun <T> withReadObservation(resource: String, memberId: String,
     }
 }
 
+/** For a screen that asks for every reading: the saved copy holds about 90 days of them, thinned, so it
+ *  never shows that there are none. TWIN: iOS UI/ReadFailure.swift (phones only). */
+internal const val ONLY_RECENT_READINGS = "Only recent readings are saved on this device. Reconnect to see all of them."
+
 // Fixed copy twins: web/src/lib/readState.ts ↔ iOS UI/ReadFailure.swift.
 internal fun retainedReadMessage(subject: String): String =
     "Couldn't refresh $subject. Showing the last information that loaded."
@@ -98,5 +106,6 @@ internal fun readFailureMessage(failure: ReadFailure): String = when (failure.ki
     ReadFailureKind.UNAVAILABLE -> "This information couldn't be loaded. Try again."
     ReadFailureKind.DENIED -> "You don't have access to this information."
     ReadFailureKind.REMOVED -> "This information is no longer available."
+    ReadFailureKind.KEYS_CHANGED -> VAULT_KEYS_CHANGED
     ReadFailureKind.SAVED_COPY -> "Couldn't reach DossierMD, and the copy saved on this device can't be opened. Try again when you're online."
 }

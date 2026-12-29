@@ -189,7 +189,7 @@ struct IntakeWizardBody: View {
                 }
                 Spacer(minLength: 0)
                 Button {
-                    if write.snapshot != nil { leaving = true } else { discarding = true }
+                    if write.unconfirmed { leaving = true } else { discarding = true }
                 } label: {
                     Image(systemName: "xmark")
                 }

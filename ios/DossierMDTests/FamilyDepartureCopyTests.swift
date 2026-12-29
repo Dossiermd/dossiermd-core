@@ -30,7 +30,7 @@ final class FamilyDepartureCopyTests: XCTestCase {
     }
 
     func testOnlyTheActiveFamilyAsksItsOwnerForAPhrase() throws {
-        let old = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@b.test","display_name":"A"}"#.utf8))
+        let old = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@b.test","display_name":"A","units":[]}"#.utf8))
         XCTAssertEqual(old.recovery_phrase_needed, [], "an old snapshot asks for nothing")
         var me = old
         me.recovery_phrase_needed = ["fam-1"]

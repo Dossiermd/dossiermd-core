@@ -95,6 +95,10 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
     return if (clauses.isEmpty()) synced else "$synced (${clauses.joinToString("; ")})"
 }
 
+/** What a "Re-import" says. No later sync finishes one that missed something. Twin: iOS `healthReimportMessage`. */
+internal fun healthReimportMessage(result: com.dossiermd.data.HealthSyncResult): String =
+    "Re-imported ${healthSyncFigure(result)}." + if (result.complete) "" else " Re-import again to get the rest."
+
 /**
  * True when a sync has something for [healthSyncFigure] to report: readings the server took, readings
  * it skipped, readings that wait for the family's keys, a new sleep session, or a sleep session or

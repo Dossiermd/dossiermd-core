@@ -19,6 +19,7 @@ import com.dossiermd.ui.withPointRangesSpoken
 import com.dossiermd.ui.chartValueExtent
 import com.dossiermd.ui.chartWindow
 import com.dossiermd.ui.latestNoteWithin
+import com.dossiermd.ui.isolatedPoints
 import com.dossiermd.ui.markEveryReading
 import com.dossiermd.ui.readingCountPhrase
 import com.dossiermd.ui.deleteReadingPrompt
@@ -429,18 +430,23 @@ class SparseSeriesTest {
     @Test
     fun chart_notes_reach_the_end_of_the_fetched_window() {
         fun at(iso: String) = Instant.parse(iso).toEpochMilli()
-        // A preset at noon: a note dated today is stamped T12:00:00Z, so the bound is the UTC end
-        // of the window's last date, not "now".
+        val before = com.dossiermd.ui.DateFormatPrefs.timeZone
+        com.dossiermd.ui.DateFormatPrefs.timeZone = "UTC"
+        try {
+        // A preset at noon: a note added later today is after this "now", so the bound is the end
+        // of the window's last date.
         assertEquals(at("2026-09-26T23:59:59.999Z"), notesUntilMs(now, "2026-09-26"))
-        // A UTC-minus evening: the device's date is still the 26th, but "now" is past its UTC end —
-        // a note another client stamped at a real instant this evening is still inside.
-        assertEquals(at("2026-09-27T03:00:00Z"), notesUntilMs(at("2026-09-27T03:00:00Z"), "2026-09-26"))
+        // The date ends in the account's zone, not at its UTC end.
+        com.dossiermd.ui.DateFormatPrefs.timeZone = "America/Los_Angeles"
+        assertEquals(at("2026-09-27T06:59:59.999Z"), notesUntilMs(at("2026-09-27T03:00:00Z"), "2026-09-26"))
+        com.dossiermd.ui.DateFormatPrefs.timeZone = "UTC"
         // A custom range: the domain already ends at the end of its last date, so a note after the
         // chosen range never stretches it.
         assertEquals(
             at("2026-09-20T23:59:59.999Z"),
             notesUntilMs(at("2026-09-20T23:59:59.999Z"), "2026-09-20"),
         )
+        } finally { com.dossiermd.ui.DateFormatPrefs.timeZone = before }
     }
 
     // --- the chart-header trend -------------------------------------------------------
@@ -533,5 +539,13 @@ class SparseSeriesTest {
             DateFormatPrefs.timeStyle = prevTime
             DateFormatPrefs.timeZone = prevZone
         }
+    }
+
+    /** The line breaks at every gap, so a reading with a gap on both sides had nothing drawn for it. */
+    @Test fun `a reading the line can't reach is marked`() {
+        assertEquals(emptyList<Int>(), isolatedPoints(emptyList(), 10))
+        assertEquals(listOf(0), isolatedPoints(listOf(5), 10))
+        assertEquals(listOf(0, 3), isolatedPoints(listOf(0, 20, 30, 50), 10))
+        assertEquals(emptyList<Int>(), isolatedPoints(listOf(0, 10, 20), 10))
     }
 }

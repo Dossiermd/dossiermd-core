@@ -12,6 +12,7 @@ import com.dossiermd.data.*
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import org.json.JSONObject
 
 // TWIN: web ClaimGrantDialog.tsx / lib/invites.ts ↔ iOS ClaimGrantDialog.swift.
@@ -130,9 +131,19 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                             recipient = candidates.first { it.user_id == login }.email
                             write.run("Could not create a claim code. Try again.", {
                                 var retain = false
-                                // The admission proof rides both sends: the 428 precedes every credential check.
-                                try { result = reauth.send(familyId) { passkey -> owner.attempt { proof -> sharing.runSharing { stepUp -> repo.api.createClaimGrant(familyId, memberId, body.copy(preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
-                                    passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion), stepUp) } } } }
+                                // With no sharing receipt the server asks for one before it looks at the password, so
+                                // a mailed code waits for the send that counts. TWIN: web/iOS ClaimGrantDialog.
+                                try { result = reauth.send(familyId) { passkey -> owner.attempt { proof ->
+                                    var admission = proof
+                                    sharing.runSharing { stepUp ->
+                                        if (stepUp == null && admission != null)
+                                            return@runSharing repo.api.createClaimGrant(familyId, memberId, body.copy(current_password = ""), null)
+                                        val once = admission
+                                        admission = null
+                                        repo.api.createClaimGrant(familyId, memberId, body.copy(preauth_nonce = once?.nonce, attempt_grant = once?.grant,
+                                            passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion), stepUp)
+                                    }
+                                } } }
                                 // A passkey still owed keeps what was typed: the next Create adds the passkey.
                                 catch (failure: Exception) { retain = authRetryMessage(failure) != null || isPasskeyRequired(failure) || failure is ReauthPasskeyRefusal; throw failure }
                                 finally { if (!retain) { password = ""; code = "" } }
@@ -148,7 +159,7 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                         }) { Text(if (write.busy) "Cancelling permissions…" else "Cancel permissions") }
                     } else TextButton(enabled = !write.busy, onClick = { cancel = true }) { Text("Cancel claim permissions") }
                     message?.let { Text(it) }
-                    write.error?.let { Text(if (it == UNCONFIRMED_WRITE_MESSAGE) "Could not create a claim code. Try again." else it, color = MaterialTheme.colorScheme.error) }
+                    write.error?.let { WriteError(if (it == UNCONFIRMED_WRITE_MESSAGE) "Could not create a claim code. Try again." else it) }
                 }
             },
         )

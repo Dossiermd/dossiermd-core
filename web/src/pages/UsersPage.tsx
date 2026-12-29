@@ -7,7 +7,7 @@ import { HelpLink } from "@/help/components";
 import { LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { ACCESS_KINDS } from "@/lib/doctorSharing";
-import { useUnitRole } from "@/lib/roles";
+import { membershipAccessSummary, roleLabel, useUnitRole } from "@/lib/roles";
 import { useUnit } from "@/providers/UnitProvider";
 
 export function UsersPage() {
@@ -31,12 +31,13 @@ export function UsersPage() {
       <FamilyAccessInventory familyId={activeUnit.id} />
 
       <SectionCard label="Roles">
-        <p className="text-[12.5px] font-medium leading-relaxed text-muted-foreground">
-          <strong className="font-semibold text-foreground">Owner</strong> manages users and all records. <strong className="font-semibold text-foreground">Can edit</strong> adds
-          and changes records for any family member.{" "}
-          <strong className="font-semibold text-foreground">View only</strong> can read but not
-          change.
-        </p>
+        <ul className="text-[12.5px] font-medium leading-relaxed text-muted-foreground">
+          {(["owner", "admin", "member", "viewer"] as const).map((role) => (
+            <li key={role}>
+              <strong className="font-semibold text-foreground">{roleLabel(role)}</strong> · {membershipAccessSummary(role)}
+            </li>
+          ))}
+        </ul>
         <div className="mt-3 text-[12.5px]">
           <Link to="/plan" className="mr-3 text-primary underline">Plan &amp; limits</Link>
           <HelpLink to="/help/members-and-seats">Learn more about members, logins &amp; invites</HelpLink>

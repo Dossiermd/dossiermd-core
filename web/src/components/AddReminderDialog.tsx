@@ -11,6 +11,8 @@ import { Field } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { describeSchedule, scheduleOf } from "@/lib/doseSchedule";
 import { useFeatureFlags } from "@/lib/featureFlags";
+import { DECEASED_NO_REMINDERS, DeceasedNotice } from "@/components/DeceasedNotice";
+import { livingFirst } from "@/components/MemberChip";
 import type { Member, Supplement } from "@/lib/types";
 import { formatClock, today } from "@/lib/utils";
 
@@ -67,7 +69,8 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
     close();
   };
   const onOpenChange = (o: boolean) => !o && close();
-  const name = members.find((m) => m.id === memberId)?.display_name;
+  const person = members.find((m) => m.id === memberId);
+  const name = person?.display_name;
 
   return (
     <>
@@ -105,11 +108,16 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
             <div className="mt-4 space-y-2">
               <Field label="Person" htmlFor="reminder-person">
                 <Select id="reminder-person" value={memberId} onChange={(e) => setMemberId(e.target.value)}>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.display_name}{m.is_self ? " (you)" : ""}</option>
+                  {livingFirst(members).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.display_name}
+                      {m.is_self ? " (you)" : ""}
+                      {m.is_deceased ? " (deceased)" : ""}
+                    </option>
                   ))}
                 </Select>
               </Field>
+              <DeceasedNotice person={person}>{DECEASED_NO_REMINDERS}</DeceasedNotice>
               {flag("medications") && <Choice icon={<Pill aria-hidden />} label="Medication" hint="Set when each dose is due" onClick={() => setStep("medication")} />}
               <Choice icon={<CalendarPlus aria-hidden />} label="Appointment" hint="A visit, test or vaccination" onClick={() => setStep("appointment")} />
               <Choice icon={<Activity aria-hidden />} label="Measurement" hint="Log a reading, such as weight" onClick={() => setStep("measurement")} />
@@ -131,10 +139,27 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
         />
       )}
       {step === "add-medication" && (
-        <AddSupplementDialog familyId={familyId} memberId={memberId} kind="medication" open onOpenChange={(o) => !o && closeMedication()} hideTrigger />
+        <AddSupplementDialog
+          familyId={familyId}
+          memberId={memberId}
+          person={person}
+          kind="medication"
+          open
+          onOpenChange={(o) => !o && closeMedication()}
+          hideTrigger
+        />
       )}
       {typeof step === "object" && (
-        <AddSupplementDialog familyId={familyId} memberId={memberId} kind="medication" supplement={step} open onOpenChange={(o) => !o && closeMedication()} hideTrigger />
+        <AddSupplementDialog
+          familyId={familyId}
+          memberId={memberId}
+          person={person}
+          kind="medication"
+          supplement={step}
+          open
+          onOpenChange={(o) => !o && closeMedication()}
+          hideTrigger
+        />
       )}
     </>
   );

@@ -35,7 +35,7 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     expect(invalidated(qc, ["connected-tree", "f2"])).toBe(false);
   });
 
-  it("tree refreshes the connected tree and hereditary risk, not family history", async () => {
+  it("tree refreshes the connected tree, hereditary risk, not family history", async () => {
     const qc = seeded(
       ["connected-tree", "f1"],
       ["hereditary-risk", "f1", "m1"],
@@ -45,6 +45,9 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     expect(invalidated(qc, ["connected-tree", "f1"])).toBe(true);
     expect(invalidated(qc, ["hereditary-risk", "f1", "m1"])).toBe(true);
     expect(invalidated(qc, ["family-history", "f1"])).toBe(false);
+    // The server names it when kinship changed.
+    await refreshRealtimeResources(qc, "f1", ["family-history"]);
+    expect(invalidated(qc, ["family-history", "f1"])).toBe(true);
   });
 
   // A record's hereditary flag, onset or privacy changes every relative's risk list.
@@ -107,6 +110,14 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     await expect(refreshRealtimeResources(qc, "f1", ["journal", "shares"])).resolves.toBeUndefined();
     expect(invalidated(qc, ["journal", "f1"])).toBe(true);
     expect(invalidated(qc, ["family-history", "f1"])).toBe(true);
+  });
+
+  it("members refreshes every person page of that family", async () => {
+    const qc = seeded(["member", "f1", "m1"], ["member", "f1", "m2"], ["member", "f2", "m9"]);
+    await refreshRealtimeResources(qc, "f1", ["members"]);
+    expect(invalidated(qc, ["member", "f1", "m1"])).toBe(true);
+    expect(invalidated(qc, ["member", "f1", "m2"])).toBe(true);
+    expect(invalidated(qc, ["member", "f2", "m9"])).toBe(false);
   });
 
   it("a corrected birth date refreshes the measurement summary, which depends on age", async () => {
@@ -218,7 +229,8 @@ describe("own-write echo coalescing", () => {
     expect(queryFn).toHaveBeenCalledTimes(1);
     return queryFn;
   }
-  const event = (familyId = "f1", resource = "measurements") => handleFamilyEvent(qc, familyId, resource);
+  const event = (familyId = "f1", resource = "measurements") => handleFamilyEvent(qc, familyId, resource, true);
+  const foreign = () => handleFamilyEvent(qc, "f1", "measurements");
   // A write whose response the test releases by hand.
   function held<T>(): { send: () => Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
     let resolve!: (v: T) => void;
@@ -275,6 +287,93 @@ describe("own-write echo coalescing", () => {
     expect(view).toHaveBeenCalledTimes(2);
     event(); await flush();
     expect(view).toHaveBeenCalledTimes(3);
+  });
+
+  it("someone else's change inside the window is applied when the own echo was lost", async () => {
+    const view = await openView(["measurements", "f1", "m1"]);
+    await ownWrite(qc, "f1", "measurements", async () => "ok");
+    await flush();
+    expect(view).toHaveBeenCalledTimes(2);
+    foreign();
+    await flush();
+    expect(view).toHaveBeenCalledTimes(3);
+    event(); // the late echo is still this tab's own
+    await flush();
+    expect(view).toHaveBeenCalledTimes(3);
+  });
+
+  it("a view still on its first load is waited for, then read once more", async () => {
+    const answers: ((rows: string[]) => void)[] = [];
+    const read = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
+    const key = ["nutrition", "f1"];
+    unsubscribes.push(new QueryObserver(qc, { queryKey: key, queryFn: read }).subscribe(() => {}));
+    await ownWrite(qc, "f1", "nutrition", async () => "ok");
+    let landed = false;
+    const wait = awaitOwnRefresh(qc, key).then(() => (landed = true));
+    await flush();
+    expect(landed).toBe(false);
+    answers[0]([]); // read before the write
+    await wait;
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    answers[1](["new entry"]);
+    await flush();
+    expect(qc.getQueryData(key)).toEqual(["new entry"]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("awaitOwnRefresh waits for a loaded list while another view is still loading", async () => {
+    const answers: ((rows: string[]) => void)[] = [];
+    const list = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
+    const slow = vi.fn(() => new Promise<string[]>(() => {}));
+    const key = ["measurements", "f1", "mood"];
+    unsubscribes.push(new QueryObserver(qc, { queryKey: key, queryFn: list }).subscribe(() => {}));
+    answers[0](["old"]);
+    await flush();
+    unsubscribes.push(new QueryObserver(qc, { queryKey: ["measurements", "f1"], queryFn: slow }).subscribe(() => {}));
+    await ownWrite(qc, "f1", "measurements", async () => "ok");
+    const fresh = awaitOwnRefresh(qc, key).then(() => qc.getQueryData(key));
+    await flush();
+    answers[1](["new"]);
+    expect(await fresh).toEqual(["new"]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(slow).toHaveBeenCalledTimes(1);
+  });
+
+  it("someone else's changes never restart a first load, however many arrive", async () => {
+    const read = vi.fn(() => new Promise<string[]>(() => {}));
+    unsubscribes.push(new QueryObserver(qc, { queryKey: ["measurements", "f1"], queryFn: read }).subscribe(() => {}));
+    foreign(); foreign();
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("someone else's change is applied while an own write is in flight", async () => {
+    const view = await openView(["measurements", "f1", "m1"]);
+    const w = held<string>();
+    const p = ownWrite(qc, "f1", "measurements", w.send);
+    foreign();
+    await flush();
+    expect(view).toHaveBeenCalledTimes(2);
+    w.resolve("ok");
+    await p;
+  });
+
+  it("a write that changes several resources refreshes each once", async () => {
+    const readings = await openView(["measurements", "f1", "m1"]);
+    const runs = await openView(["import-runs", "f1"]);
+    const send = vi.fn(async () => ({ created: 0 }));
+    // Nothing new in the file: the server sends `import-runs` only.
+    await ownWrite(qc, "f1", ["measurements", "import-runs"], send,
+      (run, resource) => resource === "import-runs" || run.created > 0);
+    event("f1", "import-runs");
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(readings).toHaveBeenCalledTimes(2);
+    expect(runs).toHaveBeenCalledTimes(2);
+    event(); // no reading echo is owed
+    await flush();
+    expect(readings).toHaveBeenCalledTimes(3);
   });
 
   it("(a) an echo arriving after the response does not refetch a second time", async () => {

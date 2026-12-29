@@ -226,19 +226,19 @@ class FakeSubscriber:
                 self.registered.remove(channel)
 
 
-def _request(raw: str, headers: dict[str, str] | None = None):
+def _request(raw: str, headers: dict[str, str] | None = None, origin: str = ""):
     return SimpleNamespace(
-        query_params=QueryParams([("ticket", raw)]),
+        query_params=QueryParams([("ticket", raw)] + ([("origin", origin)] if origin else [])),
         headers=Headers(headers or {}),
         app=SimpleNamespace(state=SimpleNamespace(redis=object())),
         is_disconnected=AsyncMock(return_value=False),
     )
 
 
-async def _open(monkeypatch, raw: str, headers: dict[str, str] | None = None):
+async def _open(monkeypatch, raw: str, headers: dict[str, str] | None = None, origin: str = ""):
     subscriber = FakeSubscriber()
     monkeypatch.setattr(events_api, "get_subscriber", lambda _: subscriber)
-    response = await events_api.events(_request(raw, headers), raw)
+    response = await events_api.events(_request(raw, headers, origin), raw)
     raw_headers = dict(response.headers)
     assert raw_headers["cache-control"] == "no-store, private"
     assert raw_headers["x-accel-buffering"] == "no"
@@ -355,6 +355,25 @@ async def test_live_stream_forwards_hints_and_survives_heartbeats(client, enforc
         await stream.aclose()
 
 
+async def test_a_tab_learns_which_hints_are_its_own_and_never_anothers_id(
+    client, enforced, monkeypatch
+):
+    body = await _signed_in(client, "sse-own@example.com")
+    family = (await _me(client, body["access_token"]))["units"][0]["id"]
+    mine, other = "0f" * 16, "1e" * 16
+    hint = {"resource": "records", "family_id": family}
+    for tab, expected in ((mine, [hint | {"own": True}, hint, hint]), ("", [hint, hint, hint])):
+        ticket = await _ticket(client, body["access_token"])
+        stream, subscriber = await _open(monkeypatch, ticket, origin=tab)
+        try:
+            for sent in (hint | {"origin": mine}, hint | {"origin": other}, hint):
+                subscriber.queue.put_nowait(json.dumps(sent))
+            for frame in expected:
+                assert await anext(stream) == f"data: {json.dumps(frame)}\n\n"
+        finally:
+            await stream.aclose()
+
+
 @pytest.mark.parametrize(
     "data",
     [
@@ -365,6 +384,11 @@ async def test_live_stream_forwards_hints_and_survives_heartbeats(client, enforc
         '{"resource": "records", "family_id": "not-a-uuid"}',
         '{"resource": "records", "title": "PHI-sentinel-diagnosis"}',
         '{"resource": "' + "r" * 65 + '"}',
+        json.dumps(
+            {"resource": "records", "family_id": str(uuid.UUID(int=1)), "origin": "PHI-sentinel"}
+        ),
+        json.dumps({"resource": "records", "family_id": str(uuid.UUID(int=1)), "origin": 7}),
+        json.dumps({"resource": "records", "origin": "0f" * 16}),
     ],
 )
 async def test_malformed_or_extra_key_envelopes_never_leave_the_server(

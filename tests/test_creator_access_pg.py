@@ -470,9 +470,8 @@ async def test_report_send_commits_then_fences_dispatch_until_email_finishes(
                     )
                     == 1
                 )
-                assert (
-                    await observer.get(ReportSchedule, uuid.UUID(schedule_id))
-                ).last_run_at == now
+                sent_at = (await observer.get(ReportSchedule, uuid.UUID(schedule_id))).last_run_at
+                assert now <= sent_at < now + datetime.timedelta(minutes=5)
                 assert (
                     await observer.scalar(
                         select(AuditLog.id).where(
@@ -755,7 +754,7 @@ async def test_acceptance_retries_family_discovery_before_acquiring_a_lower_lock
     original_user_lock = retention._lock_login_user
     original_family_lock = retention.acquire_family_crypto_lock
 
-    async def pause_user_lock(session, user_id):
+    async def pause_user_lock(session, user_id, **kwargs):
         if session is state.get("stale_session"):
             assert str(user_id) == invitee_id
             state["attempts"] += 1
@@ -763,7 +762,7 @@ async def test_acceptance_retries_family_discovery_before_acquiring_a_lower_lock
                 state["pid"] = await session.scalar(text("SELECT pg_backend_pid()"))
                 discovered.set()
                 await asyncio.wait_for(resume.wait(), WAIT_S)
-        return await original_user_lock(session, user_id)
+        return await original_user_lock(session, user_id, **kwargs)
 
     async def watch_family_lock(session, family_id, **kwargs):
         if str(family_id) == high_family:
@@ -830,13 +829,13 @@ async def test_closure_refuses_new_membership_before_cut(pg_client, monkeypatch,
         await asyncio.wait_for(commit_join.wait(), WAIT_S)
         return result
 
-    async def observe_user_lock(session, user_id):
+    async def observe_user_lock(session, user_id, **kwargs):
         if str(user_id) == invitee_id and joined.is_set():
             state["attempts"] += 1
             if state["attempts"] == 1:
                 state["waiter"] = await session.scalar(text("SELECT pg_backend_pid()"))
                 discovered.set()
-        return await original_user_lock(session, user_id)
+        return await original_user_lock(session, user_id, **kwargs)
 
     async def observe_cut(session, user, **kwargs):
         cut_calls.append(user.id)

@@ -65,7 +65,7 @@ struct CarbsPanel: View {
                     member_id: memberId,
                     metric_type: "other",
                     unit: "g",
-                    measured_at: "\(day)T12:00:00",
+                    measured_at: civilNoonIso(day),
                     value: (byDay[day] ?? 0.0).rounded(.toNearestOrEven) // kotlin.math.round
                 )
             }
@@ -162,7 +162,7 @@ struct StandTestPanel: View {
                             member_id: memberId,
                             metric_type: "other",
                             unit: "bpm",
-                            measured_at: "\(t.date)T12:00:00",
+                            measured_at: civilNoonIso(t.date),
                             value: t.peak_delta,
                             custom_metric: "Orthostatic ΔHR"
                         )
@@ -290,7 +290,7 @@ private struct StandTestDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -361,7 +361,7 @@ private struct StandTestDialog: View {
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.
@@ -747,7 +747,7 @@ private struct CheckinDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -802,7 +802,7 @@ private struct CheckinDialog: View {
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.

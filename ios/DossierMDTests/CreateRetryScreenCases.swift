@@ -293,7 +293,7 @@ import SwiftUI
             view: { AnyView(ExerciseScreen(repo: $0.repo, session: $0.session, view: "classes", preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:resolveEvent:1"],
             group: "people", endpoint: "/events/event-1/resolve", response: event, responseStatus: 200,
-            reads: ["/families/family-1/events": "[\(event.replacingOccurrences(of: "2026-10-21", with: isoDate(Date().addingTimeInterval(-86_400))))]"], submit: "Attended",
+            reads: ["/families/family-1/events": "[\(event.replacingOccurrences(of: "2026-10-21", with: isoDate(Date().addingTimeInterval(-86_400), in: displayZone())))]"], submit: "Attended",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", initialEventId: "event-1", onOpenReminders: {})) }),
     ] }
 
@@ -497,7 +497,7 @@ import SwiftUI
         ], group: "exercise_uploads", endpoint: "/collections",
             response: #"{"id":"collection-1","member_id":"m","name":"Fixture collection","document_type":"other","document_count":1,"size_bytes":24,"created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Upload collection / study"), .tap("Choose files or a .zip"), .file("fixture.txt", Data("Fictional collection · café".utf8))],
-            fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file(s)", view: { documents($0) }),
+            fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file", view: { documents($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:logMeasurement:2",
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,

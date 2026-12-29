@@ -3,12 +3,13 @@ import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
-import { LeaveFormDialog } from "@/components/LeaveFormDialog";
+import { GuardedDialog, type GuardedWrite } from "@/components/LeaveFormDialog";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { DecimalInput } from "@/components/DecimalInput";
 import { doseDraft, type DoseDraft, doseOf, RegimenDoseFields } from "@/components/RegimenDoseFields";
 import { DoseScheduleEditor } from "@/components/DoseScheduleEditor";
@@ -57,7 +58,7 @@ import {
   regimenVocabulary,
   SUPPLEMENT_CLASSES,
 } from "@/lib/supplements";
-import type { Nutrients, Supplement, SupplementCatalogItem } from "@/lib/types";
+import type { Member, Nutrients, Supplement, SupplementCatalogItem } from "@/lib/types";
 import { CatalogueScopeNote, CatalogueSearchNotice, useCatalogueSearch } from "@/lib/useCatalogueSearch";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { addDaysIso, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
@@ -259,6 +260,8 @@ const draftRegimen = (draft: SupplementDraft | undefined): RegimenState => {
 type AddSupplementDialogProps = {
   familyId: string;
   memberId: string;
+  /** Who it is for: named in the heading, with a notice when they are marked deceased. */
+  person?: Pick<Member, "display_name" | "is_deceased">;
   kind?: "supplement" | "medication";
   trigger?: ReactNode;
   /** Optional controlled-open — lets a help-center "Add a supplement" action open this
@@ -297,6 +300,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
   const {
     familyId,
     memberId,
+    person,
     kind = "supplement",
     trigger,
     open: controlledOpen,
@@ -357,6 +361,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       <EditSupplementDialog
         familyId={familyId}
         memberId={memberId}
+        person={person}
         supplement={props.supplement}
         open={open}
         setOpen={setOpen}
@@ -396,7 +401,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               }}
               onLeave={close}
               onSubmitDraft={collect}
-            renderContent={(searchTabContent, searchUnresolved) => <CustomTab
+            renderContent={(searchTabContent, searchWrites) => <CustomTab
               familyId={familyId}
               memberId={memberId}
               kind={kind}
@@ -411,8 +416,8 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               }}
               onLeave={close}
               onSubmitDraft={collect}
-            renderContent={(customTabContent, customUnresolved) => (
-    <GuardedDialog open={open} onOpen={() => setOpen(true)} onClose={close} unresolved={searchUnresolved || customUnresolved}>
+            renderContent={(customTabContent, customWrites) => (
+    <GuardedDialog open={open} onOpenChange={(o) => { if (o) setOpen(true); else close(); }} writes={[...searchWrites, ...customWrites]}>
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -426,10 +431,12 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
         <DialogHeader>
           <DialogTitle>{regimenVocabulary(kind).add}</DialogTitle>
           <DialogDescription>
+            {person ? `For ${person.display_name}. ` : ""}
             {/* A reopened draft offers no search. */}
             {reopened ? "Details are encrypted." : `Search common ${noun}s or enter your own. Details are encrypted.`}
           </DialogDescription>
         </DialogHeader>
+        <DeceasedNotice person={person} />
 
         {reopened ? (
           customTabContent
@@ -454,36 +461,6 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       </DialogContent>
     </GuardedDialog>
   )} />} />;
-}
-
-/** The create dialog's frame: closing over a save whose answer never arrived asks first. The save
- *  and its fields stay for the next open. TWIN: Android SupplementsScreen.kt FormLeaveConfirmation /
- *  iOS SupplementDialogs.swift `unresolved`. */
-function GuardedDialog({ open, onOpen, onClose, unresolved, children }: {
-  open: boolean;
-  onOpen: () => void;
-  onClose: () => void;
-  unresolved: boolean;
-  children: ReactNode;
-}) {
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  // Nothing left to ask about: the answer arrived, or the session ended.
-  useEffect(() => { if (!unresolved) setConfirmLeave(false); }, [unresolved]);
-  return (
-    <>
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (o) onOpen();
-        else if (unresolved) setConfirmLeave(true);
-        else onClose();
-      }}
-    >
-      {children}
-    </Dialog>
-    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={onClose} />
-    </>
-  );
 }
 
 /** The course / schedule / with-food / storage / privacy block shared across tabs and
@@ -800,8 +777,7 @@ function SearchTab({
   /** Closes the dialog on the way to an existing entry; what was typed is still here on return. */
   onLeave: () => void;
   onNoResults: (typed: string) => void;
-  /** `unresolved`: this tab holds a save whose answer never arrived. */
-  renderContent: (content: ReactNode, unresolved: boolean) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
   /** Collect mode: hand the body over instead of adding it. */
   onSubmitDraft?: (body: SupplementCreateBody) => void;
 }) {
@@ -854,8 +830,6 @@ function SearchTab({
       onAdded();
     },
 });
-  // One taken back from the duplicate review stored nothing.
-  const unresolved = !!add.snapshot && add.phase !== "editing";
   const timing = useTimingRefusal(add, regimen.schedule);
   const addButton = useRef<HTMLButtonElement>(null);
   const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
@@ -940,7 +914,7 @@ function SearchTab({
       <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
         onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
       </>
-    ), unresolved);
+    ), [add]);
   }
 
   return renderContent((
@@ -1010,7 +984,7 @@ function SearchTab({
         <CatalogueScopeNote search={results} />
       </div>
     </div>
-  ), unresolved);
+  ), [add]);
 }
 
 function CustomTab({
@@ -1043,8 +1017,7 @@ function CustomTab({
   /** Collect mode: hand the body over instead of adding it. */
   onSubmitDraft?: (body: SupplementCreateBody) => void;
   initialName?: string;
-  /** `unresolved`: this tab holds a save whose answer never arrived. */
-  renderContent: (content: ReactNode, unresolved: boolean) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState(initialName || (draft?.name ?? ""));
@@ -1115,8 +1088,6 @@ function CustomTab({
       toast.success(regimenVocabulary(kind).added); onAdded();
     },
   });
-  // One taken back from the duplicate review stored nothing.
-  const unresolved = !!add.snapshot && add.phase !== "editing";
   const timing = useTimingRefusal(add, regimen.schedule);
   const addButton = useRef<HTMLButtonElement>(null);
   const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
@@ -1304,7 +1275,7 @@ function CustomTab({
     <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
       onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
     </>
-  ), unresolved);
+  ), [add]);
 }
 
 /** The edit dialog's form: each field as its input holds it. */
@@ -1399,6 +1370,7 @@ export function supplementAsEdited(s: Supplement): Supplement {
 function EditSupplementDialog({
   familyId,
   memberId,
+  person,
   supplement,
   open,
   setOpen,
@@ -1409,6 +1381,8 @@ function EditSupplementDialog({
 }: {
   familyId: string;
   memberId: string;
+  /** Who it is for: named in the heading, with a notice when they are marked deceased. */
+  person?: Pick<Member, "display_name" | "is_deceased">;
   supplement: Supplement;
   open: boolean;
   setOpen: (o: boolean) => void;
@@ -1539,8 +1513,11 @@ function EditSupplementDialog({
         >
           <DialogHeader>
             <DialogTitle>Edit {kind}</DialogTitle>
-            <DialogDescription>Update the details of this {kind}.</DialogDescription>
+            <DialogDescription>
+              {person ? `For ${person.display_name}. ` : ""}Update the details of this {kind}.
+            </DialogDescription>
           </DialogHeader>
+          <DeceasedNotice person={person} />
           <div className="mt-4 space-y-3">
             <Field label="Name" htmlFor="es-name">
               <Input id="es-name" value={name} onChange={(e) => set("name")(e.target.value)} />

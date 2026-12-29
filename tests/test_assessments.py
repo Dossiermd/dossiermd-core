@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import datetime
+import io
+import json
 import uuid
+import zipfile
 from dataclasses import replace
 
 import pytest
 from sqlalchemy import select
 
 import app.db as db
+from app.export.portable import _archive_recorded_at
 from app.models.schedule import CalendarEvent, Notification
 from app.services import questionnaire_catalog as qcatalog
 from tests.account_acceptance import valid_acceptance
@@ -889,6 +893,41 @@ async def test_same_day_takes_list_the_last_recorded_first(client):
         assert [a["id"] for a in listed.json()] == newest_first
 
 
+@pytest.mark.asyncio
+async def test_a_restored_take_keeps_its_place_among_the_takes_of_its_day(client):
+    token, unit, me = await _ctx(client, "assess-restore@example.com")
+    url = f"/families/{unit}/assessments"
+
+    async def post(value, **extra):
+        body = {
+            "member_id": me,
+            "questionnaire_key": "phq9",
+            "taken_on": "2026-06-01",
+            "answers": {q.id: value for q in qcatalog.get("phq9").questions},
+        } | extra
+        return await client.post(url, json=body, headers=_auth(token))
+
+    async def take(value, **extra):
+        r = await post(value, **extra)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    older = await take(0, recorded_at="2026-06-01T09:00:00Z")
+    newer = await take(3, recorded_at="2026-06-01T10:00:00Z")
+    deleted = await client.delete(f"{url}/{older['id']}", headers=_auth(token))
+    assert deleted.status_code == 204
+    restored = await take(0, recorded_at=older["created_at"])
+    listed = (await client.get(url, headers=_auth(token))).json()
+    assert [a["id"] for a in listed] == [newer["id"], restored["id"]]
+
+    # A time in the future can't hold the first place for good.
+    ahead = await take(1, recorded_at="2999-01-01T00:00:00Z")
+    assert datetime.datetime.fromisoformat(ahead["created_at"]).year < 2999
+    # Nor can one that doesn't fit a time in UTC reach the database.
+    for extreme in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"):
+        assert (await post(1, recorded_at=extreme)).status_code == 422
+
+
 def test_unavailable_definition_stays_readable_but_is_not_available_for_new():
     retired = qcatalog.get(UNAVAILABLE)
     assert retired is not None and retired.questions
@@ -1384,6 +1423,87 @@ async def test_existing_unavailable_can_be_edited_and_round_trips_archive(client
     assert restored["score"] == len(retired.questions)
     assert restored["notes"] == "Corrected historical note"
     assert restored["taken_on"] == "2026-10-02"
+
+
+async def test_same_day_takes_keep_their_order_through_an_archive(client):
+    token, unit, me = await _ctx(client, "assess-archive@example.com")
+    # The newest is saved first, so neither insertion order nor the import's own can pass by luck.
+    for value, hour in ((3, 11), (0, 9), (1, 10)):
+        r = await client.post(
+            f"/families/{unit}/assessments",
+            json={
+                "member_id": me,
+                "questionnaire_key": "phq9",
+                "taken_on": "2026-06-01",
+                "answers": {q.id: value for q in qcatalog.get("phq9").questions},
+                "recorded_at": f"2026-06-01T{hour:02}:00:00Z",
+            },
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+    listed = (await client.get(f"/families/{unit}/assessments", headers=_auth(token))).json()
+    assert [a["score"] for a in listed] == [27, 9, 0]
+
+    archive = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    assert archive.status_code == 200, archive.text
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        rows = json.loads(z.read("data/assessments.json"))
+        shard = z.read("viewer/data/assessments-000.js").decode()
+    assert [(a["score"], a["created_at"]) for a in rows] == [
+        (27, "2026-06-01T11:00:00+00:00"),
+        (9, "2026-06-01T10:00:00+00:00"),
+        (0, "2026-06-01T09:00:00+00:00"),
+    ]
+    assert all(a["created_at"] in shard for a in rows)
+
+    target_token, target, _ = await _ctx(client, "assess-archive-target@example.com")
+    imported = await client.post(
+        f"/families/{target}/archive/import",
+        files={"file": ("archive.zip", archive.content, "application/zip")},
+        headers=_auth(target_token),
+    )
+    assert imported.status_code == 200, imported.text
+    r = await client.get(f"/families/{target}/assessments", headers=_auth(target_token))
+    assert [a["score"] for a in r.json()] == [27, 9, 0]
+
+    async def imported_scores(email, edit):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(archive.content)) as z, zipfile.ZipFile(out, "w") as copy:
+            for name in z.namelist():
+                body = z.read(name)
+                if name == "data/assessments.json":
+                    body = json.dumps(edit(json.loads(body))).encode()
+                copy.writestr(name, body)
+        other_token, other, _ = await _ctx(client, email)
+        r = await client.post(
+            f"/families/{other}/archive/import",
+            files={"file": ("archive.zip", out.getvalue(), "application/zip")},
+            headers=_auth(other_token),
+        )
+        assert r.status_code == 200, r.text
+        r = await client.get(f"/families/{other}/assessments", headers=_auth(other_token))
+        assert all(a["created_at"] < "2999" for a in r.json())
+        return [a["score"] for a in r.json()]
+
+    # A source clock that runs ahead doesn't turn a day's results round.
+    def ahead(rows):
+        return [a | {"created_at": a["created_at"].replace("2026", "2999")} for a in rows]
+
+    assert await imported_scores("assess-archive-ahead@example.com", ahead) == [27, 9, 0]
+
+    # An archive from before the time was carried lists them as they were saved.
+    def untimed(rows):
+        return [{k: v for k, v in a.items() if k != "created_at"} for a in reversed(rows)]
+
+    assert await imported_scores("assess-archive-untimed@example.com", untimed) == [27, 9, 0]
+
+
+@pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "0001-01-01T00:00+00:00", "yesterday"])
+def test_an_archive_with_an_impossible_recorded_time_is_refused(value):
+    with pytest.raises(ValueError, match="Invalid recorded time"):
+        _archive_recorded_at(value)
 
 
 def test_harvey_bradshaw_index_scores_like_the_published_index():

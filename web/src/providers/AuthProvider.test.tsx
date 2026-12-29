@@ -75,6 +75,7 @@ import {
   type WorkoutDraft,
 } from "@/components/LiveWorkoutShell";
 import { draftKey } from "@/lib/journal";
+import { clearVaultCustody, markDemoSession, mustSealOwnJournal } from "@/lib/vaultCustody";
 
 /** Keys that carry no user content and are expected to survive a sign-out. */
 const PREFS: Record<string, string> = {
@@ -185,6 +186,19 @@ describe("sign-out clears local PHI", () => {
     expect(localStorage.getItem(KEY_EPOCH_KEY)).toBeNull();
     expect(localStorage.getItem("mm_share_recipients")).toBeNull();
     expectPrefsSurvived();
+  });
+
+  it.each([[false, true], [true, false]])("seals the journal of a real account in a tab that kept a demo mark (demo user: %s)", async (is_demo, sealed) => {
+    markDemoSession();
+    vi.mocked(api.me).mockResolvedValue({ id: "u1", is_demo } as Me);
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>,
+    );
+    await screen.findByText("signed in: u1");
+    expect(mustSealOwnJournal("u1")).toBe(sealed);
+    await clearVaultCustody();
   });
 
   it("drops it on a session the SERVER rejected too, not only an explicit sign-out", async () => {

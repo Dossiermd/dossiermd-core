@@ -7,6 +7,7 @@ analyte over time.
 
 from __future__ import annotations
 
+import datetime
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -66,8 +67,13 @@ from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
 from app.services.private_egress import creation_private
 from app.services.read_budgets import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT
+from app.services.supplement import account_day
 
 router = APIRouter(prefix="/families/{family_id}", tags=["labs"])
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
 
 
 def _panel_out(panel: LabPanel, content: PanelContent, results: list) -> LabPanelOut:
@@ -278,7 +284,13 @@ async def get_biological_age(
     """
     await get_member(session, family_id, member_id)
     try:
-        result = await phenoage_for_member(session, family_id, member_id, current.principal)
+        result = await phenoage_for_member(
+            session,
+            family_id,
+            member_id,
+            current.principal,
+            today=account_day(current.user.timezone, _now()),
+        )
     except ClinicalHistoryTooLarge:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

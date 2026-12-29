@@ -22,7 +22,9 @@ from app.services.malware import MalwareFound, MalwareScanner, ScannerUnavailabl
 async def record_malware_block(
     session: AsyncSession, family_id: uuid.UUID, actor_id: uuid.UUID, exc: MalwareFound
 ) -> None:
-    """Audit a blocked upload (the caller commits — or rolls back a partial import first)."""
+    """Audit a blocked upload in a transaction of its own. The request fails, so whatever else
+    it had written is rolled back first and never committed along with the audit row."""
+    await session.rollback()
     await record_audit(
         session,
         actor_type=ActorType.user,
@@ -31,6 +33,7 @@ async def record_malware_block(
         family_id=family_id,
         resource=str(uuid.uuid4()),
     )
+    await session.commit()
 
 
 async def scan_uploads(
@@ -45,13 +48,13 @@ async def scan_uploads(
     fail-closed scanner outage is a 503. A no-op when scanning is disabled (the default). Used
     by Inbox filing and its preview; stored uploads are scanned after the store instead
     (``app/services/file_scan.py``), and parse-immediately imports use
-    :func:`scan_uploads_if_warm`."""
+    :func:`scan_uploads_if_warm`. Handlers scan before they reserve an idempotency key, but a
+    block no longer depends on that order: it rolls back what the request wrote."""
     for filename, data in items:
         try:
             await scanner.scan(data, filename)
         except MalwareFound as exc:
             await record_malware_block(session, family_id, actor_id, exc)
-            await session.commit()  # persist the block even though the request 422s
             raise HTTPException(422, "malware_detected") from exc
         except ScannerUnavailable as exc:
             raise HTTPException(
@@ -74,7 +77,6 @@ async def scan_uploads_if_warm(
             await scanner.scan_if_warm(data, filename)
         except MalwareFound as exc:
             await record_malware_block(session, family_id, actor_id, exc)
-            await session.commit()  # persist the block even though the request 422s
             raise HTTPException(422, "malware_detected") from exc
 
 

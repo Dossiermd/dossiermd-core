@@ -276,7 +276,7 @@ async def resolve_chart(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
         raise TileError("unavailable", "reference_missing")
     ms = await load_measurement(ctx, tile.ref, win)
     used = ms.window or win
-    payload = series_payload(ms, tile.ref)
+    payload = series_payload(ctx, ms, tile.ref)
     band = await band_for(ctx, ms.metric, ms.custom, ms.unit)
     markers = await annotation_markers(ctx, ms.metric, ms.custom, used) if tile.annotations else []
     extra: dict[str, Any] = {}

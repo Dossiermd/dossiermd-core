@@ -1115,7 +1115,7 @@ struct ReviewPregnancySession: View {
     } }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     // ISO picker values only; DateField/TimeField own their displayed labels.
     private func clock(_ date: Date) -> String {
@@ -1157,7 +1157,7 @@ struct ReviewPregnancySession: View {
                 }.disabled(submit.editsLocked || startTime == "" || endTime == "" || end < start || (original?.kind == "kick_session" && (Int(count) ?? 0) <= 0))
             }.navigationTitle("Review session")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close).disabled(busy) } }
-        }.interactiveDismissDisabled(busy || submit.snapshot != nil)
+        }.interactiveDismissDisabled(busy || submit.unconfirmed)
             .leaveFormPrompt($leaving, onLeave: onDismiss)
             .onAppear {
                 guard let original else { return }

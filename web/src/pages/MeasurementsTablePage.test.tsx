@@ -379,7 +379,7 @@ describe("MeasurementsTablePage one refetch per write", () => {
     await waitFor(() => expect(pages()).toBe(1));
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(pages()).toBe(2));
-    handleFamilyEvent(qc, "fam_demo", "measurements");
+    handleFamilyEvent(qc, "fam_demo", "measurements", true);
     await new Promise((r) => setTimeout(r, 50));
     expect(pages()).toBe(2);
   });
@@ -393,7 +393,7 @@ it("measurement_status_and_value_sort_use_checked_values", async () => {
   expect(classifyStatus(own(rows[0]), policy)?.label).toBe("Within your range");
   expect(classifyStatus(own(rows[0]), policy)?.label).toBe(classifyStatus(own(glucose("same",5,5,"mmol/L")), policy)?.label);
   mountTable("/measurements/table?member=mem_self&metric=blood_glucose",rows);
-  const header=await screen.findByRole("columnheader",{name:/Value/});
+  const header=await screen.findByRole("button",{name:/^Value/});
   fireEvent.click(header); fireEvent.click(header);
   const bodyRows=screen.getAllByRole("row").slice(1);
   expect(bodyRows.map(r=>within(r).getAllByRole("cell")[2].textContent?.trim())).toEqual(["3.9","90.091","12"]);

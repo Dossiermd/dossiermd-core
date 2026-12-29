@@ -60,10 +60,11 @@ import UIKit
     var presentedController: UIViewController? { controller.presentedViewController }
     var hasWindowScene: Bool { window.windowScene != nil }
 
-    /// Discover lazily published SwiftUI controls and bring their full frame into view.
+    /// Discover lazily published SwiftUI controls and bring their full frame into view. Waits as long
+    /// as `waitFor`, because the control may depend on a read that has not been answered yet.
     func reveal(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         var initialized = Set<ObjectIdentifier>()
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             window.layoutIfNeeded()
             let scrolls = accessibleObjects.compactMap { $0 as? UIScrollView }
             for scroll in scrolls where initialized.insert(ObjectIdentifier(scroll)).inserted {
@@ -82,7 +83,8 @@ import UIKit
             }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Control did not render: \(label)\(where_(file, line))", file: file, line: line)
+        let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
+        XCTFail("Control did not render: \(label)\(where_(file, line)). On screen: \(Array(shown))", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.reveal", code: 1)
     }
 
@@ -125,14 +127,10 @@ import UIKit
         return matches[0]
     }
 
-    func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
-        // A form that has just saved keeps its fields locked until the answer is applied.
-        try await waitFor(file: file, line: line) { field.isEnabled }
-        // Some forms focus a field as they open. Put that keyboard away first.
-        window.endEditing(true)
-        try await settle()
-        // The field is told what the keyboard would tell it, but never becomes first responder:
-        // on a shared CI simulator the system keyboard can hang for minutes.
+    /// Replaces the whole text of `field`. The field is told what the keyboard would tell it, but
+    /// never becomes first responder: on a shared CI simulator the system keyboard can hang for
+    /// minutes. Call `endTyping` once the form has rendered.
+    static func enterText(_ text: String, into field: UITextField) {
         let delegate = field.delegate
         _ = delegate?.textFieldShouldBeginEditing?(field)
         delegate?.textFieldDidBeginEditing?(field)
@@ -143,11 +141,25 @@ import UIKit
             field.sendActions(for: .editingChanged)
             delegate?.textFieldDidChangeSelection?(field)
         }
-        try await waitFor(file: file, line: line) { field.text == text }
-        try await settle()
+    }
+
+    static func endTyping(in field: UITextField) {
+        let delegate = field.delegate
         _ = delegate?.textFieldShouldEndEditing?(field)
         delegate?.textFieldDidEndEditing?(field)
         field.sendActions(for: .editingDidEnd)
+    }
+
+    func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
+        // A form that has just saved keeps its fields locked until the answer is applied.
+        try await waitFor(file: file, line: line) { field.isEnabled }
+        // Some forms focus a field as they open. Put that keyboard away first.
+        window.endEditing(true)
+        try await settle()
+        Self.enterText(text, into: field)
+        try await waitFor(file: file, line: line) { field.text == text }
+        try await settle()
+        Self.endTyping(in: field)
         try await settle()
         XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
     }

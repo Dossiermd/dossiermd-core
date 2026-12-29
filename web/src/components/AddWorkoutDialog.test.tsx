@@ -478,6 +478,11 @@ it("a live workout refused for now keeps when it was first finished", async () =
   fireEvent.click(button("Finish workout"));
   fireEvent.click(button("Done"));
   await waitFor(() => expect(loadWorkoutDraft()?.finishedAtMs).toBe(finished));
+  // Closing asks nothing and keeps the draft to resume.
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(screen.queryByText("Discard this workout?")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Leave form" })).toBeNull();
+  expect(loadWorkoutDraft()?.activity).toBe("yoga");
 });
 
 it("a live workout whose first save got no answer ends when it is finished again", async () => {
@@ -613,4 +618,25 @@ it("offers to discard another family's unfinished workout, never one still runni
   setLiveWorkoutOpen(false);
   discard({} as never);
   expect(loadWorkoutDraft()).toBeNull();
+});
+
+it("closing a refused past workout asks before it is lost", async () => {
+  vi.spyOn(api, "logWorkout").mockRejectedValue(new ApiError(429, "Too many requests", undefined, true));
+  const exercises = [{ id: "ex", name: "Synthetic lift", measurement_type: "weight_reps", sets: [{ ...emptySet(), weight: 20, reps: 6 }], rest_seconds: 60 }] as WorkoutExercise[];
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" initialExercises={exercises} trigger={<button>Open</button>} />, [
+    [["exercise-catalog", "f", "", null], []], [["routines", "f"], []], [["workouts", "f", "m"], []],
+  ]);
+  fireEvent.click(button("Open"));
+  replace("kg", "62");
+  fireEvent.click(button("Log workout"));
+  fireEvent.click(button("Done"));
+  await screen.findByRole("button", { name: "Retry" });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "Keep training" }));
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "Discard workout" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(button("Open"));
+  expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("20");
 });

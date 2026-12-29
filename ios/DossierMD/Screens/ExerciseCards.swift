@@ -440,7 +440,7 @@ struct ExerciseProgressCard: View {
                             member_id: "",
                             metric_type: "other",
                             unit: nil,
-                            measured_at: "\(p.date)T12:00:00",
+                            measured_at: civilNoonIso(p.date),
                             // Chart in the display unit so the axis label reads true.
                             value: prs.hasWeight ? kgToDisplayWeight(p.e1rm, system) : Double(p.topReps),
                             value2: nil,
@@ -645,7 +645,7 @@ struct TrainingLoadCard: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
                                 .background(Capsule().fill(toneColor(ratioTone).opacity(0.15)))
-                                .accessibilityLabel("Acute to chronic load ratio \(trimW(ratio))")
+                                .accessibilityLabel("This week's load is \(trimW(ratio)) times your 4-week average")
                         }
                     }
                     Text(a.label).font(.subheadline)

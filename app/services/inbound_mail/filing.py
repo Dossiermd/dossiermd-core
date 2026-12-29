@@ -10,6 +10,7 @@ import asyncio
 import datetime
 import uuid
 from collections.abc import Collection
+from dataclasses import replace
 from typing import cast
 
 from fastapi import HTTPException, status
@@ -422,7 +423,7 @@ async def _apply_appointments(
                     session,
                     cipher,
                     target,
-                    EventContent(title=title, notes=current.notes, location=location),
+                    replace(current, title=title, location=location),
                 ),
                 private=private,
             )
