@@ -671,7 +671,7 @@ interface ApiService {
     suspend fun updateInsuranceClaim(
         @Path("familyId") familyId: String,
         @Path("claimId") claimId: String,
-        @Body body: InsuranceClaimUpdate,
+        @Body body: RequestBody,
     ): InsuranceClaimOut
 
     @DELETE("families/{familyId}/insurance-claims/{claimId}")
@@ -710,7 +710,7 @@ interface ApiService {
     suspend fun updateMedicalExpense(
         @Path("familyId") familyId: String,
         @Path("expenseId") expenseId: String,
-        @Body body: MedicalExpenseUpdate,
+        @Body body: RequestBody,
     ): MedicalExpenseOut
 
     @DELETE("families/{familyId}/medical-expenses/{expenseId}")
@@ -881,11 +881,12 @@ interface ApiService {
         @Body body: RequestBody,
     ): CreateReceipt
 
+    // A null in the body clears a field, and Gson drops nulls: build it with `episodePatch(…)`.
     @PATCH("families/{familyId}/episodes/{episodeId}")
     suspend fun updateEpisode(
         @Path("familyId") familyId: String,
         @Path("episodeId") episodeId: String,
-        @Body body: EpisodeUpdate,
+        @Body body: okhttp3.RequestBody,
     ): EpisodeOut
 
     @DELETE("families/{familyId}/episodes/{episodeId}")

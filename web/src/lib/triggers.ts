@@ -6,6 +6,7 @@
 //
 // The engine (odds ratios, FDR, tiers) is authoritative server-side — this file holds only
 // presentation (tier tone/label/copy). TWIN: keep in lockstep with Android ui/Triggers.kt.
+import { seriesLabel } from "@/lib/schedule";
 import type { Schemas } from "@/lib/schema";
 
 export type TriggerFinding = Schemas["TriggerFindingOut"];
@@ -75,6 +76,15 @@ export function associationPhrase(f: Pick<TriggerFinding, "odds_ratio" | "label"
   const dir = f.odds_ratio >= 1 ? "more" : "less";
   const times = f.odds_ratio >= 1 ? f.odds_ratio : 1 / f.odds_ratio;
   return `Attacks were ${times.toFixed(1)}× ${dir} likely after ${f.label.toLowerCase()}`;
+}
+
+/** Names the metrics left out of an analysis for having too many readings; null for none.
+ *  TWIN: Android ui/Triggers.kt ↔ iOS UI/Triggers.swift `tooManyReadings`. */
+export function tooManyReadings(metrics: string[] | null | undefined): string | null {
+  if (!metrics?.length) return null;
+  const names = metrics.map(seriesLabel);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${list} had too many readings to include in this analysis.`;
 }
 
 /** Findings worth showing prominently (a real or suggestive association). */

@@ -272,6 +272,8 @@ struct ReportTriggerPack: Codable, Hashable {
     @DefaultEmptyString var disclaimer: String = ""
     @DefaultEmptyList var findings: [ReportTriggerFinding] = []
     var change_label: String?
+    /// Metrics left out because they had too many readings, by series key ("steps", "other:mood").
+    @DefaultEmptyList var features_unavailable: [String] = []
 }
 
 struct MeasurementWindowOut: Codable, Hashable {

@@ -582,7 +582,11 @@ async def test_tno_journal_refuses_plaintext_with_422_and_accepts_0x04(client):
     # Valid 0x04 client-encrypted prose succeeds.
     vk_journal = os.urandom(32)
     enc = encrypt_journal_prose(
-        vk_journal, "Client sealed diary prose", author_user_id=uid, entry_date_iso=today_iso
+        vk_journal,
+        "Client sealed diary prose",
+        author_user_id=uid,
+        entry_date_iso=today_iso,
+        place=(fid, self_member_id),
     )
     r_ok = await client.put(
         put_path,

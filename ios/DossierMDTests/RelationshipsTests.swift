@@ -17,6 +17,25 @@ final class RelationshipsTests: XCTestCase {
         try XCTUnwrap(try fixture()[key] as? [[String: Any]])
     }
 
+    /// Twins: web relationships.test.ts `sharedParentLinks`, Android RelationshipsTest.kt.
+    func testSharedParentLinksAreListedForTheSecondPersonFirst() {
+        func edge(_ id: String, _ from: String, _ to: String, _ type: String, biological: Bool = true) -> RelationshipOut {
+            RelationshipOut(id: id, from_member_id: from, to_member_id: to, relation_type: type, biological: biological)
+        }
+        let rels = [
+            edge("s", "alex", "sam", "sibling"),
+            edge("x1", "jo", "alex", "partner"), edge("x2", "jo", "sam", "partner"),
+            edge("p1", "mum", "alex", "parent"), edge("p2", "dad", "alex", "parent"),
+            edge("p3", "mum", "sam", "parent", biological: false),
+            edge("p5", "mum", "robin", "parent"),
+        ]
+        // Dad is only Alex's parent, so his link is not what keeps them related.
+        XCTAssertEqual(["p3", "p1"], sharedParentLinks(rels, "alex", "sam").map(\.id))
+        let both = rels + [edge("p4", "dad", "sam", "parent")]
+        XCTAssertEqual(["p3", "p4", "p1", "p2"], sharedParentLinks(both, "alex", "sam").map(\.id))
+        XCTAssertEqual(["p1", "p2", "p3", "p4"], sharedParentLinks(both, "sam", "alex").map(\.id))
+    }
+
     func testFixtureCopyAndSentinels() throws {
         let json = try fixture()
         XCTAssertEqual(json["unselected"] as? String, UNSELECTED_RELATIONSHIP)

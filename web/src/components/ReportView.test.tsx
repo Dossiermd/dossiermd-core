@@ -249,6 +249,13 @@ describe("ReportView measurements", () => {
     expect(screen.getAllByText("72 bpm").length).toBeGreaterThan(0);
     expect(screen.queryByText(/excluded from calculations/)).toBeNull();
   });
+  it("names what a trigger analysis left out for having too many readings", () => {
+    render(<ReportView showPrint={false} metaLine="" report={report({
+      sections: ["triggers"], triggers: [{ pack: "migraine", label: "Migraine", status: "ready", mode: "case_crossover", attacks_logged: 12,
+        attacks_needed: 10, window_days: 180, disclaimer: "", findings: [], change_label: null, features_unavailable: ["steps"] }],
+    })} />);
+    expect(screen.getByText("Steps had too many readings to include in this analysis.")).toBeTruthy();
+  });
   it("keeps an all-excluded measurements section and its count, as Android/iOS do", () => {
     render(<ReportView showPrint={false} metaLine="" report={report({
       sections: ["measurements"], measurement_excluded_unconvertible: 3,

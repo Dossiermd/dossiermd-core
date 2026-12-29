@@ -333,7 +333,8 @@ describe("delete confirmations", () => {
       [["sleep", "f", "m"], []],
       [["measurements", "f", "m"], []],
     ]);
-    fireEvent.click(await screen.findByRole("button", { name: /^Delete Migraine, / }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Migraine · 5\/10/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete episode" }));
     await expectConfirmSurvivesFailure(del, "Delete", /can't tell whether this was deleted/);
   });
 

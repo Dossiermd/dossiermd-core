@@ -7,7 +7,6 @@ import { protectArchive } from "@/lib/archivePassphrase";
 import { clearVaultCustody, markDemoSession, markOpaqueSession, storeJournalKey } from "@/lib/vaultCustody";
 
 const fixture = JSON.parse(readFileSync(join(process.cwd(), "../tests/fixtures/archive_journal_v1.json"), "utf8")) as {
-  family_id: string;
   user_id: string;
   vk_journal: string;
   zip: string;
@@ -17,7 +16,7 @@ const fixture = JSON.parse(readFileSync(join(process.cwd(), "../tests/fixtures/a
 const zip = Buffer.from(fixture.zip, "base64");
 const blob = (bytes: Uint8Array) => new Blob([new Uint8Array(bytes)], { type: "application/zip" });
 const bytes = async (file: Blob) => new Uint8Array(await file.arrayBuffer());
-const add = (file: Uint8Array) => addJournalWords(blob(file), fixture.family_id, fixture.user_id.toUpperCase());
+const add = (file: Uint8Array) => addJournalWords(blob(file), fixture.user_id.toUpperCase());
 
 type Row = { id: string; text: string; encrypted_text?: string };
 const DATA = "data/journal_entries.json";
@@ -73,13 +72,13 @@ describe("addJournalWords", () => {
   it("leaves the archive as it came without the journal key, and says how much stayed sealed", async () => {
     clearVaultCustody();
     const source = blob(zip);
-    expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: 3 });
+    expect(await addJournalWords(source, fixture.user_id)).toEqual({ blob: source, unopened: 3 });
   });
 
   it("changes nothing for someone with no sealed entries", async () => {
     const source = blob(zip);
     const other = "99999999-9999-4999-8999-999999999999";
-    expect(await addJournalWords(source, fixture.family_id, other)).toEqual({ blob: source, unopened: 0 });
+    expect(await addJournalWords(source, other)).toEqual({ blob: source, unopened: 0 });
   });
 
   const patched = (change: (copy: Buffer) => void) => {
@@ -109,10 +108,10 @@ describe("addJournalWords", () => {
 it("says nothing about a file it can't change in the demo, whose journal is not sealed", async () => {
   markDemoSession();
   const source = blob(Buffer.from("file"));
-  expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: 0 });
+  expect(await addJournalWords(source, fixture.user_id)).toEqual({ blob: source, unopened: 0 });
   // Never for a login that signed in with its own keys, whatever mark the tab kept.
   markOpaqueSession(fixture.user_id);
-  expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: null });
+  expect(await addJournalWords(source, fixture.user_id)).toEqual({ blob: source, unopened: null });
   await clearVaultCustody();
 });
 

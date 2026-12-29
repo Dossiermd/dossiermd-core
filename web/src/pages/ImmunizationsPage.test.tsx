@@ -88,6 +88,30 @@ describe("what is due, and when", () => {
     expect(screen.getAllByText(new RegExp(`^16 years · due ${formatDate("2035-01-01")}`))).toHaveLength(1);
   });
 
+  it("asks for the brand only where it changes the doses, and drops it with the vaccine", async () => {
+    gate.writable = true;
+    vi.mocked(api.createImmunization).mockReset().mockResolvedValue({ id: "i1" } as Awaited<ReturnType<typeof api.createImmunization>>);
+    await open(person);
+    expect(screen.queryByLabelText("Brand")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Vaccine"), "rv");
+    await userEvent.selectOptions(screen.getByLabelText("Brand"), "Rotarix");
+    await userEvent.selectOptions(screen.getByLabelText("Vaccine"), "hib");
+    expect(screen.getByLabelText<HTMLSelectElement>("Brand").value).toBe("");
+    await userEvent.selectOptions(screen.getByLabelText("Vaccine"), "rv");
+    await userEvent.selectOptions(screen.getByLabelText("Brand"), "Rotarix");
+    await userEvent.click(screen.getByRole("button", { name: "Record dose" }));
+    await waitFor(() => expect(api.createImmunization).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.createImmunization).mock.calls[0][1]).toMatchObject({ vaccine_code: "rv", brand: "Rotarix" });
+  });
+
+  it("marks a dose an earlier one made unnecessary, with nothing to book", async () => {
+    gate.writable = true;
+    await open(person, [{ ...hepb, id: "h1", vaccine_code: "hib", given_on: "2020-06-01" }]);
+    expect(screen.getAllByText("Not needed").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /^Schedule Hib/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Record Hib/ }).length).toBeGreaterThan(0);
+  });
+
   it.each([
     ["without a date of birth", { ...person, birth_date: null }],
     ["for an adult with no record", { ...person, birth_date: "1980-01-01" }],
@@ -162,7 +186,7 @@ describe("an adult with no vaccine records", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Try again|Retry/ }));
     await waitFor(() => expect(api.createImmunization).toHaveBeenCalledTimes(2));
     const [first, second] = vi.mocked(api.createImmunization).mock.calls;
-    expect(first[1]).toEqual({ member_id: "m1", vaccine_code: "mmr", dose_number: 1, given_on: null });
+    expect(first[1]).toEqual({ member_id: "m1", vaccine_code: "mmr", dose_number: 1, given_on: null, brand: null });
     expect(second).toEqual(first);
   });
 

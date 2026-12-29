@@ -75,6 +75,26 @@ func relationshipChoiceReady(_ choice: String, _ anchorId: String, _ memberIds: 
     return !anchorId.isEmpty && memberIds.contains(anchorId)
 }
 
+/// The stored parent links that keep `a` and `b` related after their sibling link is removed: every
+/// parent link (adoptive ones too) from someone who is a parent of both, into `b` first, then `a`.
+/// Twins: web lib/relationships.ts, Android ui/Relationships.kt.
+func sharedParentLinks(_ rels: [RelationshipOut], _ a: String, _ b: String) -> [RelationshipOut] {
+    let links = rels.filter { $0.relation_type == "parent" }
+    func parents(_ id: String) -> Set<String> { Set(links.filter { $0.to_member_id == id }.map(\.from_member_id)) }
+    let shared = parents(a).intersection(parents(b))
+    return [b, a].flatMap { child in links.filter { $0.to_member_id == child && shared.contains($0.from_member_id) } }
+}
+
+/// Said above the parent links a sibling's removal offers. Twins: web RelationshipsCard.tsx, Android `sharedParentsNote`.
+func sharedParentsNote(_ parents: [String]) -> String {
+    "They'll still be shown as siblings, and as blood relatives for family history, because both are recorded " +
+        "as children of \(parents.joined(separator: " and ")). If one of these parent links is also wrong, " +
+        "tick it to remove it too:"
+}
+
+/// Twins: web RelationshipsCard.tsx, Android `PARENT_LINKS_LEFT`.
+let PARENT_LINKS_LEFT = "Removed the sibling link, but couldn't remove every parent link — the list shows what's still recorded."
+
 /// The add-person form's starting anchor: the caller's (e.g. the family-history subject) only when it
 /// is in this roster, otherwise EMPTY — never self or the first member. Twin: Android `initialRelationshipAnchor`.
 func initialRelationshipAnchor(_ defaultAnchorId: String?, _ memberIds: [String]) -> String {

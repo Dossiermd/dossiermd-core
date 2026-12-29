@@ -543,6 +543,8 @@ struct TriggerAnalysisOut: Codable, Hashable {
     // ITS only: the change point analysed + a short label.
     var change_at: String?
     var change_label: String?
+    /// Metrics left out because they had too many readings, by series key ("steps", "other:mood").
+    @DefaultEmptyList var features_unavailable: [String] = []
 }
 
 struct DailyCheckinOut: Codable, Hashable, Identifiable {

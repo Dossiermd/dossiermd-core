@@ -1704,7 +1704,7 @@ private fun DataPortabilityCard(
                                 var note: String? = null
                                 // Both on this phone: the server never sees the words of a sealed journal, or the passphrase.
                                 val finish = { download: java.io.File ->
-                                    note = journalWordsNote(addJournalWords(download, action.familyId, userId))
+                                    note = journalWordsNote(addJournalWords(download, userId))
                                     action.passphrase?.let { protectArchive(download, it) }
                                     Unit
                                 }

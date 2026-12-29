@@ -632,3 +632,57 @@ async def test_checkin_scale_is_never_filtered_by_sleep_provenance(client, monke
                 s, fid, mid, cipher, pack, start=today - datetime.timedelta(days=7), end=today
             )
     assert captured["checkin_minutes"] == {today: 30.0}
+
+
+@pytest.mark.asyncio
+async def test_a_metric_with_too_many_readings_is_named_and_left_out(client, monkeypatch):
+    """The app's analysis, the doctor report and the shared hub tile keep every other answer. The
+    readings can't be decrypted, so a pass also means that none was opened."""
+    from types import SimpleNamespace
+
+    from app.models.measurement import MetricType
+    from app.services import measurement
+    from app.services.hubs import adapters
+    from app.services.report_share import assemble_report
+    from tests.hub_helpers import resolve_ctx
+    from tests.read_budget_cases import seed_junk_rows
+
+    token, fid, member_id = await _ctx(client, "dense@example.com")
+    now = datetime.datetime.now(tz=datetime.UTC)
+    attacks = [now.date() - datetime.timedelta(days=11 * i + 2) for i in range(12)]
+    await _seed(fid, member_id, attacks, 180)
+    monkeypatch.setattr(measurement, "RAW_READING_CAP", 5)
+    monkeypatch.setattr(adapters, "RAW_READING_CAP", 5)
+    await seed_junk_rows(
+        fid, member_id, 6, start=now - datetime.timedelta(days=5), metric=MetricType.steps
+    )
+
+    answer = await client.get(
+        f"/families/{fid}/members/{member_id}/trigger-analysis?pack=migraine", headers=_auth(token)
+    )
+    assert answer.status_code == 200, answer.text
+    async with resolve_ctx(fid, member_id, mode="egress") as ctx:
+        tile = await adapters.triggers(
+            ctx, SimpleNamespace(id="t", kind="triggers", pack="migraine"), None
+        )
+        assert ctx.budget.used == 12 + 180  # the episodes and check-ins: no reading is charged
+    async with db.SessionLocal() as s:
+        report = await assemble_report(
+            s,
+            family_id=fid,
+            member_id=member_id,
+            sections=["triggers"],
+            principal=_P,
+            reason="test",
+        )
+    packs = [
+        answer.json(),
+        tile.trigger_analysis.model_dump(),
+        next(p for p in report.triggers if p.pack == "migraine").model_dump(),
+    ]
+    for pack in packs:
+        assert pack["status"] == "ready"
+        assert pack["features_unavailable"] == ["steps"]
+        tiers = {f["feature"]: f["tier"] for f in pack["findings"]}
+        assert tiers["alcohol"] == "strong"
+        assert "activity" not in tiers

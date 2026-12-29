@@ -42,7 +42,7 @@ async def test_tno_voice_journal_keeps_sealed_prose_and_needs_keys(client):
     reg, token, fid, uid, me = await _owner(client, "voice-tno@example.com")
     day = datetime.date.today().isoformat()
     sealed = encrypt_journal_prose(
-        b"\x94" * 32, "Morning walk.", author_user_id=uid, entry_date_iso=day
+        b"\x94" * 32, "Morning walk.", author_user_id=uid, entry_date_iso=day, place=(fid, me)
     )
 
     put_path = f"/families/{fid}/journal-entries"

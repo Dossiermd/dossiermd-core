@@ -971,13 +971,11 @@ enum VaultCustody {
         )
     }
 
-    /// `familyId` and `entryId` open an entry that an earlier version edited.
+    /// The words and the place inside the seal, or nil when this device can't open them.
     static func openJournalText(
         authorUserId: String,
         entryDateIso: String,
-        encryptedTextB64: String,
-        familyId: String? = nil,
-        entryId: String? = nil
+        encryptedTextB64: String
     ) -> TnoCrypto.OpenedJournal? {
         guard !authorUserId.isEmpty, !encryptedTextB64.isEmpty else { return nil }
         guard let vk = lock.withLock({ journalKeys[authorUserId.lowercased()] }) else { return nil }
@@ -985,22 +983,16 @@ enum VaultCustody {
             vkJournal: vk,
             encryptedTextB64: encryptedTextB64,
             authorUserId: authorUserId,
-            entryDateIso: entryDateIso,
-            familyId: familyId,
-            entryId: entryId
+            entryDateIso: entryDateIso
         )
     }
 
     static func decryptJournalText(
         authorUserId: String,
         entryDateIso: String,
-        encryptedTextB64: String,
-        familyId: String? = nil,
-        entryId: String? = nil
+        encryptedTextB64: String
     ) -> String? {
-        openJournalText(
-            authorUserId: authorUserId, entryDateIso: entryDateIso, encryptedTextB64: encryptedTextB64, familyId: familyId, entryId: entryId
-        )?.text
+        openJournalText(authorUserId: authorUserId, entryDateIso: entryDateIso, encryptedTextB64: encryptedTextB64)?.text
     }
 
     /// The entry with its words, and whether they were sealed for this journal. `familyId` and
@@ -1011,9 +1003,7 @@ enum VaultCustody {
               let uid = entry.author_user_id, !uid.isEmpty else {
             return entry
         }
-        guard let opened = openJournalText(
-            authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc, familyId: familyId, entryId: entry.id
-        ) else { return entry }
+        guard let opened = openJournalText(authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc) else { return entry }
         var copy = entry
         copy.text = opened.text
         copy.words_from_here = opened.writtenIn(familyId, memberId)

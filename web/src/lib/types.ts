@@ -831,6 +831,7 @@ export interface ReportTriggerPack {
   disclaimer: string;
   findings: ReportTriggerFinding[];
   change_label: string | null;
+  features_unavailable?: string[];
 }
 
 // Diary-style report sections (bounded by the report's window_days).
@@ -1171,7 +1172,7 @@ export interface JournalEntry {
   text: string;
   encrypted_text?: string | null;
   /** Set by this browser, never taken from the server: the sealed words were written for another
-   *  journal, or before a seal named its journal. They are not shared, and stay as they were sealed. */
+   *  journal. They are not shared, and stay as they were sealed. */
   sealed_elsewhere?: boolean;
   author_user_id?: string | null;
   mood: number | null; // 1 rough – 5 great

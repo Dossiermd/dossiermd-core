@@ -194,12 +194,14 @@ item says what does not work or is simplified and, where there is one, the worka
   measurements, which would crowd it. It draws every card at once, which is slow for many
   thousands of items.
 - The vaccine schedule covers the routine childhood schedule only. Of the catch-up schedule it
-  models the shortest wait between two doses, so a late first dose moves the later ones, and the
-  last day a rotavirus series can start. It does not model changed dose counts, so it can still ask
-  for a dose that a late start makes unnecessary, and it names the third HPV dose needed after a
-  start at 15 or older without tracking it. A dose recorded without a date
-  counts as given on the first day it could have been, so the dose after it can read "Overdue"
-  early. A dose past its routine age reads "Not in the routine schedule". Without a full date of birth, rows read "Age not recorded".
+  models the shortest wait between two doses, so a late first dose moves the later ones, the last
+  day a rotavirus series can start, and the doses that a late start makes unnecessary. It asks for
+  the third rotavirus dose and the Hib dose at 6 months unless every dose so far is recorded with a
+  brand that does not need it (Rotarix, PedvaxHIB). Those rules are for a healthy
+  child: some health conditions need more doses, and the schedule does not know about them. A dose
+  given too early still counts as given. A dose recorded without a date never makes another one
+  unnecessary, and counts as given on the first day it could have been, so the dose after it can
+  read "Overdue" early. A dose past its routine age reads "Not in the routine schedule". Without a full date of birth, rows read "Age not recorded".
 - Genetic variants are private by default and are left out of reports, hereditary analysis, the
   assistant, sharing and search. They travel only in the owner's portable archive. There is no
   variant lookup, no link from a variant to the family tree and no DNA-file import; upload the raw
@@ -545,9 +547,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Cloud connections import main sleep only. Naps, rest periods and deleted sleep periods are left
   out; if a day has several long sleeps, the longest wins.
 - A cloud night never replaces a night from the phone.
-- A journal entry that was edited with version 0.2.0 or
-  earlier can be read only in the family where it was edited. Open and save it once with a newer
-  version before you move it to another family or export it for an import.
+- The words of a journal entry that was saved with version 0.2.0 or earlier can't be read by a
+  newer app, which shows the entry as locked. Its mood, tags and date still show. Delete the entry
+  before you write on that day again.
 - The written text of a journal entry by a person with their own login is encrypted by their app
   under a key the server never holds, until the author shares the journal. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.
@@ -556,7 +558,7 @@ item says what does not work or is simplified and, where there is one, the worka
   offline, reaches the family when the author next opens the journal on such a device. Until then the
   family sees its mood and tags. The author is asked again after signing out.
 - The app shares only words that were written in that journal. Entries that came with an import or
-  from another family, or that an older version of the app saved, stay locked in a shared journal. The
+  from another family stay locked in a shared journal. The
   author sees how many when they share the journal, and later only those among the days on screen. To
   share one, open the entry, change the words and save it.
 - Update DossierMD on all your devices together. An app older than the one that saved a journal entry

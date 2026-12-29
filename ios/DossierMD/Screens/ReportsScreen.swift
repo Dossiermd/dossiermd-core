@@ -1012,6 +1012,7 @@ struct ReportView: View {
                                 + (f.odds_ratio.map { " (OR \(trimNum($0)))" } ?? "")
                             Text(summary)
                         }
+                        if let left = tooManyReadings(p.features_unavailable) { MutedText(left) }
                     }
                 }
             }

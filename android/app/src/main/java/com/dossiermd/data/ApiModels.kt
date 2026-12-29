@@ -1415,6 +1415,8 @@ data class TriggerAnalysisOut(
     // ITS only: the change point analysed + a short label.
     val change_at: String? = null,
     val change_label: String? = null,
+    // Metrics left out because they had too many readings, by series key ("steps", "other:mood").
+    val features_unavailable: List<String> = emptyList(),
 )
 
 data class DailyCheckinOut(
@@ -2080,14 +2082,6 @@ data class EpisodeCreate(
     val fields: Map<String, String>? = null,
 )
 
-data class EpisodeUpdate(
-    val started_at: String? = null,
-    val ended_at: String? = null,
-    val kind: String? = null,
-    val severity: Int? = null,
-    val notes: String? = null,
-)
-
 data class CareProviderOut(
     val id: String,
     val member_id: String? = null,
@@ -2220,23 +2214,6 @@ data class InsuranceClaimCreate(
     val document_id: String? = null,
 )
 
-data class InsuranceClaimUpdate(
-    val member_id: String? = null,
-    val policy_id: String? = null,
-    val provider: String? = null,
-    val status: String? = null,
-    val service_date: String? = null,
-    val claim_number: String? = null,
-    val billed_amount: Double? = null,
-    val allowed_amount: Double? = null,
-    val insurer_paid: Double? = null,
-    val patient_owes: Double? = null,
-    val currency: String? = null,
-    val description: String? = null,
-    val notes: String? = null,
-    val document_id: String? = null,
-)
-
 // --- out-of-pocket medical expenses ---
 data class MedicalExpenseOut(
     val id: String,
@@ -2263,22 +2240,6 @@ data class MedicalExpenseCreate(
     val expense_date: String,
     val category: String? = null,
     val amount: Double,
-    val currency: String? = null,
-    val paid_to: String? = null,
-    val reimbursable: Boolean? = null,
-    val reimbursed_amount: Double? = null,
-    val description: String? = null,
-    val notes: String? = null,
-    val document_id: String? = null,
-)
-
-data class MedicalExpenseUpdate(
-    val member_id: String? = null,
-    val policy_id: String? = null,
-    val claim_id: String? = null,
-    val expense_date: String? = null,
-    val category: String? = null,
-    val amount: Double? = null,
     val currency: String? = null,
     val paid_to: String? = null,
     val reimbursable: Boolean? = null,
@@ -3171,6 +3132,7 @@ data class ImmunizationOut(
     val vaccine_code: String,
     val dose_number: Int? = null,
     val given_on: String? = null, // YYYY-MM-DD
+    val brand: String? = null,
     val lot: String? = null,
     val provider: String? = null,
     val site: String? = null,
@@ -3210,6 +3172,7 @@ data class ImmunizationCreate(
     val vaccine_code: String,
     val dose_number: Int? = null,
     val given_on: String? = null,
+    val brand: String? = null,
     val lot: String? = null,
     val provider: String? = null,
     val site: String? = null,
@@ -5126,6 +5089,7 @@ data class ReportTriggerPack(
     val disclaimer: String = "",
     val findings: List<ReportTriggerFinding> = emptyList(),
     val change_label: String? = null,
+    val features_unavailable: List<String> = emptyList(),
 )
 
 /** Shared measurement window contract; timestamps are aware UTC instants. */

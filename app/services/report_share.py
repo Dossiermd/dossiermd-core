@@ -1675,6 +1675,7 @@ async def assemble_report(
                             window_days=result["window_days"],
                             disclaimer=pack.disclaimer,
                             change_label=result.get("change_label"),
+                            features_unavailable=result["features_unavailable"],
                             findings=[
                                 ReportTriggerFinding(
                                     feature=f["feature"],

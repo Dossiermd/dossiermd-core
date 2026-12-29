@@ -10,23 +10,15 @@ import { api } from "@/lib/api";
 import { EXPENSE_CATEGORIES, expenseCategoryLabel, type Claim, type Expense, type Policy } from "@/lib/insurance";
 import type { Schemas } from "@/lib/schema";
 import { cn, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
-import { ENCRYPTED_NOTE, MemberSelect } from "./InsuranceDialogParts";
+import { ENCRYPTED_NOTE, MemberSelect, offered } from "./InsuranceDialogParts";
 
 /** What the dialog sends: a create, or an update when it edits an `existing` expense. */
 export type ExpenseBody = Schemas["MedicalExpenseCreate"] | Schemas["MedicalExpenseUpdate"];
 
 type ExpenseSource = Partial<Schemas["MedicalExpenseCreate"]>;
 
-/** The form's fields for an expense or a draft — or, for neither, a fresh create dated `today`. A
- *  policy or claim the lists don't offer (deleted since) seeds as none: what the select shows is
- *  what is sent. */
-function expenseFields(
-  src: ExpenseSource | undefined,
-  today: string,
-  options: { policies: readonly Policy[]; claims: readonly Claim[] },
-) {
-  const known = (id: string | null | undefined, list: readonly { id: string }[]) =>
-    id && list.some((x) => x.id === id) ? id : "";
+/** The form's fields for an expense or a draft — or, for neither, a fresh create dated `today`. */
+function expenseFields(src: ExpenseSource | undefined, today: string) {
   return {
     expenseDate: src?.expense_date ?? today,
     category: src?.category ?? "copay",
@@ -35,8 +27,8 @@ function expenseFields(
     paidTo: src?.paid_to ?? "",
     reimbursable: src?.reimbursable ?? false,
     reimbursed: src?.reimbursed_amount != null ? formatDecimalInput(src.reimbursed_amount) : "",
-    policyId: known(src?.policy_id, options.policies),
-    claimId: known(src?.claim_id, options.claims),
+    policyId: src?.policy_id ?? "",
+    claimId: src?.claim_id ?? "",
     memberId: src?.member_id ?? "",
     notes: src?.notes ?? "",
   };
@@ -63,8 +55,8 @@ export function MedicalExpenseDialog({
   onSubmitDraft,
 }: {
   familyId: string;
-  /** The Policy and Claim choices. A link these lists don't hold seeds as none, so a host edits a
-   *  record (or a draft with a link) only over the KNOWN lists — `ListsWaitDialog` until they have
+  /** The Policy and Claim choices. A link these lists don't hold shows, and is sent, as none, so a
+   *  host edits a record (or a draft with a link) only over the KNOWN lists — `ListsWaitDialog` until they have
    *  loaded. */
   policies: Policy[];
   claims: Claim[];
@@ -81,8 +73,10 @@ export function MedicalExpenseDialog({
 }) {
   const collect = !!onSubmitDraft;
   // Today in the account's time zone, as on Android and iOS — never the UTC date.
-  const seed = (src?: ExpenseSource) => expenseFields(src, todayIso(), { policies, claims });
+  const seed = (src?: ExpenseSource) => expenseFields(src, todayIso());
   const [f, setF] = useState(() => seed(existing ?? draft));
+  const policyId = offered(f.policyId, policies);
+  const claimId = offered(f.claimId, claims);
   const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
   const amount = parseNumber(f.amount);
   const dialog = useRecordDialog<Schemas["MedicalExpenseCreate"], Expense>({
@@ -118,8 +112,8 @@ export function MedicalExpenseDialog({
   const body = () => {
     const text = (s: string) => s.trim() || (existing ? "" : null);
     return {
-      policy_id: f.policyId || null,
-      claim_id: f.claimId || null,
+      policy_id: policyId || null,
+      claim_id: claimId || null,
       expense_date: f.expenseDate,
       category: f.category,
       reimbursable: f.reimbursable,
@@ -192,7 +186,7 @@ export function MedicalExpenseDialog({
       )}
       <div className={cn("grid gap-3", collect ? "grid-cols-2" : "grid-cols-3")}>
         <Field label="Policy" htmlFor="ex-policy" hint="Optional.">
-          <Select id="ex-policy" value={f.policyId} onChange={(e) => set({ policyId: e.target.value })}>
+          <Select id="ex-policy" value={policyId} onChange={(e) => set({ policyId: e.target.value })}>
             <option value="">—</option>
             {policies.map((p) => (
               <option key={p.id} value={p.id}>
@@ -202,7 +196,7 @@ export function MedicalExpenseDialog({
           </Select>
         </Field>
         <Field label="Claim" htmlFor="ex-claim" hint="Optional.">
-          <Select id="ex-claim" value={f.claimId} onChange={(e) => set({ claimId: e.target.value })}>
+          <Select id="ex-claim" value={claimId} onChange={(e) => set({ claimId: e.target.value })}>
             <option value="">—</option>
             {claims.map((c) => (
               <option key={c.id} value={c.id}>

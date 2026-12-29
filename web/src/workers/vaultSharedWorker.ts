@@ -99,8 +99,6 @@ export type VaultWorkerRequest =
       authorUserId: string;
       entryDateIso: string;
       encryptedTextB64: string;
-      familyId?: string | null;
-      entryId?: string | null;
     }
   | {
       id: number;
@@ -255,8 +253,6 @@ export async function handleRequest(msg: VaultWorkerRequest): Promise<unknown> {
           encryptedTextB64: msg.encryptedTextB64,
           authorUserId: msg.authorUserId,
           entryDateIso: msg.entryDateIso,
-          familyId: msg.familyId,
-          entryId: msg.entryId,
         });
       } catch {
         return null;

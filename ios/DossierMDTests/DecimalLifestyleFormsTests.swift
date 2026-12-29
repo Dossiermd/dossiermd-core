@@ -70,12 +70,12 @@ import UIKit
         let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/" + path, method: method).last)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
     }
-    private func reject<C: View>(_ host: DecimalFormHost<C>, _ label: String, _ save: String, _ path: String, _ method: String = "POST") async throws {
+    private func reject<C: View>(_ host: DecimalFormHost<C>, _ label: String, _ save: String, _ path: String, _ method: String = "POST", says: String = "Enter a number") async throws {
         let before = count(path, method)
         for bad in invalid {
             try await host.paste(bad, into: host.field(label))
             try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == save && $0.accessibilityTraits.contains(.notEnabled) } }
-            XCTAssertTrue(try host.field(label).accessibilityHint?.contains("Enter a number") == true)
+            XCTAssertTrue(try host.field(label).accessibilityHint?.contains(says) == true)
             XCTAssertEqual(count(path, method), before)
         }
     }
@@ -237,10 +237,13 @@ import UIKit
             let host = DecimalFormHost(EpisodesScreen(repo: repo, session: session, preselectMemberId: "m1"))
             defer { host.close() }
             try await host.activate("Log episode")
-            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "How long (hours)" } }
-            if raw == valid[0].0 { try await reject(host, "How long (hours)", "Save", "episodes") }
+            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Duration (minutes)" } }
+            // The preset sets the unit the values below are typed in.
+            try await host.activate("1 hour")
+            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Duration (hours)" } }
+            if raw == valid[0].0 { try await reject(host, "Duration (hours)", "Save", "episodes", says: "Enter a positive duration.") }
             let before = count("episodes")
-            try await host.paste(raw, into: host.field("How long (hours)")); try await host.activate("Save")
+            try await host.paste(raw, into: host.field("Duration (hours)")); try await host.activate("Save")
             try await host.waitFor { self.count("episodes") == before + 1 && host.presentedController == nil }
             let saved = try body("episodes")
             let start = try XCTUnwrap(saved["started_at"] as? String), end = try XCTUnwrap(saved["ended_at"] as? String)
@@ -322,8 +325,8 @@ import UIKit
             let host = DecimalFormHost(EpisodesScreen(repo: offlineRepo, session: session, preselectMemberId: "m1"))
             defer { host.close() }
             try await host.activate("Review episode")
-            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "How long (hours)" && $0.text == "6.2" } }
-            try await host.paste("6,2", into: host.field("How long (hours)")); try await host.activate("Save")
+            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Duration (minutes)" && $0.text == "372" } }
+            try await host.paste("372,0", into: host.field("Duration (minutes)")); try await host.activate("Save")
             var captured: OfflineQueue.PendingWrite?
             for _ in 0..<1500 {
                 captured = await queue.snapshot().first { $0.failureStatus == nil }

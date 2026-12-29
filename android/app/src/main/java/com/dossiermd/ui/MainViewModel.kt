@@ -196,6 +196,8 @@ internal data class ImportUiState(
     val message: String? = null,
     val preview: ImportPreviewOut? = null,
     val committing: Boolean = false,
+    /** The picked file's size, for the mobile data question before it is sent again. */
+    val fileBytes: Long? = null,
 )
 
 private data class ImportUiOwner(
@@ -208,6 +210,9 @@ private data class ImportUiOwner(
     val allowed: Boolean get() = editable && fileImportEnabled && memberId != null
 }
 
+/** A picked export, held while its preview is open so another person can be chosen for it. */
+private class PickedImport(val filename: String, val bytes: ByteArray, val format: String?)
+
 private data class ImportPresentation(
     val owner: ImportUiOwner,
     val generation: Long,
@@ -215,6 +220,7 @@ private data class ImportPresentation(
     val message: String?,
     val preview: ImportPreviewOut? = null,
     val committing: Boolean = false,
+    val file: PickedImport? = null,
 )
 
 internal data class UploadUiState(
@@ -2167,6 +2173,7 @@ class MainViewModel(
                     pinError = null
                     unlocking = false
                     invalidateUploadPresentation()
+                    dropImport()
                     forgetDoseLog()
                     clearSyncState()
                     clearAccountFormatState()
@@ -2414,6 +2421,7 @@ class MainViewModel(
         lockedOverShell = false
         unlocking = false
         invalidateUploadPresentation()
+        dropImport()
         forgetDoseLog()
         clearSyncState()
         // The sign-in form starts online: its POST goes through `KnownOfflineApi`, and nothing on
@@ -3315,17 +3323,38 @@ class MainViewModel(
         val owner = importOwner(session)
         if (!owner.allowed) return
         if (importPresentation?.let { it.owner == owner && it.importing } == true) return
-        val generation = ++importGeneration
-        importPresentation = ImportPresentation(owner, generation, importing = true, message = null)
-        viewModelScope.launch {
+        previewImport(ImportPresentation(owner, ++importGeneration, importing = true, message = null), memberId, onAuthorizationError) {
             val ctx: Context = getApplication()
+            val bytes = withContext(Dispatchers.IO) {
+                ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            }
+            PickedImport(displayName(ctx, uri), bytes, fmt)
+        }
+    }
+
+    /** Read the file under review again for another person. A staged run's person is immutable
+     *  server-side and its figures were counted against that person's history, so the preview on
+     *  screen stays, and stays theirs, until the new one lands. Twin: iOS `changeImportPerson`. */
+    fun changeImportPerson(session: Session, memberId: String, onAuthorizationError: (Throwable) -> Unit = {}) {
+        val staged = importPresentation?.takeIf { it.owner == importOwner(session) && it.preview != null } ?: return
+        val file = staged.file ?: return
+        if (staged.importing || staged.committing || staged.preview?.member_id == memberId) return
+        previewImport(staged.copy(generation = ++importGeneration, importing = true, message = null), memberId, onAuthorizationError) { file }
+    }
+
+    private fun previewImport(
+        started: ImportPresentation,
+        memberId: String,
+        onAuthorizationError: (Throwable) -> Unit,
+        read: suspend () -> PickedImport,
+    ) {
+        val (owner, generation) = started
+        importPresentation = started
+        viewModelScope.launch {
+            var file = started.file
             val result = runCatching {
-                val bytes = withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                }
-                repo.previewMeasurementImport(
-                    owner.familyId, memberId, bytes, displayName(ctx, uri), fmt,
-                )
+                val picked = read().also { file = it }
+                repo.previewMeasurementImport(owner.familyId, memberId, picked.bytes, picked.filename, picked.format)
             }
             if (generation != importGeneration || importPresentation?.owner != owner) return@launch
             val error = result.exceptionOrNull()
@@ -3342,7 +3371,8 @@ class MainViewModel(
                 // "spans too much existing history" is the server's answer, in its own copy.
                 message = result.exceptionOrNull()
                     ?.let { readBudgetMessage(it) ?: friendlyWriteError(it, "Couldn't read that file.") },
-                preview = result.getOrNull(),
+                preview = result.getOrNull() ?: started.preview,
+                file = file.takeIf { result.isSuccess || started.preview != null },
             )
         }
     }
@@ -3380,6 +3410,7 @@ class MainViewModel(
                 ),
                 // A committed run is no longer staged; a failed one stays reviewable.
                 preview = if (result.isSuccess) null else staged.preview,
+                file = if (result.isSuccess) null else staged.file,
             )
             onDone()
         }
@@ -3388,7 +3419,9 @@ class MainViewModel(
     /** Dismiss a staged run without committing. There is no discard endpoint by design —
      *  abandonment IS the discard, and the server's expiry cron reaps the pending row. */
     fun clearImportPreview() {
-        importPresentation = importPresentation?.copy(preview = null)
+        // A person change still being read must not bring the dismissed preview back.
+        if (importPresentation?.importing == true) importGeneration++
+        importPresentation = importPresentation?.copy(importing = false, preview = null, file = null)
     }
 
     internal fun importUiState(session: Session): ImportUiState {
@@ -3398,15 +3431,19 @@ class MainViewModel(
             current?.message,
             current?.preview,
             current?.committing == true,
+            current?.file?.bytes?.size?.toLong(),
         )
     }
 
     internal fun reconcileImportOwner(session: Session) {
         val current = importPresentation ?: return
-        if (current.owner != importOwner(session)) {
-            importGeneration++
-            importPresentation = null
-        }
+        if (current.owner != importOwner(session)) dropImport()
+    }
+
+    /** Forgets the staged import and the picked file; a read still running publishes nothing. */
+    private fun dropImport() {
+        importGeneration++
+        importPresentation = null
     }
 
     private fun importOwner(session: Session) = ImportUiOwner(

@@ -134,7 +134,7 @@ function DataExportContent() {
         if (action.kind !== "archive") return;
         const { blob, filename } = await api.downloadArchive(action.familyId, {stepUpToken, memberIds: action.memberIds});
         // Both on this device: the server never sees the words of a sealed journal, or the passphrase.
-        const archive = await addJournalWords(blob, action.familyId, user.id);
+        const archive = await addJournalWords(blob, user.id);
         const file = action.passphrase ? await protectArchive(archive.blob, action.passphrase) : archive.blob;
         publishRecentDownload({ blob: file, filename }, valid, fileId, action.passphrase ? "enc" : "zip");
         note = journalWordsNote(archive.unopened);

@@ -52,6 +52,7 @@ async def test_immunization_crud(client):
             "vaccine_code": "mmr",
             "dose_number": 1,
             "given_on": "2026-01-15",
+            "brand": "Priorix",
             "lot": "ABC123",
             "provider": "Dr Smith",
             "site": "left deltoid",
@@ -63,13 +64,25 @@ async def test_immunization_crud(client):
     assert body["vaccine_code"] == "mmr" and body["dose_number"] == 1
     # Tier-1 details round-trip.
     assert body["lot"] == "ABC123" and body["provider"] == "Dr Smith"
+    assert body["brand"] == "Priorix"
 
     imms = (await client.get(f"/families/{unit}/immunizations?member_id={me}", headers=h)).json()
     assert len(imms) == 1 and imms[0]["site"] == "left deltoid"
+    assert imms[0]["brand"] == "Priorix"
 
     d = await client.delete(f"/families/{unit}/immunizations/{body['id']}", headers=h)
     assert d.status_code == 204
     assert (await client.get(f"/families/{unit}/immunizations", headers=h)).json() == []
+
+
+async def test_immunization_brand_is_short(client):
+    token, unit, me = await _ctx(client, "imm-brand@example.com")
+    r = await client.post(
+        f"/families/{unit}/immunizations",
+        json={"member_id": me, "vaccine_code": "rv", "brand": "x" * 41},
+        headers=_auth(token),
+    )
+    assert r.status_code == 422
 
 
 async def test_immunization_rejects_foreign_member(client):
