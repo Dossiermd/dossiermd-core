@@ -213,8 +213,11 @@ item says what does not work or is simplified and, where there is one, the worka
 - Insurance policies have no coverage status, so no app shows an "Active" tag, and a renewal date
   is not treated as the end of cover. Claims store a service date only. The insurance screens use
   US terms (deductible, copay, coinsurance, out-of-pocket) whatever the account's country.
-- The screening planner runs in the app. The server stores no screening type and does not know
-  which screenings apply to whom. A screening is an ordinary calendar event matched by its title.
+- The screening planner runs in the app. Which screening a calendar event is, is encrypted with its
+  title, and the server does not know which screenings apply to whom. An event counts only when
+  someone chose its screening, so one added by an assistant or from an email does not count until
+  someone edits it. An event counts for one screening: a colonoscopy recorded as the IBD review
+  does not also count as bowel cancer screening.
 - The travel-health catalogue is curated in [one file](gh:app/services/travel_catalog.py) and is
   not fed from an outside source, so a lookup sends nothing off the server. "Add medication" from a
   destination creates an ongoing medication, not one tied to the trip dates.

@@ -37,6 +37,7 @@ struct EventOut: Codable, Hashable, Identifiable {
     var metric_type: String?
     var custom_metric: String?
     var questionnaire_key: String? // event_type=="assessment": which questionnaire to re-take
+    var screening_key: String? // event_type=="screening": which one, a key of SCREENINGS
     // Email in: source document and hashed .ics UID; absent on older servers.
     var document_id: String?
     var external_uid_hash: String?
@@ -107,6 +108,7 @@ struct EventCreate: Codable, Hashable {
     var metric_type: String?
     var custom_metric: String?
     var questionnaire_key: String? // event_type=="assessment": which questionnaire to re-take
+    var screening_key: String? // event_type=="screening": which one, a key of SCREENINGS
     var record_id: String? // event_type=="checkin": linked condition (for the deep-link)
 }
 
@@ -114,7 +116,7 @@ struct EventCreate: Codable, Hashable {
 /// the old value (a nil is not encoded). TWIN: Android ui/CalendarScreen.kt `toUpdateBody`.
 struct EventUpdateBody: Encodable {
     enum Key: String, CodingKey, CaseIterable {
-        case scheduled_time, notes, location, metric_type, custom_metric
+        case scheduled_time, notes, location, metric_type, custom_metric, screening_key
         case recurrence_interval, recurrence_unit, recurrence_weekdays, recurrence_until, recurrence_count
     }
 

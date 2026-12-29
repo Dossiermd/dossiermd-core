@@ -115,9 +115,9 @@ describe("ScreeningPage for someone who has died", () => {
     vi.mocked(api.listMembers).mockResolvedValue([{ ...jane, is_deceased: true, deceased_on: "2020-01-01" }] as never);
     vi.mocked(api.hereditaryRisk).mockRejectedValue(new Error("network unavailable"));
     vi.mocked(api.listEvents).mockResolvedValue([
-      { id: "e1", event_type: "screening", title: "Mammogram", status: "completed", scheduled_for: "2015-04-02", completed_on: "2015-04-02" },
-      { id: "e2", event_type: "screening", title: "Dental check-up", status: "scheduled", scheduled_for: "2999-01-01", completed_on: null },
-      { id: "e3", event_type: "screening", title: "Diabetic eye screening", status: "completed", scheduled_for: "2016-04-02", completed_on: "2016-04-02" },
+      { id: "e1", event_type: "screening", title: "Mammogram", screening_key: "mammogram", status: "completed", scheduled_for: "2015-04-02", completed_on: "2015-04-02" },
+      { id: "e2", event_type: "screening", title: "Dental check-up", screening_key: "dental_check", status: "scheduled", scheduled_for: "2999-01-01", completed_on: null },
+      { id: "e3", event_type: "screening", title: "Diabetic eye screening", screening_key: "diabetic_eye_screening", status: "completed", scheduled_for: "2016-04-02", completed_on: "2016-04-02" },
     ] as never);
     page();
     expect(await screen.findByText("Jane Doe has died.")).toBeTruthy();
