@@ -150,6 +150,91 @@ final class SignInDeadlineTests: XCTestCase {
         XCTAssertEqual(vm.restoreError, MainViewModel.cannotReach)
     }
 
+    /// One read may not take the whole budget of all four.
+    @MainActor func testOneStalledReadAfterLoginGetsItsOwnBound() async throws {
+        try await signedOut()
+        vm.deadlines.signIn = 8
+        vm.deadlines.signInSessionRead = 600
+        vm.deadlines.recovery = 0.5
+        RecoveryURLProtocol.route("/me", .init(delay: 600))
+        vm.loginStubbed()
+        try await waitUntil(timeout: 60) { !self.vm.loggingIn }
+        XCTAssertEqual(vm.restoreError, MainViewModel.cannotReach)
+        XCTAssertTrue(fixture.repository.hasSession())
+    }
+
+    /// A sign-in that saved its tokens and then failed to read the session: "Can't connect".
+    @MainActor private func signedInButUnreachable() async throws {
+        try await signedOut()
+        RecoveryURLProtocol.route("/me", .init(status: 503))
+        vm.loginStubbed()
+        try await waitUntil(timeout: 60) { !self.vm.loggingIn }
+        XCTAssertEqual(vm.restoreError, MainViewModel.cannotReach)
+    }
+
+    /// 5 s is past a cold start's 4 s and inside one round trip's 20 s.
+    /// Twin: Android tryAgainWaitsForASlowLink.
+    @MainActor func testTryAgainWaitsForASlowLink() async throws {
+        try await signedInButUnreachable()
+        vm.deadlines.recovery = 120
+        vm.deadlines.signInSessionRead = 480
+        RecoveryURLProtocol.route("/me", .init(delay: 5))
+        let reads = RecoveryURLProtocol.count("/me")
+        vm.retryRestore()
+        vm.retryRestore()
+        XCTAssertTrue(vm.restoreRetrying)
+        XCTAssertNotNil(vm.restoreError, "the screen and its Sign out stay up")
+        try await waitUntil { RecoveryURLProtocol.count("/me") > reads }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(RecoveryURLProtocol.count("/me"), reads + 1, "a second tap starts no second read")
+        try await waitUntil(timeout: 60) {
+            if case .LoggedIn = self.vm.auth { return !self.vm.restoreRetrying }
+            return false
+        }
+        XCTAssertNil(vm.restoreError)
+    }
+
+    /// Twin: Android tryAgainWaitsForASlowRefresh.
+    @MainActor func testTryAgainWaitsForASlowRefresh() async throws {
+        try await signedInButUnreachable()
+        vm.deadlines.recovery = 120
+        vm.deadlines.signInSessionRead = 480
+        RecoveryURLProtocol.route("/me", .init())
+        RecoveryURLProtocol.route("/auth/refresh", .init(delay: 5))
+        fixture.tokens.setMemoryTokens(nil, RecoveryURLProtocol.loginRefresh)
+        vm.retryRestore()
+        try await waitUntil(timeout: 60) {
+            if case .LoggedIn = self.vm.auth { return true }
+            return false
+        }
+    }
+
+    /// Twin: Android signOutEndsARetryAtOnce.
+    @MainActor func testSignOutEndsARetryAtOnce() async throws {
+        try await signedInButUnreachable()
+        vm.deadlines.recovery = 600
+        vm.deadlines.signInSessionRead = 600
+        RecoveryURLProtocol.route("/me", .init(delay: 600))
+        let reads = RecoveryURLProtocol.count("/me")
+        vm.retryRestore()
+        try await waitUntil { RecoveryURLProtocol.count("/me") > reads }
+        vm.signOutUnreachable()
+        try await waitUntil {
+            if case .LoggedOut = self.vm.auth { return true }
+            return false
+        }
+        XCTAssertFalse(fixture.repository.hasSession())
+        XCTAssertFalse(vm.restoreRetrying)
+
+        RecoveryURLProtocol.route("/me", .init())
+        vm.deadlines.signIn = 60
+        vm.loginStubbed()
+        try await waitUntil(timeout: 60) {
+            if case .LoggedIn = self.vm.auth { return true }
+            return false
+        }
+    }
+
     /// The same after the POST answered, when the read behind it FAILS rather than stalls (a proxy's
     /// 503): the device holds a session, so this is a cold start's situation, not a sign-in error.
     @MainActor func testAFailedMeAfterLoginOpensLikeAColdStart() async throws {
@@ -279,6 +364,7 @@ final class SignInDeadlineTests: XCTestCase {
             vm.onAppForegrounded()
             vm.retryOffline()
         } else {
+            vm.deadlines.signInSessionRead = 30 // nor is this Retry
             vm.retryRestore()
         }
         try await waitUntil(timeout: 30) {
