@@ -158,7 +158,15 @@ final class FamilyKeyChangeTests: XCTestCase {
             "not_prepared": KeyChangeCopy.NOT_PREPARED, "phrase_ready": KeyChangeCopy.PHRASE_READY,
             "offer_action": KeyChangeCopy.OFFER_ACTION,
             "sign_out": KeyChangeCopy.SIGN_OUT,
+            "unreadable_day": KeyChangeCopy.UNREADABLE_DAY, "unreadable_days": KeyChangeCopy.UNREADABLE_DAYS,
         ])
+        let done = FamilyKeyChangeAttempt(attempt_id: "a", status: "done", status_at: "2026-01-01T00:00:00Z", unreadable_days: 1)
+        XCTAssertEqual(KeyChangeCopy.unreadable(done), KeyChangeCopy.UNREADABLE_DAY)
+        var other = done; other.unreadable_days = 2
+        XCTAssertEqual(KeyChangeCopy.unreadable(other), KeyChangeCopy.UNREADABLE_DAYS.replacingOccurrences(of: "{count}", with: "2"))
+        other.status = "failed"
+        XCTAssertNil(KeyChangeCopy.unreadable(other))
+        XCTAssertNil(KeyChangeCopy.unreadable(FamilyKeyChangeAttempt(attempt_id: "a", status: "done", status_at: "x")))
         XCTAssertEqual(all["failed"] as? [String: String], KeyChangeCopy.FAILED)
         XCTAssertEqual(KeyChangeCopy.failure("a later server's reason"), KeyChangeCopy.FAILED["failed"])
         XCTAssertEqual(all["prompt"] as? [String: String], [

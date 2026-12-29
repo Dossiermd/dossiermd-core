@@ -238,10 +238,22 @@ export interface MeasurementMetadata {
  *  (`viewer_context` null: a CLI or operator export) so its dates still read the account's way. */
 export type ArchiveDisplayFormat = Pick<ViewerContextUser, "country" | "timezone" | "date_style" | "time_style">;
 
+export interface UnreadableDay {
+  dataset: "journal_entries" | "cycle_logs";
+  member_id: string;
+  date: string;
+  reason: "damaged" | "locked";
+  private: boolean;
+  person: string;
+}
+
 export interface ArchiveManifest extends MeasurementMetadata {
   /** Additive file classifier attestation; absent in legacy archives. Boot protocol is unchanged. */
   file_policy_version?: number;
   dataset_omissions?: Partial<Record<ArchiveDatasetKey, "not_authorized">>;
+  /** Journal and cycle days the export had to leave out, because their stored entry doesn't open.
+   *  The loader lists each as a day without content (`leftOutRows`). */
+  unreadable_days?: UnreadableDay[];
   explanation_notices?: { generation_verification_unavailable: number };
   format: string;
   schema_version: number;

@@ -43,7 +43,7 @@ internal fun MeasurementMetricList(keys: List<String>, selectedKey: String, memb
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Outlined.MonitorHeart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (key.startsWith("other:")) key.removePrefix("other:") else metricLabel(key), style = MaterialTheme.typography.titleSmall)
+                        Text(seriesLabel(key), style = MaterialTheme.typography.titleSmall)
                         if (reading != null) {
                             Text(reading.display(), style = MaterialTheme.typography.bodyMedium)
                             Text("Recorded ${fmtDateTime(reading.measured_at)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -3,6 +3,7 @@ import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
+import { isCalendarDate, MEASUREMENT_DATE_INVALID } from "@/lib/measurementBackEntry";
 import { LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { readBudgetErrorMessage } from "@/lib/readBudgetMessages";
 import { historyWindow } from "@/lib/historyPage";
@@ -36,7 +37,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { Disclosure } from "@/components/ui/disclosure";
 import { BlurredPreview, LoadError, LoadingScreen } from "@/components/ui/feedback";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { SectionCard, Segmented } from "@/components/ui/section";
 import { Switch } from "@/components/ui/switch";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
@@ -131,11 +132,14 @@ export function MeasurementsPage() {
   // Keep the chosen metric in `?metric=` so a chart deep link is fully shareable
   // (person rides the path segment; member + metric compose, e.g. /measurements/<id>?metric=glucose).
   const setMetric = useCallback(
-    (m: string) => {
+    (m: string, unitOverride?: string) => {
       setMetricState(m);
+      setCustomUnit(unitOverride);
       const next = new URLSearchParams(params);
       if (m) next.set("metric", m);
       else next.delete("metric");
+      if (unitOverride !== undefined) next.set("unit", unitOverride);
+      else next.delete("unit");
       setParams(next, { replace: true });
     },
     [params, setParams],
@@ -165,6 +169,17 @@ export function MeasurementsPage() {
   // Person comes from the global header switcher (via useMemberRoute); no per-page picker.
   const { activeMember } = useMemberRoute({ basePath: "/measurements", selfId });
   const member = members.data?.find((m) => m.id === activeMember);
+  const prevMemberRef = useRef(activeMember);
+  useEffect(() => {
+    const previous = prevMemberRef.current;
+    prevMemberRef.current = activeMember;
+    // From nobody to someone is the page finding out who to show, not a switch.
+    if (previous && previous !== activeMember) {
+      setCustomUnit(undefined);
+      // The address names the last person's unit too; a reload would bring it back.
+      if (params.has("unit")) setParams((p) => { p.delete("unit"); return p; }, { replace: true });
+    }
+  }, [activeMember, params, setParams]);
 
   // Index fetch (recent window, server default): drives the metric selector, the default
   // metric, the sparklines snapshot and the "latest" headline — NOT the chart. Kept bounded
@@ -202,7 +217,7 @@ export function MeasurementsPage() {
     // response lands, ahead of onSuccess): deleting the newest reading would otherwise let the
     // implicit "newest series" pick move the page to a different metric, so the next delete
     // lands on the wrong series.
-    onMutate: (m: Measurement) => setMetric(seriesKey(m)),
+    onMutate: (m: Measurement) => setMetric(seriesKey(m), customUnit),
     mutationFn: (m: Measurement) =>
       ownWrite(qc, familyId!, "measurements", () => api.deleteMeasurement(familyId!, m.id)),
     // A health reading is a record, and the control is a small icon: deleting one on a single
@@ -581,12 +596,30 @@ export function MeasurementsPage() {
       {/* Person is chosen from the global header switcher (ActiveMemberProvider drives every
           member-scoped page via useMemberRoute), so no per-page people picker here. */}
 
-      {activeMetric === "other" && chart.units.length > 0 && <label>Unit scale <select aria-label="Unit scale" value={chart.selectedUnit ?? ""} onChange={e=>setCustomUnit(e.target.value)}>{chart.units.map(u=><option key={u} value={u}>{u || "No unit"}</option>)}</select></label>}
+      {activeMetric === "other" && chart.units.length > 0 && (
+        <div className="mb-3 flex items-center gap-2">
+          <label htmlFor="mp-unit-scale" className="text-xs font-medium text-muted-foreground">
+            Unit scale
+          </label>
+          <Select
+            id="mp-unit-scale"
+            aria-label="Unit scale"
+            className="w-auto"
+            value={chart.selectedUnit ?? ""}
+            onChange={(e) => setCustomUnit(e.target.value)}
+          >
+            {chart.units.map((u) => (
+              <option key={u} value={u}>
+                {u || "No unit"}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
 
-      {/* Metric selector (segmented). Scrolls horizontally, with an edge fade so a clipped
-          strip reads as scrollable rather than as a truncated list. */}
+      {/* Metric selector (segmented). Scrolls horizontally on narrow screens when needed. */}
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
           <div className="-mx-1 overflow-x-auto px-1 [scrollbar-width:thin]">
             <Segmented
               size="sm"
@@ -597,10 +630,6 @@ export function MeasurementsPage() {
               onChange={(v) => setMetric(v)}
             />
           </div>
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent"
-          />
         </div>
         {withoutData.length > 0 && (
           <Button
@@ -618,7 +647,7 @@ export function MeasurementsPage() {
         <MeasurementSparklines
           familyId={activeUnit.id}
           memberId={activeMember}
-          onPick={(key, unit)=>{ setMetric(key); setCustomUnit(unit); }}
+          onPick={(key, unit) => setMetric(key, unit)}
           className="mb-4"
         />
       )}
@@ -858,7 +887,7 @@ export function MeasurementsPage() {
                   {chart.canShowAnyway && (
                     <button
                       type="button"
-                      className="font-semibold text-primary underline underline-offset-2"
+                      className="inline-flex min-h-11 items-center px-2 font-semibold text-primary underline underline-offset-2"
                       onClick={() => setShowRawAnyway(true)}
                     >
                       Show anyway
@@ -993,7 +1022,7 @@ export function MeasurementsPage() {
                 onEdit={() => {
                   // Latch the series first, as delete does: an edit that moves the newest
                   // reading behind another series' newest must not switch the page.
-                  setMetric(activeKey);
+                  setMetric(activeKey, customUnit);
                   setEditing(m);
                 }}
                 onDelete={() => del.mutate(m)}
@@ -1024,6 +1053,7 @@ export function MeasurementsPage() {
         <EditMeasurementDialog
           familyId={familyId!}
           measurement={editing}
+          member={member}
           onClose={() => setEditing(null)}
           // The dialog's own write refreshes the readings (ownWrite).
           onSaved={() => setEditing(null)}
@@ -1051,6 +1081,7 @@ function ChartNotes({
   const [atDate, setAtDate] = useState(() => today());
   const [atTime, setAtTime] = useState(() => zonedHhmm(new Date().toISOString()));
   const [note, setNote] = useState("");
+  const [dateError, setDateError] = useState<string | null>(null);
   // Scale: search + incremental reveal so hundreds of notes stay fast & readable.
   const [query, setQuery] = useState("");
   const [visible, setVisible] = useState(25);
@@ -1073,16 +1104,21 @@ function ChartNotes({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: memberId, endpoint: `measurement-annotations/${metric}/${customMetric}` },
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(qc, snapshot.owner.familyId, "measurement-annotations", () =>
       api.createAnnotation(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key })) }),
-    onAcknowledged: () => { toast.success("Note added"); setNote(""); setOpen(false); },
+    onAcknowledged: () => { toast.success("Note added"); setNote(""); setDateError(null); setOpen(false); },
   });
-  useEffect(() => { setNote(""); setOpen(false); }, [familyId, memberId, metric, customMetric, user?.id]);
+  useEffect(() => { setNote(""); setDateError(null); setOpen(false); }, [familyId, memberId, metric, customMetric, user?.id]);
   useEffect(() => {
-    const clear = () => { setNote(""); setOpen(false); };
+    const clear = () => { setNote(""); setDateError(null); setOpen(false); };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
   }, []);
   const submit = () => {
-    if (!note.trim() || !atDate) return;
+    if (!note.trim()) return;
+    if (!isCalendarDate(atDate)) {
+      setDateError(MEASUREMENT_DATE_INVALID);
+      return;
+    }
+    setDateError(null);
     const body = { member_id: memberId, metric_type: metric, custom_metric: metric === "other" ? customMetric : null,
       at: zonedIso(atDate, atTime || "00:00"), note: note.trim() };
     write.correct(body); void write.submit(body);
@@ -1101,6 +1137,7 @@ function ChartNotes({
               if (open && write.unconfirmed) { setConfirmLeave(true); return; }
               if (!write.snapshot) setAtDate(today());
               if (!write.snapshot) setAtTime(zonedHhmm(new Date().toISOString()));
+              setDateError(null);
               setOpen((o) => !o);
             }}
           >
@@ -1114,9 +1151,10 @@ function ChartNotes({
             type="date"
             value={atDate}
             max={today()}
-            onChange={(e) => setAtDate(e.target.value)}
+            onChange={(e) => { setAtDate(e.target.value); setDateError(null); }}
             className="sm:w-40"
             aria-label="Note date"
+            aria-invalid={!!dateError || undefined}
           />
           <Input
             type="time"
@@ -1137,6 +1175,7 @@ function ChartNotes({
           </Button>
         </fieldset>
       )}
+      {dateError && <p role="alert" className="mt-2 text-xs text-destructive">{dateError}</p>}
       <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
     <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
       {annotations.length > 8 && (

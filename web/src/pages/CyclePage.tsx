@@ -67,17 +67,21 @@ import {
   MUCUS_LABEL,
   MUCUS_OPTIONS,
   PHASE_LABEL,
+  patternPhases,
   symptomPhasePatterns,
   todayIso,
   CYCLE_DAY_CONFLICT,
   CYCLE_DAY_PRIVATE,
   CYCLE_DAY_DELETE_CONFLICT,
+  CYCLE_DAMAGED_DELETE,
   CYCLE_DAY_UNREAD,
   LOAD_CYCLE_DAY_AGAIN,
   cycleDayNeedsRead,
   isCycleDayConflict,
   isCycleDayPrivate,
+  isCycleDayUnreadable,
 } from "@/lib/cycle";
+import { JOURNAL_UNREADABLE_COPY, unreadableNote } from "@/lib/journal";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
 import { civilNoonIso, parseNumber, formatDecimalInput, cn, effectiveTimeZone, formatDate, isoDateInZone, tempUnitLabel } from "@/lib/utils";
@@ -112,6 +116,7 @@ const SAMPLE_STATS: CycleStats = {
   completedCycles: 11,
   avgCycleLength: 29,
   avgPeriodLength: 5,
+  cycleLength: 29,
   cycleLengthRange: [27, 31],
   regularity: "regular",
   lastPeriodStart: "2026-06-15",
@@ -126,6 +131,7 @@ const SAMPLE_STATS: CycleStats = {
   ovulationConfirmed: null,
   ovulationSource: null,
   fertileWindow: ["2026-06-24", "2026-06-29"],
+  suppressesOvulation: false,
   predictionIsEstimate: false,
   cycleVariability: 4,
   insight: null,
@@ -296,6 +302,9 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     /** The saved day's revision this form was filled from (null: none was saved). It rides the
      * draft, so a background refetch of a newer day never lends its revision to older edits. */
     revision: string | null;
+    /** That day was damaged. It rides the draft too: a day that opens after all is never replaced
+     * by a form that couldn't show it. */
+    damaged: boolean;
   } | null>(null);
   const form = draft ?? {
     flow: (current?.flow as Flow | null) ?? null,
@@ -312,7 +321,10 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     sexual_activity: (current?.sexual_activity as SexualActivity | null) ?? null,
     exclude_from_processing: current?.exclude_from_processing ?? null,
     revision: current?.updated_at ?? null,
+    damaged: current?.unreadable === "damaged",
   };
+  // Listed only: its key isn't here, so it is neither replaced nor deleted.
+  const dayLocked = current?.unreadable === "locked";
   function setForm(patch: Partial<typeof form>) {
     if (!save.editsLocked) setDraft({ ...form, ...patch });
   }
@@ -345,15 +357,21 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
       } catch (err) {
         // Another device saved this day after it was read: show the saved day again, so the
         // person reviews it before saving rather than replacing it unseen.
-        if (isCycleDayConflict(err)) {
+        if (isCycleDayConflict(err) || isCycleDayUnreadable(err)) {
           setDraft(null);
           void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
         }
         throw err;
       }
     },
-    failureMessage: (err) => (isCycleDayConflict(err) ? CYCLE_DAY_CONFLICT : isCycleDayPrivate(err) ? CYCLE_DAY_PRIVATE : null),
-    correctable: (err) => isCycleDayConflict(err) || isCycleDayPrivate(err),
+    failureMessage: (err) => isCycleDayConflict(err)
+        ? CYCLE_DAY_CONFLICT
+        : isCycleDayPrivate(err)
+          ? CYCLE_DAY_PRIVATE
+          : isCycleDayUnreadable(err)
+            ? JOURNAL_UNREADABLE_COPY.refused
+            : null,
+    correctable: (err) => isCycleDayConflict(err) || isCycleDayPrivate(err) || isCycleDayUnreadable(err),
     onAcknowledged: (ack) => {
       // Show the saved day (and its new revision) at once, so an edit made before the refetch
       // lands is checked against this save, not the day as it was before it.
@@ -400,6 +418,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         // An "off" nobody chose is left out: the server applies the setting as it is at save time.
         exclude_from_processing: form.exclude_from_processing ?? (familyDefault.defaultPrivate || undefined),
         expected_updated_at: form.revision,
+        // Only the confirmation leads here for a damaged day.
+        ...(form.damaged ? { replace_unreadable: true } : {}),
       };
     })();
     save.correct(capturedBody);
@@ -412,6 +432,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // Deleting a day is irreversible and the trash icon is the only visible affordance on every
   // Recent-entries row, so it asks first — `pendingDelete` holds the day awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<CycleLog | null>(null);
+  const [askReplace, setAskReplace] = useState(false);
   const del = useMutation({
     mutationFn: async (day: { id: string; updated_at: string | null }) => {
       // The form was filled before any day was saved: the person has not seen this one.
@@ -425,12 +446,13 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     onSettled: (_done, error, day) => {
       const changed = isCycleDayConflict(error);
       // Nothing was deleted: show the day as it is saved now, for the person to review first. The
-      // list's question was about the version before, so it closes; the form resets only while it
-      // still shows this day.
+      // list's question was about the version before, so it closes. The form resets, also after a
+      // delete, only while it still shows this day: it holds that version's revision.
       if (changed && pendingDelete) {
         setPendingDelete(null);
         toast.error(CYCLE_DAY_DELETE_CONFLICT);
-      } else if (changed && day.id === current?.id) setDraft(null);
+      }
+      if ((changed || !error) && day.id === current?.id) setDraft(null);
       if (changed || deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
     },
   });
@@ -502,6 +524,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                     </Badge>
                   )}
                 </div>
+                {l.unreadable && <p className="text-xs italic text-muted-foreground">{unreadableNote(l)}</p>}
                 {((l.symptoms?.length ?? 0) > 0 || l.notes) && (
                   <p className="truncate text-xs text-muted-foreground">
                     {[l.symptoms?.length ? l.symptoms.join(", ") : null, l.notes]
@@ -510,7 +533,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   </p>
                 )}
               </button>
-              {!intimacyOnly && <WriteGate>
+              {/* The Intimacy list deletes only a damaged day: any other holds more than it shows. */}
+              {(intimacyOnly ? l.unreadable === "damaged" : l.unreadable !== "locked") && <WriteGate>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -526,6 +550,30 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         </DividedList>
       )}
     </SectionCard>
+  );
+
+  const deleteDialog = (
+    <ConfirmDialog
+      open={pendingDelete !== null}
+      onOpenChange={(o) => { if (!o) { setPendingDelete(null); del.reset(); } }}
+      error={deleteError}
+      title="Delete this day?"
+      description={
+        pendingDelete?.unreadable
+          ? CYCLE_DAMAGED_DELETE
+          : pendingDelete
+          ? `Everything logged on ${formatDate(pendingDelete.logged_on, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })} — flow, symptoms, mood, temperature and fertility notes — is removed. This can't be undone.`
+          : undefined
+      }
+      confirmLabel="Delete day"
+      destructive
+      loading={del.isPending}
+      onConfirm={() => pendingDelete && del.mutate(pendingDelete)}
+    />
   );
 
   if (!activeUnit) return <LoadingScreen />;
@@ -553,6 +601,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         {intimacyMember && (
           <LogIntimacyDialog familyId={activeUnit.id} member={intimacyMember} open={intimacyOpen} onOpenChange={setIntimacyOpen} />
         )}
+        {deleteDialog}
       </div>
     );
   }
@@ -743,8 +792,13 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   </Button>
                 </div>
               ) : <Spinner />)}
+              {current?.unreadable && (
+                <p role="alert" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                  {unreadableNote(current)}
+                </p>
+              )}
               {/* A viewer can still change the date and read a day again, both above. */}
-              <fieldset disabled={dayUnread || !(canEdit || user?.is_demo)} className="space-y-4">
+              <fieldset disabled={dayUnread || dayLocked || !(canEdit || user?.is_demo)} className="space-y-4">
               <div>
                 <p className="mb-1.5 text-sm font-medium">Flow</p>
                 <ChoiceChipGroup
@@ -909,9 +963,9 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
               {(canEdit || user?.is_demo) ? (
               <div className="sticky bottom-0 -mx-6 space-y-2 border-t bg-card px-6 py-3">
                 <WriteGate block className="space-y-2">
-                  <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy || !privacyReady}>
+                  <Button className="w-full" onClick={() => { if (invalidBbt) return; if (form.damaged) setAskReplace(true); else submitSave(); }} disabled={invalidBbt || save.busy || !privacyReady}>
                     {save.busy && <Spinner className="size-4 text-primary-foreground" />}
-                    {current ? "Update entry" : "Save entry"}
+                    {form.damaged ? JOURNAL_UNREADABLE_COPY.replaceConfirm : current ? "Update entry" : "Save entry"}
                   </Button>
                   {current && (
                     <Button
@@ -919,7 +973,10 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                       size="sm"
                       className="w-full"
                       disabled={del.isPending}
-                      onClick={() => del.mutate({ id: current.id, updated_at: form.revision })}
+                      onClick={() => {
+                        if (current.unreadable) { del.reset(); setPendingDelete(current); }
+                        else del.mutate({ id: current.id, updated_at: form.revision });
+                      }}
                     >
                       {del.isPending ? <Spinner className="size-4" /> : <Trash2 className="size-4" />} Clear this day
                     </Button>
@@ -959,7 +1016,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
 
           {patterns.length > 0 && (
             <SectionCard label="Symptom patterns by phase">
-              <PhasePatterns patterns={patterns} />
+              <PhasePatterns patterns={patterns} phases={patternPhases(stats)} />
             </SectionCard>
           )}
 
@@ -973,24 +1030,20 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         </div>
       )}
 
+      {deleteDialog}
+
       <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={(o) => { if (!o) { setPendingDelete(null); del.reset(); } }}
-        error={deleteError}
-        title="Delete this day?"
-        description={
-          pendingDelete
-            ? `Everything logged on ${formatDate(pendingDelete.logged_on, {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })} — flow, symptoms, mood, temperature and fertility notes — is removed. This can't be undone.`
-            : undefined
-        }
-        confirmLabel="Delete day"
+        open={askReplace && form.damaged}
+        onOpenChange={setAskReplace}
         destructive
-        loading={del.isPending}
-        onConfirm={() => pendingDelete && del.mutate(pendingDelete)}
+        title={JOURNAL_UNREADABLE_COPY.replaceTitle}
+        description={JOURNAL_UNREADABLE_COPY.replaceBody}
+        confirmLabel={JOURNAL_UNREADABLE_COPY.replaceConfirm}
+        loading={save.busy}
+        onConfirm={() => {
+          setAskReplace(false);
+          submitSave();
+        }}
       />
     </div>
   );
@@ -1278,8 +1331,7 @@ const PHASE_BAR_COLOR: Record<Phase, string> = {
   unknown: "bg-muted",
 };
 
-function PhasePatterns({ patterns }: { patterns: SymptomPattern[] }) {
-  const phases: Phase[] = ["menstrual", "follicular", "fertile", "luteal"];
+function PhasePatterns({ patterns, phases }: { patterns: SymptomPattern[]; phases: Phase[] }) {
   const shown = patterns.slice(0, 8);
   // Bar LENGTH encodes how often the symptom occurs, scaled to the most frequent one; the
   // phase split rides inside that length. Normalising every bar to 100% made a 14-day symptom

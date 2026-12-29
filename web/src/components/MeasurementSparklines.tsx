@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
+import { WriteGate } from "@/components/WriteGate";
 import { dailyTotals } from "@/lib/analytics";
 import { api } from "@/lib/api";
 import { getSparklineDays } from "@/lib/prefs";
@@ -250,9 +251,9 @@ export function MeasurementSparklines({
 
   const gridCols =
     cols === 3
-      ? "grid-cols-3"
+      ? "grid-cols-1 sm:grid-cols-3"
       : cols === 2
-        ? "grid-cols-2"
+        ? "grid-cols-1 min-[360px]:grid-cols-2"
         : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5";
   return (
     <div className={cn("grid", panel ? "gap-3" : "gap-2", gridCols, className)}>
@@ -298,11 +299,11 @@ export function MeasurementSparklines({
                   : null;
         }
         const title = (
-          <p className={cn("truncate text-muted-foreground", panel ? "pr-6 text-[12.5px] font-semibold" : "text-xs")}>
+          <p className={cn("truncate text-muted-foreground pr-9", panel ? "text-[12.5px] font-semibold" : "text-xs")}>
             {s.label}
           </p>
         );
-        const figure = s.standIn ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : measurementForComputation(s.original) ? "Latest total unavailable in this window" : "Latest unavailable. Unit needs review."}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
+        const figure = s.standIn ? <p className="text-xs text-muted-foreground">Latest reading unavailable</p> : unavailable ? <p className="text-xs text-muted-foreground">{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : measurementForComputation(s.original) ? "Latest total unavailable in this window" : "Latest unavailable. Unit needs review."}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
           // Split "117/75 mmHg" → big "117/75" + small muted "mmHg" so the figure reads as
           // the dominant serif number and the long unit never truncates it.
           const reading = formatReading(cumulative ? { ...s.latest, value: v } : s.latest);
@@ -331,7 +332,7 @@ export function MeasurementSparklines({
             </p>
           );
         })();
-        const line = s.excluded > 0 ? <p>{s.excluded} excluded from calculations — Unit needs review.</p> : s.values.length < 2 ? (
+        const line = s.excluded > 0 ? <p className="text-[11px] leading-snug text-muted-foreground">{s.excluded} excluded from calculations — Unit needs review.</p> : s.values.length < 2 ? (
           // Too few values to draw a line — the primitive would leave an empty box. Say what
           // there is instead, in the sparkline's own footprint so the tile rows stay aligned.
           // "Latest", not "1 reading", when the sparkline window (a Settings preference) is
@@ -422,14 +423,16 @@ export function MeasurementSparklines({
                 {body}
               </Link>
             )}
-            <FavoriteMetricButton
-              familyId={familyId}
-              memberId={memberId}
-              metricType={s.latest.metric_type}
-              customMetric={s.latest.custom_metric}
-              favorite={isFav(s)}
-              className={cn("absolute", panel ? "right-1.5 top-1.5" : "right-1 top-1 bg-card/80")}
-            />
+            <WriteGate>
+              <FavoriteMetricButton
+                familyId={familyId}
+                memberId={memberId}
+                metricType={s.latest.metric_type}
+                customMetric={s.latest.custom_metric}
+                favorite={isFav(s)}
+                className={cn("absolute right-0.5 top-0.5", !panel && "size-6 bg-card/80")}
+              />
+            </WriteGate>
           </div>
         );
       })}

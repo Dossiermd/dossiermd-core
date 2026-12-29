@@ -49,7 +49,12 @@ import {
 } from "@/lib/measurementBounds";
 import {
   IMPORT_UNAVAILABLE,
+  isCalendarDate,
+  lastReadingDay,
   MAX_DAY_READINGS,
+  MEASUREMENT_AFTER_DEATH,
+  MEASUREMENT_DATE_INVALID,
+  MEASUREMENT_DATE_NEEDED,
   MEASUREMENT_TIME_GAP,
   READING_SAVED_NEXT,
   measurementDaySummary,
@@ -93,6 +98,8 @@ function rememberedUnit(
   system: UnitSystem,
   country: string | null | undefined,
 ): string {
+  // Every custom series shares this one metric: the last one's unit says nothing about the next.
+  if (m === "other") return "";
   try {
     const stored=localStorage.getItem(unitPrefKey(m));
     return stored ? normaliseMeasurementUnit(m,stored) ?? defaultUnit(m,system,country) : defaultUnit(m,system,country);
@@ -102,6 +109,7 @@ function rememberedUnit(
 }
 /** Remember only registry choices for known metrics; custom series keep their own text unit. */
 function rememberUnit(m: MetricType, unit: string) {
+  if (m === "other") return;
   const known = metricUnitOptions(m, "metric").concat(metricUnitOptions(m, "imperial"));
   if (known.length > 0 && !known.some((u) => u.toLowerCase() === unit.trim().toLowerCase())) return;
   try {
@@ -219,12 +227,21 @@ export function AddMeasurementDialog({
   const [offsetAt, setOffsetAt] = useState<number | null>(null);
   // Build the ISO timestamp, never in the future. A bare past date is logged at
   // midday to avoid TZ date-drift; a bare today is logged at "now" (pinned at submit,
-  // below); an explicit future time, a nonexistent (DST gap) time or an unresolved repeated
-  // hour is refused inline.
+  // below), and so is a blank date, whatever the time field holds; an explicit future
+  // date/time, an invalid date, a nonexistent (DST gap) time or an unresolved repeated hour is refused inline.
+  // Someone who has died has no "now": their reading needs its own date.
+  const lastDay = lastReadingDay(subject, today);
+  const dayError = (day: string) =>
+    !day ? MEASUREMENT_DATE_NEEDED
+      : !isCalendarDate(day) ? MEASUREMENT_DATE_INVALID
+        : day <= today && day > lastDay ? MEASUREMENT_AFTER_DEATH : null;
   const buildMeasuredAt = (): { iso?: string } | { error: string } => {
-    if (!date) return {}; // now
+    if (!date && !subject.is_deceased) return {}; // now
+    const refused = dayError(date);
+    if (refused) return { error: refused };
     if (!time) {
-      if (date >= today) return {}; // today (or guarded future) -> now
+      if (date > today) return { error: FUTURE_TIME };
+      if (date === today) return {}; // today -> now
       return { iso: zonedIso(date, "12:00") };
     }
     let at: number;
@@ -574,6 +591,8 @@ export function AddMeasurementDialog({
     if (runLatch.current) return; // Enter/double-click while a row is on the wire sends nothing.
     if (isOther && !customName.trim()) { setFormError({ field: "custom", message: "Enter a measurement name." }); return; }
     if (!date) { setFormError({ field: "date", message: "Choose the day these readings are from." }); return; }
+    const refusedDay = dayError(date);
+    if (refusedDay) { setFormError({ field: "date", message: refusedDay }); return; }
     const errors: Record<string, MeasurementFormError> = {};
     const bodies = new Map<string, Body>();
     let asked = false;
@@ -681,7 +700,7 @@ export function AddMeasurementDialog({
         <Field
           label="Measurement name"
           htmlFor="ms-custom"
-          hint="Your own canonical name — reuse it to build a series."
+          hint="Reuse the same name each time to track it as a series."
         >
           <Combobox
             id="ms-custom"
@@ -705,7 +724,7 @@ export function AddMeasurementDialog({
   const switchMode = (next: "single" | "day") => {
     setMode(next);
     setFormError(null);
-    if (next === "day") setDate((d) => d || today);
+    if (next === "day") setDate((d) => d || (subject.is_deceased ? "" : today));
   };
 
   return (
@@ -751,8 +770,8 @@ export function AddMeasurementDialog({
             <CaptureRangeContext familyId={familyId} draft={captureDraft} offerRangeFor={subject} />
             {paired && unitField("ms-unit-p")}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Date" htmlFor="ms-date" hint="Blank = now.">
-                <Input id="ms-date" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+              <Field label="Date" htmlFor="ms-date" hint={subject.is_deceased ? undefined : "Blank = now."}>
+                <Input id="ms-date" type="date" max={lastDay} value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
               <Field label="Time" htmlFor="ms-time" hint="Optional.">
                 <Input id="ms-time" type="time" value={time} onChange={(e) => setTime(e.target.value)}
@@ -760,21 +779,25 @@ export function AddMeasurementDialog({
                   aria-describedby={displayedError?.field === "time" ? "ms-error" : undefined} />
               </Field>
             </div>
-            <MeasurementOffsetChoice id="ms-offset" date={date} time={time} zone={zone}
-              value={generated && generated.date === date && generated.time === time ? null : offsetAt}
-              onChange={setOffsetAt} disabled={write.editsLocked || (!!generated && generated.date === date && generated.time === time)} />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-mt-2"
-              onClick={() => {
-                setDate(today);
-                setTime("");
-              }}
-            >
-              Now
-            </Button>
+            {isCalendarDate(date) && (
+              <MeasurementOffsetChoice id="ms-offset" date={date} time={time} zone={zone}
+                value={generated && generated.date === date && generated.time === time ? null : offsetAt}
+                onChange={setOffsetAt} disabled={write.editsLocked || (!!generated && generated.date === date && generated.time === time)} />
+            )}
+            {!subject.is_deceased && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-mt-2"
+                onClick={() => {
+                  setDate(today);
+                  setTime("");
+                }}
+              >
+                Now
+              </Button>
+            )}
             <Field label="Notes" htmlFor="ms-notes" hint="Optional.">
               <Textarea id="ms-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Field>
@@ -826,7 +849,7 @@ export function AddMeasurementDialog({
               {header}
               {unitField("ms-unit")}
               <Field label="Date" htmlFor="ms-date" hint="The day these readings are from.">
-                <Input id="ms-date" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)}
+                <Input id="ms-date" type="date" max={lastDay} value={date} onChange={(e) => setDate(e.target.value)}
                   aria-invalid={displayedError?.field === "date" || undefined} />
               </Field>
             </fieldset>

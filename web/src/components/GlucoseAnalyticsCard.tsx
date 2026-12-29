@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { GLUCOSE_AGP_SLOTS, GlucoseAnalyticsBody } from "@/components/GlucoseAnalyticsView";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LoadError } from "@/components/ui/feedback";
 import { api } from "@/lib/api";
 import { accountDisplayUnit } from "@/lib/schedule";
 import { measurementFetchBounds, validMeasurementRange, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
@@ -43,7 +44,8 @@ export function useGlucoseSummary(familyId: string, memberId: string, range: Tim
     hasGlucose,
     state: summary.state,
     isLoading: probe.isLoading || summary.isLoading,
-    isError: probe.isError || summary.isError,
+    // Only when there is nothing to show: a failed refresh keeps the figures it has.
+    isError: (probe.isError && !probe.data) || (summary.isError && summary.state.status !== "ready"),
     refetch: () => (probe.isError ? void probe.refetch() : summary.refetch()),
   };
 }
@@ -71,7 +73,7 @@ export function GlucoseAnalyticsCard({
   const g = useGlucoseSummary(familyId, member.id, range, measurementWindow);
 
   // Not a glucose-tracking person — render nothing so the card doesn't clutter profiles.
-  if (!g.hasGlucose) return null;
+  if (!g.hasGlucose && !g.isError) return null;
   return (
     <Card>
       <CardHeader className="flex-col items-start gap-2 space-y-0">
@@ -81,11 +83,15 @@ export function GlucoseAnalyticsCard({
         {!controlled && <TimeRangeChips value={range} onChange={setRange} />}
       </CardHeader>
       <CardContent>
-        <GlucoseAnalyticsBody
-          summaryState={g.state}
-          displayUnit={accountDisplayUnit("blood_glucose", user) ?? GLUCOSE_DISPLAY_UNIT}
-          loading={g.isLoading}
-        />
+        {g.isError ? (
+          <LoadError title="Could not load glucose analytics" onRetry={g.refetch} />
+        ) : (
+          <GlucoseAnalyticsBody
+            summaryState={g.state}
+            displayUnit={accountDisplayUnit("blood_glucose", user) ?? GLUCOSE_DISPLAY_UNIT}
+            loading={g.isLoading}
+          />
+        )}
       </CardContent>
     </Card>
   );

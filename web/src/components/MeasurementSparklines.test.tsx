@@ -20,6 +20,7 @@ import { formatDate } from "@/lib/utils";
 // This component uses api QUERIES (left real by the harness mock); we seed the cache + freeze it
 // so no network is attempted.
 vi.unmock("@/lib/api");
+vi.mock("@/lib/roles", () => ({ useUnitRole: () => ({ canEdit: true }) }));
 
 const FAM = "fam1";
 const MEM = "mem1";

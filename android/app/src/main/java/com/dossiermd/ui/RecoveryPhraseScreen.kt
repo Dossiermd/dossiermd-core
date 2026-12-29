@@ -174,6 +174,7 @@ internal fun RecoveryPhraseResultDialog(
     title: String,
     onAcknowledged: () -> Unit,
     intro: String? = null,
+    note: String? = null,
 ) {
     val words = remember(phrase) { phrase.trim().split(Regex("\\s+")).filter { it.isNotBlank() } }
     Dialog(
@@ -208,6 +209,7 @@ internal fun RecoveryPhraseResultDialog(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                note?.let { Announced(it) }
                 RecoveryPhraseWords(words)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),

@@ -224,6 +224,7 @@ function mount(
               <LocationRecorder />
               {probe}
               <Routes>
+                <Route path="/measurements" element={<MeasurementsPage />} />
                 <Route path="/measurements/:memberId" element={<MeasurementsPage />} />
               </Routes>
             </ActiveMemberProvider>
@@ -1665,5 +1666,53 @@ describe("measurement back-entry launchers", () => {
     act(() => qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], { integration_file_import: true }));
     const link = await screen.findByRole("link", { name: "Import readings from a file" });
     expect(link.getAttribute("href")).toBe("/import-data?member=mem_self&metric=weight");
+  });
+});
+
+describe("a custom series' unit scale", () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
+  const rows = [
+    ...[1, 2].map((d) => ({ ...reading(d, d), id: `a${d}`, unit: "mg" })),
+    ...[3, 4].map((d) => ({ ...reading(d, d), id: `b${d}`, unit: "score" })),
+  ];
+  let go: NavigateFunction = () => {};
+  function Nav() { go = useNavigate(); return null; }
+  const scale = async () => (await screen.findByLabelText<HTMLSelectElement>("Unit scale"));
+  const open = (url: string, seedMembers = true) => {
+    serve(rows);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+    if (seedMembers) qc.setQueryData(["members", "fam_demo"], demoMembers);
+    for (const id of ["mem_self", "mem_nora"]) {
+      qc.setQueryData(["measurements", "fam_demo", id], { complete: true, readings: rows.map((r) => ({ ...r, member_id: id })) });
+      qc.setQueryData(["metric-ranges", "fam_demo", id], []);
+      qc.setQueryData(["measurement-annotations", "fam_demo", id], []);
+    }
+    qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+    mount(qc, url, demoUnit, <Nav />);
+    return qc;
+  };
+
+  it("survives opening a reading's editor", async () => {
+    open("/measurements/mem_self?metric=other:mood");
+    const units = [...(await scale()).options].map((o) => o.value);
+    expect(units).toHaveLength(2);
+    fireEvent.change(await scale(), { target: { value: units[1] } });
+    fireEvent.click(await screen.findByRole("button", { name: /Recent readings/ }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Edit measurement" }))[0]);
+    await screen.findByRole("dialog");
+    expect((screen.getByLabelText<HTMLSelectElement>("Unit scale")).value).toBe(units[1]);
+  });
+
+  it.each(["mg", "score"])("survives a reload before the people are read (%s)", async (unit) => {
+    const qc = open(`/measurements?metric=other:mood&unit=${unit}`, false);
+    act(() => void qc.setQueryData(["members", "fam_demo"], demoMembers));
+    expect((await scale()).value).toBe(unit);
+  });
+
+  it("leaves the address with the person", async () => {
+    open("/measurements/mem_self?metric=other:mood&unit=score");
+    expect((await scale()).value).toBe("score");
+    act(() => void go("/measurements/mem_nora?metric=other:mood&unit=score"));
+    await waitFor(() => expect(lastSearch).not.toContain("unit="));
   });
 });

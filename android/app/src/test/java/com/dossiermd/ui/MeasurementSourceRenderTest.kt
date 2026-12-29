@@ -66,6 +66,25 @@ class MeasurementSourceRenderTest {
         compose.onNodeWithText("Delete", substring = false).assertExists()
     }
 
+    @Test fun one_metric_shows_both_spellings_the_server_stores() {
+        // Health Connect's resting heart rate is a custom series; a typed one has its own type.
+        fun row(id: String, type: String, custom: String, day: Int, value: Int) =
+            """{"id":"$id","member_id":"mem-1","metric_type":"$type","custom_metric":$custom,"unit":"bpm","measured_at":"2026-09-0${day}T08:00:00Z","value":$value,"canonical_value":$value,"canonical_unit":"bpm","canonical_status":"ready","canonical_version":1}"""
+        val typed = row("typed", "resting_heart_rate", "null", 7, 61)
+        val synced = row("synced", "other", "\"resting_heart_rate\"", 6, 58)
+        // The chips come from recent readings only; the synced one is older than their window.
+        api.on("$base/measurements", "[$original,$typed]")
+            .onQuery("$base/measurements", mapOf("metric_type" to "resting_heart_rate"), "[$typed]")
+            .onQuery("$base/measurements", mapOf("metric_type" to "other", "custom_metric" to "resting_heart_rate"), "[$synced]")
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { MeasurementDataScreen(vm, testSession()) }
+        compose.awaitText("128/82 mmHg")
+        compose.onNode(hasText("Resting heart rate") and hasClickAction()).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("128/82 mmHg").fetchSemanticsNodes().isEmpty() }
+        compose.awaitText("61 bpm")
+        compose.awaitText("58 bpm")
+    }
+
     private fun routeLinkedReading() {
         api.on("$base/measurements", "[${original.replace("\"source_label\":\"Meter\"", "\"source\":\"lab_import\",\"document_id\":\"doc-1\"")}]")
             .on("$base/documents/doc-1", """{"id":"doc-1","member_id":"mem-1","filename":"scan-0031.pdf","display_name":"Clinic letter","content_type":"application/pdf","document_type":"letter","size_bytes":10,"linked_record_ids":[],"tags":[],"exclude_from_processing":false,"scan_status":"clean"}""")

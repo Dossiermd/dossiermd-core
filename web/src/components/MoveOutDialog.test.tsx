@@ -179,6 +179,15 @@ describe("MoveOutDialog keep connected", () => {
 });
 
 
+it("says that a damaged entry stops the move", async () => {
+  const message = "A journal or cycle entry of this person is damaged and can't be moved. Replace or delete that entry, then try again.";
+  vi.mocked(api.moveOutMember).mockRejectedValueOnce(new ApiError(409, message, { code: "unreadable_day", message }));
+  renderDialog();
+  await enterPassword();
+  fireEvent.click(await screen.findByRole("button", { name: /^move out$/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+});
+
 it("shows the departure message from a structured person_has_login refusal", async () => {
   const message = "This person has their own login. They can leave this family from Settings → Families and choose what stays.";
   vi.mocked(api.moveOutMember).mockRejectedValueOnce(new ApiError(409, "raw server message", { code: "person_has_login", message }));

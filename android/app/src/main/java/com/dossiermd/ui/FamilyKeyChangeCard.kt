@@ -63,7 +63,7 @@ private fun keyChangeState(repo: DossierMDRepository, familyId: String, refresh:
 private val WORKING = setOf("pending", "running")
 
 @Composable
-private fun Announced(text: String) = Text(
+internal fun Announced(text: String) = Text(
     text,
     style = MaterialTheme.typography.bodyMedium,
     fontWeight = FontWeight.Medium,
@@ -222,6 +222,7 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
             MutedText(KeyChangeCopy.INTRO)
             if (state?.recommended == true) Announced(KeyChangeCopy.RECOMMENDED)
             if (attempt?.status == "done") MutedText("${KeyChangeCopy.DONE} ${KeyChangeCopy.DONE_ELSEWHERE}")
+            KeyChangeCopy.unreadable(attempt)?.let { Announced(it) }
             (ended?.message ?: attempt?.takeIf { it.status == "failed" }?.let { KeyChangeCopy.failure(it.error) })?.let { WriteError(it) }
             if (offline) MutedText("Connect to the internet to change the keys.")
             OutlinedButton(
@@ -238,7 +239,7 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
         }
     }
     if (mine?.done == true) {
-        RecoveryPhraseResultDialog(mine.recoveryPhrase, KeyChangeCopy.DONE, onAcknowledged = { FamilyKeyChange.forget(); onPhraseSaved() })
+        RecoveryPhraseResultDialog(mine.recoveryPhrase, KeyChangeCopy.DONE, onAcknowledged = { FamilyKeyChange.forget(); onPhraseSaved() }, note = KeyChangeCopy.unreadable(attempt))
     }
 }
 

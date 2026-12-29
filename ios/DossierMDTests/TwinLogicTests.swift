@@ -1571,6 +1571,8 @@ final class TwinLogicTests: XCTestCase {
         let hint = "That's a big change from your last reading. Did you mean 181 lb?"
         let prev = jumpReading("weight", 82.5, "kg", jumpT - jumpDay)
         XCTAssertEqual(swap, measurementSoftPrompt("blood_pressure", 80, 120, "mmHg", nil, jumpT))
+        // A reversed normal pair is called swapped, not a low systolic.
+        XCTAssertEqual(swap, measurementSoftPrompt("blood_pressure", 72, 118, "mmHg", nil, jumpT))
         XCTAssertNil(measurementSoftPrompt("blood_pressure", 120, 80, "mmHg", nil, jumpT))
         XCTAssertEqual(hint, measurementSoftPrompt("weight", 181, nil, "kg", prev, jumpT))
         // A blank unit field means the canonical unit.
@@ -1580,6 +1582,21 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertNil(measurementSoftPrompt("weight", nil, nil, "kg", prev, jumpT))
         // An ordinary change says nothing.
         XCTAssertNil(measurementSoftPrompt("weight", 83, nil, "kg", prev, jumpT))
+    }
+
+    // The same cases: ranges.test.ts and TwinLogicTest.kt.
+    func testASavedWeightGoalKeepsThePersonsOwnLowAndHigh() throws {
+        func mine(_ low: Double?, _ high: Double?, _ unit: String?) -> MetricRangeOut {
+            MetricRangeOut(id: "r", member_id: "m", metric_type: "weight", unit: unit, low: low, high: high)
+        }
+        let fresh = try XCTUnwrap(weightTargetRange("m", nil, target: 150, unit: "lb"))
+        XCTAssertEqual("lb", fresh.unit); XCTAssertNil(fresh.low); XCTAssertNil(fresh.high); XCTAssertEqual(150, fresh.target)
+        let oneEdge = try XCTUnwrap(weightTargetRange("m", mine(60, nil, "kg"), target: 70, unit: "kg"))
+        XCTAssertEqual(60, oneEdge.low); XCTAssertNil(oneEdge.high); XCTAssertEqual(70, oneEdge.target)
+        let kept = try XCTUnwrap(weightTargetRange("m", mine(60, 80, "kg"), target: 150, unit: "lb"))
+        XCTAssertEqual("kg", kept.unit); XCTAssertEqual(60, kept.low); XCTAssertEqual(80, kept.high)
+        XCTAssertEqual(68.0389, try XCTUnwrap(kept.target), accuracy: 0.0001)
+        XCTAssertNil(weightTargetRange("m", mine(60, 80, nil), target: 70, unit: "kg"))
     }
 
     func testTheSoftConfirmButtonSaysWhatItDoes() {
@@ -3619,6 +3636,30 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         (0..<20).map { cycleSignal(addDaysIso(start, $0), bbt: $0 >= shiftOn ? 36.72 : 36.31) }
     }
 
+    func testADamagedDayInsideAPeriodNeitherSplitsItNorReadsAsNotLogged() {
+        func damaged(_ on: String) -> CycleLogOut {
+            CycleLogOut(id: on, member_id: "m", logged_on: on, unreadable: "damaged")
+        }
+        let period = cyclePeriod("2026-01-01")
+        let holed = period.filter { !["2026-01-03", "2026-01-04"].contains($0.logged_on) } + [damaged("2026-01-03"), damaged("2026-01-04")]
+        XCTAssertEqual(["2026-01-01"], detectPeriodStarts(holed))
+        XCTAssertEqual(5, analyzeCycles(holed, "2026-01-12").avgPeriodLength)
+        // A period that opens with spotting is found by its next day that opens.
+        func opening(_ flow: String) -> [CycleLogOut] {
+            [cycleFlow("2026-05-01", "spotting"), damaged("2026-05-02"), cycleFlow("2026-05-03", flow)]
+        }
+        XCTAssertEqual(["2026-05-01"], detectPeriodStarts(opening("heavy")))
+        XCTAssertEqual([], detectPeriodStarts(opening("spotting")))
+        // Three damaged days in a row may be the time between two periods.
+        let apart = [cycleFlow("2026-05-01", "spotting"), cycleFlow("2026-05-05", "heavy")] + (2...4).map { damaged("2026-05-0\($0)") }
+        XCTAssertEqual(["2026-05-01", "2026-05-05"], bleedingDays(apart))
+        XCTAssertEqual(["2026-05-05"], detectPeriodStarts(apart))
+        // At the edge of a period, or alone, nobody can say there was a flow.
+        XCTAssertEqual(Set(period.map(\.logged_on)), bleedingDays(period + [damaged("2026-01-06"), damaged("2026-01-20")]))
+        let alone = damaged("2026-01-20")
+        XCTAssertEqual(.LOGGED, classifyDay(alone.logged_on, [alone.logged_on: alone], analyzeCycles(period, "2026-01-21")))
+    }
+
     func testSpottingIsNotAPeriodStart() {
         let logs = cyclePeriod("2026-01-01")
             + [cycleFlow("2026-01-15", "spotting")] // ovulation spotting
@@ -3730,6 +3771,39 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         XCTAssertEqual("2026-02-26", s.nextPeriod)
         XCTAssertNotEqual("FERTILE", s.phase.name)
+    }
+
+    // Twin of cycle.test.ts, same case.
+    func testSymptomPatternsNameNoFertilePhaseOverContraceptionThatStopsOvulation() {
+        func log(_ day: String, flow: String? = nil, symptoms: [String] = []) -> CycleLogOut {
+            CycleLogOut(id: day, member_id: "m", logged_on: day, flow: flow, symptoms: symptoms)
+        }
+        let logs = [log("2026-01-01", flow: "medium"), log("2026-01-29", flow: "medium")]
+            + ["2026-01-10", "2026-01-12", "2026-01-14"].map { log($0, symptoms: ["headache"]) }
+        let s = analyzeCycles(logs, "2026-02-01", CycleOptions(suppressesOvulation: true))
+        XCTAssertEqual(phaseOfDay("2026-01-01", s), .MENSTRUAL)
+        XCTAssertEqual(phaseOfDay("2026-01-14", s), .FOLLICULAR) // day 14 of 28
+        XCTAssertEqual(phaseOfDay("2026-01-15", s), .LUTEAL)
+        XCTAssertEqual(patternPhases(s), [.MENSTRUAL, .FOLLICULAR, .LUTEAL])
+        let patterns = symptomPhasePatterns(logs, s)
+        XCTAssertEqual(patterns.count, 1)
+        XCTAssertEqual(patterns.first?.topPhase, .FOLLICULAR)
+        XCTAssertEqual(patterns.first?.byPhase[.FERTILE], 0)
+        XCTAssertEqual(patterns.first?.byPhase[.FOLLICULAR], 3)
+        // A long cycle agrees with today's phase on every day.
+        let long = [log("2026-01-01", flow: "medium"), log("2026-02-05", flow: "medium")]
+        for day in 5...34 {
+            let iso = addDaysIso("2026-02-05", day)
+            let on = analyzeCycles(long, iso, CycleOptions(suppressesOvulation: true))
+            XCTAssertEqual(phaseOfDay(iso, on), on.phase, iso)
+            // One period only: the declared length counts until one is measured.
+            let first = analyzeCycles(Array(long.dropFirst()), iso, CycleOptions(expectedCycleLength: 35, suppressesOvulation: true))
+            XCTAssertEqual(phaseOfDay(iso, first), first.phase, iso)
+        }
+        // Without that contraception it is still named.
+        let open = analyzeCycles(logs, "2026-02-01")
+        XCTAssertTrue(patternPhases(open).contains(.FERTILE))
+        XCTAssertEqual(symptomPhasePatterns(logs, open).first?.topPhase, .FERTILE)
     }
 
     // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.

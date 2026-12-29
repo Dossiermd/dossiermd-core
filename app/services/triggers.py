@@ -62,6 +62,7 @@ from app.services.measurement import (
 )
 from app.services.measurement_policy import is_cumulative_metric
 from app.services.sleep import decrypt_sleep, eligible_asleep_minutes, sleep_payload_for_read
+from app.services.unreadable_day import unreadable_reason
 from app.services.weather import weather_feature_series
 
 # Referent weeks (self-matched controls): same weekday, ±3 weeks around the hazard window.
@@ -597,6 +598,9 @@ async def compute_triggers(
             except PrivateSlotUnavailableError:
                 if cipher.has_private_key:
                     raise  # a private day while its key is locked is left out
+            except Exception as exc:
+                if unreadable_reason(cipher, r.payload_ciphertext, exc) is None:
+                    raise  # the cycle page lists a day that can't be opened
         for f in pack.features:
             if f.source == SRC_CYCLE:
                 series[f.key] = {day: 1.0 if p.get("flow") else 0.0 for day, p in cyc.items()}

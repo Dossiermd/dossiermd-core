@@ -61,7 +61,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -86,6 +88,7 @@ import com.dossiermd.data.ReportLinkOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.data.orNull
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
@@ -1321,12 +1324,12 @@ private fun PersonHealthSections(
                 me = me,
                 repo = repo,
                 familyId = fid,
-                onPick = { onOpenMeasurements() },
+                onPick = onOpenMetric,
                 // Read-safe: without ranges a reading shows its value and no verdict.
                 overrides = metricRanges?.getOrNull().orEmpty(),
                 onToggleFavorite = if (editable) { mt, cm, fav ->
                     favoriteWrite.run(FAVORITE_FAILED,
-                        write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(memberId, mt, cm, fav)) },
+                        write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(memberId, mt, cm, fav)).orNull() },
                         onSuccess = { measRefresh++ })
                 } else null,
                 favoriteBusy = favoriteWrite.busy,
@@ -1351,6 +1354,7 @@ private fun PersonHealthSections(
                     repo = repo,
                     familyId = fid,
                     memberId = memberId,
+                    memberName = memberName,
                     onChanged = { measRefresh++ },
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
@@ -1404,8 +1408,8 @@ private fun PersonHealthSections(
     SocialHistorySection(repo, fid, memberId, editable)
 
     // Weight goals are adults-only (children get growth percentiles; the server enforces it too).
-    if (birthYear == null || (todayDate().year - birthYear) >= 18) {
-        WeightGoalSection(repo, fid, memberId, editable)
+    if (minor == false) {
+        WeightGoalSection(repo, fid, memberId, editable, isDeceased = isDeceased)
     }
 
     }
@@ -2072,12 +2076,12 @@ internal fun MeasurementsBody(
     minor: Boolean,
     session: Session,
     onOpenDocument: (String) -> Unit = {},
+    memberName: String = "",
 ) {
     val series = remember(list) { list.groupBy { measurementComputationKey(it) } }
     val keys = series.keys.toList()
-    // Default to the series with the most-recent reading (ISO timestamps sort
-    // lexicographically), so the chart opens on what the person logged last.
-    val latestKey = remember(list) { list.maxByOrNull { it.measured_at }?.let { measurementComputationKey(it) } }
+    // Default to the series with the most-recent reading by instant, so the chart opens on what the person logged last.
+    val latestKey = remember(list) { list.maxByOrNull { measuredMillis(it.measured_at) }?.let { measurementComputationKey(it) } }
     var selected by remember(keys) { mutableStateOf(latestKey ?: keys.firstOrNull()) }
     var editRangeOpen by remember { mutableStateOf(false) }
 
@@ -2087,15 +2091,16 @@ internal fun MeasurementsBody(
     ) {
         keys.forEach { k ->
             val sample = series[k]!!.first()
+            val unitTag = sample.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             FilterChip(
                 selected = selected == k,
                 onClick = { selected = k },
-                label = { Text(prettyMetric(sample.metric_type,sample.custom_metric) + if(sample.metric_type == "other") " (${sample.unit.orEmpty()})" else "") },
+                label = { Text(prettyMetric(sample.metric_type, sample.custom_metric) + if (sample.metric_type == "other") unitTag else "") },
             )
         }
     }
 
-    val originals = selected?.let { series[it] }?.sortedBy { it.measured_at } ?: emptyList()
+    val originals = selected?.let { series[it] }?.sortedBy { measuredMillis(it.measured_at) } ?: emptyList()
     val sample = originals.firstOrNull()
     val isOther = (selected ?: "").startsWith("other:")
     val activeMetric = sample?.metric_type ?: ""
@@ -2195,7 +2200,7 @@ internal fun MeasurementsBody(
             repo = repo,
             familyId = familyId,
             memberId = memberId,
-            memberName = "",
+            memberName = memberName,
             metric = activeMetric,
             customMetric = activeCustom,
             unit = unit,
@@ -3089,6 +3094,7 @@ fun MeasurementChart(
             "${reading(p)}$unit · ${pointWhen(p)}",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
     if (showSummary) {

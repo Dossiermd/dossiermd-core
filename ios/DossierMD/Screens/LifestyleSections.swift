@@ -226,6 +226,7 @@ struct WeightGoalSection: View {
     let familyId: String
     let memberId: String
     let editable: Bool
+    var isDeceased: Bool = false
 
     @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
@@ -239,38 +240,43 @@ struct WeightGoalSection: View {
         let latest = latestState.value ?? nil
         let latestKg = latest.flatMap { measurementForDisplay($0,"kg") }?.value
 
-        SectionCard("Weight goal", action: {
-            if editable, goal != nil {
-                Button {
-                    actions.run("delete", "Couldn't remove the weight goal. Try again.", deleting: true) {
-                        try await repo.api.deleteWeightGoal(familyId, memberId)
-                    } onDone: { refresh += 1 }
-                } label: {
-                    Image(systemName: "trash")
+        // Nobody sets a goal for someone who has died; one they had stays readable. TWIN: Android, web.
+        VStack(spacing: 0) {
+            if !isDeceased || goal != nil || goalState.error != nil {
+                SectionCard("Weight goal", action: {
+                    if editable, goal != nil {
+                        Button {
+                            actions.run("delete", "Couldn't remove the weight goal. Try again.", deleting: true) {
+                                try await repo.api.deleteWeightGoal(familyId, memberId)
+                            } onDone: { refresh += 1 }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .accessibilityLabel("Remove weight goal")
+                    }
+                }) {
+                    ActionWriteErrors(writes: actions)
+                    if let latest, let note=measurementExclusionNote([latest]) { MutedText(note) }
+                    if let goal {
+                        WeightGoalProgress(goal: goal, latestKg: latestKg)
+                        if editable {
+                            Button("Edit goal") { editOpen = true }
+                        }
+                    } else if case .failed = goalState {
+                        SectionReadError(message: "Couldn't load the weight goal.") { refresh += 1 }
+                    } else if goalState.isLoading {
+                        MutedText("Loading…")
+                    } else {
+                        MutedText("Set a target weight — progress, a sustainable pace, and a daily calorie hint.")
+                        if editable {
+                            Button("Set a goal") { editOpen = true }
+                                .disabled(latestKg == nil)
+                        }
+                    }
+                    if case .failed = latestState {
+                        SectionReadError(message: "Couldn't load the latest weight.") { refresh += 1 }
+                    }
                 }
-                .accessibilityLabel("Remove weight goal")
-            }
-        }) {
-            ActionWriteErrors(writes: actions)
-            if let latest, let note=measurementExclusionNote([latest]) { MutedText(note) }
-            if let goal {
-                WeightGoalProgress(goal: goal, latestKg: latestKg)
-                if editable {
-                    Button("Edit goal") { editOpen = true }
-                }
-            } else if case .failed = goalState {
-                SectionReadError(message: "Couldn't load the weight goal.") { refresh += 1 }
-            } else if goalState.isLoading {
-                MutedText("Loading…")
-            } else {
-                MutedText("Set a target weight — progress, a sustainable pace, and a daily calorie hint.")
-                if editable {
-                    Button("Set a goal") { editOpen = true }
-                        .disabled(latestKg == nil)
-                }
-            }
-            if case .failed = latestState {
-                SectionReadError(message: "Couldn't load the latest weight.") { refresh += 1 }
             }
         }
         .loadTask(id: "\(memberId)|\(refresh)", into: $goalState) {
@@ -425,21 +431,15 @@ private struct EditWeightGoalDialog: View {
             active: true
         )
         sendEdit($submit, failure: "Could not save the weight goal.", {
+            // Read first: saving a range replaces all of it, so an unread low or high would be erased.
+            let mine = try await repo.api.metricRanges(familyId, memberId: memberId).first { $0.metric_type == "weight" }
+            guard let range = weightTargetRange(memberId, mine, target: tgt, unit: unit) else {
+                throw LocalWriteRefusal(message: "This person's weight range has a unit the goal can't use. Set the range again, then save the goal.")
+            }
             _ = try await repo.api.setWeightGoal(familyId, memberId, body)
             // One target concept: the weight chart's reference line is MetricRange.target.
             do {
-                _ = try await repo.api.setMetricRange(
-                    familyId,
-                    MetricRangeUpsert(
-                        member_id: memberId,
-                        metric_type: "weight",
-                        custom_metric: nil,
-                        unit: unit,
-                        low: nil,
-                        high: nil,
-                        target: tgt
-                    )
-                )
+                _ = try await repo.api.setMetricRange(familyId, range)
             } catch {
                 // Name the half that landed. TWIN: Android LifestyleSections.kt.
                 throw PartialWriteRefusal(message: "Goal saved, but the chart target wasn't set. Save again to retry it.")

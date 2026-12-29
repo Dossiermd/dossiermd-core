@@ -20,6 +20,8 @@
     "running_elsewhere": "Your family's keys are being changed. This was started somewhere else.",
     "done": "Your family's keys have changed.",
     "done_elsewhere": "If you didn't save the new recovery phrase, make a new one with Reissue recovery phrase.",
+    "unreadable_day": "1 journal or cycle day was damaged and couldn't be opened, so what it said can no longer be recovered. It stays listed as damaged until somebody replaces or deletes it.",
+    "unreadable_days": "{count} journal or cycle days were damaged and couldn't be opened, so what they said can no longer be recovered. They stay listed as damaged until somebody replaces or deletes them.",
     "not_received": "We couldn't reach the server, so nothing has changed. Please try again.",
     "not_prepared": "We couldn't make the new keys on this device, so nothing has changed. Please try again.",
     "phrase_ready": "Your family's new recovery phrase is ready. Save it on the Security page.",

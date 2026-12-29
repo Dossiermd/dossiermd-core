@@ -31,6 +31,7 @@ import com.dossiermd.data.SocialHistoryOut
 import com.dossiermd.data.SocialHistoryUpdate
 import com.dossiermd.data.WeightGoalOut
 import com.dossiermd.data.WeightGoalUpdate
+import com.dossiermd.data.orNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -38,6 +39,7 @@ import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionReadError
 
 // Twin of web/src/components/SocialHistoryCard.tsx. The "social history" every clinician asks
 // about: smoking (with a smoke-free streak), typical alcohol, and PRIVATE substance-use notes
@@ -263,11 +265,14 @@ fun WeightGoalSection(
     familyId: String,
     memberId: String,
     editable: Boolean,
+    isDeceased: Boolean = false,
 ) {
     var refresh by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    val goalState by load(Pair(memberId, refresh)) { repo.api.weightGoal(familyId, memberId) }
+    val goalState by load(Pair(memberId, refresh)) { repo.api.weightGoal(familyId, memberId).orNull() }
     val goal = goalState?.getOrNull()
+    // Nobody sets a goal for someone who has died; one they had stays readable. TWIN: iOS, web.
+    if (isDeceased && goal == null && goalState?.isFailure != true) return
     // Latest weight ever (far-past start so an older-than-90-day weigh-in still anchors progress).
     val latestState by load(listOf(memberId, displayZone().id)) {
         measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api
@@ -302,7 +307,9 @@ fun WeightGoalSection(
         },
     ) {
         latest?.let { measurementExclusionNote(listOf(it)) }?.let { MutedText(it) }
-        if (goal == null) {
+        if (goalState?.isFailure == true) {
+            SectionReadError("Couldn't load the weight goal.", onRetry = { refresh++ })
+        } else if (goal == null) {
             MutedText("Set a target weight — progress, a sustainable pace, and a daily calorie hint.")
             if (editable) {
                 TextButton(onClick = { editOpen = true }, enabled = latestKg != null) {
@@ -437,18 +444,14 @@ private fun EditWeightGoalDialog(
         write.run(
             "Could not save the weight goal.",
             write = {
+                // Read first: saving a range replaces all of it, so an unread low or high would be erased.
+                val mine = repo.api.metricRanges(familyId, memberId).firstOrNull { it.metric_type == "weight" }
+                val range = weightTargetRange(memberId, mine, tgt, unit)
+                    ?: throw LocalWriteRefusal("This person's weight range has a unit the goal can't use. Set the range again, then save the goal.")
                 repo.api.setWeightGoal(familyId, memberId, body)
                 try {
                     // One target concept: the weight chart's reference line is MetricRange.target.
-                    repo.api.setMetricRange(
-                        familyId,
-                        MetricRangeUpsert(
-                            member_id = memberId,
-                            metric_type = "weight",
-                            unit = unit,
-                            target = tgt,
-                        ),
-                    )
+                    repo.api.setMetricRange(familyId, range)
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                     throw IllegalStateException(
@@ -475,6 +478,9 @@ private fun EditWeightGoalDialog(
         title = { Text("Weight goal") },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                write.error?.let {
+                    WriteError(it)
+                }
                 DecimalField(value = target, label = "Target weight", onChange = { raw, _ -> target = raw },
                     error = if (target.isNotBlank() && parseNumber(target) == null) "Enter a number." else null,
                     modifier = Modifier.fillMaxWidth())

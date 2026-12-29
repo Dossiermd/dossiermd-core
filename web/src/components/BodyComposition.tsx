@@ -109,9 +109,13 @@ export function BodyComposition({
         ))}
       </div>
       {shapeUnjudged && <p className="mt-1.5 text-[11px] text-muted-foreground">{SHAPE_CHILD_NOTE}</p>}
-      {(whtr == null || whr == null) && (
+      {!member.is_deceased && !minor && (whtr == null || whr == null) && (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
-          Log waist{whr == null ? " and hip" : ""} circumference for waist-based shape indices.
+          {waistCm == null
+            ? `Log waist${hipCm == null ? " and hip" : ""} circumference for waist-based shape indices.`
+            : hipCm == null
+              ? "Log hip circumference for waist-to-hip ratio."
+              : "Log height for waist-to-height ratio."}
         </p>
       )}
     </div>

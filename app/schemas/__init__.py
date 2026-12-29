@@ -5208,6 +5208,9 @@ class CycleLogCreate(BaseModel):
     # Null (or absent) means no day was saved: the write may create the day but never replace
     # one. A mismatch is 409 `cycle_day_conflict`, so a stale capture can't erase a newer day.
     expected_updated_at: datetime.datetime | None = None
+    # The person agreed to replace a saved day that is damaged (`unreadable: "damaged"`). Without
+    # it such a write is 409 `cycle_day_unreadable`.
+    replace_unreadable: bool = False
 
 
 class IntimacyLogCreate(BaseModel):
@@ -5272,6 +5275,9 @@ class CycleLogOut(BaseModel):
     # The day's revision: send it back as `expected_updated_at` to replace this day. The live
     # API always sends one; an archive's copy carries none (the offline viewer only reads).
     updated_at: datetime.datetime | None
+    # The day can't be opened, so nothing else about it is known: `damaged` never will be, and may
+    # be replaced or deleted on purpose; `locked` lacks its key here and may open later.
+    unreadable: Literal["damaged", "locked"] | None = None
 
 
 class CyclePreferenceUpdate(BaseModel):

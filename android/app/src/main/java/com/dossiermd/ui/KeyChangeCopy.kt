@@ -27,6 +27,19 @@ internal object KeyChangeCopy {
     const val RUNNING_ELSEWHERE = "Your family's keys are being changed. This was started somewhere else."
     const val DONE = "Your family's keys have changed."
     const val DONE_ELSEWHERE = "If you didn't save the new recovery phrase, make a new one with Reissue recovery phrase."
+    const val UNREADABLE_DAY = "1 journal or cycle day was damaged and couldn't be opened, so what it said can no longer be recovered. It stays listed as damaged until somebody replaces or deletes it."
+    const val UNREADABLE_DAYS = "{count} journal or cycle days were damaged and couldn't be opened, so what they said can no longer be recovered. They stay listed as damaged until somebody replaces or deletes them."
+
+    /** What a finished change says about the damaged days it could not open; null when there were none. */
+    fun unreadable(attempt: com.dossiermd.data.FamilyKeyChangeAttempt?): String? {
+        val count = attempt?.takeIf { it.status == "done" }?.unreadable_days ?: 0
+        return when (count) {
+            0 -> null
+            1 -> UNREADABLE_DAY
+            else -> UNREADABLE_DAYS.replace("{count}", count.toString())
+        }
+    }
+
     const val NOT_RECEIVED = "We couldn't reach the server, so nothing has changed. Please try again."
     const val NOT_PREPARED = "We couldn't make the new keys on this device, so nothing has changed. Please try again."
     const val PHRASE_READY = "Your family's new recovery phrase is ready. Save it on the Security page."

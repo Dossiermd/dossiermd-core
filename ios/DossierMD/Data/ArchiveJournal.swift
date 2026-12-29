@@ -17,6 +17,22 @@ func journalWordsNote(_ unopened: Int?) -> String? {
     }
 }
 
+/// The journal and cycle days the server had to leave out of an archive, because their stored entry
+/// is damaged: the count in its `X-Archive-Unreadable-Days` header.
+func leftOutDaysNote(_ count: Int?) -> String? {
+    switch count {
+    case nil, 0: return nil
+    case 1: return "1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
+    case let count?: return "\(count) journal or cycle days could not be opened, so they are not in this file. The README in the file lists them."
+    }
+}
+
+/// A downloaded archive or backup. `unreadableDays`: see `leftOutDaysNote`.
+struct ArchiveDownload {
+    var data: Data
+    var unreadableDays: Int?
+}
+
 /// A ZIP this can't change; it is saved as it came.
 private struct UnsupportedZip: Error {}
 

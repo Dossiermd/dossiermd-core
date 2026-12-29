@@ -149,6 +149,21 @@ internal fun suggestedRangeUpsert(
     return if (failed) null else request
 }
 
+/**
+ * The weight range a saved weight goal writes: the goal's target beside the person's own low and
+ * high, which stay in the unit they were set in. Null when the target has no value in that unit:
+ * then nothing is written, because the save replaces the whole range.
+ * TWIN: web `lib/ranges.ts` ↔ iOS `UI/Metrics.swift`.
+ */
+internal fun weightTargetRange(memberId: String, mine: MetricRangeOut?, target: Double, unit: String): MetricRangeUpsert? {
+    if (mine?.low == null && mine?.high == null) {
+        return MetricRangeUpsert(member_id = memberId, metric_type = "weight", unit = unit, target = target)
+    }
+    val converted = mine.unit?.let { metricValueOrNull("weight", target, unit, it) } ?: return null
+    return MetricRangeUpsert(member_id = memberId, metric_type = "weight", unit = mine.unit,
+        low = mine.low, high = mine.high, target = converted)
+}
+
 /** "Remove my range": a favourite keeps its star (PUT every bound null — the server leaves
  *  `favorite` alone), anything else deletes the row. Twin: web/iOS `removeRangeIsDelete`. */
 internal fun removeRangeDeletesRow(override: MetricRangeOut?): Boolean = override?.favorite != true

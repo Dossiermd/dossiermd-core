@@ -804,9 +804,10 @@ struct CreatedReportLink: View {
 // (parseNumber / measuredAtIso already live in UI/MeasurementChart.swift.)
 
 /// The log dialog's soft confirmation, or nil — a SOFT prompt, never a rejection: the first Save
-/// surfaces it, the second commits. A reversed blood pressure (diastolic ≥ systolic)
-/// first; else a big jump from `prev`, the series' own previous reading (`bigJumpNote` —
-/// "Did you mean 181 lb?"). Unusual values precede swap and jump prompts.
+/// surfaces it, the second commits. An unusual value first, then a reversed blood pressure
+/// (diastolic ≥ systolic), then a big jump from `prev`, the series' own previous reading
+/// (`bigJumpNote` — "Did you mean 181 lb?"). A reversed normal pair such as 72/118 is called
+/// swapped before its low systolic is called unusual.
 /// A blank `unit` means canonical. Twin: android `measurementSoftPrompt`, web
 /// AddMeasurementDialog `softPrompt`.
 func measurementSoftPrompt(
@@ -819,10 +820,10 @@ func measurementSoftPrompt(
     _ enteredText: String? = nil
 ) -> String? {
     if let v, measurementEntryRefusal(metric, v, v2, unit) != nil { return nil }
+    let swapped = metric == "blood_pressure" && (v.flatMap { v in v2.map { looksSwapped(v, $0) } } ?? false)
+    if swapped, let v, let v2, v2 > v, unusualNote(metric, v2, unit) == nil { return swapPromptText }
     if let v, let unusual = unusualNote(metric, v, unit, enteredText) { return unusual }
-    if metric == "blood_pressure", let v, let v2, looksSwapped(v, v2) {
-        return swapPromptText
-    }
+    if swapped { return swapPromptText }
     guard let v, let prev, let checked=measurementForComputation(prev) else { return nil }
     let u = unit.trimmingCharacters(in: .whitespaces)
     return bigJumpNote(
@@ -1110,7 +1111,7 @@ struct AddMeasurementDialog: View {
         case .save: break
         }
         let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedUnit.isEmpty { rememberUnit(metric, unit) }
+        if metric != "other", !trimmedUnit.isEmpty { rememberUnit(metric, unit) }
         let body = MeasurementCreate(
             member_id: memberId, metric_type: metric, value: v!, value2: isBp ? v2 : nil,
             unit: trimmedUnit.isEmpty ? nil : trimmedUnit, measured_at: timestamp, source: "manual",

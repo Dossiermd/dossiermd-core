@@ -175,7 +175,11 @@ import com.dossiermd.ui.unitNote
 import com.dossiermd.ui.addDaysIso
 import com.dossiermd.ui.agpRunPoints
 import com.dossiermd.ui.agpRuns
+import com.dossiermd.ui.Phase
 import com.dossiermd.ui.analyzeCycles
+import com.dossiermd.ui.patternPhases
+import com.dossiermd.ui.phaseOfDay
+import com.dossiermd.ui.symptomPhasePatterns
 import com.dossiermd.ui.avatarHue
 import com.dossiermd.ui.initials
 import com.dossiermd.ui.avgSessionRpe
@@ -192,6 +196,7 @@ import com.dossiermd.ui.canSetJournalVisibility
 import com.dossiermd.ui.claimStatusLabel
 import com.dossiermd.ui.claimStatusTone
 import com.dossiermd.ui.clampWindowStart
+import com.dossiermd.ui.bleedingDays
 import com.dossiermd.ui.classifyDay
 import com.dossiermd.ui.MEDICATION_CLASS_LABELS
 import com.dossiermd.ui.regimenClassLabel
@@ -242,6 +247,7 @@ import com.dossiermd.ui.removeRangeDeletesRow
 import com.dossiermd.ui.hasRangeSuggestion
 import com.dossiermd.ui.hasStoredRange
 import com.dossiermd.ui.offersRangeChoice
+import com.dossiermd.ui.weightTargetRange
 import com.dossiermd.ui.suggestionBandText
 import com.dossiermd.ui.rangeUpsert
 import com.dossiermd.ui.softSaveLabel
@@ -1459,6 +1465,27 @@ class TwinLogicTest {
         (0 until length).map { cycleLogX(addDaysIso(start, it.toLong()), flow = flow) }
 
     @Test
+    fun cycle_a_damaged_day_inside_a_period_neither_splits_it_nor_reads_as_not_logged() {
+        fun damaged(on: String) = CycleLogOut(id = on, member_id = "m", logged_on = on, unreadable = "damaged")
+        val period = cyclePeriod("2026-01-01")
+        val holed = period.filter { it.logged_on !in setOf("2026-01-03", "2026-01-04") } + damaged("2026-01-03") + damaged("2026-01-04")
+        assertEquals(listOf("2026-01-01"), detectPeriodStarts(holed))
+        assertEquals(5, analyzeCycles(holed, "2026-01-12").avgPeriodLength)
+        // A period that opens with spotting is found by its next day that opens.
+        fun opening(flow: String) = listOf(cycleLogX("2026-05-01", flow = "spotting"), damaged("2026-05-02"), cycleLogX("2026-05-03", flow = flow))
+        assertEquals(listOf("2026-05-01"), detectPeriodStarts(opening("heavy")))
+        assertEquals(emptyList<String>(), detectPeriodStarts(opening("spotting")))
+        // Three damaged days in a row may be the time between two periods.
+        val apart = listOf(cycleLogX("2026-05-01", flow = "spotting"), cycleLogX("2026-05-05", flow = "heavy")) + (2..4).map { damaged("2026-05-0$it") }
+        assertEquals(setOf("2026-05-01", "2026-05-05"), bleedingDays(apart))
+        assertEquals(listOf("2026-05-05"), detectPeriodStarts(apart))
+        // At the edge of a period, or alone, nobody can say there was a flow.
+        assertEquals(period.map { it.logged_on }.toSet(), bleedingDays(period + damaged("2026-01-06") + damaged("2026-01-20")))
+        val alone = damaged("2026-01-20")
+        assertEquals(DayMark.LOGGED, classifyDay(alone.logged_on, mapOf(alone.logged_on to alone), analyzeCycles(period, "2026-01-21")))
+    }
+
+    @Test
     fun cycle_ignores_an_isolated_mid_cycle_spotting_day() {
         val logs = cyclePeriod("2026-01-01") +
             cycleLogX("2026-01-15", flow = "spotting") + // ovulation spotting
@@ -1583,6 +1610,36 @@ class TwinLogicTest {
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         assertEquals("2026-02-26", s.nextPeriod)
         assertTrue(s.phase.name != "FERTILE")
+    }
+
+    // Twin of cycle.test.ts, same case.
+    @Test
+    fun cycle_symptom_patterns_name_no_fertile_phase_over_contraception_that_stops_ovulation() {
+        val logs = listOf("2026-01-01", "2026-01-29").map { CycleLogOut("p$it", "m", it, "medium") } +
+            listOf("2026-01-10", "2026-01-12", "2026-01-14").map { CycleLogOut("s$it", "m", it, symptoms = listOf("headache")) }
+        val s = analyzeCycles(logs, "2026-02-01", CycleOptions(suppressesOvulation = true))
+        assertEquals(Phase.MENSTRUAL, phaseOfDay("2026-01-01", s))
+        assertEquals(Phase.FOLLICULAR, phaseOfDay("2026-01-14", s)) // day 14 of 28
+        assertEquals(Phase.LUTEAL, phaseOfDay("2026-01-15", s))
+        assertEquals(listOf(Phase.MENSTRUAL, Phase.FOLLICULAR, Phase.LUTEAL), patternPhases(s))
+        val headache = symptomPhasePatterns(logs, s).single()
+        assertEquals(Phase.FOLLICULAR, headache.topPhase)
+        assertEquals(0, headache.byPhase[Phase.FERTILE])
+        assertEquals(3, headache.byPhase[Phase.FOLLICULAR])
+        // A long cycle agrees with today's phase on every day.
+        val long = listOf("2026-01-01", "2026-02-05").map { CycleLogOut("l$it", "m", it, "medium") }
+        for (day in 5L..34L) {
+            val iso = addDaysIso("2026-02-05", day)
+            val on = analyzeCycles(long, iso, CycleOptions(suppressesOvulation = true))
+            assertEquals(iso, on.phase, phaseOfDay(iso, on))
+            // One period only: the declared length counts until one is measured.
+            val first = analyzeCycles(long.drop(1), iso, CycleOptions(suppressesOvulation = true, expectedCycleLength = 35))
+            assertEquals(iso, first.phase, phaseOfDay(iso, first))
+        }
+        // Without that contraception it is still named.
+        val open = analyzeCycles(logs, "2026-02-01")
+        assertTrue(Phase.FERTILE in patternPhases(open))
+        assertEquals(Phase.FERTILE, symptomPhasePatterns(logs, open).single().topPhase)
     }
 
     // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
@@ -5205,6 +5262,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         val hint = "That's a big change from your last reading. Did you mean 181 lb?"
         val prev = jumpReading("weight", 82.5, "kg", jumpT - jumpDay)
         assertEquals(swap, measurementSoftPrompt("blood_pressure", 80.0, 120.0, "mmHg", null, jumpT))
+        // A reversed normal pair is called swapped, not a low systolic.
+        assertEquals(swap, measurementSoftPrompt("blood_pressure", 72.0, 118.0, "mmHg", null, jumpT))
         assertNull(measurementSoftPrompt("blood_pressure", 120.0, 80.0, "mmHg", null, jumpT))
         assertEquals(hint, measurementSoftPrompt("weight", 181.0, null, "kg", prev, jumpT))
         // A blank unit field means the canonical unit.
@@ -8924,5 +8983,18 @@ class FileScanTwinTest {
                 "Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
             changed("schedule_zones_dropped" to 2, "schedules_unreadable" to 2, "duplicate_reminders_off" to 2),
         )
+    }
+
+    // The same cases: ranges.test.ts and TwinLogicTests.swift.
+    @Test fun aSavedWeightGoalKeepsThePersonsOwnLowAndHigh() {
+        fun mine(low: Double?, high: Double?, unit: String?) =
+            com.dossiermd.data.MetricRangeOut(id = "r", member_id = "m", metric_type = "weight", unit = unit, low = low, high = high)
+        fun body(range: com.dossiermd.data.MetricRangeUpsert?) = range?.let { listOf(it.unit, it.low, it.high, it.target) }
+        assertEquals(listOf("lb", null, null, 150.0), body(weightTargetRange("m", null, 150.0, "lb")))
+        assertEquals(listOf("kg", 60.0, null, 70.0), body(weightTargetRange("m", mine(60.0, null, "kg"), 70.0, "kg")))
+        val kept = weightTargetRange("m", mine(60.0, 80.0, "kg"), 150.0, "lb")!!
+        assertEquals(listOf("kg", 60.0, 80.0), body(kept)!!.take(3))
+        assertEquals(68.0389, kept.target!!, 0.0001)
+        assertNull(weightTargetRange("m", mine(60.0, 80.0, null), 70.0, "kg"))
     }
 }

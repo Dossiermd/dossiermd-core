@@ -328,7 +328,7 @@ private const val NOTHING_YET = "Nothing logged yet"
 
 /** The Intimacy row says only how many days are logged this year, never what they were. */
 internal fun intimacySummary(logs: List<CycleLogOut>): TrackerSummary {
-    val days = intimacyHistory(logs).size
+    val days = intimacyHistory(logs).count { it.unreadable == null }
     return if (days == 0) TrackerSummary(NOTHING_YET, hasData = false)
     else TrackerSummary("${plural(days, "day")} logged in the last year", hasData = true)
 }

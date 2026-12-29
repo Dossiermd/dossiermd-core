@@ -17,7 +17,14 @@ struct LogMeasurementScreen: View {
     // The resolved reminder, presented as the shared pre-filled measurement sheet
     // (Compose overlays the AlertDialog on arrival; the auto-presented sheet is the
     // iOS equivalent — dismissing it, saved or not, pops back via onDone).
-    @State private var logging: EventOut?
+    @State private var logging: Logging?
+
+    /// The reminder being logged, with the unit its custom series was last logged in.
+    private struct Logging: Identifiable {
+        let event: EventOut
+        let unit: String?
+        var id: String { event.id }
+    }
     // A reading DossierMD refused, said under the sheet that still holds it.
 
     init(
@@ -52,9 +59,18 @@ struct LogMeasurementScreen: View {
             guard logging == nil, let list,
                   let e = list.first(where: { $0.id == eventId }),
                   e.event_type == "measurement", e.metric_type != nil else { return }
-            logging = e
+            Task {
+                // A custom series keeps the unit it was last logged in. A failed read only leaves the unit empty.
+                var unit: String?
+                if e.metric_type == "other", let name = e.custom_metric, !name.isEmpty {
+                    unit = (try? await repo.api.measurements(
+                        fid, memberId: e.member_id, metricType: "other", customMetric: name, limit: 1))?.last?.unit
+                }
+                logging = Logging(event: e, unit: unit)
+            }
         }
-        .sheet(item: $logging, onDismiss: onDone) { e in
+        .sheet(item: $logging, onDismiss: onDone) { item in
+            let e = item.event
             AddMeasurementDialog(
                 memberId: e.member_id,
                 onDismiss: { logging = nil },
@@ -68,6 +84,7 @@ struct LogMeasurementScreen: View {
                 familyId: fid,
                 userId: session.me.id,
                 onCreated: { logging = nil },
+                initialUnit: item.unit,
                 memberName: members.value?.first { $0.id == e.member_id }?.display_name,
                 member: members.value?.first { $0.id == e.member_id }
             )

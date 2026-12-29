@@ -27,6 +27,7 @@ import UIKit
             if path.hasSuffix("/social-history") { body = #"{"member_id":"m1","smoking_status":"current","drug_use_notes":"Private fictional note"}"# }
             else if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"# }
             else if path.hasSuffix("/weight-goal") { body = #"{"member_id":"m1","target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"# }
+            else if path.hasSuffix("/metric-ranges"), request.httpMethod == "GET" { body = #"[{"id":"r","member_id":"m1","metric_type":"weight","unit":"lb","low":130,"high":180}]"# }
             else if path.hasSuffix("/cycle-preference") { body = #"{"member_id":"m1"}"# }
             // The cycle day editor holds Save until the family's privacy default is known.
             else if path.hasSuffix("/usage") { body = #"{"default_private":false}"# }
@@ -93,6 +94,8 @@ import UIKit
             XCTAssertEqual(try body("weight-goal", "PUT")["target_value"] as? Double, expected)
             XCTAssertEqual(try body("metric-ranges", "PUT")["target"] as? Double, expected)
             XCTAssertEqual(try body("metric-ranges", "PUT")["unit"] as? String, "lb")
+            XCTAssertEqual(try body("metric-ranges", "PUT")["low"] as? Double, 130)
+            XCTAssertEqual(try body("metric-ranges", "PUT")["high"] as? Double, 180)
             host.close()
         }
     }

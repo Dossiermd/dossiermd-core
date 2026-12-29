@@ -29,6 +29,7 @@ it.each(["kg", "lb"])("commaAndDotReachTheRealSave and malformedNonblankBlocksTh
   const { api } = await import("@/lib/api");
   const save = vi.spyOn(api, "putWeightGoal").mockResolvedValue({} as never);
   const range = vi.spyOn(api, "setMetricRange").mockResolvedValue({} as never);
+  vi.spyOn(api, "listMetricRanges").mockResolvedValue([]);
   const qc = new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
   vi.spyOn(qc, "invalidateQueries").mockResolvedValue();
   qc.setQueryData(["weight-goal", "f", "m"], {target_value: 1e-7, unit, start_value:80});

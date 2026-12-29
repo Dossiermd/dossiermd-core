@@ -727,7 +727,7 @@ internal fun metricInsightTiles(
             )
         }
         "heart_rate" -> listOf(
-            "Resting (lowest)" to "${figure(s.min, 0)}$u",
+            "Lowest" to "${figure(s.min, 0)}$u",
             "Peak" to "${figure(s.max, 0)}$u",
         )
         "weight" -> {
@@ -934,7 +934,7 @@ fun BodyCompositionCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             tiles.forEach { t ->
-                Column(Modifier.width(120.dp).padding(vertical = 2.dp)) {
+                Column(Modifier.widthIn(min = 120.dp).padding(vertical = 2.dp)) {
                     Text(
                         n(t.value, if (t.label == "BMI" || t.label == "Body roundness") 1 else 2),
                         style = MaterialTheme.typography.headlineSmall,
@@ -956,8 +956,14 @@ fun BodyCompositionCard(
             }
         }
         if (minor == true && tiles.any { it.label != "BMI" }) MutedText(SHAPE_CHILD_NOTE)
-        if (whtr == null || whr == null) {
-            MutedText("Log waist" + (if (whr == null) " and hip" else "") + " circumference for waist-based indices.")
+        if (minor != true && (whtr == null || whr == null)) {
+            MutedText(
+                when {
+                    waistCm == null -> "Log waist" + (if (hipCm == null) " and hip" else "") + " circumference for waist-based indices."
+                    hipCm == null -> "Log hip circumference for waist-to-hip ratio."
+                    else -> "Log height for waist-to-height ratio."
+                },
+            )
         }
     }
 }
@@ -966,6 +972,7 @@ fun BodyCompositionCard(
 fun measurementDailyFactors(rows: List<MeasurementOut>): List<Pair<String,Map<String,Double>>> =
     rows.mapNotNull { measurementForComputation(it) }.groupBy { measurementComputationKey(it) }.map { (_,series) ->
         val first=series.first()
-        val label=seriesLabel(seriesKeyOf(first)) + if(first.metric_type == "other") " (${first.unit.orEmpty()})" else ""
+        val unitTag = first.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        val label=seriesLabel(seriesKeyOf(first)) + if(first.metric_type == "other") unitTag else ""
         label to dailySeriesMap(series,isCumulativeMetric(first.metric_type,first.custom_metric))
     }

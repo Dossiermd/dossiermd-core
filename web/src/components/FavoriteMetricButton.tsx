@@ -54,7 +54,7 @@ export function FavoriteMetricButton({
         toggle.mutate();
       }}
       className={cn(
-        "grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        "grid size-11 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
         favorite && "text-ochre hover:text-ochre",
         className,
       )}

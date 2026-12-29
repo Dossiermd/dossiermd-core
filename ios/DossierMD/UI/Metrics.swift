@@ -534,6 +534,18 @@ func offersRangeChoice(delivered: Bool, resolved: ResolvedRangeOut?) -> Bool {
     return r.low == nil && r.high == nil && r.target == nil && r.value2_low == nil && r.value2_high == nil
 }
 
+/// The weight range a saved weight goal writes: the goal's target beside the person's own low and
+/// high, which stay in the unit they were set in. Nil when the target has no value in that unit:
+/// then nothing is written, because the save replaces the whole range.
+/// TWIN: web `lib/ranges.ts` ↔ Android `ui/Ranges.kt`.
+func weightTargetRange(_ memberId: String, _ mine: MetricRangeOut?, target: Double, unit: String) -> MetricRangeUpsert? {
+    guard let mine, mine.low != nil || mine.high != nil else {
+        return MetricRangeUpsert(member_id: memberId, metric_type: "weight", unit: unit, target: target)
+    }
+    guard let kept = mine.unit, let converted = metricValueOrNull("weight", target, unit, kept) else { return nil }
+    return MetricRangeUpsert(member_id: memberId, metric_type: "weight", unit: kept, low: mine.low, high: mine.high, target: converted)
+}
+
 /// True when the person has stored at least one bound or target (a favourite-only row has none).
 /// Twin: web `hasPersonalBounds` (lib/ranges.ts).
 func hasPersonalBounds(_ range: MetricRangeOut?) -> Bool {
@@ -1663,6 +1675,8 @@ func rememberedUnit(_ metric: String) -> String {
 /// (mg/dL vs mmol/L) rather than the metric/imperial toggle. A stored per-metric
 /// pref still wins. Twin: web/Android `rememberedUnit(..., country)`.
 func rememberedUnit(_ metric: String, _ country: String?) -> String {
+    // Every custom series shares this one metric: the last one's unit says nothing about the next.
+    if metric == "other" { return "" }
     if let stored = UserDefaults.standard.string(forKey: UNIT_PREFS_KEY_PREFIX + metric) {
         if let unit = normaliseMeasurementUnit(metric,stored) { return unit }
     }

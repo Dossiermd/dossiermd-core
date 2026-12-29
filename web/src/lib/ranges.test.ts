@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { resolvedBand } from "@/test/measurementSummaryFixtures";
 import type { MetricRange } from "@/lib/types";
 import fixture from "../../../tests/fixtures/lab_reference_ranges_v1.json";
-import { hasPersonalBounds, offersRangeChoice, RangeCopy, rangeVerdictLabel, shouldPrefillFromSuggestion, suggestedUpsert, suggestionBandText, suggestionNote, suggestionSource } from "./ranges";
+import { hasPersonalBounds, offersRangeChoice, RangeCopy, rangeVerdictLabel, shouldPrefillFromSuggestion, suggestedUpsert, suggestionBandText, suggestionNote, suggestionSource, weightTargetRange } from "./ranges";
 
 // TWIN: Android `ui/Ranges.kt` / iOS `UI/Metrics.swift` (`RangeCopy`) pin these same literals.
 describe("RangeCopy", () => {
@@ -113,5 +113,17 @@ describe("offersRangeChoice", () => {
   });
   it("treats an absent resolved range as none", () => {
     expect(offersRangeChoice(true, undefined)).toBe(true);
+  });
+});
+
+// The same cases: TwinLogicTest.kt and TwinLogicTests.swift.
+describe("weightTargetRange", () => {
+  it("keeps the person's own low and high in their unit", () => {
+    expect(weightTargetRange(undefined, 150, "lb")).toEqual({ unit: "lb", low: null, high: null, target: 150 });
+    expect(weightTargetRange({ low: 60, high: null, unit: "kg" }, 70, "kg")).toEqual({ unit: "kg", low: 60, high: null, target: 70 });
+    const kept = weightTargetRange({ low: 60, high: 80, unit: "kg" }, 150, "lb")!;
+    expect(kept).toMatchObject({ unit: "kg", low: 60, high: 80 });
+    expect(kept.target).toBeCloseTo(68.0389, 4);
+    expect(weightTargetRange({ low: 60, high: 80, unit: null }, 70, "kg")).toBeNull();
   });
 });

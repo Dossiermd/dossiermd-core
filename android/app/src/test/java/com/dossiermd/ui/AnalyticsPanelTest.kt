@@ -156,7 +156,7 @@ class AnalyticsPanelTest {
         assertEquals(listOf("Latest INR"), tiles(inr, sparse = true).map { it.first })
         // Extremes stay: they are as true of three readings as of three hundred, and no fixed band is applied.
         val heart = series("heart_rate").copy(min = 58.0, max = 110.0)
-        assertEquals(listOf("Resting (lowest)" to "58 bpm", "Peak" to "110 bpm"), tiles(heart, "bpm", sparse = true))
+        assertEquals(listOf("Lowest" to "58 bpm", "Peak" to "110 bpm"), tiles(heart, "bpm", sparse = true))
         assertEquals(listOf("Net change" to "-1.1 kg", "Lowest" to "78.9 kg"),
             tiles(series("weight").copy(first = 80.0, last = 78.9, min = 78.9), "kg"))
     }

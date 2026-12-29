@@ -376,7 +376,7 @@ fun AddMeasurementDialog(
             confirmedSoft = true
             return@submit
         }
-        if (unit.isNotBlank()) rememberUnit(context, metric, unit)
+        if (metric != "other" && unit.isNotBlank()) rememberUnit(context, metric, unit)
         save(
             MeasurementCreate(
                 member_id = memberId,
@@ -492,6 +492,7 @@ fun AddMeasurementDialog(
             onDateChange = { if (!locked) { date = it; typedTime = true } },
             time = time,
             onTimeChange = { if (!locked) { time = it; typedTime = true } },
+            resolvedTimestamp = timestamp ?: capturedAt.toString(),
             lastDay = { todayAt(clock.wallMs(), DateFormatPrefs.context) },
             takenError = futureError,
             notes = notes,
@@ -546,6 +547,7 @@ private fun ManualReadingPage(
     onDateChange: (String) -> Unit,
     time: String,
     onTimeChange: (String) -> Unit,
+    resolvedTimestamp: String,
     /** Today in the account zone, the last day a reading can be taken on. Read when the Taken dialog
      *  is shown, so a form left open past midnight offers the new day. */
     lastDay: () -> String,
@@ -569,6 +571,7 @@ private fun ManualReadingPage(
     var memberMenuOpen by remember { mutableStateOf(false) }
     var takenOpen by rememberSaveable(familyId, memberId) { mutableStateOf(false) }
     var noteOpen by rememberSaveable(familyId, memberId) { mutableStateOf(false) }
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
     val shortName = memberName.substringBefore(" ").ifBlank { "Person" }
     val switchableMembers = memberOptions.filter { it.id != memberId }
     val takenProblem: @Composable () -> Unit = {
@@ -584,9 +587,13 @@ private fun ManualReadingPage(
         dirty = refused,
         person = {
             Box {
+                val canSwitch = !editsLocked && switchableMembers.isNotEmpty() && onMemberChange != null
                 TextButton(
-                    enabled = !editsLocked && switchableMembers.isNotEmpty() && onMemberChange != null,
+                    enabled = canSwitch,
                     onClick = { memberMenuOpen = true },
+                    modifier = Modifier.semantics {
+                        contentDescription = if (canSwitch) "Person: ${memberName.ifBlank { shortName }}. Switch person" else memberName.ifBlank { shortName }
+                    },
                 ) {
                     Text(shortName + if (switchableMembers.isNotEmpty()) " ▾" else "")
                 }
@@ -656,29 +663,42 @@ private fun ManualReadingPage(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (paired) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        ManualBpValue("Systolic", value, !editsLocked, onValueChange, Modifier.weight(1f), valueFocus, fieldError?.takeIf { it.field == "value" }?.message ?: error)
-                        Text(
-                            "/",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 3.dp),
-                        )
-                        ManualBpValue("Diastolic", value2, !editsLocked, onValue2Change, Modifier.weight(1f), fieldError = fieldError?.takeIf { it.field == "value2" }?.message ?: error)
-                        Text(
-                            unit,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ManualBpStepper("Systolic", value, !editsLocked, onValueChange, Modifier.weight(1f))
-                        ManualBpStepper("Diastolic", value2, !editsLocked, onValue2Change, Modifier.weight(1f))
+                    if (largeText) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ManualBpValue("Systolic", value, !editsLocked, onValueChange, Modifier.fillMaxWidth(), valueFocus, fieldError?.takeIf { it.field == "value" }?.message ?: error)
+                            ManualBpStepper("Systolic", value, !editsLocked, onValueChange, Modifier.fillMaxWidth())
+                            ManualBpValue("Diastolic", value2, !editsLocked, onValue2Change, Modifier.fillMaxWidth(), fieldError = fieldError?.takeIf { it.field == "value2" }?.message ?: error)
+                            ManualBpStepper("Diastolic", value2, !editsLocked, onValue2Change, Modifier.fillMaxWidth())
+                            if (unit.isNotBlank()) {
+                                Text(unit, Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            ManualBpValue("Systolic", value, !editsLocked, onValueChange, Modifier.weight(1f), valueFocus, fieldError?.takeIf { it.field == "value" }?.message ?: error)
+                            Text(
+                                "/",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 3.dp),
+                            )
+                            ManualBpValue("Diastolic", value2, !editsLocked, onValue2Change, Modifier.weight(1f), fieldError = fieldError?.takeIf { it.field == "value2" }?.message ?: error)
+                            Text(
+                                unit,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ManualBpStepper("Systolic", value, !editsLocked, onValueChange, Modifier.weight(1f))
+                            ManualBpStepper("Diastolic", value2, !editsLocked, onValue2Change, Modifier.weight(1f))
+                        }
                     }
                     if (repo != null && familyId != null) {
                         ManualBpBandContext(
@@ -690,7 +710,7 @@ private fun ManualReadingPage(
                             value = parseNumber(value)?.takeIf { it.isFinite() },
                             value2 = parseNumber(value2)?.takeIf { it.isFinite() },
                             capturedAt = capturedAt,
-                            measuredAt = readingTimestamp(date, time) ?: capturedAt.toString(),
+                            measuredAt = resolvedTimestamp,
                             offerRange = offerRange,
                         )
                     }
@@ -736,7 +756,7 @@ private fun ManualReadingPage(
                             familyId,
                             entered?.takeIf { metric != "other" || !customMetric.isNullOrBlank() }?.let {
                                 CaptureDraft(memberId, metric, customMetric?.trim()?.takeIf { metric == "other" },
-                                    unit.ifBlank { null }, readingTimestamp(date, time) ?: capturedAt.toString(), it, null)
+                                    unit.ifBlank { null }, resolvedTimestamp, it, null)
                             },
                             offerRange,
                         )
@@ -786,19 +806,25 @@ private fun ManualReadingPage(
     }
 
     if (takenOpen) {
+        var draftDate by remember(date, time) { mutableStateOf(date) }
+        var draftTime by remember(date, time) { mutableStateOf(time) }
         FormDialog(
             onDismissRequest = { takenOpen = false },
             title = { Text("Taken") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // The picker answers blank for a typed day it refuses; keep the day already chosen.
-                    DateField("Taken date", date, maxDate = lastDay()) { if (it.isNotBlank()) onDateChange(it) }
-                    TimeField("Taken time", time, onChange = onTimeChange)
+                    DateField("Taken date", draftDate, maxDate = lastDay()) { if (it.isNotBlank()) draftDate = it }
+                    TimeField("Taken time", draftTime, onChange = { draftTime = it })
                     takenProblem()
                 }
             },
             confirmButton = {
-                TextButton(onClick = { takenOpen = false }) { Text("Done") }
+                TextButton(onClick = {
+                    if (draftDate != date) onDateChange(draftDate)
+                    if (draftTime != time) onTimeChange(draftTime)
+                    takenOpen = false
+                }) { Text("Done") }
             },
             dismissButton = {
                 TextButton(onClick = { takenOpen = false }) { Text("Cancel") }
@@ -1082,10 +1108,12 @@ internal fun measurementSoftPrompt(
     enteredText: String? = null,
 ): String? {
     if (v != null && measurementEntryRefusal(metric, v, v2, unit) != null) return null
+    val swapped = metric == "blood_pressure" && v != null && v2 != null && looksSwapped(v, v2)
+    // A reversed normal BP (e.g. 72/118) has a systolic below soft_min only because the fields were
+    // swapped; check whether v2 would be a normal systolic so the user sees the swap hint.
+    if (swapped && v2!! > v!! && unusualNote(metric, v2, unit) == null) return SWAP_PROMPT
     if (v != null) unusualNote(metric, v, unit, enteredText)?.let { return it }
-    if (metric == "blood_pressure" && v != null && v2 != null && looksSwapped(v, v2)) {
-        return SWAP_PROMPT
-    }
+    if (swapped) return SWAP_PROMPT
     if (v == null || prev == null) return null
     val checked=measurementForComputation(prev) ?: return null
     return bigJumpNote(
@@ -1164,7 +1192,8 @@ fun MeasurementUnitField(
 ) {
     if (metric == "other") {
         OutlinedTextField(value = unit, onValueChange = onChange, enabled = enabled,
-            label = { Text("Unit") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Unit") }, placeholder = { Text("Optional (e.g. mmol/L, score)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
             isError = fieldError != null)
     } else {
         Column(Modifier.semantics { if (fieldError != null) error(fieldError) }) {

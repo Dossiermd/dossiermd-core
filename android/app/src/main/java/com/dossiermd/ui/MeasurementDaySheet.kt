@@ -238,7 +238,7 @@ internal fun MeasurementDaySheet(
     ) {
         Text(prettyMetric(metric, customMetric) + if (unit.isNotBlank()) " · $unit" else "",
             style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        DateField("Date", date, maxDate = java.time.LocalDate.now(zone).toString(), enabled = !started) { date = it }
+        DateField("Date", date, maxDate = java.time.LocalDate.now(zone).toString(), enabled = !started) { if (it.isNotBlank()) date = it }
         errors[""]?.let { WriteError(it) }
         MutedText(DECIMAL_HINT)
         rows.forEachIndexed { index, row ->
@@ -267,7 +267,9 @@ internal fun MeasurementDaySheet(
                     OutlinedTextField(row.notes, { n -> update(row.id) { it.copy(notes = n) } }, enabled = !locked,
                         label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
                     errors[row.id]?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                    if (row.softAck && !handedOff(row)) prompt(row)?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
+                    if (row.softAck && !handedOff(row)) prompt(row)?.let {
+                        Text(it, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                     // A row the queue now owns is excluded from form Retry (Retry sync lives in the shell).
                     if (!handedOff(row)) FormActionMessage(w.error,
                         onRetry = if (w.canRetry) runDay else null, retryEnabled = !running, failureRevision = w.failureRevision)

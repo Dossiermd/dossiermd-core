@@ -1513,6 +1513,8 @@ fun rememberedUnit(context: Context, metric: String): String =
  *  (mg/dL vs mmol/L) rather than the metric/imperial toggle. A stored per-metric
  *  pref still wins. Twin: web AddMeasurementDialog `rememberedUnit(m, system, country)`. */
 fun rememberedUnit(context: Context, metric: String, country: String?): String {
+    // Every custom series shares this one metric: the last one's unit says nothing about the next.
+    if (metric == "other") return ""
     unitPrefs(context).getString(metric,null)?.let { stored -> normaliseMeasurementUnit(metric,stored)?.let { return it } }
     return if (metric == "blood_glucose") glucoseDefaultUnit(country)
     else metricDefaultUnit(metric, UnitSystemPrefs.system)

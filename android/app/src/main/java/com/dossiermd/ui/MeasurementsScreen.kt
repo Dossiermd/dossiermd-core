@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.platform.LocalDensity
 import com.dossiermd.ui.design.LocalScreenBelow
 import com.dossiermd.ui.design.ScreenBanner
@@ -60,6 +61,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +77,7 @@ import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.MetricRangeUpsert
 import com.dossiermd.data.ResolvedRangeOut
 import com.dossiermd.data.Session
+import com.dossiermd.data.orNull
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
@@ -539,7 +544,7 @@ private fun MeasurementsContent(
     val queuedRows = queuedMeasurements(pending, fid, memberId)
         .filter { queuedSeriesKey(it.body) == activeKey }
         .sortedByDescending { it.capturedAtEpochMs }
-    val label = if (isOther) activeCustom ?: "Custom" else metricLabel(activeMetric)
+    val label = if (isOther) activeCustom?.let(::customMetricLabel) ?: "Custom" else metricLabel(activeMetric)
     // The headline counts readings, so it is given the newest ones as they were taken, and only for a
     // raw-grain (≤14-day) or promoted window: the chart's own series may have been decimated by the
     // server, so "the last 9 readings" of it would not be the last nine taken. A custom series shares
@@ -579,7 +584,7 @@ private fun MeasurementsContent(
                 val request = MetricRangeFavorite(member_id = memberId, metric_type = activeMetric,
                     custom_metric = activeCustom, favorite = favorite)
                 favoriteWrite.run(FAVORITE_FAILED,
-                    write = { repo.api.setMetricFavorite(fid, request) }, onSuccess = { refresh++ })
+                    write = { repo.api.setMetricFavorite(fid, request).orNull() }, onSuccess = { refresh++ })
             },
             modifier = Modifier.size(Space.hitTarget),
         ) {
@@ -613,7 +618,7 @@ private fun MeasurementsContent(
                     Text(
                         if (it == VIEW_ONLY_MESSAGE) it else FAVORITE_FAILED,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -879,7 +884,7 @@ private fun MeasurementsContent(
                 }
                 val matches = seriesAnnotations
                     .filter { noteQuery.isBlank() || it.note.contains(noteQuery, ignoreCase = true) }
-                    .sortedByDescending { it.at }
+                    .sortedByDescending { measuredMillis(it.at) }
                 matches.take(noteVisible).forEach { a ->
                     val deletion = rememberFormWrite(listOf(repo, fid, memberId, a.id, "delete-note"))
                     var confirmDelete by remember(a.id) { mutableStateOf(false) }
@@ -982,13 +987,25 @@ private fun MeasurementsContent(
                 Text(if (primary.loading) "Refreshing…" else "Refresh readings")
             }
             // Hidden while sparse: a 7-day average of 2–4 readings is the readings themselves.
-            if (!cached && !cumulative && !sparseWindow) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!cached && !cumulative && !sparseWindow) Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Space.hitTarget)
+                    .toggleable(value = showTrend, role = Role.Switch, onValueChange = { showTrend = it }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("7-day moving average", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = showTrend, onCheckedChange = { showTrend = it })
+                Switch(checked = showTrend, onCheckedChange = null)
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Space.hitTarget)
+                    .toggleable(value = showRegimen, enabled = !cached, role = Role.Switch, onValueChange = { showRegimen = it }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("Show medications & supplements", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = showRegimen, enabled=!cached, onCheckedChange = { showRegimen = it })
+                Switch(checked = showRegimen, enabled = !cached, onCheckedChange = null)
             }
             if (showRegimen && !cached) {
                 val overlayReads = listOf(regimenSupps, regimenIntakes, regimenDoses, regimenEpisodes)
@@ -1107,7 +1124,8 @@ fun MeasurementSparklines(
                 val sorted = rows.mapNotNull { measurementForAccount(it, me) }.sortedByInstant()
                 val original = rows.maxBy { measuredMillis(it.measured_at) }
                 val latest = measurementForAccount(original, me)
-                val label = prettyMetric(original.metric_type,original.custom_metric) + if(original.metric_type == "other") " (${original.unit.orEmpty()})" else ""
+                val unitTag = original.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                val label = prettyMetric(original.metric_type, original.custom_metric) + if (original.metric_type == "other") unitTag else ""
                 if (latest == null) return@map SparkTile(key,label,"—",emptyList(),original.measured_at,"Unit needs review — excluded from calculations","neutral",original.metric_type,original.custom_metric,rows.size)
                 val policy = policies[original.id] ?: SummaryState.Unavailable()
                 val line = lineDays(rows, days)?.let { bucketTileLine(it, original, accountDisplayUnit(original.metric_type, me)) }
@@ -1143,7 +1161,7 @@ fun MeasurementSparklines(
                     SparkTile(key, label, latest.display(), vals, latest.measured_at, sl, st, latest.metric_type, latest.custom_metric, rows.size)
                 }
             }
-            .sortedByDescending { it.latestAt }
+            .sortedByDescending { measuredMillis(it.latestAt) }
     }
     // Favourited series are pinned first (always shown); the rest fill the snapshot by recency.
     val series = remember(allTiles, overrides) {
@@ -1695,6 +1713,7 @@ fun EditRangeDialog(
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Reference range · $label") },
         text = {
+            val largeText = LocalDensity.current.fontScale > 1.3f
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 write.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.") }
                 if (memberName.isNotBlank()) MutedText(memberName)
@@ -1702,7 +1721,7 @@ fun EditRangeDialog(
                     MutedText(RangeCopy.suggestionNote(noteBand, u, noteSource))
                 }
                 if (suggestedUpsert != null || hasStoredRange(override)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val rangeActions: @Composable () -> Unit = {
                         if (suggestedUpsert != null) {
                             TextButton(enabled = !saving, onClick = { useSuggested() }) { Text(RangeCopy.USE_SUGGESTED) }
                         }
@@ -1710,6 +1729,8 @@ fun EditRangeDialog(
                             TextButton(enabled = !saving, onClick = { confirmRemove = true }) { Text(RangeCopy.REMOVE_RANGE) }
                         }
                     }
+                    if (largeText) Column(Modifier.fillMaxWidth()) { rangeActions() }
+                    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { rangeActions() }
                 }
                 run {
                     val unitSuffix = if (u.isNotBlank()) " ($u)" else ""
@@ -1726,13 +1747,13 @@ fun EditRangeDialog(
                     if (paired) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DecimalField(value = v2Low, label = "Diastolic low$unitSuffix", enabled = !saving,
-                            onChange = { raw, _ -> v2Low = raw }, error = rangeFieldError(v2Low), showHint = false,
-                            fieldModifier = Modifier.semantics { if (diaInverted && bandError != null) error(bandError) },
-                            modifier = Modifier.weight(1f))
+                                onChange = { raw, _ -> v2Low = raw }, error = rangeFieldError(v2Low), showHint = false,
+                                fieldModifier = Modifier.semantics { if (diaInverted && bandError != null) error(bandError) },
+                                modifier = Modifier.weight(1f))
                             DecimalField(value = v2High, label = "Diastolic high$unitSuffix", enabled = !saving,
-                            onChange = { raw, _ -> v2High = raw }, error = rangeFieldError(v2High), showHint = false,
-                            fieldModifier = Modifier.semantics { if (diaInverted && bandError != null) error(bandError) },
-                            modifier = Modifier.weight(1f))
+                                onChange = { raw, _ -> v2High = raw }, error = rangeFieldError(v2High), showHint = false,
+                                fieldModifier = Modifier.semantics { if (diaInverted && bandError != null) error(bandError) },
+                                modifier = Modifier.weight(1f))
                         }
                     }
                     DecimalGroupHint()

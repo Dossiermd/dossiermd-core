@@ -18,7 +18,8 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { EPISODE_KINDS, episodeKindLabel } from "@/lib/episodes";
 import { MOODS } from "@/lib/journal";
-import { bigJumpNote, hasJumpRule, looksSwapped, measurementDraftError, unusualNote } from "@/lib/measurementBounds";
+import { measurementSoftPrompt } from "@/components/MeasurementReadingFields";
+import { hasJumpRule, measurementDraftError } from "@/lib/measurementBounds";
 import { mealLabel } from "@/lib/nutrition";
 import {
   METRICS,
@@ -67,10 +68,6 @@ import {
 } from "@/lib/voiceDraft";
 import { ACTIVITY_LABELS, activityLabel } from "@/lib/workouts";
 import { useAuth } from "@/providers/AuthProvider";
-
-// The same sentence the measurement log dialog shows for a reversed blood pressure
-// (AddMeasurementDialog) — twin of Android/iOS `SWAP_PROMPT`.
-const SWAP_PROMPT = "Diastolic is higher than systolic — did you swap them?";
 
 /** The unit a fresh reading of `m` starts in — the measurement dialog's own defaults. */
 function defaultUnitFor(m: MetricType, system: UnitSystem, country: string | null | undefined): string {
@@ -170,16 +167,12 @@ export function VoiceReviewCard({
     if (measurementDraftError(d.metric, d.value, metricIsPaired(d.metric) ? d.value2 : null, d.unit)) return null;
     const v = parseNumber(d.value);
     if (v == null) return null;
-    const unit = d.unit.trim() || null;
-    const unusual = d.metric !== "other" ? unusualNote(bounds, d.metric, v, unit, d.value) : null;
-    if (unusual) return unusual;
-    const v2 = parseNumber(d.value2);
-    if (metricIsPaired(d.metric) && v2 != null && looksSwapped(v, v2)) return SWAP_PROMPT;
-    const prev = prevFor(d.memberId, d.metric);
-    if (!prev) return null;
     const w = resolveWhen(d.date, d.time, nowMs, zonedIso, todayIso);
     const atMs = "iso" in w && w.iso ? Date.parse(w.iso) : nowMs;
-    return bigJumpNote(d.metric, v, unit, prev.value, prev.unit, Date.parse(prev.measured_at), atMs);
+    return measurementSoftPrompt({
+      bounds, metric: d.metric, unit: d.unit, value: d.value, numeric: v, numeric2: parseNumber(d.value2),
+      paired: metricIsPaired(d.metric), prev: prevFor(d.memberId, d.metric), atMs,
+    });
   };
 
   const included = rows.filter((d) => d.include && isLoggable(d.kind));

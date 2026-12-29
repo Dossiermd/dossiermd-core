@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,25 +93,33 @@ fun GlucoseAnalyticsCard(
         if (window != null && onWindow != null) {
             TimeRangeChips(value = window, onChange = onWindow)
             if (!validMeasurementRange(window)) {
-                MutedText("Choose valid measurement dates.")
+                Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    MutedText("Choose valid measurement dates.")
+                }
                 return@SectionCard
             }
         }
         val delivered = when (summaryState) {
             is SummaryState.Ready -> summaryState.summary
             is SummaryState.Unavailable -> {
-                MutedText(if (summaryState.pending) "Loading…" else summaryState.message)
+                Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    MutedText(if (summaryState.pending) "Loading…" else summaryState.message)
+                }
                 if (!summaryState.pending && onRetry != null) SummaryRetryButton(onRetry)
                 return@SectionCard
             }
             is SummaryState.Unsupported -> {
-                MutedText(summaryState.message)
+                Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    MutedText(summaryState.message)
+                }
                 return@SectionCard
             }
         }
         val s = summaryForDisplay(delivered, unit)
         if (s == null) {
-            MutedText(SUMMARY_UNAVAILABLE)
+            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                MutedText(SUMMARY_UNAVAILABLE)
+            }
             return@SectionCard
         }
         val excluded = summaryExclusionNote(s)
@@ -122,6 +136,7 @@ fun GlucoseAnalyticsCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GlucoseFigures(s: SeriesSummaryOut, unit: String) {
     val sparse = s.analytics_tier != "full"
@@ -157,16 +172,17 @@ private fun GlucoseFigures(s: SeriesSummaryOut, unit: String) {
         Spacer(Modifier.height(14.dp))
     }
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatTile("Average", "${fmt(s.mean)} $unit", Modifier.weight(1f))
-        StatTile("Min", fmt(s.min), Modifier.weight(1f))
-        StatTile("Max", fmt(s.max), Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        estimates?.gmi_percent?.let { StatTile("GMI", "${fmt(it)}%", Modifier.weight(1f)) }
-        estimates?.cv_population_percent?.let { StatTile("CV", "${fmt(it)}%", Modifier.weight(1f)) }
-        StatTile("Readings", s.n.toString(), Modifier.weight(1f))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatTile("Average", "${fmt(s.mean)} $unit", Modifier.widthIn(min = 104.dp))
+        StatTile("Min", fmt(s.min), Modifier.widthIn(min = 92.dp))
+        StatTile("Max", fmt(s.max), Modifier.widthIn(min = 92.dp))
+        estimates?.gmi_percent?.let { StatTile("GMI (est. A1c)", "${fmt(it)}%", Modifier.widthIn(min = 104.dp)) }
+        estimates?.cv_population_percent?.let { StatTile("CV (aim <36%)", "${fmt(it)}%", Modifier.widthIn(min = 104.dp)) }
+        StatTile("Readings", s.n.toString(), Modifier.widthIn(min = 92.dp))
     }
     if (sparse) MutedText(SUMMARY_SPARSE)
     Spacer(Modifier.height(14.dp))

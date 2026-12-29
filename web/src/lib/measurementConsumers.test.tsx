@@ -9,6 +9,7 @@ import { measurementSignals } from "./signals";
 import { dailySeriesMap } from "./analytics";
 import { api } from "./api";
 import type { Measurement, Member, SeriesSummary } from "./types";
+vi.mock("@/lib/roles", () => ({ useUnitRole: () => ({ canEdit: true }) }));
 const at = "2026-10-16T08:00:00Z";
 const row = (v: number, patch: Partial<Measurement> = {}): Measurement => ({id:String(v),member_id:"p",metric_type:"blood_glucose",custom_metric:null,value:v,value2:null,unit:"mmol/L",measured_at:at,notes:null,source:"manual",canonical_value:v,canonical_value2:null,canonical_unit:"mmol/L",canonical_status:"ready",canonical_version:1,...patch});
 // The sparklines read the signed-in account (`useAuth`); no /me yet = the canonical units.

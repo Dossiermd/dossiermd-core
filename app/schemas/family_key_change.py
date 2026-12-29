@@ -62,6 +62,13 @@ class FamilyKeyChangeAttempt(BaseModel):
             "`keys_changed`, `entries_unreadable` or `failed`. The family keeps its old keys."
         ),
     )
+    unreadable_days: int = Field(
+        default=0,
+        description=(
+            "How many journal and cycle days were damaged and could not be opened, once the "
+            "change is `done`. They are kept, still listed as damaged."
+        ),
+    )
 
 
 class FamilyKeyChangeOut(BaseModel):

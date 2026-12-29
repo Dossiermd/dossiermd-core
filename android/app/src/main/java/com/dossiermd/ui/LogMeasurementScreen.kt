@@ -35,8 +35,17 @@ fun LogMeasurementScreen(
                     else repo.api.member(fid, event!!.member_id)
                 }
             }
+            // A custom series keeps the unit it was last logged in. A failed read only leaves the unit empty.
+            val customName = event?.custom_metric?.takeIf { validEvent && metric == "other" && it.isNotBlank() }
+            val customUnit by key(event?.member_id, customName) {
+                load(customName) {
+                    customName?.let {
+                        repo.api.measurements(fid, event!!.member_id, "other", customMetric = it, limit = 1).lastOrNull()?.unit
+                    }
+                }
+            }
             val resolvedMember = member?.getOrNull()
-            if (validEvent && resolvedMember != null && resolvedMember.id == event?.member_id) {
+            if (validEvent && customUnit != null && resolvedMember != null && resolvedMember.id == event?.member_id) {
                 AddMeasurementDialog(
                     memberId = event!!.member_id,
                     memberName = resolvedMember.display_name,
@@ -46,6 +55,8 @@ fun LogMeasurementScreen(
                     defaultMetric = metric!!,
                     lockedMetric = metric,
                     defaultCustom = event.custom_metric ?: "",
+                    // Read-safe: see customUnit.
+                    initialUnit = customUnit?.getOrNull(),
                     // Blood-glucose default unit follows the account's country.
                     country = session.me.country,
                     onDismiss = onDone,
@@ -66,7 +77,7 @@ fun LogMeasurementScreen(
                         }
                         !validEvent ->
                             MutedText("This reminder couldn't be found, or isn't a measurement reminder.")
-                        member == null -> ListReadLoading(
+                        member == null || (member?.isSuccess == true && customUnit == null) -> ListReadLoading(
                             label = "Loading person",
                             sections = listOf(ListReadSkeletonSection(rows = 1, leading = false)),
                         )

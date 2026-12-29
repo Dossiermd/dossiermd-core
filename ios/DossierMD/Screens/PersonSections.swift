@@ -261,8 +261,8 @@ struct PersonHealthSections: View {
                 SocialHistorySection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
                 // Weight goals are adults-only (children get growth percentiles; the server
                 // enforces it too).
-                if birthYear == nil || (LocalDate.now().year - birthYear!) >= 18 {
-                    WeightGoalSection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
+                if minor == false {
+                    WeightGoalSection(repo: repo, familyId: fid, memberId: memberId, editable: editable, isDeceased: isDeceased)
                 }
             }
             Group {

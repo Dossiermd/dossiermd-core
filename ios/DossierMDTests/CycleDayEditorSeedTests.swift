@@ -52,6 +52,35 @@ import CryptoKit
         XCTAssertEqual(saved["flow"] as? String, "light")
     }
 
+    /// A damaged day says so, and is replaced only after the question.
+    func testADamagedDayIsReplacedOnlyAfterAQuestion() async throws {
+        let day = #"[{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}]"#
+        let saved = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : day) : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(JournalUnreadableCopy.DAMAGED) == true } }
+        try await host.reveal(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(JournalUnreadableCopy.REPLACE_BODY) == true } }
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").isEmpty)
+        try await host.activate(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+        XCTAssertEqual(sent["replace_unreadable"] as? Bool, true)
+        XCTAssertEqual(sent["expected_updated_at"] as? String, "r1")
+    }
+
     /// Clearing names the revision the form was filled from; a refusal shows the newer day instead.
     func testClearingADayThatChangedShowsTheNewerDayFirst() async throws {
         let answers = DayAnswers(cycleTodayIso())
@@ -70,6 +99,59 @@ import CryptoKit
         try await host.activate("Delete day")
         try await host.waitFor { answers.asked.count == 2 }
         XCTAssertEqual(answers.asked, ["r1", "r2"])
+    }
+
+    /// The form empties with the day: what is entered before the list is read again is a new day's.
+    func testAClearedDayLeavesAnEmptyForm() async throws { try await deletedDayLeavesAnEmptyForm(changedBefore: true, delete: "Clear this day") }
+    func testClearingAnUntouchedDayLeavesAnEmptyForm() async throws { try await deletedDayLeavesAnEmptyForm(changedBefore: false, delete: "Clear this day") }
+    func testDeletingTheOpenDayFromTheListLeavesAnEmptyForm() async throws { try await deletedDayLeavesAnEmptyForm(changedBefore: true, delete: "Delete entry") }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+        func set() { lock.lock(); value = true; lock.unlock() }
+    }
+
+    private func deletedDayLeavesAnEmptyForm(changedBefore: Bool, delete: String) async throws {
+        let damaged = #"[{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}]"#
+        let saved = #"{"id":"c2","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        let gate = RecoveryResponseGate()
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            if path.hasSuffix("/cycle-logs"), request.httpMethod == "GET", deleted.isSet {
+                return .init(status: 200, contentType: "application/json", body: "[]", gate: gate)
+            }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : damaged) : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { gate.release(); host.close() }
+        try await host.reveal(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        if changedBefore { try await host.activate("cramps") }
+        try await host.reveal(delete)
+        try await host.activate(delete)
+        try await host.activate("Delete day")
+        try await host.waitFor { gate.isPending }
+        try await host.reveal("Save day")
+        try await host.activate("Heavy")
+        gate.release()
+        try await host.reveal("Save day")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let sent = try posted()
+        XCTAssertEqual(sent["flow"] as? String, "heavy")
+        XCTAssertEqual(sent["symptoms"] as? [String], [])
+        XCTAssertNil(sent["expected_updated_at"])
+        XCTAssertNil(sent["replace_unreadable"])
     }
 
     /// "Try again" could only resend the refused revision: the list shows the newer day instead.
@@ -111,6 +193,9 @@ import CryptoKit
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
         defer { host.close() }
         try await host.activate("Review day")
+        // What an update would replace is on screen before anything is saved.
+        try await host.reveal(CYCLE_DAY_REPLACES)
+        try await host.reveal("Flow: Light")
         try await host.reveal("Clear this day")
         try await Task.sleep(nanoseconds: 300_000_000)
         try await host.activate("Clear this day")
@@ -122,6 +207,185 @@ import CryptoKit
         try await host.activate("Delete day")
         try await host.waitFor { answers.asked.count == 1 }
         XCTAssertEqual(answers.asked, ["r1"])
+    }
+
+    /// A reviewed capture builds on the saved day, so the list doesn't delete that day under it.
+    func testTheListKeepsADayWhoseRefusedCaptureIsOpen() async throws {
+        let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? day : "[" + day + "]") : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let vault = OfflineVault(baseDir: directory) { key }
+        vault.setActiveScope("u1", "f1")
+        defer { vault.wipeAll(); try? FileManager.default.removeItem(at: directory) }
+        try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        let queue = try XCTUnwrap(vaultRepo.offlineQueue())
+        let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
+        try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
+        let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.activate("Review day")
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Heavy")
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(CYCLE_DAY_ENTRY_OPEN) == true } }
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs/c1", method: "DELETE").isEmpty)
+        try await host.reveal("Update day")
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let sent = try posted()
+        XCTAssertEqual(sent["flow"] as? String, "heavy")
+        XCTAssertEqual(sent["notes"] as? String, "My capture")
+        XCTAssertEqual(sent["expected_updated_at"] as? String, "r2")
+    }
+
+    /// A discarded refusal is no longer under review, so its day can be deleted.
+    func testTheListDeletesADayWhoseRefusedCaptureWasDiscarded() async throws {
+        let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (deleted.isSet ? "[]" : "[" + day + "]") : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let vault = OfflineVault(baseDir: directory) { key }
+        vault.setActiveScope("u1", "f1")
+        defer { vault.wipeAll(); try? FileManager.default.removeItem(at: directory) }
+        try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        let queue = try XCTUnwrap(vaultRepo.offlineQueue())
+        let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
+        try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
+        let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.activate("Review day")
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await queue.remove("refused-day")
+        try await host.waitFor { !host.accessibleObjects.contains { $0.accessibilityLabel == "Review day" } }
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { deleted.isSet }
+        // The form lets go of the discarded capture with the day.
+        try await host.reveal("Save day")
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let sent = try posted()
+        XCTAssertNil(sent["notes"])
+        XCTAssertNil(sent["expected_updated_at"])
+    }
+
+    /// Deleting another day leaves the review of this one open.
+    func testDeletingAnotherDayKeepsTheReview() async throws {
+        let saved = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        let other = #"{"id":"c9","member_id":"m1","logged_on":"2026-06-01","symptoms":[],"exclude_from_processing":false,"updated_at":"r1"}"#
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : deleted.isSet ? "[" + saved + "]" : "[" + saved + "," + other + "]") : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let vault = OfflineVault(baseDir: directory) { key }
+        vault.setActiveScope("u1", "f1")
+        defer { vault.wipeAll(); try? FileManager.default.removeItem(at: directory) }
+        try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        let queue = try XCTUnwrap(vaultRepo.offlineQueue())
+        let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
+        try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
+        let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.activate("Review day")
+        try await host.reveal("Delete entry")
+        // The list is below the calendar, which can show the same date, and has the newest day first.
+        func lowest(_ label: String) throws -> NSObject {
+            try XCTUnwrap(host.accessibleObjects
+                .filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+                .max { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY })
+        }
+        XCTAssertTrue(try lowest(fmtDate("2026-06-01")).accessibilityActivate())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.reveal("Delete entry")
+        XCTAssertTrue(try lowest("Delete entry").accessibilityActivate())
+        try await host.activate("Delete day")
+        try await host.waitFor { deleted.isSet }
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs/c9", method: "DELETE").count, 1)
+        try await host.reveal("Delete entry")
+        XCTAssertTrue(try lowest(fmtDate(cycleTodayIso())).accessibilityActivate())
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertEqual(try posted()["notes"] as? String, "My capture")
+    }
+
+    /// An unconfirmed save holds its own day only.
+    func testAnUnconfirmedSaveDoesNotKeepAnotherDay() async throws {
+        let other = #"[{"id":"c9","member_id":"m1","logged_on":"2026-06-01","symptoms":[],"exclude_from_processing":false,"updated_at":"r1"}]"#
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            if request.httpMethod == "POST" { return .init(status: 503, contentType: "application/json", body: #"{"detail":"Unavailable"}"#) }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (deleted.isSet ? "[]" : other) : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.reveal("Save day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Save day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(KEYED_WRITE_UNKNOWN) == true } }
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { deleted.isSet }
     }
 
     /// The day is corrected before its last save has sent: only the newer content waits to go out.

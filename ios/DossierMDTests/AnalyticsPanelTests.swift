@@ -167,7 +167,7 @@ import UIKit
         // Extremes stay: they are as true of three readings as of three hundred, and no fixed band is applied.
         var heart = series("heart_rate")
         heart.min = 58; heart.max = 110
-        XCTAssertEqual(["Resting (lowest)=58 bpm", "Peak=110 bpm"], tiles(heart, "bpm", sparse: true))
+        XCTAssertEqual(["Lowest=58 bpm", "Peak=110 bpm"], tiles(heart, "bpm", sparse: true))
         var weight = series("weight")
         weight.first = 80; weight.last = 78.9; weight.min = 78.9
         XCTAssertEqual(["Net change=-1.1 kg", "Lowest=78.9 kg"], tiles(weight, "kg"))

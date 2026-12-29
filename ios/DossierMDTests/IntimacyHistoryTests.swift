@@ -90,6 +90,9 @@ final class IntimacyHistoryTests: XCTestCase {
         """.utf8)
         let rows = intimacyHistory(try JSONDecoder().decode([CycleLogOut].self, from: data))
         XCTAssertEqual(rows.map(\.id), ["newer", "older"])
+        // A day that can't be opened may be an intimacy day, so it is listed.
+        let damaged = CycleLogOut(id: "damaged", member_id: "m1", logged_on: "2026-10-04", unreadable: "damaged")
+        XCTAssertEqual(intimacyHistory([damaged]).map(\.id), ["damaged"])
         XCTAssertEqual(rows.compactMap(\.sexual_activity), ["protected", "unprotected"])
         XCTAssertTrue(rows.allSatisfy { $0.flow == nil && $0.symptoms.isEmpty && $0.notes == nil && $0.bbt == nil })
     }

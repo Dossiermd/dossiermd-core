@@ -10,6 +10,8 @@ import {
   READING_SAVED_NEXT,
   READING_SAVED_ON_DEVICE,
   importForPersonBanner,
+  isCalendarDate,
+  lastReadingDay,
   measurementDaySummary,
   measurementImportPath,
   measurementTimeOptions,
@@ -100,5 +102,21 @@ describe("copy and import link", () => {
     expect(measurementImportPath("m1", "other:Ketones & AM"))
       .toBe("/import-data?member=m1&metric=other%3AKetones+%26+AM");
     expect(measurementImportPath("m2", "blood_pressure")).toBe("/import-data?member=m2&metric=blood_pressure");
+  });
+});
+
+// The same cases: MeasurementBackEntryLogicTest.kt and MeasurementBackEntryLogicTests.swift.
+describe("lastReadingDay", () => {
+  const day = (deceased_on: string | null, deceased_on_approximate = false, is_deceased = true) =>
+    lastReadingDay({ is_deceased, deceased_on, deceased_on_approximate }, "2026-10-19");
+  it("ends at the date of passing, or its year when the date is approximate", () => {
+    expect(day("2024-06-15")).toBe("2024-06-15");
+    expect(day("2024-01-01", true)).toBe("2024-12-31");
+    expect(day("2026-01-01", true)).toBe("2026-10-19");
+    expect(day(null)).toBe("2026-10-19");
+    expect(day("2024-06-15", false, false)).toBe("2026-10-19");
+  });
+  it("isCalendarDate refuses days that don't exist", () => {
+    expect(["2026-02-28", "2026-02-30", "20266-01-01", ""].map(isCalendarDate)).toEqual([true, false, false, false]);
   });
 });

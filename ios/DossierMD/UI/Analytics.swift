@@ -698,7 +698,7 @@ func metricInsightTiles(
         return t
     case "heart_rate":
         return [
-            ("Resting (lowest)", "\(figure(s.min, 0))\(u)"),
+            ("Lowest", "\(figure(s.min, 0))\(u)"),
             ("Peak", "\(figure(s.max, 0))\(u)"),
         ]
     case "weight":
@@ -952,8 +952,10 @@ struct BodyCompositionCard: View {
                     }
                 }
                 if minor == true, tiles.contains(where: { $0.label != "BMI" }) { MutedText(SHAPE_CHILD_NOTE) }
-                if whtr == nil || whr == nil {
-                    MutedText("Log waist" + (whr == nil ? " and hip" : "") + " circumference for waist-based indices.")
+                if minor != true, whtr == nil || whr == nil {
+                    MutedText(waistCm == nil
+                        ? "Log waist" + (hipCm == nil ? " and hip" : "") + " circumference for waist-based indices."
+                        : hipCm == nil ? "Log hip circumference for waist-to-hip ratio." : "Log height for waist-to-height ratio.")
                 }
             }
         } else if let exclusionNote {

@@ -1450,6 +1450,8 @@ struct FamilyKeyChangeAttempt: Codable, Hashable {
     var status: String
     var status_at: String
     var error: String? = nil
+    // Damaged journal and cycle days a finished change could not open (`KeyChangeCopy.unreadable`).
+    var unreadable_days: Int? = nil
 }
 
 struct FamilyKeyChangeOut: Codable, Hashable {

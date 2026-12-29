@@ -864,6 +864,13 @@ class ApiService: @unchecked Sendable {
         return data
     }
 
+    private func requestArchive(_ path: String, query: [(String, String?)] = [], headers: [String: String]) async throws -> ArchiveDownload {
+        var request = makeRequest("GET", path, query: query, bodyData: nil, contentType: nil, headers: headers)
+        request.timeoutInterval = OfflinePolicy.longRequestDeadline
+        let (data, response) = try await execute(request)
+        return ArchiveDownload(data: data, unreadableDays: response.value(forHTTPHeaderField: "X-Archive-Unreadable-Days").flatMap(Int.init))
+    }
+
     /// The `Idempotency-Key` header for a keyed create, or none. One key per form instance (or per
     /// queued quick-log), resent unchanged on every retry of that create — including execute's 401
     /// re-send — so the server answers a retry whose first attempt landed with that first row
@@ -2533,9 +2540,8 @@ class ApiService: @unchecked Sendable {
     /// Both downloads wait `longRequestDeadline` for bytes: the server builds the whole ZIP
     /// before it sends the first one, so the session's 10 s inactivity timer gave up on any
     /// sizeable unit, and each such attempt still counted against the export budget.
-    func downloadArchive(_ familyId: String, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
-        try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: stepUpHeaders(stepUpToken),
-                              timeout: OfflinePolicy.longRequestDeadline)
+    func downloadArchive(_ familyId: String, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> ArchiveDownload {
+        try await requestArchive("families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: stepUpHeaders(stepUpToken))
     }
 
     /// The still-ENCRYPTED, restorable backup ZIP (dossiermd.backup.v2) — restore needs the
@@ -2579,8 +2585,8 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/exports/\(p(jobId))")
     }
 
-    func downloadExportJob(_ familyId: String, _ jobId: String, stepUpToken:String?=nil) async throws -> Data {
-        try await requestData("GET", "families/\(p(familyId))/exports/\(p(jobId))/download", headers:stepUpHeaders(stepUpToken), timeout:OfflinePolicy.longRequestDeadline)
+    func downloadExportJob(_ familyId: String, _ jobId: String, stepUpToken:String?=nil) async throws -> ArchiveDownload {
+        try await requestArchive("families/\(p(familyId))/exports/\(p(jobId))/download", headers:stepUpHeaders(stepUpToken))
     }
 
     /// Server-side search: with a non-empty `q` the result includes matches from the

@@ -44,8 +44,10 @@ function answerScopes() {
   });
 }
 
+let client: QueryClient;
 function renderCard(user: Me = demoMe, range = { preset: "14d" as const }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = qc;
   return render(
     <QueryClientProvider client={qc}>
       <AuthContext.Provider value={auth(user)}>
@@ -86,6 +88,22 @@ describe("GlucoseAnalyticsCard", () => {
     await waitFor(() => expect(state.listMeasurements).toHaveBeenCalled());
     expect(container.textContent).toBe("");
     expect(state.getMeasurementsSummary).not.toHaveBeenCalled();
+    state.listMeasurements.mockRejectedValue(new Error("offline"));
+    await client.refetchQueries();
+    expect(container.textContent).toBe("");
+  });
+
+  it("says so when glucose can't be read, and keeps the figures when only a refresh fails", async () => {
+    renderCard();
+    await screen.findByText(/Condition-based target/);
+    state.listMeasurements.mockRejectedValue(new Error("offline"));
+    state.getMeasurementsSummary.mockRejectedValue(new Error("offline"));
+    await client.refetchQueries();
+    expect(screen.getByText(/Condition-based target/)).toBeTruthy();
+    expect(screen.queryByText("Could not load glucose analytics")).toBeNull();
+    client.clear();
+    renderCard();
+    expect(await screen.findByText("Could not load glucose analytics")).toBeTruthy();
   });
 });
 
