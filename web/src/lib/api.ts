@@ -1593,9 +1593,10 @@ export const api = {
       read: true,
     }),
   // --- account flows for password-never-sent logins (invite, re-auth, password change, reset) ---
-  opaqueInvitationStart: (handle: CapabilityHandle, body: Schemas["OpaqueInviteStartIn"]) =>
+  opaqueInvitationStart: (handle: CapabilityHandle, body: Schemas["OpaqueInviteStartIn"], graduationKey?: string | null) =>
     request<Schemas["OpaqueInviteStartOut"]>("/auth/opaque/invitations/start", {
-      method: "POST", body, auth: false, headers: capability(handle),
+      method: "POST", body, auth: false,
+      headers: { ...capability(handle), ...(graduationKey ? { "X-Graduation-Key": graduationKey } : {}) },
     }),
   opaqueInvitationFinish: (handle: CapabilityHandle, body: Schemas["OpaqueInviteFinishIn"], graduationKey?: string | null) =>
     request<Schemas["BrowserInvitationVerifiedOut"]>("/auth/opaque/invitations/finish", {

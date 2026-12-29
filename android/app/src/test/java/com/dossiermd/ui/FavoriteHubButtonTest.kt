@@ -54,14 +54,84 @@ class FavoriteHubButtonTest {
         api.on(path, "{}", statusCode = 503)
         val repo = api.repository()
         compose.renderScreen { FavoriteHubButton(repo, session, "uuid", legacyRecordId = "record", memberId = "mem-1") }
-        compose.awaitText("Couldn't load this shortcut's hub.")
-        compose.onNodeWithContentDescription("Add to shortcuts").assertIsNotEnabled()
-        Assert.assertTrue(api.requests.none { it.startsWith("PATCH ") })
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Try again to load shortcuts").fetchSemanticsNodes().isNotEmpty() }
         api.on(path, gson.toJson(listOf(com.dossiermd.data.HubSummaryOut("uuid", "mem-1", record_id = "record", title = "Mine", inherited_private = false))))
+        compose.onNodeWithContentDescription("Try again to load shortcuts").performClick()
+        compose.awaitText("Couldn't load this shortcut's hub.")
         compose.onNodeWithText("Try again").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Remove from shortcuts").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Remove from shortcuts").assertIsEnabled()
+        Assert.assertTrue(api.requests.none { it.startsWith("PATCH ") })
         api.assertNoUnmatchedRequests()
+    }
+
+    @Test fun aPrivateStarOfTheSameConditionIsExplainedAndNothingIsWritten() {
+        val session = testSession().let { it.copy(me = it.me.copy(favorite_hubs = listOf("r:record:0", "starred"))) }
+        val repo = api.repository()
+        HubShortcutFavorites.sync(session)
+        val epoch = HubLauncherShortcuts.sessionEpoch()
+        HubShortcutFavorites.rememberAliases(emptyMap(), session, epoch, needKey = setOf("r:record:0"))
+        compose.renderScreen {
+            Column {
+                FavoriteHubButton(repo, session, "uuid", legacyRecordId = "record", memberId = "mem-1")
+                FavoriteHubButton(repo, session, "elsewhere", legacyRecordId = "record-2", memberId = "mem-1")
+                FavoriteHubButton(repo, session, "starred", legacyRecordId = "record", memberId = "mem-1")
+            }
+        }
+        compose.onNodeWithContentDescription("Add to shortcuts").assertIsEnabled()
+        compose.onNodeWithContentDescription("Remove from shortcuts").assertIsEnabled()
+        api.on("families/$FAMILY_ID/members/mem-1/hubs", "[]")
+            .on("families/$FAMILY_ID/hubs/r:record:0", """{"detail":{"code":"vault_private_key_required"}}""", statusCode = 428)
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).performClick()
+        compose.awaitText("This shortcut can't be changed here, because this device doesn't have the key for private entries.")
+        Assert.assertTrue(api.requests.none { it.startsWith("PATCH ") })
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText(HUB_STAR_NEEDS_KEY).assertDoesNotExist()
+        // Once the key is here a tap reads the star again, and it works.
+        val opened = com.dossiermd.data.HubOut("uuid", "mem-1", record_id = "record", title = "Mine",
+            default_window = com.dossiermd.data.HubWindow(preset = "90d"), inherited_private = true)
+        api.on("families/$FAMILY_ID/hubs/r:record:0", gson.toJson(opened))
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).performClick()
+        compose.waitUntil(20_000) { HubShortcutFavorites.aliases(session)["r:record:0"] == "uuid" }
+        compose.onNodeWithText("Close").performClick()
+        compose.onAllNodesWithContentDescription("Remove from shortcuts").assertCountEquals(2)
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).assertDoesNotExist()
+    }
+
+    @Test fun aStarOfTheSameConditionIsToldBeforeAnythingIsWritten() {
+        val session = testSession().let { it.copy(me = it.me.copy(favorite_hubs = listOf("r:record:0"))) }
+        val sibling = com.dossiermd.data.HubSummaryOut("uuid", "mem-1", record_id = "record", title = "Mine", inherited_private = false)
+        val star = "families/$FAMILY_ID/hubs/r:record:0"
+        api.on("families/$FAMILY_ID/members/mem-1/hubs", gson.toJson(listOf(sibling)))
+            .on(star, """{"detail":{"code":"vault_private_key_required"}}""", statusCode = 428, bodyDelayMs = 500)
+        compose.renderScreen { FavoriteHubButton(api.repository(), session, "uuid", legacyRecordId = "record", memberId = "mem-1") }
+        compose.onNodeWithContentDescription("Add to shortcuts").assertIsNotEnabled()
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(HUB_STAR_NEEDS_KEY).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).assertIsEnabled()
+        Assert.assertTrue(api.requests.none { it.startsWith("PATCH ") })
+        api.assertNoUnmatchedRequests()
+    }
+
+    @Test fun aRemovedStarOfTheSameConditionHoldsNothingBack() {
+        val session = testSession().let { it.copy(me = it.me.copy(favorite_hubs = listOf("r:record:0"))) }
+        val sibling = com.dossiermd.data.HubSummaryOut("uuid", "mem-1", record_id = "record", title = "Mine", inherited_private = false)
+        api.on("families/$FAMILY_ID/members/mem-1/hubs", gson.toJson(listOf(sibling)))
+            .on("families/$FAMILY_ID/hubs/r:record:0", """{"detail":"hub not found"}""", statusCode = 404)
+        compose.renderScreen { FavoriteHubButton(api.repository(), session, "uuid", legacyRecordId = "record", memberId = "mem-1") }
+        compose.waitUntil(20_000) { runCatching { compose.onNodeWithContentDescription("Add to shortcuts").assertIsEnabled() }.isSuccess }
+    }
+
+    @Test fun aPrivateStarThatIsRemovedLaterStopsHoldingBackItsSiblings() {
+        val session = testSession().let { it.copy(me = it.me.copy(favorite_hubs = listOf("r:record:0"))) }
+        api.on("families/$FAMILY_ID/members/mem-1/hubs", "[]")
+            .on("families/$FAMILY_ID/hubs/r:record:0", """{"detail":"hub not found"}""", statusCode = 404)
+        HubShortcutFavorites.sync(session)
+        val epoch = HubLauncherShortcuts.sessionEpoch()
+        HubShortcutFavorites.rememberAliases(emptyMap(), session, epoch, needKey = setOf("r:record:0"))
+        compose.renderScreen { FavoriteHubButton(api.repository(), session, "uuid", legacyRecordId = "record", memberId = "mem-1") }
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).assertIsEnabled()
+        compose.runOnIdle { HubShortcutFavorites.rememberAliases(emptyMap(), session, epoch, removed = setOf("r:record:0")) }
+        compose.waitUntil(20_000) { runCatching { compose.onNodeWithContentDescription("Add to shortcuts").assertIsEnabled() }.isSuccess }
     }
 
     @Test fun viewerCanStarAndUnstarWithTheWholeProfileList() {

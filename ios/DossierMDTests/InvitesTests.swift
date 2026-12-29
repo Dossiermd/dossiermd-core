@@ -22,6 +22,10 @@ final class InvitesTests: XCTestCase {
         XCTAssertEqual(inviteDeliveryMessage("failed", "Robin", email), "We couldn't send the invite email to \(email). Copy the link and share it with Robin.")
         XCTAssertEqual(inviteDeliveryMessage("not_configured", "Robin", email), "No email was sent to \(email). Copy the link and share it with Robin.")
         XCTAssertEqual(inviteDeliveryMessage(nil, nil, email), "Copy the link and share it with them.")
+        XCTAssertEqual(
+            inviteDeliveryMessage("sent", "Robin", email, handover: true),
+            "We've emailed \(email) to expect a link from you. The email doesn't contain the link, so copy it and send it to Robin yourself."
+        )
     }
 
     // Tests/fixtures/capability_links_v1.json ↔ web invites.test.ts ↔ Android InvitesTest.kt.
@@ -36,6 +40,12 @@ final class InvitesTests: XCTestCase {
             XCTAssertEqual(capabilityFragment(token), fragment, token)
             XCTAssertEqual(invitationLink(token, origin: "https://app.example.com"), "https://app.example.com\(invitePath)#\(fragment)")
         }
+        for row in try XCTUnwrap(object["handover_fragments"] as? [[String: String]]) {
+            let token = try XCTUnwrap(row["token"])
+            let linkKey = try XCTUnwrap(row["link_key"])
+            let fragment = try XCTUnwrap(row["fragment"])
+            XCTAssertEqual(invitationLink(token, origin: "https://app.example.com", linkKey: linkKey), "https://app.example.com\(invitePath)#\(fragment)")
+        }
         let link = invitationLink("secret-token", origin: "https://app.example.com")
         XCTAssertEqual(link.split(separator: "#").first.map(String.init), "https://app.example.com/accept-invite")
     }
@@ -44,5 +54,7 @@ final class InvitesTests: XCTestCase {
         let json = #"{"id":"i1","family_id":"f1","email":"robin@example.com","role":"member","status":"pending","created_at":"2026-10-14","expires_at":"2026-10-21","email_delivery":"failed","kind":"graduation"}"#
         XCTAssertEqual(try JSONDecoder().decode(InvitationOut.self, from: Data(json.utf8)).kind, "graduation")
         XCTAssertEqual(try JSONDecoder().decode(InvitationOut.self, from: Data(json.utf8)).email_delivery, "failed")
+        let handover = json.replacingOccurrences(of: #""kind":"#, with: #""token":"t","link_key":"k","kind":"#)
+        XCTAssertEqual(try JSONDecoder().decode(InvitationOut.self, from: Data(handover.utf8)).link_key, "k")
     }
 }

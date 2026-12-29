@@ -231,7 +231,7 @@ describe("useFormWrite", () => {
 
   it("validation_keeps_details_and_key", async () => {
     const detail = [{ loc: ["body", "value"], msg: "Check value", type: "value_error" }];
-    const { result, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(422, "unsafe raw input", detail)).mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
+    const { result, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(422, "unsafe raw input", detail, true)).mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
     await act(async () => { await result.current.submit(body()); });
     const first = result.current.snapshot!;
     expect(result.current.error).toBe("Check the highlighted details and try again.");
@@ -547,6 +547,19 @@ describe("useFormWrite", () => {
     await act(async () => { await result.current.retry(); });
     expect(send).toHaveBeenCalledTimes(2);
     expect(result.current.phase).toBe("parked");
+  });
+
+  it("a corrected refusal is sent under a new key once the clock makes its attempt unsafe", async () => {
+    const { result, time, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(422, "invalid", undefined, true))
+      .mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
+    await act(async () => { await result.current.submit(body()); });
+    time.wall -= 1000;
+    act(() => result.current.correct({ ...body(), value: 73 }));
+    await act(async () => { await result.current.submit({ ...body(), value: 73 }); });
+    expect(result.current.phase).toBe("confirmed");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].body.value).toBe(73);
+    expect(send.mock.calls[1][0].key).not.toBe(send.mock.calls[0][0].key);
   });
 
   it.each([

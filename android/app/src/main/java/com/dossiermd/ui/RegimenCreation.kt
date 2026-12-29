@@ -113,6 +113,12 @@ private val DUPLICATE_CODES = setOf("regimen_duplicate_review_required", DUPLICA
  *  is not spent, and the same key sends the confirmation. */
 internal fun isDuplicateRefusal(error: Throwable?): Boolean = conflictCode(error) in DUPLICATE_CODES
 
+/** The unit an item is counted in now, from the refusal of a stock amount typed in another one (409
+ *  `supply_unit_changed`). The server reads its receipt for the key before it compares the units, so
+ *  nothing is stored under this key and it sends the checked amount. TWIN: web / iOS `supplyUnitNow`. */
+internal fun supplyUnitNow(error: Throwable?): String? =
+    conflictDetail(error)?.takeIf { it.text("code") == "supply_unit_changed" }?.text("unit")
+
 /** The review a duplicate refusal asks for. Null when it is something else, carries no version to
  *  confirm with (an automated caller), or answers for another person or kind than was sent. */
 internal fun duplicateReview(error: Throwable?, memberId: String?, kind: String?): RegimenDuplicateReviewDetail? {
@@ -262,3 +268,6 @@ private fun DoseUnitPicker(
         }
     }
 }
+
+/** A lost edit that the server refuses to replay. TWIN: web AddSupplementDialog edit `reviewCopy` / iOS UI/RegimenCreation.swift. */
+internal const val REGIMEN_EDIT_SPENT = "This save can't be sent again. Close this form and check what was saved before you change it again."

@@ -295,6 +295,7 @@ _OPERATIONAL_NOTICES = (
     "break_glass",
     "key_change",
     "emergency_key_change",
+    "emergency_changed",
     "moved_out",
     "connection_accepted",
     "link_confirmed",

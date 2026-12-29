@@ -334,7 +334,7 @@ describe("ScheduleScreeningDialog", () => {
     // A validation answer wrote nothing, and an earlier lost attempt may still have committed:
     // the fixed retry must stay under the same key (dropsCreateKey keeps it on a 422).
     renderWith(ui);
-    await expectRetryReusesTheKey(new ApiError(422, "scheduled_for: invalid"), submit);
+    await expectRetryReusesTheKey(new ApiError(422, "scheduled_for: invalid", undefined, true), submit);
   });
 
   it("screeningA409ParksTheAttemptForHistoryReview", async () => {

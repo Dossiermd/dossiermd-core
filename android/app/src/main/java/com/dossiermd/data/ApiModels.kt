@@ -3731,6 +3731,8 @@ data class InvitationOut(
     val expires_at: String,
     // The RAW token, present only on create/resend (stored hashed at rest → null on list).
     val token: String? = null,
+    // A handover link's key, shown once with the token; no email carries it.
+    val link_key: String? = null,
     val email_delivery: String? = null,
 )
 
@@ -4104,6 +4106,8 @@ data class SupplyIn(
 data class StockEventIn(
     val kind: String, // refill | count
     val quantity: Double,
+    /** The unit the dialog showed: 409 `supply_unit_changed` when the item is counted in another one by now. */
+    val expected_unit: String? = null,
 )
 
 /**

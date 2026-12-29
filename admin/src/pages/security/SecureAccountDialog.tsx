@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useStepUp } from "@/components/OperatorStepUp";
 import { Button, Modal } from "@/components/ui";
 import { secopsApi, type SecopsPlantedEndedOut, type SecureAccountResult } from "@/lib/secopsApi";
+import { formatDateTime } from "@/lib/format";
 import { refusalMessage } from "@/lib/secopsLabels";
 import type { NoticeOutcome } from "@/lib/secopsTypes";
 
@@ -17,6 +18,9 @@ export const NOTICE_COPY: Record<NoticeOutcome, string> = {
 export const REISSUED_PHRASE_NOTE =
   "Securing does not end a reissued recovery phrase. An owner of the family should change its keys in the app, under Security.";
 
+export const CHANGES_STAY =
+  "Break-glass grants that other admins set up stay as this account left them. You'll see a list, and the admins of each family get a notice to check them.";
+
 export interface SecureAccountDialogProps {
   open: boolean;
   userId: string;
@@ -27,7 +31,7 @@ export interface SecureAccountDialogProps {
 
 export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-const PLANTED_LINES: [Exclude<keyof SecopsPlantedEndedOut, "failed">, string, string][] = [
+const PLANTED_LINES: [Exclude<keyof SecopsPlantedEndedOut, "failed" | "emergency_changes">, string, string][] = [
   ["document_links", "document share link", "ended"],
   ["report_links", "report share link", "ended"],
   ["intake_links", "intake link", "ended"],
@@ -43,6 +47,32 @@ export const PLANTED_NONE = "Nothing else this account set up was still live.";
 export const PLANTED_FAILED =
   "Some of what this account set up could not be ended, so it may still work. Check the person's share links, " +
   "intake links, connection codes, claim grants, break-glass grants and requests, invitations and report schedules.";
+
+/** Ids only: an operator never learns whom a grant covers. */
+export const CHANGES_INTRO =
+  "This account also changed break-glass grants that other admins set up. They stay as it left them. " +
+  "The admins of each family got a notice to check them:";
+export const CHANGES_UNKNOWN =
+  "We couldn't list the break-glass grants of other admins that this account changed, so nobody got a notice. " +
+  "Secure the account again to get the list.";
+const CHANGE_STATE = { on: "switched on", off: "switched off", deleted: "deleted" };
+
+function EmergencyChanges({ changes }: { changes: SecopsPlantedEndedOut["emergency_changes"] }) {
+  if (changes === null) return <p className="mt-3 text-sm text-destructive">{CHANGES_UNKNOWN}</p>;
+  if (changes.length === 0) return null;
+  return (
+    <>
+      <p className="mt-3 text-sm">{CHANGES_INTRO}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+        {changes.map((change) => (
+          <li key={change.grant_id} className="break-words">
+            {`Family ${change.family_id}, grant ${change.grant_id}: ${CHANGE_STATE[change.state]}, last changed ${formatDateTime(change.changed_at)}.`}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 function resultLines(result: SecureAccountResult): string[] {
   const planted = PLANTED_LINES.filter(([key]) => result.planted[key] > 0).map(
@@ -97,6 +127,7 @@ function SecureAccountForm({ userId, alertId, onClose, onDone }: SecureAccountDi
           ))}
         </ul>
         {result.planted.failed && <p className="mt-3 text-sm text-destructive">{PLANTED_FAILED}</p>}
+        <EmergencyChanges changes={result.planted.emergency_changes} />
         <p className="mt-3 text-sm">{NOTICE_COPY[result.notice]}</p>
         <div className="mt-4 flex justify-end">
           <Button onClick={finish}>Done</Button>
@@ -121,6 +152,7 @@ function SecureAccountForm({ userId, alertId, onClose, onDone }: SecureAccountDi
         <li>Unsent entries on this person's phones will be lost, because their devices are signed out.</li>
         <li>Their two-factor setup stays. If an attacker enrolled it, the person will need support.</li>
         <li>{REISSUED_PHRASE_NOTE}</li>
+        <li>{CHANGES_STAY}</li>
       </ul>
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">

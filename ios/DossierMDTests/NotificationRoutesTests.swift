@@ -161,15 +161,17 @@ final class NotificationRoutesTests: XCTestCase {
     // Twin of Android NotificationRoutesTest / web NotificationsBell.test.tsx.
     func testAccountSecurityNoticesOpenSecurityWithFixedNamelessCopy() throws {
         for (kind, title) in [("session_reuse", SESSION_REUSE_TITLE), ("twofa_enable", TWOFA_ENABLED_TITLE),
-                              ("twofa_disable", TWOFA_DISABLED_TITLE), ("twofa_reissue", TWOFA_REISSUE_TITLE)] {
+                              ("twofa_disable", TWOFA_DISABLED_TITLE), ("twofa_reissue", TWOFA_REISSUE_TITLE),
+                              ("emergency_changed", EMERGENCY_CHANGED_TITLE)] {
             let json = #"{"id":"notice","kind":"\#(kind)","member_name":"Alex","due_on":"2026-11-02"}"#
             let note = try JSONDecoder().decode(NotificationOut.self, from: Data(json.utf8))
-            XCTAssertEqual(notificationActionRoute(note), "security", kind)
+            XCTAssertEqual(notificationActionRoute(note), kind == "emergency_changed" ? "connections" : "security", kind)
             XCTAssertEqual(Reminders.title(for: note), title, kind)
             XCTAssertEqual(Reminders.body(for: note), securityNoticeCopy(kind)?.body, kind)
             XCTAssertFalse(Reminders.body(for: note).contains("Alex"), kind)
             let armed = reminderDeliveryText(lockArmed: true, kind: kind, title: title, body: Reminders.body(for: note))
             XCTAssertEqual(armed.title, title, kind)
+            XCTAssertEqual(armed.body, Reminders.body(for: note), kind)
         }
     }
 }

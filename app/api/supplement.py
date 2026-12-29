@@ -356,7 +356,9 @@ async def edit_supplement(
     except RegimenDuplicateReviewRequired as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, exc.detail) from None
     except CurrentPeriodConflict as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+        # A 422 like the edit's other refusals: a client reads one as "nothing was saved", where a
+        # 409 may answer for an earlier attempt under the same key.
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
     except RegimenClassInvalid:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "regimen_class_invalid"}
@@ -465,7 +467,8 @@ async def list_supply_stock(
     responses={
         409: {
             "model": SupplyConflictResponse,
-            "description": "Supply tracking is off, or the key was used for another item",
+            "description": "Supply tracking is off, the unit has changed, "
+            "or the key was used for another item",
         },
         422: {"model": ValidationErrorResponse, "description": "Invalid stock entry"},
     },
@@ -488,7 +491,8 @@ async def record_supply_stock(
     redis=Depends(get_redis),
 ) -> SupplementOut:
     """A refill (adds to what is on hand) or a count (what is on hand now); 409
-    ``supply_not_tracked`` while tracking is off."""
+    ``supply_not_tracked`` while tracking is off, ``supply_unit_changed`` when the item is no
+    longer counted in ``expected_unit``."""
     await admit_supply_stock(redis, family_id)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     # Read before reserve: a lost PostgreSQL reservation expires every loaded object.
@@ -521,6 +525,7 @@ async def record_supply_stock(
             quantity=req.quantity,
             principal=principal,
             cipher=cipher,
+            expected_unit=req.expected_unit,
         )
     await clear_supply_alerts(session, family_id, supplement_id)
     if reservation is not None:

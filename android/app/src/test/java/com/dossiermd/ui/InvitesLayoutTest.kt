@@ -31,4 +31,17 @@ class InvitesLayoutTest {
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(invitationLink(token), clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
+
+    @Test fun aResentHandoverCopiesTheLinkWithItsKeyAndSaysTheEmailHasNoLink() {
+        val invite = InvitationOut(
+            id = "i1", family_id = "f1", email = "robin@example.com", kind = "graduation",
+            role = "owner", status = "pending", created_at = "2026-10-14", expires_at = "2026-10-21",
+            token = "tok", link_key = "key", email_delivery = "sent",
+        )
+        compose.renderScreen(widthDp = 320, heightDp = 900) { InviteLinkResult(invite) }
+        compose.onNodeWithText("The email doesn't contain the link", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Copy link").performClick()
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals("${invitationLink("tok")}&gk=key", clipboard.primaryClip!!.getItemAt(0).text.toString())
+    }
 }

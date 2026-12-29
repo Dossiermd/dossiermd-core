@@ -7595,7 +7595,8 @@ export interface paths {
         /**
          * Record Supply Stock
          * @description A refill (adds to what is on hand) or a count (what is on hand now); 409
-         *     ``supply_not_tracked`` while tracking is off.
+         *     ``supply_not_tracked`` while tracking is off, ``supply_unit_changed`` when the item is no
+         *     longer counted in ``expected_unit``.
          */
         post: operations["record_supply_stock_families__family_id__supplements__supplement_id__stock_post"];
         delete?: never;
@@ -8724,6 +8725,9 @@ export interface paths {
          *     expiry. At most two links work at once: when resends keep failing, the newest link and the
          *     one from before the first failure. A server that sends no email replaces the link at once.
          *     Cancelling the invite stops every link. Accepted/revoked invites can't be resent.
+         *
+         *     A graduation link also gets a new key, so it is made again as a new one is: the same checks
+         *     apply, and the earlier link ends at once. No email carries that link.
          */
         post: operations["resend_invitation_units__family_id__invitations__invitation_id__resend_post"];
         delete?: never;
@@ -16997,6 +17001,11 @@ export interface components {
              * @default join
              */
             kind: string;
+            /**
+             * Needs Key
+             * @default false
+             */
+            needs_key: boolean;
             role?: components["schemas"]["Role"] | null;
             /** Valid */
             valid: boolean;
@@ -17035,6 +17044,8 @@ export interface components {
              * @default join
              */
             kind: string;
+            /** Link Key */
+            link_key?: string | null;
             /** Member Id */
             member_id: string | null;
             role: components["schemas"]["Role"];
@@ -23803,6 +23814,33 @@ export interface components {
             /** Revoked At */
             revoked_at?: string | null;
         };
+        /**
+         * SecopsEmergencyChangeOut
+         * @description Emergency access another admin set up and the secured account changed. It stays as the
+         *     account left it, and the family's admins get a notice to check it.
+         */
+        SecopsEmergencyChangeOut: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Grant Id
+             * Format: uuid
+             */
+            grant_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "on" | "off" | "deleted";
+        };
         /** SecopsEntityLookupRequest */
         SecopsEntityLookupRequest: {
             /**
@@ -24066,6 +24104,8 @@ export interface components {
             connection_codes: number;
             /** Document Links */
             document_links: number;
+            /** Emergency Changes */
+            emergency_changes: components["schemas"]["SecopsEmergencyChangeOut"][] | null;
             /** Emergency Grants */
             emergency_grants: number;
             /** Emergency Requests */
@@ -25532,6 +25572,8 @@ export interface components {
         };
         /** StockEventIn */
         StockEventIn: {
+            /** Expected Unit */
+            expected_unit?: ("tablet" | "capsule" | "softgel" | "gummy" | "ml" | "drop" | "puff" | "patch" | "injection" | "sachet" | "scoop" | "dose") | null;
             /**
              * Kind
              * @enum {string}
@@ -26080,17 +26122,19 @@ export interface components {
         };
         /**
          * SupplyErrorDetail
-         * @description A stock write refused for the item's state: tracking is off, or the entry can't
-         *     be removed. ``message`` is the fixed sentence the clients show.
+         * @description A stock write refused for the item's state: tracking is off, the unit has changed, or
+         *     the entry can't be removed. ``message`` is the fixed sentence the clients show.
          */
         SupplyErrorDetail: {
             /**
              * Code
              * @enum {string}
              */
-            code: "supply_not_tracked" | "supply_event_locked";
+            code: "supply_not_tracked" | "supply_event_locked" | "supply_unit_changed";
             /** Message */
             message: string;
+            /** Unit */
+            unit?: ("tablet" | "capsule" | "softgel" | "gummy" | "ml" | "drop" | "puff" | "patch" | "injection" | "sachet" | "scoop" | "dose") | null;
         };
         /**
          * SupplyIn
@@ -50814,7 +50858,7 @@ export interface operations {
                     "application/json": components["schemas"]["SupplementOut"];
                 };
             };
-            /** @description Supply tracking is off, or the key was used for another item */
+            /** @description Supply tracking is off, the unit has changed, or the key was used for another item */
             409: {
                 headers: {
                     [name: string]: unknown;

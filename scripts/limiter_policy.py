@@ -2309,6 +2309,18 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                     "tests/test_graduation_waiting_entries_pg.py::test_graduation_invite_admission"
                 ),
             ),
+            EnforcementRef(
+                "app.services.cost_admission.admit_graduation_invite",
+                kind="service-call",
+                phase="handler",
+                call_chain=(
+                    "app.api.units.resend_invitation",
+                    "app.services.cost_admission.admit_graduation_invite",
+                ),
+                regression_node=(
+                    "tests/test_graduation_waiting_entries_pg.py::test_graduation_resend_admission"
+                ),
+            ),
         ),
     )
     # One questionnaire's answers (one decrypt) per authorised detail read.

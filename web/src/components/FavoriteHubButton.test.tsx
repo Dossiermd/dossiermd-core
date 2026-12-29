@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 import { demoMe, demoUnit } from "../../.storybook/withApp";
 import { api, ApiError } from "@/lib/api";
+import { HUB_STAR_NEEDS_KEY } from "@/lib/useHubs";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { FavoriteHubButton } from "./FavoriteHubButton";
@@ -74,17 +76,47 @@ it.each([virtual, record])("does not star a hub that a private star of its condi
     if (id === star) throw refused("vault_private_key_required");
     return { id, record_id: record } as Awaited<ReturnType<typeof api.getHub>>;
   });
+  const info = vi.spyOn(toast, "info");
   const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
   mount(saved, [star]);
-  fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
+  fireEvent.click(await screen.findByRole("button", { name: HUB_STAR_NEEDS_KEY }));
+  expect(info).toHaveBeenCalledWith(HUB_STAR_NEEDS_KEY);
   expect(write).not.toHaveBeenCalled();
+});
+
+it("checks again on a click whether the key has arrived", async () => {
+  let keyed = false;
+  vi.spyOn(api, "getHub").mockImplementation(async (_family, id) => {
+    if (id === virtual && !keyed) throw refused("vault_private_key_required");
+    return { id: id === virtual ? "private" : id, record_id: record } as Awaited<ReturnType<typeof api.getHub>>;
+  });
+  mount(saved, [virtual]);
+  const button = await screen.findByRole("button", { name: HUB_STAR_NEEDS_KEY });
+  keyed = true;
+  fireEvent.click(button);
+  await screen.findByRole("button", { name: "Add to shortcuts" });
+});
+
+it("still unstars a hub beside a private star of its condition, and keeps that star", async () => {
+  vi.spyOn(api, "getHub").mockImplementation(async (_family, id) => {
+    if (id === virtual) throw refused("vault_private_key_required");
+    return { id, record_id: record } as Awaited<ReturnType<typeof api.getHub>>;
+  });
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [saved, virtual]);
+  const button = await screen.findByRole("button", { name: "Remove from shortcuts" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(write).toHaveBeenCalledWith({ favorite_hubs: [virtual] }));
 });
 
 it("does not star a private hub that can't be read itself", async () => {
   vi.spyOn(api, "getHub").mockRejectedValue(refused("vault_private_key_required"));
+  const info = vi.spyOn(toast, "info");
   const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
   mount(saved, [virtual]);
-  fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
+  fireEvent.click(await screen.findByRole("button", { name: HUB_STAR_NEEDS_KEY }));
+  expect(info).toHaveBeenCalledWith(HUB_STAR_NEEDS_KEY);
   expect(write).not.toHaveBeenCalled();
 });
 

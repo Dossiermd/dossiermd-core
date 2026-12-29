@@ -20,6 +20,10 @@ internal fun claimGrantEligible(m: MembershipOut, issuerId: String, memberId: St
     m.user_id != issuerId && m.email_status == "verified" && m.pending_role == null &&
         m.role in setOf("owner", "admin", "member") && m.member_id != memberId
 
+/** TWIN: web lib/invites.ts ↔ iOS ClaimGrantDialog.swift. */
+internal const val PERSON_RESERVED_COPY =
+    "This person kept a private journal under their previous login, so only that login can be linked to them again."
+
 internal fun claimPermissionError(e: Throwable, mint: Boolean = false): String {
     // A quota refusal (a claim takes a login seat) keeps its fixed copy. Read (a peek)
     // before httpDetail. TWIN: web lib/invites.ts ↔ iOS ClaimGrantDialog.swift.
@@ -33,7 +37,7 @@ internal fun claimPermissionError(e: Throwable, mint: Boolean = false): String {
         reason == "claim_unavailable" -> "This claim permission is missing or no longer available. Ask a family owner or admin for a new code."
         reason in setOf("person_has_login", "person_already_claimed") -> "That person is already linked to another login."
         reason == "self_not_empty" -> "Your current profile already has data of its own, so it can't be replaced automatically."
-        reason == "person_reserved" -> "This person kept a private journal under their previous login, so only that login can be linked to them again."
+        reason == "person_reserved" -> PERSON_RESERVED_COPY
         reason == "person_linked" -> "This person is linked to their record in a connected family, so they can't be claimed here."
         http?.code() == 404 -> "This person is no longer available."
         reason == "claim_limit" -> "Too many claim attempts. Try again in a minute."

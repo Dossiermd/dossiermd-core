@@ -9,6 +9,7 @@ import { toast } from "sonner";
 const api = vi.hoisted(() => ({ createSleep: vi.fn(), updateSleep: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), api, ApiError: class extends Error {
     status = 422;
+    isApiResponse = true;
   } }));
 // Creates go through the keyed form write, which reads the signed-in owner.
 vi.mock("@/providers/AuthProvider", async (original) => ({

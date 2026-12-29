@@ -320,7 +320,7 @@ async def test_acceptance_rechecks_inviter_even_without_revocation_hook(client, 
     invite = await client.post(path, headers=_auth(admin), json=body)
     assert invite.status_code == 201, invite.text
     # A graduation link also carries the key the invited person's device opens their copy with.
-    token = invite.json()["token"].partition("&gk=")[0]
+    token = invite.json()["token"]
     async with db.SessionLocal() as session:
         inv = await get_valid_invitation_by_hash(session, hash_token(token))
         membership = await session.scalar(

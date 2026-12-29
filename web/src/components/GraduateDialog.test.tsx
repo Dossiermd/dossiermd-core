@@ -78,11 +78,14 @@ function submit() {
 }
 
 describe("GraduateDialog", () => {
-  it("explains the email invite without setup jargon", () => {
+  it("says the inviter sends the link, without setup jargon", () => {
     openDialog();
-    expect(screen.getByText(/We'll email .*an invite/)).toBeTruthy();
+    expect(screen.getByText(/You'll get a link to send Robin Doe/)).toBeTruthy();
     expect(screen.queryByText(/server|configured/)).toBeNull();
     expect(screen.getByRole("button", { name: "Create invite" })).toBeTruthy();
+    // The move-out promise doesn't hold for a link.
+    expect(screen.queryByText(/Their journal always moves with them/)).toBeNull();
+    expect(screen.getByText(/A link can't move a journal or anything else kept private/)).toBeTruthy();
   });
 
   it("shows the link-scope notice while keep-connected is on, and removes it when switched off", () => {
@@ -128,6 +131,25 @@ describe("GraduateDialog", () => {
     expect(screen.getByText("Nothing here changes until they accept.")).toBeTruthy();
   });
 
+  it("shows the whole link, key included, and says the email doesn't contain it", async () => {
+    vi.mocked(api.createGraduationInvite).mockResolvedValue(invitation({ email_delivery: "sent", link_key: "key_1" }));
+    openDialog();
+    submit();
+
+    await screen.findByText(`${LINK()}&gk=key_1`);
+    expect(screen.getByText(/The email doesn't contain the link, so copy it and send it to Robin Doe yourself/)).toBeTruthy();
+  });
+
+  it("keeps a refusal and what to do about it in the form", async () => {
+    const message = "Some of this person's record is kept private (documents).";
+    vi.mocked(api.createGraduationInvite).mockRejectedValue(new ApiError(409, message, { code: "graduation_private_items", message }));
+    openDialog();
+    submit();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("does not say Copied when the browser refuses the copy, and says to copy it by hand", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     stubClipboard(writeText);
@@ -159,8 +181,7 @@ describe("GraduateDialog", () => {
     openDialog();
     submit();
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    const shown = String(vi.mocked(toast.error).mock.calls[0][0]);
+    const shown = (await screen.findByRole("alert")).textContent;
     expect(shown).toBe(
       "This person kept a private journal under their previous login, so only that login can be linked to them again.",
     );

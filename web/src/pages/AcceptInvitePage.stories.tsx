@@ -69,6 +69,23 @@ export const Interactive: Story = {
   },
 };
 
+/** A handover link that lost its key on the way: said before any form. */
+export const IncompleteLink: Story = {
+  decorators: [
+    withApp((qc, cap) => {
+      qc.setQueryData(capabilityKey(cap!, "invite-preview"), { ...graduationInvite, needs_key: true });
+    }, {
+      user: null,
+      route: "/accept-invite#token=tok_grad",
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("This link is incomplete")).toBeVisible();
+    await expect(canvas.queryByLabelText(/password/i)).toBeNull();
+  },
+};
+
 // The graduation branch: heading/subtitle name the person + the family handing the record
 // over, the name is read-only, and the submit says what it does. Not submitted (the register-
 // and-graduate call would hit a dead api here, and its success path reveals a recovery phrase).

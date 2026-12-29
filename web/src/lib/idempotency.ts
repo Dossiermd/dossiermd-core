@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 import { quotaRefusalOf } from "./quotaMessages";
-import { isDuplicateRefusal } from "./regimenCreation";
+import { isDuplicateRefusal, supplyUnitNow } from "./regimenCreation";
 import { outcomeUnknown } from "./writeOutcome";
 
 /**
@@ -23,25 +23,6 @@ export function newIdempotencyKey(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** One edit attempt: the exact serialized request body (`JSON.stringify` of the body object) and
- *  the `Idempotency-Key` it was sent under. */
-export type EditAttempt = { key: string; body: string };
-
-/**
- * The key for an edit whose dialog stays editable after a failure (a regimen edit's PATCH can
- * carry a supply count, which a blind repeat would record twice). A key names ONE exact body:
- * `pending` (the attempt last sent and not yet resolved) is reused only when `body` is identical,
- * else a fresh key is minted. The caller holds the returned pair as its new `pending`, drops it on
- * success or on DossierMD's own refusal (`outcomeUnknown` false), and keeps it when the outcome is
- * unknown, so an unchanged Save replays under the same key.
- *
- * TWIN: Android `ui/FormWriteState.kt` `editAttemptKey` ↔ iOS `UI/WriteSubmit.swift`
- * `editAttemptKey` — the same three vectors pin all three.
- */
-export function editAttemptKey(pending: EditAttempt | null, body: string): EditAttempt {
-  return pending !== null && pending.body === body ? { key: pending.key, body } : { key: newIdempotencyKey(), body };
 }
 
 /**
@@ -118,18 +99,21 @@ export function useCreateKeys(): {
  * Structural on purpose (no api.ts import): only `ApiError` carries `status` and `isApiResponse`.
  * An exact quota 409 (person/login limit, family already exists) stored nothing, so it
  * keeps the key like any other definite refusal (`quotaRefusalOf`), and so does a possible
- * duplicate medication: its confirmation goes under the same key (`isDuplicateRefusal`).
+ * duplicate medication: its confirmation goes under the same key (`isDuplicateRefusal`). A stock
+ * amount typed in a unit that has changed (`supplyUnitNow`) is checked and sent under it too.
  */
 export function dropsCreateKey(err: unknown): boolean {
   const { status, isApiResponse } = (err ?? {}) as { status?: unknown; isApiResponse?: unknown };
-  return (status === 404 || status === 409) && isApiResponse === true && !quotaRefusalOf(err) && !isDuplicateRefusal(err);
+  return (status === 404 || status === 409) && isApiResponse === true && !quotaRefusalOf(err) && !isDuplicateRefusal(err) && supplyUnitNow(err) === null;
 }
 
 /**
- * Whether a failed create may still have saved: no usable answer (`outcomeUnknown`), or a 404/409
- * page that did not come from DossierMD. TWIN: Android `FormWriteState.kt` `gatewayAnswer`.
+ * Whether a failed create may still have saved: no usable answer (`outcomeUnknown`), or a refusal
+ * that isn't DossierMD's own JSON (a proxy's page says nothing about the write). Except a 413, which
+ * refuses the body unread, and a 428, which is asked before anything is stored.
+ * TWIN: Android `FormWriteState.kt` / iOS `WriteSubmit.swift` `keyedOutcomeUnknown`.
  */
 export function createOutcomeUnknown(err: unknown): boolean {
   const { status, isApiResponse } = (err ?? {}) as { status?: unknown; isApiResponse?: unknown };
-  return outcomeUnknown(err) || ((status === 404 || status === 409) && isApiResponse !== true);
+  return outcomeUnknown(err) || (typeof status === "number" && status >= 400 && status !== 413 && status !== 428 && isApiResponse !== true);
 }

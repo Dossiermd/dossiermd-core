@@ -146,6 +146,8 @@ export interface Invitation {
   created_at: string;
   expires_at: string;
   token: string | null;
+  // A handover link's key: shown once, with the token (create / resend); no email carries it.
+  link_key?: string | null;
   // Set only on create / graduation-invite / resend responses; null/absent on lists.
   email_delivery?: EmailDelivery | null;
 }
@@ -163,6 +165,8 @@ export interface InvitationLookup {
   // Graduation invites only: accepting will ALSO link the new family with this one (the
   // inviter chose "keep the families connected") — the accept page must disclose it.
   keep_connected?: boolean;
+  // The link must carry its own key; without it, accepting can't finish.
+  needs_key?: boolean;
 }
 
 export type Membership = Schemas["MembershipOut"];
@@ -1342,6 +1346,8 @@ export interface ReminderNotification {
     // This family's keys changed / a family with emergency access here has new keys.
     | "key_change"
     | "emergency_key_change"
+    // Emergency access here may have been changed by an account that was taken over.
+    | "emergency_changed"
     | "support"
     | "adherence_drop"
     | "security"

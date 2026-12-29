@@ -19,5 +19,9 @@
     {"token": "a b!'()*#", "fragment": "token=a%20b%21%27%28%29%2A%23"},
     {"token": "eyJhbGciOiJIUzI1NiJ9.e30.sig_-", "fragment": "token=eyJhbGciOiJIUzI1NiJ9.e30.sig_-"},
     {"token": "50%off%2F", "fragment": "token=50%25off%252F"}
+  ],
+  "handover_fragments": [
+    {"token": "Ab0-_.~", "link_key": "syntheticLinkKey_-0123456789", "fragment": "token=Ab0-_.~&gk=syntheticLinkKey_-0123456789"},
+    {"token": "a+b&gk=c", "link_key": "syntheticLinkKey_-0123456789", "fragment": "token=a%2Bb%26gk%3Dc&gk=syntheticLinkKey_-0123456789"}
   ]
 }

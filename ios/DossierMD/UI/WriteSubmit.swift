@@ -258,26 +258,17 @@ func formWriteCheckCurrent(_ repo: DossierMDRepository) throws {
     else { throw CancellationError() }
 }
 
-// MARK: - Edit attempt key
-
-/// One edit Save as sent: its `Idempotency-Key` and the exact JSON body it carried.
-struct EditAttempt: Equatable, Sendable {
-    let key: String
-    let body: String
-}
-
-/// The key for an edit sheet's Save. Edit sheets do not freeze a failed attempt (the person may
-/// keep editing after an error), so a key names ONE exact body: `pending`, the attempt whose answer
-/// was lost, is reused only when `body` is identical to what it sent; any other body gets a fresh
-/// key. The caller holds the result while the sheet is open, clears it on success or on DossierMD's
-/// own refusal (`outcomeUnknown` false), and keeps it after an unknown outcome so an unchanged Save
-/// replays it instead of recording a supply count twice.
-/// Bodies compare byte for byte (UTF-8), as on web and Android: Swift's `==` on String treats
-/// canonically equivalent text as equal, and two such bodies are still two different requests.
-/// TWIN: web/src/lib/idempotency.ts editAttemptKey ↔ Android ui/FormWriteState.kt editAttemptKey.
-func editAttemptKey(_ pending: EditAttempt?, _ body: String, mint: () -> String = { UUID().uuidString }) -> EditAttempt {
-    if let pending, pending.body.utf8.elementsEqual(body.utf8) { return pending }
-    return EditAttempt(key: mint(), body: body)
+/// Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a
+/// refusal that isn't DossierMD's own JSON (a proxy's page says nothing about the write). Except a 413,
+/// which refuses the body unread, and a 428, which is asked before anything is stored.
+/// TWIN: web lib/idempotency.ts `createOutcomeUnknown` / Android ui/FormWriteState.kt `keyedOutcomeUnknown`.
+func keyedOutcomeUnknown(_ failure: Error) -> Bool {
+    if failure is CaptureStorageError || failure is KnownOfflineError || failure is LocalWriteRefusal
+        // The server refused the request for its old keys before it stored anything.
+        || failure is PartialWriteRefusal || failure is VaultKeysChangedError { return false }
+    guard let api = failure as? ApiError else { return true }
+    return OfflinePolicy.isUnreachable(failure)
+        || (api.status != 413 && api.status != 428 && !OfflinePolicy.isApiRejection(failure, statusCodes: [api.status]))
 }
 
 /// The key of a "Save to my foods / supplements" catalogue parent for the next save:

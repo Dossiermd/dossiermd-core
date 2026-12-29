@@ -112,6 +112,7 @@ class RolesTest {
 
     @Test
     fun `http failures keep their existing mapping`() {
+        assertEquals(PERSON_RESERVED_COPY, friendlyWriteError(http(409, """{"detail":"person_reserved: raw"}"""), "x"))
         assertEquals(VIEW_ONLY_MESSAGE, friendlyWriteError(http(403, """{"detail":"read-only access"}"""), "x"))
         assertEquals(
             "This file failed a malware scan and was not saved.",

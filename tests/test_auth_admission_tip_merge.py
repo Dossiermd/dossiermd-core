@@ -239,6 +239,7 @@ async def _start_invite(monkeypatch, *, lookup_s, recipient_s, attempt_s):
         email="recipient@example.com",
         invited_by_user_id=uuid4(),
         family_id=uuid4(),
+        wrapped_graduation_bundle=None,
     )
 
     async def lookup(*args, **kwargs):

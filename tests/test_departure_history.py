@@ -193,7 +193,7 @@ async def _assert_copy(client, monkeypatch, path, *, malformed=False, mail):
             headers=_auth(subject_token),
             json={**patch, "notes": "Must not be saved"},
         )
-        assert response.status_code == 409, response.text
+        assert response.status_code == 422, response.text
         assert await _stored_spans(copied_id) == before
         current = await client.get(
             f"/families/{destination}/supplements",
@@ -289,7 +289,7 @@ async def test_import_does_not_select_older_matching_end_from_uncertain_newest_p
         headers=_auth(dest_token),
         json={"ended_on": "2026-10-19", "notes": "Must not be saved"},
     )
-    assert response.status_code == 409, response.text
+    assert response.status_code == 422, response.text
     assert await _stored_spans(copied["id"]) == before
 
 

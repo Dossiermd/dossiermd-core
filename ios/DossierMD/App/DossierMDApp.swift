@@ -34,12 +34,13 @@ struct DossierMDApp: App {
     }
 
     @ObservedObject private var hubsRefresh = HubsRefresh.shared
+    @ObservedObject private var connection = OfflineState.shared
 
     var body: some Scene {
         let session: Session? = { if case .LoggedIn(let session) = vm.auth { return session }; return nil }()
         let shortcutKey = session.map {
             [$0.me.id, $0.activeFamilyId, String($0.flag("condition_hubs")),
-             String(recordsRefresh.version), String(hubsRefresh.layout), String(shortcutsRefresh.version), String(shortcutSessionVersion),
+             String(recordsRefresh.version), String(hubsRefresh.layout), String(shortcutsRefresh.version), String(shortcutSessionVersion), String(connection.recoveryVersion),
              String(vm.launcherShortcutsAllowed)] + $0.me.favorite_hubs
         } ?? []
         WindowGroup {

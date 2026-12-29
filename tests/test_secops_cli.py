@@ -370,7 +370,11 @@ async def test_unblock(client, secops_on, capsys):
 
 async def test_secure_account_by_email(client, secops_on, mail, monkeypatch, capsys):
     user_id = await registered(client)
-    after = AsyncMock(return_value=response.PlantedEnded(document_links=2))
+    family, grant = uuid4(), uuid4()
+    change = response.EmergencyChange(family, grant, "off", datetime(2026, 12, 1, tzinfo=UTC))
+    after = AsyncMock(
+        return_value=response.PlantedEnded(document_links=2, emergency_changes=(change,))
+    )
     monkeypatch.setattr(response, "after_secure", after)
     monkeypatch.setattr(response, "email_delivery_configured", lambda: True)
 
@@ -390,7 +394,11 @@ async def test_secure_account_by_email(client, secops_on, mail, monkeypatch, cap
     assert EMAIL not in captured.out + captured.err
     assert str(user_id) in captured.out
     assert "notice: sent" in captured.out
-    assert "also ended: 2 document_links" in captured.out
+    assert "also ended: 2 document_links\n" in captured.out
+    assert (
+        f"left in place: emergency access {grant} of family {family}, set up by another admin, "
+        "changed 2026-12-01T00:00:00+00:00, now off"
+    ) in captured.out
 
 
 async def test_a_failed_planted_step_sends_the_partial_notice(
@@ -398,7 +406,7 @@ async def test_a_failed_planted_step_sends_the_partial_notice(
 ):
     """The patient must not be told their links ended when that step rolled back."""
     await registered(client)
-    failed = response.PlantedEnded(failed=True)
+    failed = response.PlantedEnded(failed=True, emergency_changes=None)
     monkeypatch.setattr(response, "after_secure", AsyncMock(return_value=failed))
     monkeypatch.setattr(response, "email_delivery_configured", lambda: True)
 
@@ -407,7 +415,8 @@ async def test_a_failed_planted_step_sends_the_partial_notice(
     await mail.flush()
     [body] = [m["text"] for m in mail.to(EMAIL)][-1:]
     assert body == response.SECURED_PARTIAL_TEXT
-    assert "warning: some links" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "warning: some links" in out and "warning: could not list emergency access" in out
 
 
 async def test_secure_account_by_user_id_finds_the_same_account(client, secops_on, monkeypatch):

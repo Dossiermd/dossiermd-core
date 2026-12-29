@@ -200,9 +200,10 @@ private struct MeScreenContent: View {
             guard session.flag("condition_hubs"), !hubFavorites.favorites(session).isEmpty else { return [] }
             let epoch = HubLauncherShortcuts.sessionEpoch()
             let list = try await readFamilyHubs(repo, fid)
-            let resolved = try await resolveHubFavorites(repo.api, fid, hubFavorites.favorites(session), list)
+            let pins = hubFavorites.favorites(session)
+            let resolved = try await resolveHubFavorites(repo.api, fid, pins, list)
             try Task.checkCancellation()
-            await MainActor.run { hubFavorites.rememberAliases(resolved.aliases, session, epoch: epoch) }
+            await MainActor.run { hubFavorites.rememberAliases(resolved.aliases, session, epoch: epoch, needKey: resolved.needKey, removed: resolved.removed) }
             return resolved.hubs
         }
         .loadTask(id: "\(meId)|evt|\(readRefresh)", into: $events) {

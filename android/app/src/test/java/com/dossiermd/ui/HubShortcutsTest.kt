@@ -57,6 +57,14 @@ class HubShortcutsTest {
         assertTrue(requests.isEmpty())
     }
 
+    @Test fun aConditionPinTheListLeavesOutIsAskedFor() = runBlocking {
+        val record = "0a0b0101-0000-4000-8000-000000000202"
+        val requests = mutableListOf<String>()
+        val snapshot = resolveHubFavorites(redirectApi(requests), "f", listOf(record, "0a0b0101-0000-4000-8000-000000000303"), emptyList(), condition = record)
+        assertEquals(mapOf(record to "uuid"), snapshot.aliases)
+        assertEquals(listOf(record), requests)
+    }
+
     @Test fun malformedVirtualPinsNeverBecomeHubRequests() = runBlocking {
         val requests = mutableListOf<String>()
         val snapshot = resolveHubFavorites(redirectApi(requests), "f", listOf("opaque", "r:../outside:0", "r:record:bad"), emptyList())
@@ -73,6 +81,12 @@ class HubShortcutsTest {
         } catch (caught: CancellationException) {
             assertSame(failure, caught)
         }
+    }
+
+    @Test fun aStarMayStandOnlyForAHubOfItsCondition() {
+        val ids = listOf("r:record:1", "record", "r:record-2:0", "uuid")
+        assertEquals(listOf("r:record:1", "record"), starsOfCondition(ids, "record"))
+        assertEquals(emptyList<String>(), starsOfCondition(ids, null))
     }
 
     @Test fun toggleAddsAtTheEndAndDeduplicates() {

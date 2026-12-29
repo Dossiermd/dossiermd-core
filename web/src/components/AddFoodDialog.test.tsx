@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   foodEstimateStatus: vi.fn(), estimateFood: vi.fn(), logFoodBatch: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ sessionEpoch: () => 0, LOCAL_PHI_CLEARED_EVENT: "dm-local-phi-cleared", api,
-  ApiError: class ApiError extends Error { status: number; constructor(status = 0, message = "") { super(message); this.status = status; } } }));
+  ApiError: class ApiError extends Error { status: number; isApiResponse: boolean; constructor(status = 0, message = "", _detail?: unknown, isApiResponse = false) { super(message); this.isApiResponse = isApiResponse; this.status = status; } } }));
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 // Decimal cases use text estimates; the photo-policy matrix lives in AddFoodDialog.policy.test.tsx.
 vi.mock("@/lib/featureFlags", () => ({ useOperatorFlag: () => (key: string) => key !== "food_estimate_photo" }));
@@ -135,7 +135,7 @@ describe("custom food catalogue parent", () => {
   });
 
   it("marks the parent refused on a definitive 4xx, so the next save mints a new parent key", async () => {
-    api.createCustomFood.mockRejectedValueOnce(new ApiError(422, "Check the food name")).mockResolvedValue({ id: "item-1" });
+    api.createCustomFood.mockRejectedValueOnce(new ApiError(422, "Check the food name", undefined, true)).mockResolvedValue({ id: "item-1" });
     await start();
     fireEvent.click(button("Add to diary"));
     await waitFor(() => expect(api.createCustomFood).toHaveBeenCalledTimes(1));

@@ -222,6 +222,7 @@ async def _read_event(
 
 # User-scoped security bell rows: the alert kinds plus the projected account notices
 # (app/services/auth_security_notices.BELL_KINDS). Clients compose the fixed copy.
+_FAMILY_NOTICE_KINDS = ("key_change", "emergency_key_change", "emergency_changed")
 _SECURITY_KINDS = (
     "security",
     "security_api_token",
@@ -1045,7 +1046,7 @@ async def list_notifications(
     adherence_drops = [n for n in notifications if n.kind == "adherence_drop"]
     supply_alerts = [n for n in notifications if n.kind in SUPPLY_ALERT_KINDS]
     security_alerts = [n for n in notifications if n.kind in _SECURITY_KINDS]
-    key_changes = [n for n in notifications if n.kind in ("key_change", "emergency_key_change")]
+    key_changes = [n for n in notifications if n.kind in _FAMILY_NOTICE_KINDS]
     file_blocked = [n for n in notifications if n.kind == "file_blocked"]
     inbox_items = [n for n in notifications if n.kind in ("inbox", "inbox_held")]
 

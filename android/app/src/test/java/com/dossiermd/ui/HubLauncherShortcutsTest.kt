@@ -104,8 +104,27 @@ class HubLauncherShortcutsTest {
         HubLauncherShortcuts.rebuild(context, api.repository(), currentSession)
         Assert.assertEquals(listOf("hub-uuid"), manager.dynamicShortcuts.map { it.id })
         Assert.assertEquals(mapOf("r:a:0" to "uuid"), HubShortcutFavorites.aliases(currentSession))
+        Assert.assertEquals(setOf("r:p:0"), HubShortcutFavorites.needKey(currentSession))
+        // A read that didn't ask for the star leaves it as it is.
+        HubShortcutFavorites.rememberAliases(mapOf("r:a:0" to "uuid"), currentSession, HubLauncherShortcuts.sessionEpoch())
+        Assert.assertEquals(setOf("r:p:0"), HubShortcutFavorites.needKey(currentSession))
+        // A hub removed since then is no longer waited for.
+        HubShortcutFavorites.rememberAliases(emptyMap(), currentSession, HubLauncherShortcuts.sessionEpoch(), removed = setOf("r:p:0"))
+        Assert.assertTrue(HubShortcutFavorites.needKey(currentSession).isEmpty())
         // Its star stays in the list that the next star writes.
         Assert.assertEquals(listOf("r:p:0"), toggledFavoriteHubs(currentSession.me.favorite_hubs, "uuid", listOf("r:a:0")))
+        api.assertNoUnmatchedRequests()
+    }
+
+    @Test fun aRebuildThatCannotAskForAConditionStarLeavesItNeedingTheKey() = runBlocking {
+        val record = "0a0b0101-0000-4000-8000-000000000202"
+        val currentSession = session.copy(me = session.me.copy(favorite_hubs = listOf(record)))
+        api.onHubRecordsJson(Gson().toJson(listOf(asthma)))
+            .on("families/$FAMILY_ID/members/mem-1/hubs", "[]")
+        HubShortcutFavorites.sync(currentSession)
+        HubShortcutFavorites.rememberAliases(emptyMap(), currentSession, HubLauncherShortcuts.sessionEpoch(), needKey = setOf(record))
+        HubLauncherShortcuts.rebuild(context, api.repository(), currentSession)
+        Assert.assertEquals(setOf(record), HubShortcutFavorites.needKey(currentSession))
         api.assertNoUnmatchedRequests()
     }
 

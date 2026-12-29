@@ -1225,6 +1225,38 @@ async def test_stock_on_untracked_item_is_409_supply_not_tracked(client):
     assert retried.json()["supply"]["on_hand"] == 35
 
 
+async def test_stock_typed_in_a_unit_that_has_changed_is_refused(client):
+    token, unit_id, _, sid = await _tracked(client, "stock-unit@example.com")
+    url, headers = _stock_url(unit_id, sid), {**_auth(token), "Idempotency-Key": "stock-unit-key-1"}
+    changed = await _patch(
+        client, token, unit_id, sid, {"supply": {**TABLETS, "unit": "ml", "on_hand": 200}}
+    )
+    assert changed.status_code == 200, changed.text
+    before = await _ledger(client, token, unit_id, sid)
+    for kind in ("refill", "count"):
+        body = {"kind": kind, "quantity": 30, "expected_unit": "tablet"}
+        refused = await client.post(url, json=body, headers=headers)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == {
+            "code": "supply_unit_changed",
+            "message": "This item is now counted in another unit. Check the amount, then save again.",
+            "unit": "ml",
+        }
+    assert await _ledger(client, token, unit_id, sid) == before
+    # Nothing was stored, so the same key saves the checked amount. The answer it lost replays,
+    # though the unit has changed once more by then.
+    await _backdate_ledger(sid)
+    body = {"kind": "refill", "quantity": 50, "expected_unit": "ml"}
+    saved = await client.post(url, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["supply"]["on_hand"] == 250
+    back = await _patch(client, token, unit_id, sid, {"supply": TABLETS})
+    assert back.status_code == 200, back.text
+    replayed = await client.post(url, json=body, headers=headers)
+    assert replayed.status_code == 200, replayed.text
+    assert replayed.json()["supply"]["on_hand"] == TABLETS["on_hand"]
+
+
 async def test_stopping_tracking_keeps_the_ledger_readable(client):
     token, unit_id, _, sid = await _tracked(client, "stock-stopped@example.com")
     assert (await _stock(client, token, unit_id, sid, "refill", 10)).status_code == 200
@@ -1649,7 +1681,7 @@ async def test_removable_is_the_whole_ledger_answer_at_the_window_edge(db_sessio
 
 def test_stock_writes_declare_their_error_schemas():
     from app.schemas import SupplyErrorDetail
-    from app.services.supply import SUPPLY_EVENT_LOCKED, SUPPLY_NOT_TRACKED
+    from app.services.supply import SUPPLY_EVENT_LOCKED, SUPPLY_NOT_TRACKED, SUPPLY_UNIT_CHANGED
     from scripts.export_openapi import build_contract
 
     spec = build_contract()
@@ -1663,9 +1695,13 @@ def test_stock_writes_declare_their_error_schemas():
             "$ref": "#/components/schemas/ValidationErrorResponse"
         }
     codes = spec["components"]["schemas"]["SupplyErrorDetail"]["properties"]["code"]["enum"]
-    assert codes == ["supply_not_tracked", "supply_event_locked"]
-    for detail in (SUPPLY_NOT_TRACKED, SUPPLY_EVENT_LOCKED):  # what the routes actually raise
-        assert SupplyErrorDetail.model_validate(detail).model_dump() == detail
+    assert codes == ["supply_not_tracked", "supply_event_locked", "supply_unit_changed"]
+    for detail in (
+        SUPPLY_NOT_TRACKED,
+        SUPPLY_EVENT_LOCKED,
+        SUPPLY_UNIT_CHANGED,
+    ):  # what the routes actually raise
+        assert SupplyErrorDetail.model_validate(detail).model_dump(exclude_none=True) == detail
 
 
 async def test_supply_stock_admission_refuses_over_budget_and_on_a_store_outage():

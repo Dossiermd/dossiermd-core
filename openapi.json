@@ -21368,6 +21368,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "needs_key": {
+            "default": false,
+            "title": "Needs Key",
+            "type": "boolean"
+          },
           "role": {
             "anyOf": [
               {
@@ -21436,6 +21441,17 @@
             "default": "join",
             "title": "Kind",
             "type": "string"
+          },
+          "link_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Key"
           },
           "member_id": {
             "anyOf": [
@@ -39048,6 +39064,43 @@
         "title": "SecopsDeviceOut",
         "type": "object"
       },
+      "SecopsEmergencyChangeOut": {
+        "description": "Emergency access another admin set up and the secured account changed. It stays as the\naccount left it, and the family's admins get a notice to check it.",
+        "properties": {
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "grant_id": {
+            "format": "uuid",
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off",
+              "deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "grant_id",
+          "state",
+          "changed_at"
+        ],
+        "title": "SecopsEmergencyChangeOut",
+        "type": "object"
+      },
       "SecopsEntityLookupRequest": {
         "additionalProperties": false,
         "properties": {
@@ -39741,6 +39794,20 @@
             "title": "Document Links",
             "type": "integer"
           },
+          "emergency_changes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SecopsEmergencyChangeOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emergency Changes"
+          },
           "emergency_grants": {
             "title": "Emergency Grants",
             "type": "integer"
@@ -39780,7 +39847,8 @@
           "schedules_paused",
           "emergency_grants",
           "emergency_requests",
-          "failed"
+          "failed",
+          "emergency_changes"
         ],
         "title": "SecopsPlantedEndedOut",
         "type": "object"
@@ -43879,6 +43947,31 @@
       },
       "StockEventIn": {
         "properties": {
+          "expected_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tablet",
+                  "capsule",
+                  "softgel",
+                  "gummy",
+                  "ml",
+                  "drop",
+                  "puff",
+                  "patch",
+                  "injection",
+                  "sachet",
+                  "scoop",
+                  "dose"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Unit"
+          },
           "kind": {
             "enum": [
               "refill",
@@ -45707,12 +45800,13 @@
         "type": "object"
       },
       "SupplyErrorDetail": {
-        "description": "A stock write refused for the item's state: tracking is off, or the entry can't\nbe removed. ``message`` is the fixed sentence the clients show.",
+        "description": "A stock write refused for the item's state: tracking is off, the unit has changed, or\nthe entry can't be removed. ``message`` is the fixed sentence the clients show.",
         "properties": {
           "code": {
             "enum": [
               "supply_not_tracked",
-              "supply_event_locked"
+              "supply_event_locked",
+              "supply_unit_changed"
             ],
             "title": "Code",
             "type": "string"
@@ -45720,6 +45814,31 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tablet",
+                  "capsule",
+                  "softgel",
+                  "gummy",
+                  "ml",
+                  "drop",
+                  "puff",
+                  "patch",
+                  "injection",
+                  "sachet",
+                  "scoop",
+                  "dose"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
           }
         },
         "required": [
@@ -91596,7 +91715,7 @@
         ]
       },
       "post": {
-        "description": "A refill (adds to what is on hand) or a count (what is on hand now); 409\n``supply_not_tracked`` while tracking is off.",
+        "description": "A refill (adds to what is on hand) or a count (what is on hand now); 409\n``supply_not_tracked`` while tracking is off, ``supply_unit_changed`` when the item is no\nlonger counted in ``expected_unit``.",
         "operationId": "record_supply_stock_families__family_id__supplements__supplement_id__stock_post",
         "parameters": [
           {
@@ -91677,7 +91796,7 @@
                 }
               }
             },
-            "description": "Supply tracking is off, or the key was used for another item"
+            "description": "Supply tracking is off, the unit has changed, or the key was used for another item"
           },
           "422": {
             "content": {
@@ -97043,7 +97162,7 @@
     },
     "/units/{family_id}/invitations/{invitation_id}/resend": {
       "post": {
-        "description": "Re-send a pending invite (owner/admin), refreshing its expiry window \u2014 for an\ninvitee who never responded or whose link expired. Because only the token's hash is\nstored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed\nand returned once. The link it replaces stops working once the new email is accepted for\ndelivery. If that email fails, the earlier link keeps working until its own original\nexpiry. At most two links work at once: when resends keep failing, the newest link and the\none from before the first failure. A server that sends no email replaces the link at once.\nCancelling the invite stops every link. Accepted/revoked invites can't be resent.",
+        "description": "Re-send a pending invite (owner/admin), refreshing its expiry window \u2014 for an\ninvitee who never responded or whose link expired. Because only the token's hash is\nstored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed\nand returned once. The link it replaces stops working once the new email is accepted for\ndelivery. If that email fails, the earlier link keeps working until its own original\nexpiry. At most two links work at once: when resends keep failing, the newest link and the\none from before the first failure. A server that sends no email replaces the link at once.\nCancelling the invite stops every link. Accepted/revoked invites can't be resent.\n\nA graduation link also gets a new key, so it is made again as a new one is: the same checks\napply, and the earlier link ends at once. No email carries that link.",
         "operationId": "resend_invitation_units__family_id__invitations__invitation_id__resend_post",
         "parameters": [
           {

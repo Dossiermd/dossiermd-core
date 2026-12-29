@@ -470,6 +470,10 @@ SUPPLY_NOT_TRACKED = {
     "code": "supply_not_tracked",
     "message": "Supply tracking is off for this item.",
 }
+SUPPLY_UNIT_CHANGED = {
+    "code": "supply_unit_changed",
+    "message": "This item is now counted in another unit. Check the amount, then save again.",
+}
 SUPPLY_EVENT_LOCKED = {
     "code": "supply_event_locked",
     "message": "That entry can't be removed. Count what you have instead.",
@@ -869,10 +873,13 @@ async def record_stock_event(
     quantity: float,
     principal: Principal,
     cipher: FamilyCipher,
+    expected_unit: str | None = None,
 ) -> SupplementStockEvent:
     """A person's ``refill`` or ``count`` in the item's current unit,
     stamped by the database clock; 409 ``supply_not_tracked`` while tracking is
-    off. ``cipher`` is the family's write cipher. Clearing the item's alerts is the caller's."""
+    off, and 409 ``supply_unit_changed``, naming the current unit, when that is not the
+    ``expected_unit`` they typed it in. ``cipher`` is the family's write cipher. Clearing the
+    item's alerts is the caller's."""
     from app.security.locks import acquire_family_crypto_lock
     from app.services.supplement import decrypt_payload
 
@@ -884,6 +891,9 @@ async def record_stock_event(
     await session.refresh(supp)
     if not supp.tracks_supply:
         raise HTTPException(http_status.HTTP_409_CONFLICT, SUPPLY_NOT_TRACKED)
+    unit = unit_now(decrypt_payload(cipher, supp))
+    if expected_unit is not None and expected_unit != unit:
+        raise HTTPException(http_status.HTTP_409_CONFLICT, {**SUPPLY_UNIT_CHANGED, "unit": unit})
     event = await _write_event(
         session,
         supp,
@@ -891,7 +901,7 @@ async def record_stock_event(
         quantity,
         cipher,
         await _database_now(session),
-        unit=unit_now(decrypt_payload(cipher, supp)),
+        unit=unit,
     )
     await record_audit(
         session,

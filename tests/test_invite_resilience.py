@@ -96,7 +96,7 @@ async def test_a_stalled_relay_does_not_hold_the_invite_response(client, monkeyp
     )
 
     assert resp.status_code in (200, 201), resp.text
-    raw_token = resp.json()["token"].partition("&gk=")[0]  # the key is the test device's own
+    raw_token = resp.json()["token"]
     assert raw_token  # the link is in the response, whatever the relay does
     # The relay never answered inside the bounded wait: no outcome is claimed — neither "sent"
     # nor "failed" (merged with master's email_delivery reporting, 2026-09-30).
@@ -106,7 +106,8 @@ async def test_a_stalled_relay_does_not_hold_the_invite_response(client, monkeyp
     relay.release.set()
     await email_service.drain_spawned_emails(timeout=5)
     assert [to for to, _ in relay.sent] == [invitee]
-    assert raw_token in relay.sent[0][1]
+    # A graduation mail never carries a link: the link needs a key no mail server may see.
+    assert (raw_token in relay.sent[0][1]) is (path != "graduation")
 
 
 @pytest.mark.asyncio

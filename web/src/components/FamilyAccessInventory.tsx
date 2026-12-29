@@ -13,10 +13,12 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { EmptyState, LoadError, PageSkeleton } from "@/components/ui/feedback";
+import { FormError } from "@/components/ui/form-error";
 import { Select } from "@/components/ui/input";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { DOCTOR_SHARING_COPY } from "@/lib/doctorSharing";
+import { friendlyClaimError } from "@/lib/invites";
 import { retainedReadMessage } from "@/lib/readState";
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import { canManageInvitation, canManageMembership, pendingMembershipRole, PENDING_EMAIL_COPY, PENDING_EMAIL_OWNER_COPY, PENDING_EMAIL_SELF_COPY, ROLE_SENT_FOR_CONFIRMATION, roleLabel, useUnitRole } from "@/lib/roles";
@@ -88,6 +90,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
   // stored). A replayed resend carries no token and shows none. Twin of Android UsersScreen's
   // resend token. It belongs to this generation: the body remounts on any switch.
   const [resent, setResent] = useState<Invitation | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<Invitation | null>(null);
 
   const memberships = useQuery({
@@ -132,7 +135,8 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
       if (isCurrent(v.owner)) setResent(inv);
     },
     onError: (err, v) => {
-      if (isCurrent(v.owner)) toast.error(err instanceof ApiError ? err.message : "Could not resend.");
+      // A refused handover says what to change first, so it stays on the page.
+      if (isCurrent(v.owner)) setResendError(err instanceof ApiError ? friendlyClaimError(err.message) : "Could not resend.");
     },
   });
 
@@ -199,6 +203,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
             {invitations.isError && (
               <RefreshFailed subject="invitations" retrying={invitations.isFetching} onRetry={() => void invitations.refetch()} />
             )}
+            {resendError && <div className="mb-3"><FormError message={resendError} /></div>}
             {pending.length > 0 && (
               <DividedList className="border-t">
                 {pending.map((inv) => (
@@ -207,7 +212,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
                     inv={inv}
                     canAct={canManageInvitation(role, inv.role)}
                     busy={resendInvite.isPending || cancelInvite.isPending}
-                    onResend={() => resendInvite.mutate({ familyId, owner, id: inv.id })}
+                    onResend={() => { setResendError(null); resendInvite.mutate({ familyId, owner, id: inv.id }); }}
                     onCancel={() => setCancelling(inv)}
                   />
                 ))}
@@ -235,12 +240,13 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
             <InviteLinkResult
               title="New invite link"
               token={resent.token}
+              linkKey={resent.link_key}
               email={resent.email}
               delivery={resent.email_delivery}
               onDone={() => setResent(null)}
             >
               <p className="text-sm text-muted-foreground">
-                {resent.email_delivery === "sent" || resent.email_delivery === "not_configured"
+                {resent.kind === "graduation" || resent.email_delivery === "sent" || resent.email_delivery === "not_configured"
                   ? "The previous link no longer works."
                   : "An earlier link may still work until it expires. To stop every link, cancel this invitation."}
               </p>

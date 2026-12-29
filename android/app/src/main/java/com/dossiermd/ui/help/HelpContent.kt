@@ -355,7 +355,7 @@ private val peopleTree = listOf(
         summary = "Take a copy of your record into your own family and choose what stays behind.",
         keywords = listOf("move out", "graduation", "own account", "connection", "retention"),
         body = listOf(
-            Block.Para("A person with a login moves themselves out. An owner or admin cannot move out another login's person. For a managed person without a login, send a hand-their-record-over invitation; the recipient confirms the code sent to their email and sets up their own account."),
+            Block.Para("A person with a login moves themselves out. An owner or admin cannot move out another login's person. For a managed person without a login, send a hand-their-record-over invitation; the recipient confirms the code sent to their email and sets up their own account. You send them the link yourself, because it holds the key to their record and no email contains it. A link can't move a journal or anything else kept private."),
             Block.Para("Choose Full copy, Placeholder, or Placeholder with hereditary history for what stays behind. Their private journal travels with them and is sealed in the old family. Save the new family's recovery phrase when it is shown once to the person leaving."),
             Block.Heading("Staying connected"),
             Block.Para("Both flows offer Send a connection request, on by default. The other family must accept the request and confirm the person before sharing starts. A suggestion does not confirm anyone. Review pending requests and person links on Connections."),

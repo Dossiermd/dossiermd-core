@@ -1044,6 +1044,7 @@ NOTHING_PLANTED = {
     "schedules_paused": 0,
     "emergency_grants": 0,
     "emergency_requests": 0,
+    "emergency_changes": [],
 }
 
 

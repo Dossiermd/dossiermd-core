@@ -62,6 +62,15 @@ async def test_a_link_made_during_a_sync_leaves_no_entry_waiting(pg_race, pg_cli
 
 @pytest.mark.foundation_redis
 async def test_graduation_invite_admission(pg_race, pg_client, monkeypatch):
+    await _assert_admission(pg_client, monkeypatch, resend=False)
+
+
+@pytest.mark.foundation_redis
+async def test_graduation_resend_admission(pg_race, pg_client, monkeypatch):
+    await _assert_admission(pg_client, monkeypatch, resend=True)
+
+
+async def _assert_admission(pg_client, monkeypatch, *, resend: bool) -> None:
     """The reviewed row's evidence: the real admission script on real Redis, through the real
     route. A refusal comes before the sharing proof is spent and before anything is unsealed."""
     import os
@@ -92,9 +101,13 @@ async def test_graduation_invite_admission(pg_race, pg_client, monkeypatch):
             async def forbidden(*_args, **_kwargs):
                 pytest.fail("work started after admission refused")
 
+            if resend:
+                path = f"/units/{v.fid}/invitations/{made.json()['id']}/resend"
             monkeypatch.setattr(units_api, "_prove_sharing_then_lock", forbidden)
             monkeypatch.setattr(units_api, "fold_pending_batches_for_read", forbidden)
-            refused = await pg_client.post(path, headers=v.headers("POST", path), json=body)
+            refused = await pg_client.post(
+                path, headers=v.headers("POST", path), json=None if resend else body
+            )
             assert refused.status_code == 429, refused.text
             assert refused.headers["Retry-After"] == "60"
         finally:

@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
@@ -17,7 +17,7 @@ from app.api import breakglass as breakglass_api
 from app.config import get_settings
 from app.models import AuthSession, RefreshCredential, UserDevice
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
-from app.models.family import Invitation, Membership, Role
+from app.models.family import FamilyMember, Invitation, Membership, Role
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
@@ -463,3 +463,71 @@ async def test_a_release_to_another_admin_during_the_cancel_loses_its_link(pg_cl
         assert (row.status, row.received_by_user_id) == ("released", other)
         link = await session.get(ProfileShareLink, row.released_link_id)
         assert link.revoked_at is not None
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_emergency_access_changed_while_the_account_is_secured_is_listed(
+    pg_client, monkeypatch
+):
+    tag = f"edit-race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, _, _, conn_id = await _setup(pg_client, tag)
+    grant_id = UUID(await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id))
+    editor = await _user_id(f"owner-{tag}@example.com")
+    async with db.SessionLocal() as session:
+        (await session.get(BreakGlassGrant, grant_id)).created_by_user_id = None
+        await session.commit()
+    started = datetime.now(UTC)
+    gate = _pause_after_the_session_check(monkeypatch, breakglass_api)
+    edited = pg_client.patch(
+        f"/families/{owner_fid}/break-glass-grants/{grant_id}",
+        json={"link_expires_days": 3},
+        headers=_auth(owner_tok),
+    )
+
+    reply, ended = await _secured_during(gate, edited, editor)
+
+    assert reply.status_code == 200, reply.text
+    [change] = ended.emergency_changes
+    assert (change.grant_id, change.state, ended.failed) == (grant_id, "on", False)
+    assert change.changed_at >= started
+
+
+@pytest.mark.usefixtures("patient_hsm")
+@pytest.mark.parametrize("lost", ["session", "role"])
+async def test_a_waiting_delete_checks_the_session_and_the_role_again(pg_client, lost):
+    """The delete waited for the family's locks while the account was secured or demoted."""
+    tag = f"delete-race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, _, _, conn_id = await _setup(pg_client, tag)
+    grant_id = UUID(await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id))
+    owner = await _user_id(f"owner-{tag}@example.com")
+    async with db.SessionLocal() as holder:
+        await acquire_family_crypto_lock(holder, UUID(owner_fid), blocking=True)
+        deleting = asyncio.create_task(
+            pg_client.delete(
+                f"/families/{owner_fid}/break-glass-grants/{grant_id}", headers=_auth(owner_tok)
+            )
+        )
+        try:
+            async with asyncio.timeout(30):
+                await _until_blocked(deleting)
+            if lost == "session":
+                await _secure(owner)
+            else:
+                async with db.SessionLocal() as session:
+                    await session.execute(
+                        update(Membership)
+                        .where(Membership.user_id == owner)
+                        .values(role=Role.viewer)
+                    )
+                    await session.execute(
+                        update(FamilyMember)
+                        .where(FamilyMember.id == UUID(member_id))
+                        .values(user_id=None)
+                    )
+                    await session.commit()
+        finally:
+            await holder.rollback()
+    async with asyncio.timeout(30):
+        assert (await deleting).status_code == (401 if lost == "session" else 404)
+    async with db.SessionLocal() as session:
+        assert await session.get(BreakGlassGrant, grant_id) is not None

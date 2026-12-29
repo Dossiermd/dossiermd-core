@@ -277,9 +277,12 @@ final class RegimenSaveFlowTests: XCTestCase {
         }
     }
 
+    private var sentNotes: [String?] = []
+
     /// The edit sheet's production Save (`submitEdit`) over the real API client.
     private func saveEdit(_ submit: RegimenSubmitState, _ draft: SupplementUpdate, onSaved: () -> Void = {}) async {
         await submit.submitEdit(draft, write: { body, key in
+            sentNotes.append(body.notes)
             _ = try await repo.api.updateSupplement(familyId, itemId, idempotencyKey: key, body)
         }, onSaved: onSaved)
     }
@@ -290,29 +293,67 @@ final class RegimenSaveFlowTests: XCTestCase {
         var saved = 0
         await saveEdit(submit, editDraft) { saved += 1 }
         XCTAssertEqual(saved, 0)
-        XCTAssertNotNil(submit.editAttempt, "a lost answer keeps the attempt")
-        await saveEdit(submit, editDraft) { saved += 1 }
+        XCTAssertNotNil(submit.lostEdit, "a lost answer keeps the attempt")
+        // Whatever the form says by now, what goes out again is the edit as it was sent.
+        var changed = editDraft
+        changed.notes = "Changed since"
+        await saveEdit(submit, changed) { saved += 1 }
         XCTAssertEqual(saved, 1)
-        XCTAssertNil(submit.editAttempt, "a landed edit retires the attempt")
+        XCTAssertNil(submit.lostEdit, "a landed edit retires the attempt")
         let keys = editKeys()
         XCTAssertEqual(keys.count, 2, "every edit Save is keyed")
-        XCTAssertEqual(keys[0], keys[1], "an unchanged Save after a lost answer reuses its key")
+        XCTAssertEqual(keys[0], keys[1], "Retry after a lost answer reuses its key")
+        XCTAssertEqual(sentNotes, ["Keep this draft", "Keep this draft"])
         await saveEdit(submit, editDraft) { saved += 1 }
         XCTAssertEqual(editKeys().count, 3)
         XCTAssertNotEqual(editKeys()[2], keys[0], "an edit after a confirmed one is a new attempt")
     }
 
-    func testAChangedEditAfterALostAnswerGetsAFreshKey() async throws {
-        loseFirstEdit()
+    func testARefusedRetryKeepsTheLostEdit() async throws {
+        var sent = 0
+        AuthStubURLProtocol.respond { request in
+            guard request.httpMethod == "PATCH" else { return .init(status: 200, contentType: "application/json", body: Self.saved) }
+            sent += 1
+            return sent == 1 ? .init(status: 409, contentType: "text/html", body: "<html>Conflict</html>")
+                : .init(status: 403, contentType: "application/json", body: #"{"detail":"No"}"#)
+        }
         let submit = RegimenSubmitState()
         await saveEdit(submit, editDraft)
-        var changed = editDraft
-        changed.notes = "Keep this draft again"
-        await saveEdit(submit, changed)
-        let keys = editKeys()
-        XCTAssertEqual(keys.count, 2)
-        XCTAssertNotEqual(keys[0], keys[1], "a different body never replays the lost one's key")
-        XCTAssertNil(submit.editAttempt)
+        XCTAssertNotNil(submit.lostEdit, "a proxy's page leaves the outcome unknown")
+        await saveEdit(submit, editDraft)
+        XCTAssertNotNil(submit.lostEdit, "a later refusal says nothing about the first send")
+        XCTAssertEqual(editKeys()[0], editKeys()[1])
+        submit.retire()
+        XCTAssertNil(submit.sentEdit, "leaving ends the attempt")
+    }
+
+    /// The first Save's answer is lost; Retry gets DossierMD's own refusal.
+    private func loseThenRefuse(_ status: Int, _ body: String) async -> RegimenSubmitState {
+        var sent = 0
+        AuthStubURLProtocol.respond { request in
+            guard request.httpMethod == "PATCH" else { return .init(status: 200, contentType: "application/json", body: Self.saved) }
+            sent += 1
+            return sent == 1 ? .init(status: 504, contentType: "text/html", body: "<html>Gateway Timeout</html>")
+                : .init(status: status, contentType: "application/json", body: body)
+        }
+        let submit = RegimenSubmitState()
+        await saveEdit(submit, editDraft)
+        XCTAssertNotNil(submit.lostEdit)
+        await saveEdit(submit, editDraft)
+        return submit
+    }
+
+    func testARetryRefusedForTheEditItselfSaysWhyAndUnlocksTheForm() async throws {
+        let submit = await loseThenRefuse(422, #"{"detail":{"code":"something_else","message":"Something else"}}"#)
+        XCTAssertNil(submit.lostEdit)
+        XCTAssertFalse(submit.editSpent)
+        XCTAssertEqual(submit.error, "Something else")
+    }
+
+    func testARetryThatCanNotBeReplayedEndsRetry() async throws {
+        let submit = await loseThenRefuse(409, #"{"detail":"Your family access changed. Please try again."}"#)
+        XCTAssertNotNil(submit.lostEdit, "the first send may be stored")
+        XCTAssertTrue(submit.editSpent)
     }
 
     func testARefusedEditStoredNothingSoItsResendIsANewAttempt() async throws {
@@ -327,7 +368,7 @@ final class RegimenSaveFlowTests: XCTestCase {
         let submit = RegimenSubmitState()
         await saveEdit(submit, editDraft)
         XCTAssertEqual(submit.error, "Something else")
-        XCTAssertNil(submit.editAttempt, "DossierMD's own refusal retires the attempt")
+        XCTAssertNil(submit.lostEdit, "DossierMD's own refusal retires the attempt")
         await saveEdit(submit, editDraft)
         let keys = editKeys()
         XCTAssertEqual(keys.count, 2)

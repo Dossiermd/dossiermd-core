@@ -127,7 +127,7 @@ class SupplyPanelTest {
         assertEquals("one attempt, one key: $keys", 2, keys.size)
         assertEquals(keys[0], keys[1])
         val bodies = api.requestBodies.filter { it.first == "POST" && it.second == stock }.map { it.third }
-        assertEquals(listOf("""{"kind":"refill","quantity":30.0}""", """{"kind":"refill","quantity":30.0}"""), bodies)
+        assertEquals(List(2) { """{"kind":"refill","quantity":30.0,"expected_unit":"tablet"}""" }, bodies)
         assertEquals(1, changed)
     }
 
@@ -177,6 +177,27 @@ class SupplyPanelTest {
         compose.onNodeWithText(SUPPLY_COPY.refill_button).performClick()
         compose.awaitText("$message $KEYED_WRITE_SPENT")
         assertEquals(0, changed)
+    }
+
+    // 30 typed as tablets must not be recorded as 30 ml. TWIN: web SupplyPanel.test.tsx / iOS SupplyPanelTests.
+    @Test fun aUnitChangedElsewhereIsRefusedAndTheCheckedAmountGoesUnderTheSameKey() {
+        val message = "This item is now counted in another unit. Check the amount, then save again."
+        api.onMethod(stock, "POST", """{"detail":{"code":"supply_unit_changed","message":"$message","unit":"ml"}}""", statusCode = 409)
+        render(editable = true)
+        compose.onNodeWithText(SUPPLY_COPY.action_refill).performClick()
+        compose.awaitText(stockDialogDescription(item.name, "tablet"))
+        compose.onNodeWithText(SUPPLY_COPY.refill_button).performClick()
+        compose.awaitText(message)
+        compose.awaitText(stockDialogDescription(item.name, "ml"))
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        api.onMethod(stock, "POST", gson.toJson(item.copy(supply = supply.copy(unit = "ml"))), statusCode = 200)
+        field(SUPPLY_COPY.refill_field).performTextReplacement("200")
+        compose.onNodeWithText(SUPPLY_COPY.refill_button).performClick()
+        compose.waitUntil(10_000) { changed == 1 }
+        assertEquals(listOf("""{"kind":"refill","quantity":30.0,"expected_unit":"tablet"}""", """{"kind":"refill","quantity":200.0,"expected_unit":"ml"}"""),
+            api.requestBodies.filter { it.first == "POST" && it.second == stock }.map { it.third })
+        val keys = api.requestIdempotencyKeys.filter { it.first == stock }.map { it.second }
+        assertEquals(keys[0], keys[1])
     }
 
     @Test fun offlineAStockWriteIsRefusedBeforeItIsSentAndNeverQueued() {

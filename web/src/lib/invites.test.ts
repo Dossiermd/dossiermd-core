@@ -91,6 +91,13 @@ it("pins inbox-proof copy across the three client twins", () => {
   expect(inviteProofSentCopy("robin@example.com")).toBe("Check robin@example.com for a 6-digit code. Use the newest code you've received. Delivery may be delayed or limited.");
 });
 
+it("says a handover email has no link in it, and to send the link yourself", () => {
+  expect(inviteDeliveryMessage("sent", "Robin", "robin@example.com", true)).toBe(
+    "We've emailed robin@example.com to expect a link from you. The email doesn't contain the link, so copy it and send it to Robin yourself.",
+  );
+  expect(inviteDeliveryMessage("failed", "Robin", "robin@example.com", true)).toBe(inviteDeliveryMessage("failed", "Robin", "robin@example.com"));
+});
+
 describe("capability links (twin, tests/fixtures/capability_links_v1.json)", () => {
   it.each(links.fragments)("encodes $token like the server", ({ token, fragment }) => {
     expect(capabilityFragment(token)).toBe(fragment);
@@ -102,6 +109,15 @@ describe("capability links (twin, tests/fixtures/capability_links_v1.json)", () 
     const url = new URL(link);
     expect(url.search).toBe("");
     expect(captureCapability({ pathname: url.pathname, search: url.search, hash: url.hash })).toMatchObject({ purpose: "invite", token });
+  });
+
+  // A handover link's key is a parameter of its own: encoded into the token, it never arrives.
+  it.each(links.handover_fragments)("keeps a handover link's key apart from its token, both ways: $token", ({ token, link_key, fragment }) => {
+    const url = new URL(invitationLink("https://app.example.com", token, link_key));
+    expect(url.hash).toBe(`#${fragment}`);
+    expect(captureCapability({ pathname: url.pathname, search: url.search, hash: url.hash })).toEqual({
+      purpose: "invite", token, cleanPath: "/accept-invite", clientKey: link_key,
+    });
   });
 
   it("every producer landing opens on the reader", () => {

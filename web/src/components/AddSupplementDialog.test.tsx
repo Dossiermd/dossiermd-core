@@ -25,8 +25,8 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
   sessionEpoch: () => 0, LOCAL_PHI_CLEARED_EVENT: "dm-local-phi-cleared",
   ApiError: class ApiError extends Error {
-    status: number; detail?: unknown;
-    constructor(status = 0, message = "", detail?: unknown) { super(message); this.status = status; this.detail = detail; }
+    status: number; detail?: unknown; isApiResponse: boolean;
+    constructor(status = 0, message = "", detail?: unknown, isApiResponse = false) { super(message); this.status = status; this.detail = detail; this.isApiResponse = isApiResponse; }
   },
   api: {
     addSupplement: state.addSupplement,
@@ -164,7 +164,7 @@ describe("saving a custom regimen for next time", () => {
   }
 
   it("a corrected entry carries the copy with its corrected details", async () => {
-    state.addSupplement.mockRejectedValueOnce(new ApiError(422, "Check the name")).mockResolvedValue({});
+    state.addSupplement.mockRejectedValueOnce(new ApiError(422, "Check the name", undefined, true)).mockResolvedValue({});
     await open("medication");
     fireEvent.click(screen.getByRole("checkbox", { name: "Save to my medications for next time" }));
     const add = screen.getByRole("button", { name: "Add medication" }) as HTMLButtonElement;
@@ -663,7 +663,7 @@ it.each(["medication", "supplement"] as const)("explicitly replaces a legacy %s 
 // body is byte-identical to the Android RegimenSaveFlowTest and iOS RegimenSaveFlowTests stubs.
 describe("timing refusal recovery (422 schedule_label_time_conflict)", () => {
   const WIRE = `{"detail":{"code":"schedule_label_time_conflict","message":"Check timing: ‘At night’ is saved with 08:00.","slot_index":0,"label":"night","time":"08:00","default_time":"21:00"}}`;
-  const refused = () => new ApiError(422, "Check timing: ‘At night’ is saved with 08:00.", JSON.parse(WIRE).detail);
+  const refused = () => new ApiError(422, "Check timing: ‘At night’ is saved with 08:00.", JSON.parse(WIRE).detail, true);
   const choices = [
     ["Use 21:00", [{ time: "12:00", label: null }, { time: "21:00", label: "night" }]],
     ["Keep 08:00 without a label", [{ time: "08:00", label: null }, { time: "12:00", label: null }]],
@@ -801,23 +801,20 @@ describe("timing refusal recovery (422 schedule_label_time_conflict)", () => {
 
   it("an unknown 422 code is a generic, untargeted failure", async () => {
     const user = userEvent.setup();
-    const failure = vi.spyOn(toast, "error");
     state.updateSupplement.mockRejectedValueOnce(
-      new ApiError(422, "Something else", { ...JSON.parse(WIRE).detail, code: "something_else" }),
+      new ApiError(422, "Something else", { ...JSON.parse(WIRE).detail, code: "something_else" }, true),
     );
     openEdit(supplement({ schedule: schedule({ slots: [{ time: "08:00", label: null }] }) }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(failure).toHaveBeenCalledWith("Something else"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Something else");
     expect(screen.queryByRole("button", { name: "Use 21:00" })).toBeNull();
     expect(document.activeElement).not.toBe(time(1));
-    failure.mockRestore();
   });
 });
 
-// The edit's PATCH can carry a supply count, which a blind re-send would record twice and so
-// cancel a dose logged in between. One key names one exact body (lib/idempotency.ts
-// `editAttemptKey`): kept while the outcome is unknown, dropped on success or a refusal.
-// TWIN: Android / iOS edit-dialog `editAttemptKey` tests.
+// The edit's PATCH can carry a supply count, which a second write would record again and so cancel a
+// dose logged in between. After a lost answer the form stays as sent until Retry replays it.
+// TWIN: Android RegimenCreationTest / iOS RegimenSaveFlowTests.
 describe("the edit's Idempotency-Key", () => {
   const KEY = /^[A-Za-z0-9_-]{8,64}$/;
   const keyOf = (call: number) => state.updateSupplement.mock.calls[call][3]?.idempotencyKey;
@@ -828,43 +825,130 @@ describe("the edit's Idempotency-Key", () => {
     await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(calls));
     await waitFor(() => expect(save().disabled).toBe(false));
   };
-  function renderEditDialog(open = true) {
+  function renderEditDialog(open = true, onOpenChange: (o: boolean) => void = () => {}, patch: Partial<Supplement> = {}) {
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
     const ui = (o: boolean) => (
       <QueryClientProvider client={queryClient}>
-        <AddSupplementDialog familyId="family-1" memberId="person-1" supplement={supplement({})} hideTrigger
-          open={o} onOpenChange={() => {}} />
+        <AddSupplementDialog familyId="family-1" memberId="person-1" supplement={supplement(patch)} hideTrigger
+          open={o} onOpenChange={onOpenChange} />
       </QueryClientProvider>
     );
     const view = render(ui(open));
-    return { ...view, reopen: () => { view.rerender(ui(false)); view.rerender(ui(true)); } };
+    return { ...view, queryClient, reopen: () => { view.rerender(ui(false)); view.rerender(ui(true)); } };
   }
+
+  const UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here.";
+  const loseSave = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(save());
+    expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+    expect(screen.getByText("Retry won't save it twice. If you close this form, check what was saved before you change it again.")).toBeTruthy();
+    const dose = screen.getByLabelText("Dose") as HTMLInputElement;
+    expect(dose.matches(":disabled")).toBe(true);
+    expect(save().matches(":disabled")).toBe(true);
+  };
 
   it.each([
     ["a lost connection", () => new Error("response lost")],
     ["a 5xx", () => new ApiError(503, "Unavailable")],
-  ])("after %s an unchanged Save replays under the same key", async (_name, lost) => {
+    // A proxy's page says nothing about the write.
+    ["an HTML 409", () => new ApiError(409, "Conflict")],
+    ["an HTML 422", () => new ApiError(422, "Unprocessable")],
+  ])("after %s the form stays as sent, and Retry replays it under the same key", async (_name, lost) => {
     const user = userEvent.setup();
     state.updateSupplement.mockRejectedValueOnce(lost()).mockResolvedValue({});
     renderEditDialog();
-    await saveAndSettle(user, 1);
-    await saveAndSettle(user, 2);
+    await loseSave(user);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(2));
     expect(keyOf(0)).toMatch(KEY);
     expect(keyOf(1)).toBe(keyOf(0));
     expect(state.updateSupplement.mock.calls[1][2]).toEqual(state.updateSupplement.mock.calls[0][2]);
   });
 
-  it("an edit after the lost answer is a new attempt under a new key", async () => {
+  it("a refused Retry doesn't unlock a form whose first save may be stored", async () => {
     const user = userEvent.setup();
-    state.updateSupplement.mockRejectedValueOnce(new Error("response lost")).mockResolvedValue({});
+    state.updateSupplement.mockRejectedValueOnce(new Error("response lost"))
+      .mockRejectedValueOnce(new ApiError(403, "This role has read-only access.", undefined, true));
     renderEditDialog();
-    await saveAndSettle(user, 1);
-    await user.clear(screen.getByLabelText("Dose"));
-    await user.type(screen.getByLabelText("Dose"), "850");
-    await saveAndSettle(user, 2);
-    expect(state.updateSupplement.mock.calls[1][2].dose).toBe(850);
-    expect(keyOf(1)).toMatch(KEY);
-    expect(keyOf(1)).not.toBe(keyOf(0));
+    await loseSave(user);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByLabelText("Dose").matches(":disabled")).toBe(true);
+  });
+
+  it("a Retry refused for the edit itself says why and unlocks the form", async () => {
+    const user = userEvent.setup();
+    state.updateSupplement.mockRejectedValueOnce(new Error("response lost"))
+      .mockRejectedValueOnce(new ApiError(422, "The end date is before the start date.", undefined, true)).mockResolvedValue({});
+    renderEditDialog();
+    await loseSave(user);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/The end date is before the start date\./)).toBeTruthy();
+    expect(screen.getByLabelText("Dose").matches(":disabled")).toBe(false);
+    await user.click(save());
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(3));
+  });
+
+  it("offers the timing choices again after the dialog reopens", async () => {
+    const user = userEvent.setup();
+    const detail = { code: "schedule_label_time_conflict", message: "Check timing.", slot_index: 0, label: "night", time: "08:00", default_time: "21:00" };
+    state.updateSupplement.mockImplementation(() => Promise.reject(new ApiError(422, "Check timing.", { ...detail }, true)));
+    const schedule = { pattern: "daily", every: 1, weekdays: [], month_day: null, cycle_on: null, cycle_off: null, anchor_date: "2026-08-01",
+      slots: [{ time: "08:00", label: "night" }], remind: false, tz: "Europe/London" };
+    const { reopen } = renderEditDialog(true, () => {}, { schedule } as unknown as Partial<Supplement>);
+    await user.click(save());
+    await user.click(await screen.findByRole("button", { name: "Use 21:00" }));
+    reopen();
+    await user.click(save());
+    expect(await screen.findByRole("button", { name: "Use 21:00" })).toBeTruthy();
+  });
+
+  it("leaving after a lost answer asks first", async () => {
+    const user = userEvent.setup();
+    state.updateSupplement.mockRejectedValueOnce(new Error("response lost"));
+    const close = vi.fn();
+    const { queryClient } = renderEditDialog(true, close);
+    const reread = vi.spyOn(queryClient, "invalidateQueries");
+    await loseSave(user);
+    expect(reread).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("This save hasn't been confirmed. Leave this form?")).toBeTruthy();
+    expect(close).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Leave form" }));
+    expect(close).toHaveBeenCalledWith(false);
+    // The edit may be saved, so the page reads the item again.
+    expect(reread).toHaveBeenCalledWith({ queryKey: ["supplements", "family-1", "person-1"] });
+  });
+
+  it("a Retry that DossierMD can't replay says how to see what was saved", async () => {
+    const user = userEvent.setup();
+    state.updateSupplement.mockRejectedValueOnce(new Error("response lost"))
+      .mockRejectedValueOnce(new ApiError(409, "Your family access changed. Please try again.", undefined, true));
+    renderEditDialog();
+    await loseSave(user);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("This save can't be sent again.")).toBeTruthy();
+    expect(screen.getByText("Close this form and check what was saved before you change it again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it.each([
+    ["a lost answer", () => new Error("response lost"), "We couldn't confirm whether your changes to Metformin were saved. Check it before changing it again."],
+    ["a refusal", () => new ApiError(422, "No", undefined, true), "Your changes to Metformin weren't saved."],
+  ])("%s after the page has gone is still reported, and the item is read again", async (_name, failure, message) => {
+    const user = userEvent.setup();
+    let fail!: (e: unknown) => void;
+    state.updateSupplement.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const { queryClient, unmount } = renderEditDialog();
+    const reread = vi.spyOn(queryClient, "invalidateQueries");
+    const error = vi.spyOn(toast, "error");
+    await user.click(save());
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
+    unmount();
+    fail(failure());
+    await waitFor(() => expect(error).toHaveBeenCalledWith(message));
+    expect(reread).toHaveBeenCalledWith({ queryKey: ["supplements", "family-1", "person-1"] });
   });
 
   it("a success ends the attempt: the next Save, even unchanged, has a new key", async () => {
@@ -878,21 +962,22 @@ describe("the edit's Idempotency-Key", () => {
   });
 
   it.each([
-    ["a 422", () => new ApiError(422, "Something else", { code: "something_else" })],
-    ["a 409", () => new ApiError(409, "Idempotency-Key reused for another item")],
-  ])("%s stored nothing: the next Save has a new key", async (_name, refusal) => {
+    ["a 422", () => new ApiError(422, "Not possible", { code: "something_else" }, true)],
+    ["a 409", () => new ApiError(409, "Not possible", undefined, true)],
+    ["a 403", () => new ApiError(403, "Not possible", undefined, true)],
+  ])("%s of DossierMD's own stored nothing: the form can be corrected and saved", async (_name, refusal) => {
     const user = userEvent.setup();
     state.updateSupplement.mockRejectedValueOnce(refusal()).mockResolvedValue({});
     renderEditDialog();
     await saveAndSettle(user, 1);
+    expect(screen.getByRole("alert").textContent).toContain("Not possible");
+    await user.clear(screen.getByLabelText("Dose"));
+    await user.type(screen.getByLabelText("Dose"), "850");
     await saveAndSettle(user, 2);
-    expect(keyOf(1)).toMatch(KEY);
-    expect(keyOf(1)).not.toBe(keyOf(0));
+    expect(state.updateSupplement.mock.calls[1][2].dose).toBe(850);
   });
 
-  it("a refetch of the item while the dialog is open (the lost save's echo) keeps an unchanged Save's key", async () => {
-    // The body reads the class it compares with and a legacy row's start date from the item: as the
-    // dialog OPENED, not as the echo now says, or the landed edit would be resent under a new key.
+  it("a refetch of the item while the dialog is open (the lost save's echo) doesn't change what Retry sends", async () => {
     const user = userEvent.setup();
     state.updateSupplement.mockRejectedValueOnce(new Error("response lost")).mockResolvedValue({});
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
@@ -905,10 +990,11 @@ describe("the edit's Idempotency-Key", () => {
     const view = render(ui(supplement({ started_on: null })));
     await user.click(screen.getByText("More details (optional)"));
     await user.selectOptions(screen.getByLabelText("Class"), "ace_inhibitor");
-    await saveAndSettle(user, 1);
+    await loseSave(user);
     // The first Save did land: the realtime echo refetches the item with the new class.
     view.rerender(ui(supplement({ started_on: "2026-11-16", supplement_class: "ace_inhibitor" })));
-    await saveAndSettle(user, 2);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(2));
     expect(state.updateSupplement.mock.calls[1][2]).toEqual(state.updateSupplement.mock.calls[0][2]);
     expect(state.updateSupplement.mock.calls[1][2].supplement_class).toBe("ace_inhibitor");
     expect(keyOf(1)).toBe(keyOf(0));
@@ -918,7 +1004,7 @@ describe("the edit's Idempotency-Key", () => {
     const user = userEvent.setup();
     state.updateSupplement.mockRejectedValueOnce(new Error("response lost")).mockResolvedValue({});
     const view = renderEditDialog();
-    await saveAndSettle(user, 1);
+    await loseSave(user);
     view.reopen();
     await saveAndSettle(user, 2);
     expect(keyOf(1)).toMatch(KEY);

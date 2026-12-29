@@ -155,11 +155,11 @@ async def test_graduation_invite_reports_email_delivery(client, monkeypatch, mod
     body = resp.json()
     assert body["email_delivery"] == expected
     assert SMTP_SECRET not in resp.text
-    token, _, key = body["token"].partition("&gk=")  # the test device adds the new family's key
+    token, key = body["token"], body["link_key"]
     assert key and (await _lookup(client, token))["valid"] is True
     if isinstance(sender, _CaptureSender):
         mail = sender.sent[0]["text"]
-        assert f"/accept-invite#token={token}" in mail and key not in mail
+        assert "/accept-invite" not in mail and token not in mail and key not in mail
 
 
 @pytest.mark.asyncio

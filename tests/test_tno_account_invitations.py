@@ -568,9 +568,14 @@ async def test_an_invitation_for_a_person_lets_a_new_login_claim_them(client, ma
 
 
 async def test_a_graduation_that_would_leave_private_items_behind_is_refused(client, mail):
-    """The link holds no private key, and this choice erases the original afterwards."""
+    """The link holds no private key, and this choice erases the original afterwards. Kept
+    private after the link was made, so only the last step can tell."""
     v = await _vault(client, "grad-private-owner@example.com")
     person, email = await _person(v, "Grown Kid"), "grad-private-kid@example.com"
+    invitation = await v.post(
+        f"/families/{v.fid}/members/{person}/graduation-invite",
+        {"email": email, "retention": "placeholder"},
+    )
     record = await v.post(
         f"/families/{v.fid}/records",
         {
@@ -580,13 +585,10 @@ async def test_a_graduation_that_would_leave_private_items_behind_is_refused(cli
             "exclude_from_processing": True,
         },
     )
-    invitation = await v.post(
-        f"/families/{v.fid}/members/{person}/graduation-invite",
-        {"email": email, "retention": "placeholder"},
-    )
-    token, key = invitation["token"].split("&gk=", 1)
 
-    _, finished = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
+    _, finished = await _sign_up(
+        client, mail, invitation["token"], email, kind="graduation", name=None
+    )
     assert finished.status_code == 409, finished.text
     assert finished.json()["detail"]["code"] == "graduation_private_items"
     assert await _users(email) == 0
@@ -594,23 +596,43 @@ async def test_a_graduation_that_would_leave_private_items_behind_is_refused(cli
     assert [r["title"] for r in kept if r["id"] == record["id"]] == ["Kept private"]
 
 
-@pytest.mark.parametrize("keyed", [True, False])
-async def test_a_graduate_takes_their_record_with_the_key_in_the_link(client, mail, keyed):
+@pytest.mark.parametrize("key", ["", "cut-off-key-000000"])
+async def test_a_graduation_link_without_its_whole_key_is_refused_before_a_code(client, mail, key):
+    v = await _vault(client, "grad-nokey-start@example.com")
+    person, email = await _person(v, "Grown Kid"), "grad-nokey-kid@example.com"
+    invitation = await v.post(
+        f"/families/{v.fid}/members/{person}/graduation-invite", {"email": email}
+    )
+    handle = await handle_headers(client, "invite", invitation["token"])
+    preview = await client.post("/capabilities/invite/preview", json={}, headers=handle)
+    assert preview.json()["needs_key"] is True  # the page asks for the full link itself
+    await mail.flush()
+    mailed = len(mail.to(email))
+
+    started, _ = await _start(
+        client,
+        {**handle, "X-Graduation-Key": key},
+        password=INVITEE_PASSWORD,
+        secret=ceremony_secret(),
+        kind="graduation",
+    )
+    assert started.status_code == 400, started.text
+    assert started.json()["detail"]["code"] == "graduation_key_invalid"
+    await mail.flush()
+    assert len(mail.to(email)) == mailed
+
+
+async def test_a_graduate_takes_their_record_with_the_key_in_the_link(client, mail):
     v = await _vault(client, "grad-key-owner@example.com")
     person, email = await _person(v, "Grown Kid"), "grad-key-kid@example.com"
     invitation = await v.post(
         f"/families/{v.fid}/members/{person}/graduation-invite", {"email": email}
     )
-    token, key = invitation["token"].split("&gk=", 1)
 
     preview, finished = await _sign_up(
-        client, mail, token, email, kind="graduation", name=None, key=key if keyed else "wrong"
+        client, mail, invitation["token"], email, kind="graduation", name=None
     )
     assert preview["kind"] == "graduation" and preview["invited_name"] is None
-    if not keyed:
-        assert (finished.status_code, finished.json()["detail"]) == (400, "invalid graduation key")
-        assert await _users(email) == 0
-        return
     assert finished.status_code == 201, finished.text
     signed_in, _ = await login(client, email=email, password=INVITEE_PASSWORD)
     me = (await client.get("/me", headers=bearer(signed_in.json()))).json()
