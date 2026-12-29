@@ -4,6 +4,7 @@ import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
 import { authResponseRetry, CHANGE_NOT_SAVED, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
+import { eventOrigin } from "@/lib/eventOrigin";
 import { markOffline, markOnline } from "@/lib/offlineState";
 import { clearPrivateOmitted, notePrivateOmitted, privateKeyArrivals, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
 import { clientSignalHeaders, isClientUpgradeRequired, isVaultKeyEpochMismatch, SERVER_NEEDS_NEWER_APP, tnoModeOf, VAULT_KEY_EPOCH_CODE, VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
@@ -473,7 +474,7 @@ export async function mintEventStreamUrl(signal?: AbortSignal): Promise<string |
       read: true,
       signal,
     });
-    return `${BASE}/events?ticket=${encodeURIComponent(ticket)}`;
+    return `${BASE}/events?ticket=${encodeURIComponent(ticket)}&origin=${eventOrigin()}`;
   } catch (e) {
     if (isSessionRejected(e)) return null;
     throw e;
@@ -1060,6 +1061,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const keysAtSend = privateKeyArrivals();
   let sent: SessionOwner = null;
   if (auth) {
+    if (method !== "GET") headers["X-Event-Origin"] = eventOrigin();
     const tokens = browserSession.snapshot();
     if (tokens) {
       headers["authorization"] = `Bearer ${tokens.access_token}`;

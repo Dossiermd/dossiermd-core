@@ -585,8 +585,10 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Global search over encrypted names builds a short-lived index in the API process's memory,
   kept for 90 seconds by default. There is no stored index, because one would reveal which words
-  repeat. A family beyond the index limits gets a slower, truncated search. See
-  [search settings](configuration.md#search) and
+  repeat. A change drops the index in every API process, except that a new custom measurement series
+  from a phone sync or a file import is found once the index expires. While Redis is unreachable, a
+  process can also miss a change made by another one until then. A family beyond the index limits
+  gets a slower, truncated search. See [search settings](configuration.md#search) and
   [search over encrypted data](../explanation/security/encryption-model.md#search-over-encrypted-data).
 - Search does not cover journal text, cycle logs or the shared reference catalogues. Recent
   searches are not remembered.
@@ -640,6 +642,12 @@ item says what does not work or is simplified and, where there is one, the worka
 - A scheduled report whose email the mail server refuses is tried three times in all, on daily
   runs, and then skipped until its next date. A temporary failure is retried daily for as long as
   it lasts. Only the schedule's status says so; nobody is emailed about it.
+- If the worker stops while it sends a scheduled report, it finishes that send within about an hour
+  of starting again. An email that may already have left is not sent again, and the schedule then
+  says that delivery is unconfirmed. Redis keeps the record of what left for one day. After a
+  longer stop the report counts as unconfirmed and waits for its next date. If Redis lost its data
+  or `DM_JWT_SECRET` changed during the stop, the recipient can get a second email with a new link,
+  and the first link stops working.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
   report is built when it is opened.
@@ -1097,8 +1105,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
-  outcome is unknown is never repeated.
+- Security emails (a new sign-in, a changed sign-in email address, a password reset or recovery, a
+  new passkey or API token, a full export) wait in the database and leave within about 15 seconds.
+  They survive a restart. While the mail server or Redis is down they are tried again for up to 23
+  hours, then dropped. Deleting a login first tries its waiting emails once, then drops them.
+- Emails with a code or a link you asked for, invitations and share links are sent at once by the
+  process that needs them. If that process stops first, the email is lost: ask for a new one.
+- An email whose outcome is unknown is never sent again.
 - An invitation waits at most 3 seconds for the mail server. If it has not answered, the app shows
   "share the link below" and the send carries on.
 - Second-factor checks need Redis. While Redis is unreachable they answer a retryable 503 rather

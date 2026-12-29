@@ -550,6 +550,8 @@ def audit_entry_fields(row: AuditLog) -> AuditFields:
 # Worker jobs / CLI never activate it, so their boundary opens keep writing one audit row
 # each (per-op attribution, which workers rely on).
 _KEY_UNWRAP_BUFFER = "mm_key_unwrap_agg"
+# Those rows, until they are committed (``save_rolled_back_key_unwraps``).
+_KEY_UNWRAP_ROWS = "mm_key_unwrap_rows"
 
 
 def activate_key_unwrap_aggregation(session: AsyncSession) -> None:
@@ -678,7 +680,33 @@ async def record_audit(
         sink_pending=sink_pending,
     )
     session.add(row)
+    if action is AuditAction.key_unwrap:
+        # When the key was opened, which the database default would lose if the row is saved again.
+        row.created_at = datetime.datetime.now(datetime.UTC)
+        session.info.setdefault(_KEY_UNWRAP_ROWS, []).append(row)
     return row
+
+
+@event.listens_for(Session, "after_commit")
+def _forget_committed_key_unwraps(session: Session) -> None:
+    rows = session.info.get(_KEY_UNWRAP_ROWS)
+    if rows and not session.in_nested_transaction():  # a released savepoint isn't committed yet
+        rows[:] = [row for row in rows if _rolled_back(row)]
+
+
+def save_rolled_back_key_unwraps(session: Session) -> None:
+    """Commit the ``key_unwrap`` rows of a job or CLI session that no commit kept: the keys were
+    opened, whatever became of the work. Ends the open transaction, so only a closing session
+    calls it (``app.db.RestoreGuardedSession``)."""
+    if not session.info.get(_KEY_UNWRAP_ROWS):
+        return
+    # As closing does: the caller may still read what this session loaded, so don't expire it.
+    session.expunge_all()
+    session.rollback()
+    lost = [row for row in session.info.pop(_KEY_UNWRAP_ROWS) if _rolled_back(row)]
+    if lost:
+        session.add_all(lost)
+        session.commit()
 
 
 async def save_lost_key_unwraps(session: AsyncSession) -> None:

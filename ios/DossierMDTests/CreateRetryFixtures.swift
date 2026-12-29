@@ -249,7 +249,10 @@ enum CreateRetryFixtures {
         /// screen is exactly as it was before the last tap, that tap did nothing: tap it again.
         private func repeatDroppedTap(unless found: () -> Bool) async throws {
             if !found(), let opener = lastTapped, let before = beforeLastTap {
-                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                for _ in 0..<150 {
+                    if found() { break }
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
                 if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
             }
         }
@@ -280,7 +283,10 @@ enum CreateRetryFixtures {
             // runs when the last control tapped carries a menu.
             if !found(), let opener = lastTapped, presentedContextMenu() != nil || carriesMenu(opener) {
                 for _ in 0..<3 where !found() {
-                    for _ in 0..<50 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                    for _ in 0..<50 {
+                        if found() { break }
+                        try await Task.sleep(nanoseconds: 20_000_000)
+                    }
                     if found() { break }
                     if let menu = presentedContextMenu() {
                         await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
@@ -359,34 +365,57 @@ enum CreateRetryFixtures {
                 return false
             }
             try await wait("editable text field \(label)") { editable(input(label)) }
+            // Some forms focus a field as they open. Put that keyboard away before typing.
+            window.endEditing(true)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            try await wait("editable text field \(label)") { editable(input(label)) }
             let field = try XCTUnwrap(input(label), id)
             func current() -> String? { (field as? UITextField)?.text ?? (field as? UITextView)?.text }
             let previous = current() ?? ""
-            // Text typed into a field that is not editing reaches the view but never the form's
-            // state, and the next render puts the old value back.
-            for _ in 0..<50 where !field.isFirstResponder {
-                if field.becomeFirstResponder() { break }
-                try await Task.sleep(nanoseconds: 20_000_000)
+            if let field = field as? UITextField {
+                DecimalFormHost<AnyView>.enterText(value, into: field)
+                XCTAssertEqual(field.text, value, "\(id): \(label) must take what was typed")
+                // The form must redraw first, or the field falls back to its old text.
+                for _ in 0..<5 {
+                    window.layoutIfNeeded()
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                window.layoutIfNeeded()
+                DecimalFormHost<AnyView>.endTyping(in: field)
+            } else if let field = field as? UITextView {
+                // No system keyboard: it can hang on a shared CI simulator.
+                field.inputView = UIView()
+                // Text typed into a field that is not editing reaches the view but never the form's
+                // state, and the next render puts the old value back.
+                for _ in 0..<1500 where !field.isFirstResponder {
+                    if field.becomeFirstResponder() { break }
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                XCTAssertTrue(field.isFirstResponder, "\(id): \(label) must take focus before typing")
+                if value.isEmpty {
+                    field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+                    field.deleteBackward()
+                } else {
+                    UIPasteboard.general.string = value
+                    field.selectAll(nil); field.paste(nil)
+                }
+                field.resignFirstResponder()
+                // The paste lands on a later turn of the run loop, after focus has moved on.
+                for _ in 0..<1500 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+                XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
             }
-            XCTAssertTrue(field.isFirstResponder, "\(id): \(label) must take focus before typing")
-            // Pasted over the whole current text: a SwiftUI field
-            // with a custom binding hears a paste (it asks the delegate) but not a bare insertText.
-            // The paste lands on a later turn of the run loop, after focus has moved on.
-            if value.isEmpty, let input = field as? UITextInput {
-                input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
-                input.deleteBackward()
-            } else {
-                UIPasteboard.general.string = value
-                if let text = field as? UITextField { text.selectAll(nil); text.paste(nil) }
-                else if let text = field as? UITextView { text.selectAll(nil); text.paste(nil) }
-            }
-            field.resignFirstResponder()
-            for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
-            XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
             // The form kept it: after a render, a field still holds the typed value.
             try await Task.sleep(nanoseconds: 300_000_000)
             if !value.isEmpty {
-                XCTAssertEqual(input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }, value,
+                func kept() -> String? {
+                    input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }
+                }
+                // Not `for … where`: that would go on reading the whole form 1,500 times once it matches.
+                for _ in 0..<1500 {
+                    if kept() == value { break }
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                XCTAssertEqual(kept(), value,
                     "\(id): the form did not keep \(label) (the typed field is \(field.window == nil ? "gone" : "still shown"))")
             }
             // A correction replaces what this field was typed with before; another row is new.

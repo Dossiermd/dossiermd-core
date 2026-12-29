@@ -14,6 +14,7 @@ from app.models.schedule import Notification
 from app.models.user import User
 from app.services import security_alerts
 from app.services.private_egress import _OPERATIONAL_NOTICES
+from app.services.security_mail import EXPORT_ORDERED, FIXED
 from tests.recent_auth_cases import (  # noqa: F401
     actor_for,
     clock,
@@ -26,6 +27,7 @@ from tests.test_recent_auth_compatibility import exercise, target
 pytestmark = pytest.mark.asyncio
 
 KIND = "security_export"
+SUBJECT, TEXT = FIXED[EXPORT_ORDERED]
 FULL_EXPORTS = ["json", "fhir", "backup", "archive", "wrapped", "prepare_archive", "prepare_backup"]
 
 
@@ -77,11 +79,11 @@ async def test_a_full_export_tells_every_owner(
     assert all(b.read_at is None and b.event_id is None for b in bells)
 
     await mail.flush()
-    notices = [m for m in mail.sent if m["subject"] == security_alerts.EXPORT_ORDERED_SUBJECT]
+    notices = [m for m in mail.sent if m["subject"] == SUBJECT]
     assert sorted(m["to"] for m in notices) == sorted(
         [await _email(egress_actor.user_id), await _email(co_owner.user_id)]
     )
-    assert {m["text"] for m in notices} == {security_alerts.EXPORT_ORDERED_TEXT}
+    assert {m["text"] for m in notices} == {TEXT}
 
     # User-scoped: the owner's list has it, an ordinary member's never does.
     listing = f"/families/{egress_actor.family_id}/notifications"
@@ -93,9 +95,7 @@ async def test_a_full_export_tells_every_owner(
 
 async def test_the_notice_is_generic():
     """Fixed text: nothing about who asked, whose data it is or what the export holds."""
-    text = (
-        security_alerts.EXPORT_ORDERED_SUBJECT + " " + security_alerts.EXPORT_ORDERED_TEXT
-    ).lower()
+    text = (SUBJECT + " " + TEXT).lower()
     assert "{" not in text
     for word in ("archive", "backup", "fhir", "json", "record", "health", "medical", "condition"):
         assert word not in text
@@ -110,7 +110,7 @@ async def test_a_refused_export_tells_nobody(client, egress_actor, receipt_store
         assert response.status_code == 428, response.text
     assert await _bells(egress_actor.family_id) == []
     await mail.flush()
-    assert not [m for m in mail.sent if m["subject"] == security_alerts.EXPORT_ORDERED_SUBJECT]
+    assert not [m for m in mail.sent if m["subject"] == SUBJECT]
 
 
 async def test_a_second_export_keeps_one_unread_row_with_a_fresh_id(
@@ -143,7 +143,7 @@ async def test_a_members_export_tells_the_owner_and_not_the_member(
     assert member.user_id not in {b.user_id for b in await _bells(egress_actor.family_id)}
     assert egress_actor.user_id in {b.user_id for b in await _bells(egress_actor.family_id)}
     await mail.flush()
-    told = {m["to"] for m in mail.sent if m["subject"] == security_alerts.EXPORT_ORDERED_SUBJECT}
+    told = {m["to"] for m in mail.sent if m["subject"] == SUBJECT}
     assert await _email(member.user_id) not in told
 
 
@@ -222,7 +222,7 @@ async def test_no_owner_is_hung_on_a_person_being_erased(client, egress_actor, h
         staying = FamilyMember(family_id=family_id, display_name="Staying")
         session.add(staying)
         await session.commit()
-        await security_alerts.notify_export_ordered(session, family_id)
+        await security_alerts.notify_export_ordered(session, family_id, uuid.uuid4())
         await session.commit()
         staying_id = staying.id
     hung = {b.user_id: b.member_id for b in await _bells(egress_actor.family_id)}
@@ -243,9 +243,7 @@ async def test_one_login_cannot_flood_an_owners_security_mail(
 
     async def notices() -> list[str]:
         await mail.flush()
-        return sorted(
-            m["to"] for m in mail.sent if m["subject"] == security_alerts.EXPORT_ORDERED_SUBJECT
-        )
+        return sorted(m["to"] for m in mail.sent if m["subject"] == SUBJECT)
 
     owners = sorted([await _email(egress_actor.user_id), await _email(co_owner.user_id)])
     headers = await mint_receipt(client, egress_actor)

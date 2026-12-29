@@ -328,6 +328,9 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     "account_rescue_links": (
         "Account authentication state; never restored or exported with family health data."
     ),
+    "email_outbox": (
+        "Account authentication state; never restored or exported with family health data."
+    ),
     "password_reset_holds": (
         "Account authentication state; never restored or exported with family health data."
     ),

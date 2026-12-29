@@ -27,7 +27,7 @@ final class IntakeCoverageTests: XCTestCase {
         let cached = try await api.supplementIntakesCovered("family")
         XCTAssertTrue(cached.rows.isEmpty)
         XCTAssertNotNil(cached.coverage)
-        XCTAssertEqual(cached.coverage?.contains(isoDate()), false)
+        XCTAssertEqual(cached.coverage?.contains(today()), false)
         XCTAssertEqual(cached.coverage?.contains("2020-01-01"), false)
         OfflineState.shared.markOnline()
         let live = try await api.supplementIntakesCovered("family")

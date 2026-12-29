@@ -18,7 +18,7 @@ import { api } from "@/lib/api";
 import { eventTimeLabel } from "@/lib/eventActions";
 import { eventTypeLabel, isReminderEvent, occurrencesInRange, reminderLapses } from "@/lib/schedule";
 import type { CalendarEvent } from "@/lib/types";
-import { addDaysIso, cn, formatDate } from "@/lib/utils";
+import { addDaysIso, cn, formatDate, today } from "@/lib/utils";
 
 // Per-member accent dots so you can tell whose event is whose at a glance.
 const MEMBER_DOTS = [
@@ -66,8 +66,8 @@ function CalendarWidgetContent({
 }) {
   useFormatPreferences();
   const { display } = useLiveRegimenDisplay();
-  const now = new Date();
-  const [cursor, setCursor] = useState({ y: now.getFullYear(), m: now.getMonth() });
+  const todayIso = today();
+  const [cursor, setCursor] = useState(() => ({ y: Number(todayIso.slice(0, 4)), m: Number(todayIso.slice(5, 7)) - 1 }));
   const [detail, setDetail] = useState<CalendarEvent | null>(null);
   const [dayDate, setDayDate] = useState<string | null>(null);
   const dateTrigger = useRef<HTMLElement | null>(null);
@@ -80,11 +80,9 @@ function CalendarWidgetContent({
   const gridWindow = useMemo(() => {
     const cs = monthGridCells(cursor.y, cursor.m);
     const gridStart = isoOf(cs[0]);
-    const yearBack = addDaysIso(isoOf(now), -366);
+    const yearBack = addDaysIso(todayIso, -366);
     return { start: gridStart < yearBack ? gridStart : yearBack, end: isoOf(cs[cs.length - 1]) };
-    // `now` is stable for this render; recompute only when the visible month changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cursor.y, cursor.m]);
+  }, [cursor.y, cursor.m, todayIso]);
 
   const events = useQuery({
     queryKey: ["events", familyId, gridWindow.start, gridWindow.end],
@@ -117,7 +115,6 @@ function CalendarWidgetContent({
   // Expand each (possibly recurring) event into the days it falls on within the
   // visible grid — so a daily/weekly reminder shows on every occurrence, not just
   // its single stored date. Reminders (measurement events) can be filtered out.
-  const todayIso = isoOf(now);
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     if (cells.length === 0) return map;

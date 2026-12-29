@@ -20,17 +20,7 @@ private let RETAKE_CADENCES = [
 
 /// ISO date `months` calendar months from today (in the display zone).
 private func retakeDate(_ months: Int) -> String {
-    let parts = today().split(separator: "-").compactMap { Int($0) }
-    var comps = DateComponents()
-    if parts.count == 3 {
-        comps.year = parts[0]
-        comps.month = parts[1]
-        comps.day = parts[2]
-    }
-    let cal = Calendar.current
-    let base = cal.date(from: comps) ?? Date()
-    let d = cal.date(byAdding: .month, value: months, to: base) ?? base
-    return isoDate(d)
+    LocalDate.now().plusMonths(months).description
 }
 
 /// The post-save "track this over time?" prompt payload (questionnaire key + short name).
@@ -530,7 +520,7 @@ private struct InstrumentChart: View {
                     member_id: a.member_id,
                     metric_type: "other",
                     unit: nil,
-                    measured_at: "\(a.taken_on)T12:00:00",
+                    measured_at: civilNoonIso(a.taken_on),
                     value: Double(a.score),
                     value2: nil,
                     notes: a.interpretation,
