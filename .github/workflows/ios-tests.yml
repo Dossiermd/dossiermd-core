@@ -112,6 +112,8 @@ jobs:
           done; done) &
           sampler=$!
           trap 'kill "$sampler"' EXIT
+          # One simulator: a second one gains nothing on this runner's 3 cores and 7 GB of memory. The run takes
+          # as long, and the overload stalls tests at random.
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -120,7 +122,7 @@ jobs:
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests \
             -parallel-testing-enabled YES \
-            -parallel-testing-worker-count 2 \
+            -parallel-testing-worker-count 1 \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 900 \
