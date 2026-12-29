@@ -131,6 +131,21 @@ class DoseScheduleEditorTest {
         compose.onNodeWithText("Each time can only be used once.").assertExists()
     }
 
+    @Test fun anotherZoneOffersTheViewersOwn() {
+        DateFormatPrefs.apply(AccountFormatPreferences(country = "GB", timezone = "Europe/London"))
+        try {
+            val sydney = sched(DoseSlotDto("18:00")).copy(remind = true, tz = "Australia/Sydney")
+            host(sydney)
+            button("Use London time").performScrollTo()
+            compose.captureTagged("dose-schedule-editor", "regimen-other-time-zone-light")
+            button("Use London time").performClick()
+            assertEquals(sydney.copy(tz = "Europe/London"), latest)
+            button("Use London time").assertDoesNotExist()
+        } finally {
+            DateFormatPrefs.clear()
+        }
+    }
+
     @Test fun removeButtonsNameTheirDose() {
         host(sched(DoseSlotDto("08:00"), DoseSlotDto()))
         compose.onNode(hasContentDescription("Remove the 08:00 dose")).assertExists()

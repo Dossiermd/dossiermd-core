@@ -28,11 +28,11 @@ import {
   metricLabel,
   metricUnit,
 } from "@/lib/schedule";
-import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOverlay";
+import { laneAriaLabel, laneDetailFor, lanesInView, type RegimenLane } from "@/lib/regimenOverlay";
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
-import { addDaysIso, civilNoonIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
+import { addDaysIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedHhmm, zonedIso } from "@/lib/utils";
 
 const H = 208;
 // Regimen lane strip (rendered as a sibling svg below the plot; see `regimenLanes`).
@@ -274,33 +274,25 @@ export function MeasurementChart({
   }, []);
 
   // For cumulative metrics, collapse readings to one synthetic per calendar day (the
-  // day's sum, from one source per day), stamped at local midday, so the chart shows daily totals not raw points.
+  // day's sum, from one source per day), stamped at the day's midday, so the chart shows daily totals not raw points.
   const prepared = useMemo(() => {
     const members = measurementWindow ? data.filter(m => measurementContains(Date.parse(m.measured_at), measurementWindow)) : data;
     if (!cumulative) return members;
     const byDay = new Map<string, BucketPoint>();
-    const dayKey = (m: BucketPoint) => {
-      const d = new Date(m.measured_at);
-      return (measurementWindow
-        ? isoDateInZone(d.getTime(), measurementWindow.tz)
-        : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`) ?? "";
-    };
+    const zone = measurementWindow?.tz ?? effectiveTimeZone();
+    const dayKey = (m: BucketPoint) => isoDateInZone(m.measured_at, zone) ?? "";
     for (const m of countedInDayTotal(members.filter((m) => m.value != null), dayKey)) {
-      const d = new Date(m.measured_at);
       const key = dayKey(m);
       if (!key) continue;
       const existing = byDay.get(key);
       if (existing) {
         existing.value += m.value ?? 0;
       } else {
-        const midday = measurementWindow
-          ? new Date(zonedIso(key, "12:00", measurementWindow.tz))
-          : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
-        byDay.set(key, { ...m, value: m.value ?? 0, value2: null, measured_at: midday.toISOString() });
+        byDay.set(key, { ...m, value: m.value ?? 0, value2: null, measured_at: zonedIso(key, "12:00", zone) });
       }
     }
     return [...byDay.values()];
-  }, [data, cumulative, measurementWindow]);
+  }, [data, cumulative, measurementWindow, formatContext]);
 
   const sorted = useMemo(
     () =>
@@ -401,14 +393,13 @@ export function MeasurementChart({
       // Anchor the window on the latest reading (not "now") and clamp its start to the first
       // reading — so e.g. the default 14D shows the last 14 days OF DATA, or the whole series
       // when it's shorter ("14D or max, whichever is less"), never an empty stretch of axis.
-      // Whole-day points count calendar days, so a clock change never cuts off the one at the edge.
-      const start = dateOnly
-        ? Date.parse(civilNoonIso(addDaysIso(isoDateInZone(dataMax, effectiveTimeZone())!, -days)))
-        : dataMax - days * DAY;
+      // Counted in calendar days, so a clock change never cuts off a whole-day point at the edge.
+      const start = Date.parse(zonedIso(
+        addDaysIso(isoDateInZone(dataMax, effectiveTimeZone())!, -days), zonedHhmm(new Date(dataMax).toISOString()), effectiveTimeZone()));
       return { winMin: Math.max(start, dataMin), winMax: reach(dataMax) };
     }
     return { winMin: dataMin, winMax: reach(dataMax) }; // "all"
-  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext, dateOnly]);
+  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext]);
 
   // Tell a parent the visible window changed (e.g. to refetch just that span).
   useEffect(() => {
@@ -1387,7 +1378,7 @@ export function MeasurementChart({
               aria-label={laneAriaLabel(regimenLanes)}
               className="select-none"
             >
-              {regimenLanes.map((lane, i) => {
+              {lanesInView(regimenLanes, view.winMin, view.winMax).map((lane, i) => {
                 const barY = LANE_GAP + i * LANE_H + 7;
                 return (
                   <g key={lane.id}>

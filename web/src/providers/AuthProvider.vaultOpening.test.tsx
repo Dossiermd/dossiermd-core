@@ -5,8 +5,8 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
 vi.mock("@noble/hashes/argon2.js", () => import("@/test/fastArgon2"));
-const passkey = vi.hoisted(() => ({ prompt: async (): Promise<unknown> => ({ id: "cred-1" }) }));
-vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.prompt() }));
+const passkey = vi.hoisted(() => ({ prompt: async (): Promise<unknown> => ({ id: "cred-1" }), cancel: () => {} }));
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.prompt(), WebAuthnAbortService: { cancelCeremony: () => passkey.cancel() } }));
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
@@ -165,6 +165,79 @@ describe("a sign-in that is still opening its keys", () => {
     } finally {
       passkey.prompt = answered;
     }
+  });
+
+  const sent = (path: string) => server.requests.filter((r) => r.path === path).length;
+
+  it.each(["factor", "sign-in"])("closes the passkey prompt of a %s step and sends nothing when the person leaves", async (step) => {
+    await atPasskeyStep();
+    server.extra.set("/auth/passkeys/login/begin", () => json({ handle: "h-1", options: {} }));
+    const answered = passkey.prompt;
+    const leaving = new AbortController();
+    const cancel = vi.fn();
+    let answer!: (value: unknown) => void;
+    passkey.cancel = cancel;
+    passkey.prompt = () => new Promise((resolve) => { answer = resolve; });
+    try {
+      let round!: Promise<unknown>;
+      act(() => {
+        round = (step === "factor" ? auth.completePasskeyFactor!("ch-2", leaving.signal) : auth.loginWithPasskey(undefined, leaving.signal)).catch((e: unknown) => e);
+      });
+      await waitFor(() => expect(answer).toBeDefined());
+      leaving.abort();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      // A browser that answers anyway changes nothing.
+      await act(async () => { answer({ id: "cred-1" }); await round; });
+      expect(await round).toBe(leaving.signal.reason);
+      expect(sent("/auth/passkey-factor/complete") + sent("/auth/passkeys/login/complete")).toBe(0);
+      expect(signedInAs()).toBe("none");
+    } finally {
+      passkey.prompt = answered;
+      passkey.cancel = () => {};
+    }
+  });
+
+  it.each(["code", "passkey", "passkey sign-in"])("ends the session of a %s that is accepted after the person left", async (factor) => {
+    await atPasskeyStep();
+    const leaving = new AbortController();
+    let answer!: () => void;
+    const held = () => new Promise<Response>((resolve) => { answer = () => resolve(json(access(1, `access-${server.current}`))); });
+    server.extra.set("/auth/passkey-factor/complete", held);
+    server.extra.set("/auth/2fa/verify", held);
+    server.extra.set("/auth/passkeys/login/begin", () => json({ handle: "h-1", options: {} }));
+    server.extra.set("/auth/passkeys/login/complete", held);
+    const warning = vi.spyOn(toast, "warning");
+    vaultKeyReads = 0;
+    let round!: Promise<unknown>;
+    act(() => {
+      round = (factor === "passkey" ? auth.completePasskeyFactor!("ch-2", leaving.signal)
+        : factor === "passkey sign-in" ? auth.loginWithPasskey(undefined, leaving.signal) : auth.completeTwofa("ch-2", "123456", undefined, leaving.signal)).catch((e: unknown) => e);
+    });
+    await waitFor(() => expect(answer).toBeDefined());
+    leaving.abort();
+    await act(async () => { answer(); await round; });
+    await settle();
+    expect(await round).toBe(leaving.signal.reason);
+    expect(browserSession.snapshot()).toBeNull();
+    expect(vaultKeyReads).toBe(0);
+    // They were never signed in here, so nothing tells them they were signed out.
+    expect(warning).not.toHaveBeenCalled();
+    warning.mockRestore();
+    expect(signedInAs()).toBe("none");
+    expect(reads).toEqual([]);
+  });
+
+  it("keeps the session when the page is left because the sign-in worked", async () => {
+    await atPasskeyStep();
+    const leaving = new AbortController();
+    holdKeys();
+    vaultKeyReads = 0;
+    let done!: Promise<unknown>;
+    act(() => { done = auth.completePasskeyFactor!("ch-2", leaving.signal); });
+    await waitFor(() => expect(vaultKeyReads).toBe(1));
+    leaving.abort();
+    await act(async () => { releaseKeys(); await done; });
+    await waitFor(() => expect(signedInAs()).toBe(server.current));
   });
 
   it("holds an accepted invitation until its keys are open", async () => {

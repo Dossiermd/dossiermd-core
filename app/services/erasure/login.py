@@ -122,6 +122,15 @@ async def execute_login(
     users = cast(Table, User.__table__)
     user = await session.get(User, req.target_user_id)
     if user is not None and checkpoint is not None:
+        # The rows go with the login. Closing it must not silence a warning that still waits, such
+        # as "your email was changed", so each gets its send now. ``checkpoint`` commits first:
+        # no transaction may stay open during the send.
+        from app.services.email_outbox import send_due_emails
+
+        # Console mail would mix with the JSON that the erase command prints.
+        if email_delivery_configured():
+            await checkpoint(counts)
+            await send_due_emails(user_id=user.id)
         # One table per transaction first, so a long sweep keeps its heartbeat. The pass below
         # repeats it all in the transaction that completes the request, for rows that arrived
         # meanwhile. The login's own row goes only there, because a retry reads it, and so do its

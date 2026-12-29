@@ -8,6 +8,7 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -121,6 +122,33 @@ function submitPassword() {
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
+describe("leaving the page during a sign-in", () => {
+  it("ends the passkey step that is waiting, and only then", async () => {
+    let signal: AbortSignal | undefined;
+    const completePasskeyFactor = vi.fn((_challenge: string, leaving?: AbortSignal) => { signal = leaving; return new Promise<void>(() => {}); });
+    const auth = authStub({ login: vi.fn(async () => ({ passkey: "factor-challenge" })), completePasskeyFactor });
+    const page = render(<StrictMode><QueryClientProvider client={new QueryClient()}><AuthContext.Provider value={auth}>
+      <MemoryRouter><LoginPage /></MemoryRouter></AuthContext.Provider></QueryClientProvider></StrictMode>);
+    submitPassword();
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    page.unmount();
+    expect(signal!.aborted).toBe(true);
+  });
+
+  it("asks for no passkey when the password's answer comes after the person left", async () => {
+    let answer!: (value: { passkey: string }) => void;
+    const completePasskeyFactor = vi.fn(async () => {});
+    const page = renderLogin(authStub({ login: vi.fn(() => new Promise<{ passkey: string }>((resolve) => { answer = resolve; })), completePasskeyFactor }));
+    submitPassword();
+    await waitFor(() => expect(answer).toBeDefined());
+    page.unmount();
+    answer({ passkey: "factor-challenge" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(completePasskeyFactor).not.toHaveBeenCalled();
+  });
+});
+
 describe("a password whose account's factor is a passkey", () => {
   const cancelled = "Passkey check was cancelled. Try again.";
   const unavailable = "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app.";
@@ -131,7 +159,7 @@ describe("a password whose account's factor is a passkey", () => {
     renderLogin(authStub({ login: passkeyLogin(), completePasskeyFactor }));
     submitPassword();
     expect(await screen.findByText("where the user was going")).toBeTruthy();
-    expect(completePasskeyFactor).toHaveBeenCalledWith("factor-challenge");
+    expect(completePasskeyFactor).toHaveBeenCalledWith("factor-challenge", expect.any(AbortSignal));
   });
 
   it("carries the owner lane: a sign-in code's proof goes with the password, the challenge alone finishes", async () => {
@@ -147,7 +175,7 @@ describe("a password whose account's factor is a passkey", () => {
     submitPassword();
     await screen.findByText("where the user was going");
     expect(login).toHaveBeenCalledWith("a@example.com", "correct horse", { preauth_nonce: exchange.mock.calls[0][0].preauth_nonce, attempt_grant: "owner-grant" });
-    expect(completePasskeyFactor.mock.calls[0]).toEqual(["factor-challenge"]);
+    expect(completePasskeyFactor.mock.calls[0]).toEqual(["factor-challenge", expect.any(AbortSignal)]);
   });
 
   it("a cancelled ceremony stays on the step and Try again runs it once more", async () => {
@@ -207,7 +235,7 @@ it("passkey sign-in shows the enrolled factor step before navigating", async () 
   expect(screen.queryByText("where the user was going")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Verify" }));
   expect(await screen.findByText("where the user was going")).toBeTruthy();
-  expect(completeTwofa).toHaveBeenCalledWith("passkey-challenge", "123456");
+  expect(completeTwofa).toHaveBeenCalledWith("passkey-challenge", "123456", undefined, expect.any(AbortSignal));
 });
 
 beforeEach(() => {
@@ -433,7 +461,7 @@ describe("LoginPage destination handoff", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /sign in with a passkey/i }));
 
-    expect(loginWithPasskey).toHaveBeenCalledWith(undefined);
+    expect(loginWithPasskey).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
     expect((await screen.findByRole("status")).textContent).toBe(
       "/settings#plan",
     );
@@ -507,5 +535,5 @@ it.each([false, true])("uses copied owner code through password/factor to /peopl
   fireEvent.change(await screen.findByLabelText("Authentication code"), { target: { value: "123456" } });
   fireEvent.click(screen.getByRole("button", { name: "Verify" }));
   expect(await screen.findByText("where the user was going")).toBeTruthy();
-  expect(completeTwofa).toHaveBeenCalledWith("owner-factor", "123456");
+  expect(completeTwofa).toHaveBeenCalledWith("owner-factor", "123456", undefined, expect.any(AbortSignal));
 });

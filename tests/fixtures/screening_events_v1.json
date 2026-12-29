@@ -1,0 +1,17 @@
+{
+  "note": "Which screening an event counts for: only its own screening_key decides, never its title. last_done: the planned day, or the day marked attended when that came first. Read by test_screening_key.py, screening.test.ts, ScreeningStateTest.kt and ImmunizationScheduleTests.swift.",
+  "events": [
+    { "event_type": "appointment", "title": "Bowel surgery follow-up", "screening_key": null, "counts_for": [] },
+    { "event_type": "appointment", "title": "Video appointment: health check", "screening_key": null, "counts_for": [] },
+    { "event_type": "test", "title": "Cervical spine MRI", "screening_key": null, "counts_for": [] },
+    { "event_type": "screening", "title": "Bowel cancer screening", "screening_key": null, "counts_for": [] },
+    { "event_type": "screening", "title": "See Dr Patel", "screening_key": "bowel_screening", "counts_for": ["bowel_screening"] },
+    { "event_type": "screening", "title": "Mammogram", "screening_key": "dental_check", "counts_for": ["dental_check"] },
+    { "event_type": "screening", "title": "Colonoscopy", "screening_key": "ibd_surveillance_colonoscopy", "counts_for": ["ibd_surveillance_colonoscopy"] }
+  ],
+  "last_done": [
+    { "scheduled_for": "2023-01-10", "completed_on": "2026-01-05", "last_done": "2023-01-10" },
+    { "scheduled_for": "2026-02-10", "completed_on": "2026-01-05", "last_done": "2026-01-05" },
+    { "scheduled_for": "2026-01-05", "completed_on": null, "last_done": "2026-01-05" }
+  ]
+}

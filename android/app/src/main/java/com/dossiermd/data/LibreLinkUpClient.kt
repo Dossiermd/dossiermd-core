@@ -37,7 +37,12 @@ import org.json.JSONObject
 class LibreLinkUpException(message: String) : Exception(message)
 
 /** One glucose sample as reported by LibreLinkUp (raw mg/dL — conversion happens at ingest). */
-data class GlucoseReading(val measuredAt: Instant, val valueMgdl: Double)
+data class GlucoseReading(
+    val measuredAt: Instant,
+    val valueMgdl: Double,
+    /** The app that pushed it ([broadcastSourceApp]); null for a LibreLinkUp pull. Android only. */
+    val sourceApp: String? = null,
+)
 
 /** Result of a pull: the readings, the region LibreLinkUp resolved us to (may differ from what
  *  we sent, after a regional redirect) and the followed patient they belong to, so the caller can
@@ -171,10 +176,10 @@ fun buildGlucoseDrafts(
     }
     val floor = watermark ?: Long.MIN_VALUE
     return byMinute.values
-        .map { it.measuredAt.truncatedTo(ChronoUnit.MINUTES) to it.valueMgdl }
-        .filter { (minute, _) -> val ms = minute.toEpochMilli(); ms > floor && ms <= nowMillis + FUTURE_GRACE_MS }
-        .sortedBy { (minute, _) -> minute }
-        .map { (minute, mgdl) ->
+        .map { Triple(it.measuredAt.truncatedTo(ChronoUnit.MINUTES), it.valueMgdl, it.sourceApp) }
+        .filter { (minute) -> val ms = minute.toEpochMilli(); ms > floor && ms <= nowMillis + FUTURE_GRACE_MS }
+        .sortedBy { (minute) -> minute }
+        .map { (minute, mgdl, app) ->
             MeasurementCreate(
                 member_id = memberId,
                 metric_type = "blood_glucose",
@@ -182,6 +187,7 @@ fun buildGlucoseDrafts(
                 unit = "mg/dL",
                 measured_at = DateTimeFormatter.ISO_INSTANT.format(minute),
                 source = "device",
+                source_app = app,
                 overwrite = true,
             )
         }

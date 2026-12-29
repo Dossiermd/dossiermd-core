@@ -15265,9 +15265,9 @@
             "call_chain": [
               "app.api.intake.list_submissions",
               "app.api.intake._require_answer_reader",
-              "app.security.locks.acquire_family_crypto_lock"
+              "app.security.locks.acquire_family_crypto_read_lock"
             ],
-            "callable": "app.security.locks.acquire_family_crypto_lock",
+            "callable": "app.security.locks.acquire_family_crypto_read_lock",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_intake_egress_policy.py::test_live_and_archive_intake_authority"
@@ -15297,7 +15297,7 @@
             "regression_node": "tests/test_intake_egress_policy.py::test_live_and_archive_intake_authority"
           }
         ],
-        "reason": "acquire_family_crypto_lock then refresh_current_user and require_target_policy with PolicyAction(read, intake_submissions) (app.api.intake._require_answer_reader) precede the family-scoped live_intake_members metadata page. The list is a keyset page (limit 1..500, cursor) of IntakeSubmissionSummaryOut metadata only; answers_ciphertext is deferred with raiseload and never decrypted here.",
+        "reason": "acquire_family_crypto_read_lock then refresh_current_user and require_target_policy with PolicyAction(read, intake_submissions) (app.api.intake._require_answer_reader) precede the family-scoped live_intake_members metadata page. The list is a keyset page (limit 1..500, cursor) of IntakeSubmissionSummaryOut metadata only; answers_ciphertext is deferred with raiseload and never decrypted here.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has member/admin/owner authority in the explicit path family after the family crypto lock and user refresh; viewers receive ordinary 404 before intake selection or decryption."
@@ -15366,9 +15366,9 @@
             "call_chain": [
               "app.api.intake.get_submission",
               "app.api.intake._require_answer_reader",
-              "app.security.locks.acquire_family_crypto_lock"
+              "app.security.locks.acquire_family_crypto_read_lock"
             ],
-            "callable": "app.security.locks.acquire_family_crypto_lock",
+            "callable": "app.security.locks.acquire_family_crypto_read_lock",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_intake_admission.py::test_detail_authority_precedes_payload"

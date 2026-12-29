@@ -42,12 +42,13 @@ from app.security.opaque import (
 )
 from app.security.xwing import xwing_keygen
 from app.services import password_reset_hold as holds
-from app.services.password_reset_hold import HeldReset, hold_placed_mail, unseal_recovery_grant
+from app.services.password_reset_hold import unseal_recovery_grant
 from app.services.recovery_hsm_client import (
     RecoveryHsmClient,
     get_recovery_hsm_client,
     set_recovery_hsm_client_for_tests,
 )
+from app.services.security_mail import hold_placed_mail
 from recovery_hsm.main import (
     RecoveryHsmState,
     create_recovery_hsm_app,
@@ -442,16 +443,16 @@ async def test_a_stored_ceremony_keeps_no_mac_and_no_session_key(client, monkeyp
 
 
 async def test_the_hold_mails_say_what_happens_when_and_how_to_cancel():
-    held = HeldReset(datetime(2027, 1, 4, 9, 30, tzinfo=UTC), "rescue-token-abc")
-    escrow_mail = hold_placed_mail(held, escrow=True)
-    assert "72-hour account recovery" in escrow_mail["subject"]
-    assert "2027-01-04 09:30 UTC" in escrow_mail["text"]
-    assert "encryption keys" in escrow_mail["text"]
-    assert "/secure-account#token=rescue-token-abc" in escrow_mail["text"]
-    reset_mail = hold_placed_mail(held)
-    assert "reset is waiting" in reset_mail["subject"]
-    assert "signed out" in reset_mail["text"] and "passkeys are removed" in reset_mail["text"]
-    assert "/secure-account#token=rescue-token-abc" in reset_mail["text"]
+    url, at = "https://example.test/x", datetime(2027, 1, 4, 9, 30, tzinfo=UTC).isoformat()
+    subject, text = hold_placed_mail(url, release_at=at, escrow=True)
+    assert "72-hour account recovery" in subject
+    assert "2027-01-04 09:30 UTC" in text
+    assert "encryption keys" in text
+    assert url in text
+    subject, text = hold_placed_mail(url, release_at=at)
+    assert "reset is waiting" in subject
+    assert "signed out" in text and "passkeys are removed" in text
+    assert url in text
 
 
 async def test_the_escrow_start_mail_names_the_recovery_service_release_time(client, mail, escrow):

@@ -65,7 +65,7 @@ struct CarbsPanel: View {
                     member_id: memberId,
                     metric_type: "other",
                     unit: "g",
-                    measured_at: "\(day)T12:00:00",
+                    measured_at: civilNoonIso(day),
                     value: (byDay[day] ?? 0.0).rounded(.toNearestOrEven) // kotlin.math.round
                 )
             }
@@ -162,7 +162,7 @@ struct StandTestPanel: View {
                             member_id: memberId,
                             metric_type: "other",
                             unit: "bpm",
-                            measured_at: "\(t.date)T12:00:00",
+                            measured_at: civilNoonIso(t.date),
                             value: t.peak_delta,
                             custom_metric: "Orthostatic ΔHR"
                         )

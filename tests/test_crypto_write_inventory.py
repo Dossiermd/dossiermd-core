@@ -45,6 +45,9 @@ PRIMITIVE_ENCRYPTION = {
     "app.security.envelope.encrypt_with_file_dek": (
         "random per-file DEK over the stored bytes; the DEK is wrapped by the family primitive"
     ),
+    "app.security.artifact_stream.seal_stream": (
+        "random per-artifact DEK over an export file in frames; `_encrypt_tno_artifact` wraps it"
+    ),
     "app.security.envelope.encrypt_journal_prose": (
         "client-side reference for the client-only VK_Journal slot; the server never holds it"
     ),

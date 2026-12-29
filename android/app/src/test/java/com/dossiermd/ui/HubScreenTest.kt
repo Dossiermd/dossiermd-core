@@ -61,6 +61,13 @@ class HubScreenTest {
         it.write("user-1", fid, VaultDatasets.MEMBERS, "[{\"id\":\"mem-1\",\"display_name\":\"Robert Ellison\",\"is_self\":true}]")
     }
 
+    private fun openMore() = compose.onNodeWithContentDescription("More actions for My hub").performClick()
+
+    private fun pickWindow(from: String, to: String) {
+        compose.onNodeWithContentDescription("Time range, $from. Change").performClick()
+        compose.onNodeWithText(to).performClick()
+    }
+
     // TWIN: HubPresentationTests.testScopeDenialSurvivesWindowFailureAndPendingRetry.
     @Test fun scopeDenialSurvivesWindowFailureAndPendingRetry() {
         api.on("$base/hubs/h1", gson.toJson(hub.copy(default_window = HubWindow(preset = "30d"))))
@@ -80,11 +87,11 @@ class HubScreenTest {
         compose.awaitText("My plan")
         compose.waitUntil(5_000) { v.read("user-1", fid, VaultDatasets.hubData(hub.id, "30d")) != null }
         api.on("$base/members/mem-1/hub-data", """{"detail":"denied"}""", statusCode = 403)
-        compose.onNodeWithText("90D").performClick()
+        pickWindow("30 days", "90 days")
         compose.awaitText("You don't have access to this.")
         compose.onNodeWithText("My plan").assertDoesNotExist()
         api.on("$base/members/mem-1/hub-data", """{"detail":"unavailable"}""", statusCode = 503)
-        compose.onNodeWithText("30D").performClick()
+        pickWindow("90 days", "30 days")
         // Consume the real 503 before replacing the route; the existing denial alone is not readiness.
         compose.awaitUiWithFrames { windowFailure.isCompleted }
         compose.awaitText("You don't have access to this.")
@@ -169,11 +176,11 @@ class HubScreenTest {
         compose.renderScreen { HubScreen(api.repository(), session, hub.id, onBack = { backs++ }) }
         compose.awaitText("My plan")
         api.on("$base/hubs/h1", gson.toJson(restorable.copy(template_restorable = false)))
-        compose.onNodeWithContentDescription("More actions for My hub").performClick()
+        openMore()
         compose.onNodeWithText(HubCopy.REVERT_TO_TEMPLATE).performClick()
         compose.awaitText(message)
         compose.onNodeWithText("My plan").assertExists()
-        compose.onNodeWithContentDescription("More actions for My hub").performClick()
+        openMore()
         // The 409's reload lands off the UI thread; the open menu updates when it does.
         compose.awaitText(HubCopy.DELETE_HUB)
         compose.onNodeWithText(HubCopy.REVERT_TO_TEMPLATE).assertDoesNotExist()
@@ -189,7 +196,8 @@ class HubScreenTest {
         compose.renderScreen { HubScreen(repo, session, hub.id) }
         compose.awaitText("Saved view:")
         compose.onNodeWithText("Saved view: ${fmtDate("2025-09-28")}–${fmtDate("2026-09-27")}", substring = true).assertExists()
-        compose.onNodeWithText("7D").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Time range", substring = true).assertDoesNotExist()
+        openMore()
         compose.onNodeWithText(HubCopy.CUSTOMIZE).assertIsNotEnabled()
         Assert.assertTrue(api.requests.isEmpty())
     }
@@ -197,6 +205,7 @@ class HubScreenTest {
     @Test fun absentBuilderFlagLeavesViewingAvailableButHidesCustomize() {
         compose.renderScreen { HubScreen(api.repository(), testSession(), hub.id) }
         compose.awaitText("My plan")
+        openMore()
         compose.onNodeWithText(HubCopy.CUSTOMIZE).assertDoesNotExist()
     }
 
@@ -215,7 +224,8 @@ class HubScreenTest {
         val repo = api.repository()
         compose.renderScreen { HubScreen(repo, session, hub.id) }
         compose.awaitText("My plan")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).performScrollTo().performClick()
+        openMore()
+        compose.onNodeWithText(HubCopy.CUSTOMIZE).performClick()
         compose.onNode(hasText(HubCopy.HUB_NAME) and hasSetTextAction()).performTextReplacement("Unsaved name")
         compose.onNodeWithContentDescription("Tile options: Note").assertExists()
         compose.runOnIdle { OfflineState.markOffline(System.currentTimeMillis()) }
@@ -242,7 +252,8 @@ class HubScreenTest {
                 window = ResolvedWindow("2026-10-01T00:00:00Z", "2026-10-16T23:59:59Z"), generated_at = "2026-10-16T12:00:00Z")))
         compose.renderScreen { HubScreen(repo, current.value, hub.id) }
         compose.awaitText("My plan")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).performScrollTo().performClick()
+        openMore()
+        compose.onNodeWithText(HubCopy.CUSTOMIZE).performClick()
         val title = hasText(HubCopy.HUB_NAME) and hasSetTextAction()
         compose.onNode(title).performTextReplacement("Unsaved name")
         for (denied in listOf(session.copy(role = "viewer"), session.copy(featureFlags = session.featureFlags + ("hub_builder" to false)),
@@ -283,7 +294,8 @@ class HubScreenTest {
         val repo = api.repository()
         compose.renderScreen { HubScreen(repo, current.value, hub.id) }
         compose.awaitText("My plan")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).performScrollTo().performClick()
+        openMore()
+        compose.onNodeWithText(HubCopy.CUSTOMIZE).performClick()
         compose.onNode(hasText(HubCopy.HUB_NAME) and hasSetTextAction()).performTextReplacement("Unsaved name")
         compose.onNodeWithText(HubCopy.START_FROM_TEMPLATE).performScrollTo().performClick()
         compose.awaitText("Asthma")
@@ -305,7 +317,8 @@ class HubScreenTest {
         val repo = api.repository()
         compose.renderScreen { HubScreen(repo, session, hub.id) }
         compose.awaitText("My plan")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).performScrollTo().performClick()
+        openMore()
+        compose.onNodeWithText(HubCopy.CUSTOMIZE).performClick()
         compose.onNodeWithContentDescription("Tile options: Note").performScrollTo().performClick()
         compose.onNodeWithText(HubCopy.EDIT_TILE).performClick()
         val noteField = hasText("Note") and hasSetTextAction()
@@ -348,7 +361,8 @@ class HubScreenTest {
         })
         compose.renderScreen { HubScreen(repo, session, hub.id) }
         compose.awaitText("Custom comparison")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).performScrollTo().performClick()
+        openMore()
+        compose.onNodeWithText(HubCopy.CUSTOMIZE).performClick()
         compose.onNodeWithContentDescription("Tile options: Custom comparison").performScrollTo().performClick()
         compose.onNodeWithText(HubCopy.EDIT_TILE).performClick()
         compose.waitUntil(20_000) { seriesStarted.isCompleted }
@@ -383,7 +397,8 @@ class HubScreenTest {
         val repo = api.repository()
         compose.renderScreen { HubScreen(repo, session, hub.id) }
         compose.awaitText("My plan")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).performScrollTo().performClick()
+        openMore()
+        compose.onNodeWithText(HubCopy.CUSTOMIZE).performClick()
         compose.onNodeWithText(HubCopy.ADD_TILE).performScrollTo().performClick()
         compose.onNode(hasText("Note") and hasClickAction()).performScrollTo().assertExists()
         compose.runOnIdle { OfflineState.markOffline(System.currentTimeMillis()) }
@@ -608,12 +623,36 @@ class HubScreenTest {
 
     @Test fun ownerOpensServerHubForSelectedPersonFromTheRealRecordsMenu() {
         openHubThroughShell("owner")
+        openMore()
         compose.onNodeWithText(HubCopy.CUSTOMIZE).assertIsEnabled()
     }
 
     @Test fun viewerOpensTheSameServerHubWithItsWriteControlsHidden() {
         openHubThroughShell("viewer")
-        compose.onNodeWithText(HubCopy.CUSTOMIZE).assertDoesNotExist()
+        compose.onNodeWithContentDescription("More actions for My hub").assertDoesNotExist()
     }
 
+    // A hub is usually named after its condition; the header must not say the name twice.
+    @Test fun aHubNamedAfterItsConditionSaysTheNameOnce() {
+        api.on("$base/hubs/h1", gson.toJson(hub.copy(title = "Asthma", record_id = "r1")))
+            .on("$base/records", """[{"id":"r1","record_type":"condition","member_id":"mem-1","title":"Asthma"}]""")
+        compose.renderScreen { HubScreen(api.repository(), session, hub.id) }
+        compose.awaitText("My plan")
+        compose.awaitText("Robert Ellison")
+        compose.onAllNodesWithText("Asthma", substring = true).assertCountEquals(1)
+    }
+
+    // Beside the title there is no room for a sentence: it would squeeze the hub's name out.
+    @Test fun aFailedShortcutIsExplainedBelowTheHeaderAndLeavesTheTitleItsRoom() {
+        api.onMethod("me", "PATCH", "{}", statusCode = 503)
+        compose.renderScreen { HubScreen(api.repository(), session, hub.id) }
+        compose.awaitText("My plan")
+        val title = compose.onNodeWithText("My hub").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription("Add to shortcuts").performClick()
+        compose.awaitText("Could not update shortcuts.")
+        Assert.assertEquals(title, compose.onNodeWithText("My hub").fetchSemanticsNode().boundsInRoot)
+        val menu = compose.onNodeWithContentDescription("More actions for My hub").fetchSemanticsNode().boundsInRoot
+        val message = compose.onNodeWithText("Could not update shortcuts.").fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue(message.top >= menu.bottom)
+    }
 }

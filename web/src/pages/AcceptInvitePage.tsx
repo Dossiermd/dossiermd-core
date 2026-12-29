@@ -23,6 +23,7 @@ import { newPasswordLengthError, startOpaqueInvitation, type OpaqueInviteCeremon
 import { clearPendingTwofaMuk } from "@/lib/vaultCustody";
 import { authRetryFromError, INVALID_SIGNIN } from "@/lib/authMessages";
 import { useAuthRetry } from "@/lib/useAuthRetry";
+import { useLeaveSignal } from "@/lib/useLeaveSignal";
 import { guessCountryCode } from "@/lib/countryGuess";
 import { friendlyClaimError, inviteProofSentCopy } from "@/lib/invites";
 import { pendingMembershipRole, PENDING_EMAIL_SELF_COPY, roleLabel } from "@/lib/roles";
@@ -108,6 +109,7 @@ export function AcceptInvitePage() {
   const [pendingRole, setPendingRole] = useState<Role | null>(null);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const retry = useAuthRetry();
+  const leaving = useLeaveSignal(clearPendingTwofaMuk);
   const retryRef = useRef(retry);
   retryRef.current = retry;
   // The new login's ceremony: memory only.
@@ -224,6 +226,7 @@ export function AcceptInvitePage() {
         await start();
       } else if (choice === "login") {
         const ch = await login(data!.email!, password);
+        if (ch && leaving()?.aborted) { clearPendingTwofaMuk(); return; }
         retry.clear("primary");
         expectedEpoch = sessionEpoch();
         if (typeof ch === "string") setChallenge(ch);
@@ -268,7 +271,7 @@ export function AcceptInvitePage() {
     let verified = false;
     let expectedEpoch = sessionEpoch();
     try {
-      await completePasskeyFactor!(ch);
+      await completePasskeyFactor!(ch, leaving());
       retry.clear("factor");
       expectedEpoch = sessionEpoch();
       verified = true;
@@ -306,7 +309,7 @@ export function AcceptInvitePage() {
     let verified = false;
     let expectedEpoch = sessionEpoch();
     try {
-      await completeTwofa(challenge, code);
+      await completeTwofa(challenge, code, undefined, leaving());
       retry.clear("factor");
       expectedEpoch = sessionEpoch();
       verified = true;

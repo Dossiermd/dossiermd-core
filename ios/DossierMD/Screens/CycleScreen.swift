@@ -2201,13 +2201,13 @@ private struct CycleSettingsCard: View {
                 Field(
                     "Cycle (days)",
                     text: Binding(get: { cycle }, set: { cycle = $0.filter(\.isNumber) }),
-                    placeholder: "28",
+                    placeholder: "e.g. 28",
                     keyboard: .numberPad
                 )
                 Field(
                     "Period (days)",
                     text: Binding(get: { period }, set: { period = $0.filter(\.isNumber) }),
-                    placeholder: "5",
+                    placeholder: "e.g. 5",
                     keyboard: .numberPad
                 )
             }
@@ -2309,7 +2309,7 @@ private struct BbtChartCard: View {
                         member_id: "",
                         metric_type: "other",
                         unit: tempUnitLabel(),
-                        measured_at: "\(p.date)T12:00:00Z",
+                        measured_at: civilNoonIso(p.date),
                         value: value,
                         value2: nil,
                         custom_metric: "BBT"

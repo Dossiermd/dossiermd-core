@@ -606,6 +606,7 @@ async def test_pg_atomic_moveout_preserves_unverified_copy_and_never_indexes_it(
             )
         # Store a synthetic derived-only sentinel in the already imported result, then run
         # both actual retrieval paths. It must never become patient evidence.
+        await session.commit()  # End the read: the write below takes the writer's lock.
         await session.refresh(imported, ["payload_ciphertext"])
         async with open_family_cipher(
             session, outcome.new_family_id, principal, reason="derived-only sentinel fixture"

@@ -10021,6 +10021,18 @@
             ],
             "title": "Scheduled Time"
           },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
+          },
           "timezone": {
             "anyOf": [
               {
@@ -10287,6 +10299,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
@@ -10584,6 +10608,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "anyOf": [
@@ -17665,6 +17701,7 @@
               "add",
               "update",
               "cancel",
+              "cancel_series",
               "skip"
             ],
             "title": "Action",
@@ -18513,7 +18550,8 @@
             "enum": [
               "new",
               "reschedule",
-              "cancel"
+              "cancel",
+              "cancel_series"
             ],
             "title": "Kind",
             "type": "string"
@@ -21392,6 +21430,14 @@
             "title": "Failed By Name",
             "type": "object"
           },
+          "locked_by_kind": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Locked By Kind",
+            "type": "object"
+          },
           "total": {
             "default": 0,
             "title": "Total",
@@ -23783,7 +23829,7 @@
         "type": "object"
       },
       "MeasurementBatch": {
-        "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
+        "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.\n\nA value sent as text is the exception: it is a fault in the sender, not one odd reading, and\na skipped row is easy to miss, so it refuses the batch before anything is stored.",
         "properties": {
           "keep_stored": {
             "default": false,
@@ -36263,6 +36309,11 @@
             "title": "Emergency Grants",
             "type": "integer"
           },
+          "emergency_requests": {
+            "default": 0,
+            "title": "Emergency Requests",
+            "type": "integer"
+          },
           "incomplete": {
             "default": false,
             "title": "Incomplete",
@@ -37038,6 +37089,70 @@
         "title": "RoutineExercise",
         "type": "object"
       },
+      "RoutineExerciseOut": {
+        "properties": {
+          "catalog_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Item Id"
+          },
+          "measurement_type": {
+            "default": "weight_reps",
+            "maxLength": 4096,
+            "title": "Measurement Type",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "rest_seconds": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rest Seconds"
+          },
+          "sets": {
+            "items": {
+              "$ref": "#/components/schemas/RoutineSetOut"
+            },
+            "title": "Sets",
+            "type": "array"
+          },
+          "superset_group": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superset Group"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RoutineExerciseOut",
+        "type": "object"
+      },
       "RoutineOut": {
         "properties": {
           "activity_type": {
@@ -37047,7 +37162,7 @@
           },
           "exercises": {
             "items": {
-              "$ref": "#/components/schemas/RoutineExercise"
+              "$ref": "#/components/schemas/RoutineExerciseOut"
             },
             "title": "Exercises",
             "type": "array"
@@ -37158,6 +37273,65 @@
           }
         },
         "title": "RoutineSet",
+        "type": "object"
+      },
+      "RoutineSetOut": {
+        "properties": {
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "reps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reps"
+          },
+          "set_type": {
+            "default": "working",
+            "maxLength": 4096,
+            "title": "Set Type",
+            "type": "string"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "title": "RoutineSetOut",
         "type": "object"
       },
       "RoutineUpdate": {
@@ -39454,6 +39628,10 @@
             "title": "Emergency Grants",
             "type": "integer"
           },
+          "emergency_requests": {
+            "title": "Emergency Requests",
+            "type": "integer"
+          },
           "failed": {
             "title": "Failed",
             "type": "boolean"
@@ -39484,6 +39662,7 @@
           "invitations",
           "schedules_paused",
           "emergency_grants",
+          "emergency_requests",
           "failed"
         ],
         "title": "SecopsPlantedEndedOut",
@@ -44834,6 +45013,19 @@
             },
             "title": "Reminder Times",
             "type": "array"
+          },
+          "reminder_times_by_day": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Reminder Times By Day",
+            "type": "object"
           },
           "route": {
             "anyOf": [
@@ -65882,6 +66074,24 @@
               "description": "One-use 43-character base64url ticket from POST /events/ticket.",
               "title": "Ticket"
             }
+          },
+          {
+            "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+              "title": "Origin"
+            }
           }
         ],
         "responses": {
@@ -67149,7 +67359,7 @@
             }
           },
           {
-            "description": "Filter by actor: 'people' (co-members) or 'system'.",
+            "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
             "in": "query",
             "name": "actor",
             "required": false,
@@ -67162,7 +67372,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by actor: 'people' (co-members) or 'system'.",
+              "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
               "title": "Actor"
             }
           },
@@ -93931,7 +94141,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_health_ready_get",
         "responses": {
           "200": {
@@ -95712,7 +95922,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
@@ -98002,6 +98212,18 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
+              },
               "timezone": {
                 "anyOf": [
                   {
@@ -98268,6 +98490,18 @@
                   }
                 ],
                 "title": "Scheduled Time"
+              },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
               },
               "status": {
                 "$ref": "#/components/schemas/EventStatus"
@@ -98663,7 +98897,7 @@
             "type": "object"
           },
           "MeasurementBatch": {
-            "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
+            "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.\n\nA value sent as text is the exception: it is a fault in the sender, not one odd reading, and\na skipped row is easy to miss, so it refuses the batch before anything is stored.",
             "properties": {
               "keep_stored": {
                 "default": false,

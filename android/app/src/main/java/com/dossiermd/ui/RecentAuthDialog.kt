@@ -123,6 +123,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
         busy=true;error=null
         try{
             val body=if(method=="password")StepUpRequest(captured.family_id,current_password=password,totp_code=code,purpose=purpose) else {
+                passkeys.requireSupported()
                 val begin=repo.api.stepUpPasskeyBegin(StepUpPasskeyBeginRequest(captured.family_id,purpose))
                 if(pending!==reply || getOwner()!=captured)return
                 val json=passkeys.assertion(begin.options.toString())

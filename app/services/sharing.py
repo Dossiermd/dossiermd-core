@@ -469,7 +469,11 @@ async def current_shared(
     owner, recipient, rid, mid = metadata
     ref = SourceRef("medical_records", rid, mid)
     await lock_source_egress_families(
-        session, family_id=owner, sources=(ref,), additional_family_ids=frozenset({recipient})
+        session,
+        family_id=owner,
+        sources=(ref,),
+        additional_family_ids=frozenset({recipient}),
+        shared=True,
     )
     if not await sources_eligible(
         session, family_id=owner, sources=(ref,), member_ids=frozenset({mid})

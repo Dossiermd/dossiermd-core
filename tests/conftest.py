@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from app.db import RestoreGuardedSession, get_session
+from app.db import SessionLocal as _UNBOUND_SESSION_LOCAL
 from app.deps import get_dispatcher, get_redis
 from app.main import app
 from app.models import Base
@@ -258,6 +259,7 @@ _TABLES = [
     "auth_security_notices",
     "password_reset_authorities",
     "account_rescue_links",
+    "email_outbox",
     "password_reset_holds",
     "sse_tickets",
     "person_creation_daily",
@@ -600,6 +602,13 @@ async def _sqlite_client(monkeypatch=None, *, db_file=None) -> AsyncIterator[Asy
         # Nested overrides must unwind before this one; manual restoration lets
         # monkeypatch teardown resurrect the disposed in-memory database.
         monkeypatch.setattr(_appdb, "SessionLocal", sessionmaker)
+
+        # A send behind the response would share this database's one connection with the next
+        # request. ``mail.flush()`` sends what waits.
+        async def send_later(**_):
+            return 0
+
+        monkeypatch.setattr("app.services.password_reset_hold.send_due_emails", send_later)
         transport = _client_transport()
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
@@ -779,13 +788,17 @@ class MailCapture:
         self.sent.append({"to": to, "subject": subject, "text": text})
 
     async def flush(self) -> None:
+        import app.db as _appdb
         from app.services.email import drain_spawned_emails
+        from app.services.email_outbox import send_due_emails
 
         # The capture's send is instant, so this returns as soon as the spawned task has run. The
         # bound only matters on a starved event loop (a loaded CI runner took >5 s to schedule it):
         # asyncio.wait() returns silently on timeout, the capture stayed empty and callers fell
         # back to a code that cannot match ("code_invalid" in test_leave_family).
         await drain_spawned_emails(timeout=60)
+        if _appdb.SessionLocal is not _UNBOUND_SESSION_LOCAL:  # the test has a database
+            await send_due_emails()
 
     def to(self, addr: str) -> list[dict[str, str]]:
         return [m for m in self.sent if m["to"] == addr]
@@ -815,7 +828,6 @@ def mail(monkeypatch):
 
     cap = MailCapture()
     monkeypatch.setattr("app.services.email.get_email_sender", lambda: cap)
-    monkeypatch.setattr("app.services.units.email_delivery_configured", lambda: True)
     monkeypatch.setattr("app.api.units.email_delivery_configured", lambda: True)
     return cap
 
@@ -843,6 +855,16 @@ def no_process_wide_exec_hook(monkeypatch):
     from app.security import exec_guard
 
     monkeypatch.setattr(exec_guard, "install", lambda role: None)
+
+
+@pytest.fixture(autouse=True)
+def reads_share_the_family_lock(monkeypatch):
+    """Every GET of the whole suite is checked: see tests/read_locks.py."""
+    from tests.read_locks import watch_reads
+
+    with watch_reads(monkeypatch) as found:
+        yield
+    assert not found, "a GET took the family's exclusive lock:\n" + "\n".join(sorted(found))
 
 
 @pytest.fixture

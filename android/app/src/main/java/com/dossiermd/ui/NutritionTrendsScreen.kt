@@ -421,10 +421,8 @@ private fun trendDateLabel(day: String): String = fmtShortDate(day)
 /**
  * Adapt day totals into the synthetic `MeasurementOut` rows `MeasurementChart` renders, so the
  * trend chart inherits its axis labels, text alternative and offline rendering rather than
- * hand-rolling a second chart. Stamped at LOCAL noon (converted to an instant) rather than UTC
- * noon, so `PersonScreen`'s `atZone(ZoneId.systemDefault())` bucketing (used for cumulative
- * charts and the x-axis day labels) lands the point on the same calendar day it represents at
- * UTC+12 and beyond (NZ, Fiji, Kamchatka, …) — a UTC stamp resolves a day late there.
+ * hand-rolling a second chart. Stamped at [civilNoonIso], as every chart point that stands for a
+ * whole day is.
  * Unlogged days are OMITTED, not zero-filled: `DayTotal.logged` distinguishes "ate nothing we
  * know about" from "logged nothing at all", and the chart's own gap rule (a line breaks across
  * a stretch with no reading, same as the AGP/rollup charts) already turns a missing day into a
@@ -433,14 +431,12 @@ private fun trendDateLabel(day: String): String = fmtShortDate(day)
  */
 internal fun nutritionChartData(days: List<DayTotal>, metric: String, memberId: String): List<MeasurementOut> =
     days.filter { it.logged }.map { d ->
-        val instant = java.time.LocalDate.parse(d.day).atTime(12, 0)
-            .atZone(java.time.ZoneId.systemDefault()).toInstant()
         MeasurementOut(
             id = "nutrition_${metric}_${d.day}",
             member_id = memberId,
             metric_type = "other",
             unit = NUTRIENT_UNITS[metric],
-            measured_at = instant.toString(),
+            measured_at = civilNoonIso(d.day),
             value = d.nutrients[metric] ?: 0.0,
             custom_metric = "nutrition_$metric",
         )

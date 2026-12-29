@@ -146,12 +146,20 @@ async def _profile_family_ids(
 
 
 async def lock_profile_families(
-    session: AsyncSession, *, source_family_ids: set[uuid.UUID], acting_user_id: uuid.UUID | None
+    session: AsyncSession,
+    *,
+    source_family_ids: set[uuid.UUID],
+    acting_user_id: uuid.UUID | None,
+    shared: bool = False,
 ) -> tuple[uuid.UUID, ...]:
-    """Freeze the complete sorted set before any resource row, cipher or mutation."""
+    """Freeze the complete sorted set before any resource row, cipher or mutation.
+
+    ``shared``: for a read, see ``lock_user_inbound_families``."""
     discovered = await _profile_family_ids(session, source_family_ids, acting_user_id)
     try:
-        await lock_user_inbound_families(session, acting_user_id, additional_family_ids=discovered)
+        frozen = await lock_user_inbound_families(
+            session, acting_user_id, additional_family_ids=discovered, shared=shared
+        )
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) != "55P03":
             raise
@@ -159,7 +167,6 @@ async def lock_profile_families(
         raise FamilyBusy() from None
     except LookupError:
         raise HTTPException(404, "profile not found") from None
-    frozen = session.info["login_family_locks"][1]
     if not await _profile_family_ids(session, source_family_ids, acting_user_id) <= frozen:
         raise FamilyAccessChanged()
     return tuple(sorted(frozen))

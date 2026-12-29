@@ -16,12 +16,10 @@ import enum
 import uuid
 from collections.abc import Awaitable, Callable, Collection
 from typing import cast
-from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import Table, delete, event, func, or_, select, true, update
+from sqlalchemy import Table, delete, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, SessionTransaction
 
 from app.audit.log import AuditDetails, record_audit
 from app.config import get_settings
@@ -29,6 +27,7 @@ from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction
 from app.models.base import Base
 from app.models.claim_grant import ClaimGrant
+from app.models.email_outbox import QueuedEmail
 from app.models.family import Family, FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.integration import ConnectorDeletion, Integration
@@ -45,7 +44,7 @@ from app.security.boundary import (
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.services import claim_grants
-from app.services.email import MailIntent, email_delivery_configured, send_email, spawn_email
+from app.services.email_outbox import queue_email
 from app.services.erasure.guard import pending_login_erasure
 from app.services.journal import claim_journal_for, release_unused_journal
 from app.services.measurement import mark_rollups_current
@@ -132,7 +131,8 @@ async def revoke_login_grants(
 async def clear_recovery_holder(
     session: AsyncSession, family_id: uuid.UUID, user_id: uuid.UUID, *, notify_holder: bool = False
 ) -> None:
-    """Caller holds the family lock; clear recovery authority in the same transaction."""
+    """Caller holds the family lock; clear recovery authority and queue the owners' notice in
+    the same transaction."""
     key = await session.scalar(
         select(FamilyKey)
         .where(FamilyKey.family_id == family_id)
@@ -141,7 +141,7 @@ async def clear_recovery_holder(
     if key is None or key.recovery_holder_user_id != user_id:
         return
     key.recovery_holder_user_id = None
-    emails = (
+    owners = (
         await session.execute(
             select(User.id, User.email)
             .join(Membership, Membership.user_id == User.id)
@@ -154,62 +154,21 @@ async def clear_recovery_holder(
             )
         )
     ).all()
-    transaction = (
-        session.sync_session.get_nested_transaction() or session.sync_session.get_transaction()
-    )
-    assert transaction is not None  # noqa: S101 — the key/recipient reads started a transaction
-    notices: dict[SessionTransaction, set[tuple[uuid.UUID, str]]] = session.info.setdefault(
-        "recovery_holder_notices", {}
-    )
-    notices.setdefault(transaction, set()).update(emails)
-    if not session.info.get("recovery_holder_notice_hooks"):
-        session.info["recovery_holder_notice_hooks"] = True
-        event.listen(session.sync_session, "after_commit", _send_recovery_holder_notices)
-        event.listen(session.sync_session, "after_soft_rollback", _discard_recovery_holder_notices)
-        event.listen(
-            session.sync_session, "after_transaction_end", _discard_recovery_holder_notices
+    # One mail for an owner of several of these families: the text names none. A row for another
+    # address, or one the mail server already failed on, does not stand in for this one.
+    waiting = {
+        (row.user_id, row.recipient)
+        for row in await session.execute(
+            select(QueuedEmail.user_id, QueuedEmail.recipient).where(
+                QueuedEmail.kind == "recovery_phrase_replace",
+                QueuedEmail.first_tried_at.is_(None),
+            )
         )
-
-
-def _send_recovery_holder_notices(session: Session) -> None:
-    transaction = session.get_nested_transaction() or session.get_transaction()
-    notices: dict[SessionTransaction, set[tuple[uuid.UUID, str]]] = session.info.get(
-        "recovery_holder_notices", {}
-    )
-    emails = notices.pop(transaction, set()) if transaction is not None else set()
-    if transaction is not None and transaction.nested:
-        # after_commit marks a successful savepoint release; rollback never merges its mail.
-        # Wait for the durable root commit, which also releases the family locks.
-        assert transaction.parent is not None  # noqa: S101 — a savepoint has an outer transaction
-        notices.setdefault(transaction.parent, set()).update(emails)
-        return
-    # Console mail would log addresses and corrupt the erasure CLI's JSON output.
-    if not email_delivery_configured():
-        return
-    for affected_user_id, email in emails:
-        spawn_email(
-            send_email(
-                MailIntent("security", email, str(uuid4()), affected_user_id, None),
-                subject="Replace your DossierMD recovery phrase",
-                text="Your family's recovery phrase should be replaced — Settings → Security.",
-            ),
-            label="recovery phrase replacement notice",
-        )
-
-
-def _discard_recovery_holder_notices(session: Session, transaction: SessionTransaction) -> None:
-    notices: dict[SessionTransaction, set[tuple[uuid.UUID, str]]] = session.info.get(
-        "recovery_holder_notices", {}
-    )
-    for pending in list(notices):
-        ancestor: SessionTransaction | None = pending
-        while ancestor is not None:
-            if ancestor is transaction:
-                notices.pop(pending)
-                break
-            ancestor = ancestor.parent
-    if not notices:
-        session.info.pop("recovery_holder_notices", None)
+    }
+    for owner_id, email in owners:
+        if (owner_id, email) in waiting:
+            continue
+        await queue_email(session, "recovery_phrase_replace", user_id=owner_id, to=email)
 
 
 async def remove_connectors(

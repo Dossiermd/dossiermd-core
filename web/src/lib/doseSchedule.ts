@@ -639,6 +639,12 @@ export function toggleWeekday(s: DoseSchedule, day: number): DoseSchedule {
   return { ...s, weekdays };
 }
 
+/** Move the clock times to zone `tz`, the times themselves unchanged (18:00 stays 18:00): what
+ *  "Use Zurich time" does after a move. Only ever on the person's own click. */
+export function setZone(s: DoseSchedule, tz: string): DoseSchedule {
+  return { ...s, tz };
+}
+
 /** Reminders on/off. Turning them on gives every untimed slot a time — its label's default,
  *  else the next free whole hour from 08:00 — because a reminder needs a clock time. A label
  *  default is never shifted: two doses at one label's time stay visible as the duplicate

@@ -170,6 +170,7 @@ async def write_inbound_summary(session, seed):
         "suggestion_reason": None,
         "proposals": [],
         "proposal_uid_hashes": {},
+        "proposal_visits_on": {},
     }
     return [_cell(row, "summary_ciphertext", json.dumps(expected, separators=(",", ":")).encode())]
 

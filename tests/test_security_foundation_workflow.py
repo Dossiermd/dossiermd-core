@@ -580,6 +580,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
         "ADR-0061: closed per-login budget on the emergency contact-key read "
         "(tests/test_outward_admission_pg.py)"
     ),
+    "app/export/portable.py": "staging an archive's readings finishes its thread",
     "app/export/archive_crypto.py": "admitted archive passphrase derive",
     "app/api/data.py": "archive key before the ZIP build slot",
     "app/services/export_jobs.py": "one ZIP build slot around build and store",
