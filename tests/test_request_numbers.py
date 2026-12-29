@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from app import schemas
+from app.export.portable import _archive_supply
 from app.main import app
 from tests.test_lifestyle import _auth, _ctx
 
@@ -103,6 +104,15 @@ def test_what_is_already_stored_can_still_be_read():
         if (model := getattr(schemas, name, None)) and _refused(model, field, kind, "6.2")
     ]
     assert not strict, f"use float: {strict}"
+
+
+def test_an_archived_supply_with_text_still_imports():
+    archived = {"unit": "tablet", "per_dose": "1", "pack_size": "30", "warn_left": "5"}
+    settings, _, _ = _archive_supply({"supply": archived})
+    assert settings is not None
+    assert (settings["per_dose"], settings["pack_size"], settings["warn_left"]) == (1, 30, 5)
+    with pytest.raises(ValueError):
+        _archive_supply({"supply": archived | {"per_dose": "0"}})
 
 
 @pytest.mark.asyncio
