@@ -21,8 +21,9 @@ import logging
 import time
 import uuid
 from collections import Counter
+from collections.abc import Mapping
 from functools import lru_cache
-from typing import Any
+from typing import IO, Any
 
 from sqlalchemy import URL, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
@@ -69,7 +70,9 @@ async def _queue_apart(session: AsyncSession, rows: list[dict[str, Any]]) -> Non
         await conn.execute(insert(BlobDelete), rows)
 
 
-async def stage_blob(session: AsyncSession, *, store: BlobStore, ref: str, data: bytes) -> str:
+async def stage_blob(
+    session: AsyncSession, *, store: BlobStore, ref: str, data: bytes | IO[bytes]
+) -> str:
     """Write a new file that stays only if ``session``'s transaction commits.
 
     ``ref`` must be fresh (``new_ref``): one used before may still be queued. SQLite (tests, one
@@ -78,8 +81,10 @@ async def stage_blob(session: AsyncSession, *, store: BlobStore, ref: str, data:
     return ref
 
 
-async def stage_blobs(session: AsyncSession, *, store: BlobStore, files: dict[str, bytes]) -> None:
-    """:func:`stage_blob` for several files (ref to bytes), a few written at the same time."""
+async def stage_blobs(
+    session: AsyncSession, *, store: BlobStore, files: Mapping[str, bytes | IO[bytes]]
+) -> None:
+    """:func:`stage_blob` for several files (ref to contents), a few written at the same time."""
     waiting = iter(files.items())
     failures: list[BaseException] = []
 

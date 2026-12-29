@@ -757,24 +757,19 @@ async def request_import(
         fingerprint = await compute_archive_fingerprint(spool)
         await check_duplicate_import(session, family_id, fingerprint, force=force)
         await _ensure_capacity(session, family_id, spool)
-        spool.seek(0)
-        source = spool.read()
-    finally:
-        spool.close()
-
-    await _require_archive_import_enabled(session, current, family_id=family_id)
-
-    try:
+        await _require_archive_import_enabled(session, current, family_id=family_id)
         job = await create_export_job(
             session,
             family_id=family_id,
             requested_by=current.user.id,
             kind="import",
-            source=source,
+            source=spool,
             source_fingerprint=fingerprint,
         )
     except ArtifactTooLarge:
         raise HTTPException(413, "archive too large to import here") from None
+    finally:
+        spool.close()
     await dispatcher.run_export(session, job.id)
     await commit_and_run_followups(session)
     await session.refresh(job)
@@ -863,7 +858,7 @@ async def _ready_artifact_response(
     if job.storage_backend == "db":
         await session.refresh(job, ["artifact_bytes"])
     try:
-        data = open_artifact(job, await load_artifact(job))
+        artifact = await open_artifact(job, await load_artifact(job))
     except (InvalidTag, LookupError, BlobNotFound):
         # Altered or missing in storage, or the family's key is gone: nothing is released.
         raise HTTPException(
@@ -878,20 +873,7 @@ async def _ready_artifact_response(
         else f"dossiermd-{job.kind}.zip"
     )
 
-    def _iter() -> Iterator[bytes]:
-        view = memoryview(data)
-        for i in range(0, len(view), 1 << 20):
-            yield bytes(view[i : i + (1 << 20)])
-
-    return StreamingResponse(
-        _iter(),
-        media_type="application/zip",
-        headers={
-            "content-disposition": content_disposition(filename),
-            "content-length": str(len(data)),
-            **FILE_SECURITY_HEADERS,
-        },
-    )
+    return _stream_spooled_zip(artifact, filename)
 
 
 @router.get("/exports/{job_id}/download", responses=BULK_RESPONSES)
