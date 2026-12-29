@@ -1140,7 +1140,13 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
             onDelete = if (!editable) {
                 null
             } else {
-                { day -> deleteDay(repo, fid, day) { refresh++ }; dayDeleted(day) }
+                { day ->
+                    // The editor holds something that builds on a saved day. TWIN: iOS `deleteBlocked`.
+                    val openEntry = day.logged_on == date && (reviewDay != null || unsentDay != null)
+                    if (openEntry || dayWrite.editsLocked) throw LocalWriteRefusal(CYCLE_DAY_ENTRY_OPEN)
+                    deleteDay(repo, fid, day) { refresh++ }
+                    dayDeleted(day)
+                }
             },
         )
 
@@ -1401,6 +1407,9 @@ internal fun isSentCycleDay(day: CycleLogOut, sent: CycleLogCreate): Boolean {
 }
 
 internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+/** Deleting a listed day while the editor holds a reviewed capture, or a save not sent or not
+ *  confirmed yet. TWIN (copy byte-identical): iOS `CYCLE_DAY_ENTRY_OPEN`. */
+internal const val CYCLE_DAY_ENTRY_OPEN = "An unfinished cycle day is open above. Finish it first, or open another day."
 internal const val CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
 /** 409 `cycle_day_private`: the day was left out of what this phone reads, so the editor showed it
  *  as empty. Nothing was stored and another try can't help; the editor keeps what was typed.
@@ -1543,21 +1552,13 @@ private fun DayEditorCard(
     var base by memory.state("base") { current }
     // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
     // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
-    var reseed by memory.state("reseed") { false }
-    // The open day was deleted here: the next save names no revision. Its form empties, unless it
-    // holds a reviewed capture, an unsent save or an unresolved one. TWIN: iOS `dayGone`.
-    var gone by memory.state("gone") { false }
+    val reseed by memory.state("reseed") { false }
+    // The open day was deleted here: its form empties, and the next save names no revision.
+    val gone by memory.state("gone") { false }
     fun fieldsNow() = listOf<Any?>(flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, chosenPrivacy)
     LaunchedEffect(date, current, draft, prefill, reseed, gone, write.busy) {
-        if (write.busy) return@LaunchedEffect
+        if (write.editsLocked || write.busy) return@LaunchedEffect
         val source = listOf<Any?>(date, draft, prefill)
-        if (gone && (draft != null || write.editsLocked)) {
-            base = null
-            reseed = false
-            gone = false
-            return@LaunchedEffect
-        }
-        if (write.editsLocked) return@LaunchedEffect
         if (gone) {
             memory.resetFields()
             seeded = CycleDaySeed(source, fieldsNow())

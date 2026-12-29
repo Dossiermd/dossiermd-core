@@ -55,6 +55,7 @@ class CycleDayConflictTest {
         assertEquals("What it says can't be shown. Deleting it removes it for good.", CYCLE_DAMAGED_DELETE)
         assertEquals("This day changed on another device. Review it before saving.", CYCLE_DAY_CONFLICT)
         assertEquals("This day changed on another device. Review it before deleting.", CYCLE_DAY_DELETE_CONFLICT)
+        assertEquals("An unfinished cycle day is open above. Finish it first, or open another day.", CYCLE_DAY_ENTRY_OPEN)
         assertEquals("Your last save of this day hasn't sent yet.", CYCLE_DAY_SENDING)
         assertEquals("Your last save of this day is being sent. Try again in a moment.", CYCLE_DAY_BEING_SENT)
         assertEquals("Edit unsent save", CYCLE_DAY_EDIT_UNSENT)

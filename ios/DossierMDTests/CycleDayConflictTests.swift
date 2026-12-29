@@ -44,6 +44,7 @@ final class CycleDayConflictTests: XCTestCase {
         XCTAssertEqual(CYCLE_DAMAGED_DELETE, "What it says can't be shown. Deleting it removes it for good.")
         XCTAssertEqual(CYCLE_DAY_CONFLICT, "This day changed on another device. Review it before saving.")
         XCTAssertEqual(CYCLE_DAY_DELETE_CONFLICT, "This day changed on another device. Review it before deleting.")
+        XCTAssertEqual(CYCLE_DAY_ENTRY_OPEN, "An unfinished cycle day is open above. Finish it first, or open another day.")
         XCTAssertEqual(CYCLE_DAY_SENDING, "Your last save of this day hasn't sent yet.")
         XCTAssertEqual(CYCLE_DAY_BEING_SENT, "Your last save of this day is being sent. Try again in a moment.")
         XCTAssertEqual(CYCLE_DAY_EDIT_UNSENT, "Edit unsent save")
