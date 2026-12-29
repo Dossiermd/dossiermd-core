@@ -13,6 +13,7 @@
       "app.security.grant_context.VaultGrantMiddleware",
       "app.main.PublicBodyCapMiddleware",
       "app.observability.middleware.MetricsMiddleware",
+      "app.realtime.EventOriginMiddleware",
       "app.audit.context.AuditContextMiddleware"
     ],
     [
@@ -25,6 +26,7 @@
       "app.security.grant_context.VaultGrantMiddleware",
       "app.main.PublicBodyCapMiddleware",
       "app.observability.middleware.MetricsMiddleware",
+      "app.realtime.EventOriginMiddleware",
       "app.audit.context.AuditContextMiddleware",
       "app.api.v1._HeadersAndUsageMiddleware"
     ]

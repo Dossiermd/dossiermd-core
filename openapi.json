@@ -65887,6 +65887,24 @@
               "description": "One-use 43-character base64url ticket from POST /events/ticket.",
               "title": "Ticket"
             }
+          },
+          {
+            "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+              "title": "Origin"
+            }
           }
         ],
         "responses": {
