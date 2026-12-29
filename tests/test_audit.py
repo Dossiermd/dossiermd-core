@@ -1222,6 +1222,60 @@ async def test_a_job_keeps_its_own_error_when_its_key_log_cannot_be_saved(db_ses
 
 
 @pytest.mark.asyncio
+async def test_a_job_logs_when_it_opened_the_key_not_when_it_failed(db_session):
+    import asyncio
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    jobs = async_sessionmaker(db_session.bind, sync_session_class=RestoreGuardedSession)
+    with pytest.raises(ValueError, match="job failed"):
+        async with jobs() as session:
+            await record_audit(
+                session,
+                actor_type=ActorType.worker,
+                actor_id="job",
+                action=AuditAction.key_unwrap,
+            )
+            opened_by = datetime.now(UTC).replace(tzinfo=None)
+            await asyncio.sleep(1.1)  # SQLite's own default counts whole seconds
+            raise ValueError("job failed")
+    async with jobs() as session:
+        saved = (await session.execute(select(AuditLog.created_at))).scalar_one()
+    assert saved.replace(tzinfo=None) <= opened_by
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_log_save_still_closes_the_job_session(db_session, monkeypatch):
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction
+
+    session = async_sessionmaker(db_session.bind, sync_session_class=RestoreGuardedSession)()
+    await record_audit(
+        session, actor_type=ActorType.worker, actor_id="job", action=AuditAction.key_unwrap
+    )
+
+    def cancelled():
+        session.sync_session.flush()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(session.sync_session, "commit", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await session.close()
+    assert not session.in_transaction()
+
+
+@pytest.mark.asyncio
 async def test_what_a_job_read_stays_readable_after_its_key_log_is_saved(db_session):
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import async_sessionmaker

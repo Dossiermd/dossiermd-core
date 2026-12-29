@@ -129,7 +129,8 @@ class RestoreGuardedSession(Session):
             save_rolled_back_key_unwraps(self)
         except Exception as exc:  # noqa: BLE001 - never replaces the job's own error
             logger.error("could not save the key_unwrap log of a job (%s)", type(exc).__name__)
-        super().close()
+        finally:
+            super().close()
 
 
 _GATE_REFUSED = "restore_gate_refused"

@@ -676,6 +676,8 @@ async def record_audit(
     )
     session.add(row)
     if action is AuditAction.key_unwrap:
+        # When the key was opened, which the database default would lose if the row is saved again.
+        row.created_at = datetime.datetime.now(datetime.UTC)
         session.info.setdefault(_KEY_UNWRAP_ROWS, []).append(row)
     return row
 
