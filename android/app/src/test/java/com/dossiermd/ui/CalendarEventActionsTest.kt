@@ -19,7 +19,7 @@ class CalendarEventActionsTest {
         scheduled_for = "2026-10-12", scheduled_time = "09:30", status = "scheduled",
         title = "Retake assessment", notes = "Bring notes", location = "Clinic",
         reminder_days_before = 3, record_id = "record-1", metric_type = "other",
-        custom_metric = "Energy", questionnaire_key = "phq9", recurrence_interval = 2,
+        custom_metric = "Energy", questionnaire_key = "phq9", screening_key = "eye_test", recurrence_interval = 2,
         recurrence_unit = "week", recurrence_weekdays = "0,2", recurrence_until = "2027-01-01",
         recurrence_count = 5, document_id = "document-1", external_uid_hash = "opaque-uid",
         supplement_id = "regimen-1",
@@ -30,7 +30,7 @@ class CalendarEventActionsTest {
             member_id = "person-1", event_type = "assessment", scheduled_for = "2026-12-01",
             scheduled_time = "09:30", title = "Retake assessment", notes = "Bring notes",
             location = "Clinic", reminder_days_before = 3, record_id = "record-1",
-            metric_type = "other", custom_metric = "Energy", questionnaire_key = "phq9",
+            metric_type = "other", custom_metric = "Energy", questionnaire_key = "phq9", screening_key = "eye_test",
         ), rescheduledEventCreate(event, "2026-12-01"))
         assertEquals("2026-10-12", event.scheduled_for)
         assertEquals(5, event.recurrence_count)
@@ -39,7 +39,7 @@ class CalendarEventActionsTest {
     @Test fun anOrdinaryEventKeepsAbsentLinksAbsent() {
         val ordinary = event.copy(
             event_type = "appointment", scheduled_time = null, notes = null, location = null,
-            record_id = null, metric_type = null, custom_metric = null, questionnaire_key = null,
+            record_id = null, metric_type = null, custom_metric = null, questionnaire_key = null, screening_key = null,
             reminder_days_before = 0,
         )
         assertEquals(EventCreate(

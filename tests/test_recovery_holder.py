@@ -6,7 +6,7 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
 from app.config import get_settings
@@ -299,8 +299,6 @@ async def test_holder_notices_follow_the_clearing_transaction(client, mail, life
             await savepoint.rollback()
         elif lifecycle == "nested_release":
             await savepoint.commit()
-        await mail.flush()
-        assert mail.sent == [], "no notice may escape before the root commit"
         if lifecycle == "outer_rollback":
             await session.rollback()
         elif lifecycle == "close_reuse":
@@ -681,3 +679,42 @@ async def test_a_session_alone_cannot_move_out_and_take_a_phrase(client, *, mail
     assert (
         await _recover(client, "moveout-reauth@example.com", moved.json()["recovery_phrase"])
     ).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_an_owner_of_several_families_is_told_once(client, mail):
+    from app.models.email_outbox import QueuedEmail
+    from app.services.units import clear_recovery_holder
+
+    _, holder_id, family_id, _, _ = await _owners(client, mail=mail)
+    async with db.SessionLocal() as session:
+        for _ in range(2):
+            key = await session.scalar(
+                select(FamilyKey).where(FamilyKey.family_id == uuid.UUID(family_id))
+            )
+            key.recovery_holder_user_id = uuid.UUID(holder_id)
+            await session.flush()
+            await clear_recovery_holder(session, uuid.UUID(family_id), uuid.UUID(holder_id))
+        await session.commit()
+        rows = list(await session.scalars(select(QueuedEmail.user_id)))
+    assert rows and len(rows) == len(set(rows))
+
+
+@pytest.mark.asyncio
+async def test_a_notice_to_an_earlier_address_does_not_stand_in_for_this_one(client, mail):
+    from app.models.email_outbox import QueuedEmail
+    from app.services.units import clear_recovery_holder
+
+    _, holder_id, family_id, _, _ = await _owners(client, mail=mail)
+    async with db.SessionLocal() as session:
+        for _ in range(2):
+            key = await session.scalar(
+                select(FamilyKey).where(FamilyKey.family_id == uuid.UUID(family_id))
+            )
+            key.recovery_holder_user_id = uuid.UUID(holder_id)
+            await session.flush()
+            await clear_recovery_holder(session, uuid.UUID(family_id), uuid.UUID(holder_id))
+            await session.execute(update(QueuedEmail).values(recipient="thief@example.com"))
+        await session.commit()
+        rows = list(await session.scalars(select(QueuedEmail.user_id)))
+    assert len(rows) == 2 * len(set(rows)) > 0

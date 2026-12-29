@@ -38,10 +38,11 @@ from app.schemas.sessions import (
 from app.security.browser_transport import (
     patient_issuer_guard,
 )
-from app.services import auth_links, passkeys, security_alerts
+from app.services import auth_links, passkeys
 from app.services.api_key import lock_credential_user
 from app.services.clinical_text import PROTOCOL_TEXT_MAX
 from app.services.device_hold import require_settled_device
+from app.services.email_outbox import queue_email
 from app.services.ratelimit import (
     auth_finish,
     client_identity,
@@ -176,6 +177,7 @@ async def register_complete(
             resource=str(cred.id),
             reason="passkey added",
         )
+        await queue_email(session, "passkey_added", user_id=user.id, to=user.email)
         await session.commit()
         await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
     except HTTPException:
@@ -187,7 +189,6 @@ async def register_complete(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Could not add the passkey. Try again."
         ) from exc
-    security_alerts.spawn_credential_alert(user, "passkey_added")
     return PasskeyOut(
         id=cred.id,
         name=cred.name,
@@ -266,9 +267,9 @@ async def delete_passkey(
         resource=str(cred.id),
         reason="passkey removed",
     )
+    await queue_email(session, "passkey_removed", user_id=user.id, to=user.email)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
-    security_alerts.spawn_credential_alert(user, "passkey_removed")
 
 
 @router.post("/login/begin", response_model=LoginOptions)

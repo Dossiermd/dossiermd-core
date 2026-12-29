@@ -28,6 +28,8 @@ import type { Schemas } from "@/lib/schema";
 import { eventTimezone } from "@/lib/eventActions";
 import { adoptZoneLabel, proposalZoneNote } from "@/lib/zoneNote";
 import { EVENT_TYPES, METRICS, metricLabel, reminderZoneMissing } from "@/lib/schedule";
+import { useOptionalOperatorFlag } from "@/lib/featureFlags";
+import { SCREENINGS } from "@/lib/screening";
 import { cn, effectiveTimeZone, today } from "@/lib/utils";
 import { livingFirst } from "@/components/MemberChip";
 import type { CalendarEvent, EventDraft, EventType, Member, MetricType, RecurrenceUnit } from "@/lib/types";
@@ -157,6 +159,10 @@ export function AddEventDialog({
   const [type, setType] = useState<EventType>(event?.event_type ?? freshType);
   const [metric, setMetric] = useState<MetricType>(event?.metric_type ?? "weight");
   const [customMetric, setCustomMetric] = useState(event?.custom_metric ?? "");
+  // Which screening a "Screening" event is: what the Screening page counts, whatever the title.
+  // TWIN: Android ui/WriteDialogs.kt ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
+  const [screeningKey, setScreeningKey] = useState(event?.screening_key ?? "");
+  const offersScreenings = useOptionalOperatorFlag()?.("screening") ?? false;
   const [title, setTitle] = useState(event?.title ?? initialDraft?.title ?? "");
   const [date, setDate] = useState(event?.scheduled_for ?? initialDraft?.scheduled_for ?? freshDate);
   const [time, setTime] = useState(event?.scheduled_time ?? initialDraft?.scheduled_time ?? "");
@@ -215,6 +221,7 @@ export function AddEventDialog({
   const reset = () => {
     setMemberId(initialMemberId);
     setCustomMetric("");
+    setScreeningKey("");
     setTitle("");
     setDate(freshDate);
     setTime("");
@@ -241,6 +248,7 @@ export function AddEventDialog({
     metric_type: type === "measurement" ? metric : null,
     custom_metric:
       type === "measurement" && metric === "other" ? customMetric.trim() || null : null,
+    screening_key: type === "screening" ? screeningKey || null : null,
     title:
       title ||
       (type === "measurement"
@@ -474,6 +482,22 @@ export function AddEventDialog({
                   </Field>
                 )}
               </div>
+            )}
+            {!collect && offersScreenings && type === "screening" && (
+              <Field
+                label="Which screening?"
+                htmlFor="ev-screening"
+                hint="Choose one to count this on the Screening page."
+              >
+                <Select id="ev-screening" value={screeningKey} onChange={(e) => setScreeningKey(e.target.value)}>
+                  <option value="">Not in this list</option>
+                  {SCREENINGS.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
             )}
             {!collect && type === "measurement" && (
               <Field label="Measurement" htmlFor="ev-metric" hint="What to record each time.">
