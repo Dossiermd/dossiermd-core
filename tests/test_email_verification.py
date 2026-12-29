@@ -674,9 +674,18 @@ async def test_cancelling_touches_only_the_callers_own_change(client, mail) -> N
     assert (await client.delete("/auth/change-email")).status_code == 401
 
 
-async def test_cancelling_a_change_has_its_own_budget(client, mail, memory_auth_policy) -> None:
-    """Too many wrong codes must not stop somebody from dropping the change."""
-    tok = await _signed_in(client, mail, "budget@example.com")
+@pytest.mark.foundation_redis
+@pytest.mark.security_foundation
+async def test_cancelling_a_change_has_its_own_budget(client, mail, real_auth_redis) -> None:
+    """Too many wrong codes must not stop somebody from dropping the change. On real Redis, because
+    the route policy takes this test as the proof that the limit admits and refuses."""
+    from uuid import uuid4
+
+    from app.deps import get_redis
+    from app.main import app
+
+    app.dependency_overrides[get_redis] = lambda: real_auth_redis
+    tok = await _signed_in(client, mail, f"budget-{uuid4().hex}@example.com")
     for _ in range(30):
         assert (await client.delete("/auth/change-email", headers=_auth(tok))).status_code == 204
     r = await client.delete("/auth/change-email", headers=_auth(tok))
