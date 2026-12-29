@@ -84,7 +84,7 @@ class StrictModeToggleTest {
     }
 
     /** The exchange proves the password only: the enrolled second factor rides the change, built
-     *  once and after the challenge, never on the challenge itself. */
+     *  once and before the challenge, never on the challenge itself. */
     @Test fun theSecondFactorRidesTheChangeNotTheChallenge() = runBlocking {
         val sent = mutableListOf<StrictTnoIn>()
         var built = 0
@@ -108,6 +108,24 @@ class StrictModeToggleTest {
         assertEquals("123456", sent.last().totp_code)
         assertNull(sent.last().passkey_handle)
         assertTrue("redacted", "123456" !in sent.last().toString())
+    }
+
+    /** A mailed code and a sign-in attempt go with the first step of the password proof, so a
+     *  passkey prompt that is closed must come before both of them. */
+    @Test fun aCancelledPasskeyPromptStartsNoProof() = runBlocking {
+        var started = 0
+        val failure = runCatching {
+            changeStrictMode(
+                familyId = familyId, nextStrict = false, email = email, password = "right-password",
+                hasSecretKey = false, currentSecretKey = "", unlockKeys = { started++; true },
+                challenge = { started++; StrictTnoOut(familyId, false, false, false) },
+                sealRecoveryCopy = { "sealed-copy" },
+                apply = { started++; StrictTnoOut(familyId, false, false, false) },
+                secondFactor = { throw ReauthPasskeyRefusal("cancelled") },
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is ReauthPasskeyRefusal)
+        assertEquals(0, started)
     }
 
     /** The copy is sealed BEFORE the server's proof starts (that start is a charged sign-in

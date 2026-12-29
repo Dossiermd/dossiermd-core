@@ -128,7 +128,7 @@ import XCTest
     var body:some View {
         if state.open {
             RecentAuthDialog(factorRequired:state.factor,busy:state.busy,error:state.error,
-                passwordEnabled:state.ownerCode.canSubmit(state.retry,"password"),passkeyEnabled:state.ownerCode.canSubmit(state.retry,"passkey"),
+                passwordEnabled:state.allowed("password"),passkeyEnabled:state.allowed("passkey"),
                 onPassword:{password,code in Task{await state.prove(repo,"password",password:password,code:code,passkeys:passkeys)}},
                 onPasskey:{code in Task{await state.prove(repo,"passkey",code:code,passkeys:passkeys)}},onCancel:state.cancel)
         }

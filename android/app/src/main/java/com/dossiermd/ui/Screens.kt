@@ -869,7 +869,7 @@ fun SecurityScreen(
     var verifyBecameChange by remember { mutableStateOf<String?>(null) }
     var emailBusy by remember { mutableStateOf(false) }
     var emailError by remember { mutableStateOf<String?>(null) }
-    var emailCodeSent by remember { mutableStateOf(false) }
+    var emailNote by remember { mutableStateOf<String?>(null) }
     var reissueOpen by remember { mutableStateOf(false) }
     // Units whose reissue answer was lost ([reissueUnconfirmed]): kept here, not in the dialog, so
     // closing the dialog does not drop the warning.
@@ -950,13 +950,13 @@ fun SecurityScreen(
                         if (emailBusy || !emailEditable || !retries.canRetry("resend-email")) return@TextButton
                         emailBusy = true
                         emailError = null
-                        emailCodeSent = false
+                        emailNote = null
                         scope.launch {
                             try {
                                 repo.api.resendEmailCode()
                                 retries.clear("resend-email")
                                 refreshEmail()
-                                emailCodeSent = true
+                                emailNote = "Sent."
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -968,14 +968,39 @@ fun SecurityScreen(
                         }
                     },
                 ) { Text(retries.label("resend-email", RESEND_COPY, retryNow)) }
+                TextButton(
+                    enabled = emailEditable && !emailBusy && retries.canRetry("cancel-email", retryNow),
+                    onClick = {
+                        if (emailBusy || !emailEditable || !retries.canRetry("cancel-email")) return@TextButton
+                        emailBusy = true
+                        emailError = null
+                        emailNote = null
+                        scope.launch {
+                            try {
+                                val response = repo.api.cancelEmailChange()
+                                if (!response.isSuccessful) throw retrofit2.HttpException(response)
+                                retries.clear("cancel-email")
+                                refreshEmail()
+                                emailNote = CHANGE_CANCELLED_COPY
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                retries.record("cancel-email", e)
+                                emailError = authRetryMessage(e) ?: friendlyWriteError(e, CANCEL_CHANGE_FAILED_COPY)
+                            } finally {
+                                emailBusy = false
+                            }
+                        }
+                    },
+                ) { Text(retries.label("cancel-email", CANCEL_CHANGE_COPY, retryNow)) }
             }
-            if (emailCodeSent) {
-                Text("Sent.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            emailNote?.let {
+                Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email")) }
+            emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email", "cancel-email")) }
             if (offline) MutedText("Connect to the internet to change your email.")
             OutlinedButton(
-                onClick = { pendingEmailCode = null; changeEmailOpen = true },
+                onClick = { pendingEmailCode = null; emailNote = null; changeEmailOpen = true },
                 enabled = emailEditable && !emailBusy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -2142,6 +2167,7 @@ fun ChangePasswordDialog(
     val passwordFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var factorCode by rememberUntilLock { "" }
+    val owner = rememberSigninCodeState(repo)
     val valid = current.isNotBlank() && next.isNotEmpty()
     LaunchedEffect(passwordError) {
         if (passwordError != null) passwordFocus.requestFocus()
@@ -2153,9 +2179,9 @@ fun ChangePasswordDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(
-                enabled = valid && !busy && retries.canRetry("password", retryNow),
+                enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("password", retryNow)),
                 onClick = {
-                    if (busy || !retries.canRetry("password")) return@TextButton
+                    if (busy || owner.busy || !owner.ready && !retries.canRetry("password")) return@TextButton
                     passwordError = AuthMessages.newPasswordLengthError(next)
                     if (passwordError != null) return@TextButton
                     // Read once: a lock empties the fields while this runs.
@@ -2169,7 +2195,7 @@ fun ChangePasswordDialog(
                         // with: the change kills this device's own tokens too.
                         val r = runCatching {
                             val email = me?.email ?: repo.api.me().email
-                            repo.changeOpaquePassword(email, oldPassword, newPassword) { reauth.secondFactor(familyId, code) }
+                            repo.changeOpaquePassword(email, oldPassword, newPassword, owner::takeProof) { reauth.secondFactor(familyId, code) }
                         }
                         val failure = r.exceptionOrNull()
                         if (failure is kotlinx.coroutines.CancellationException) throw failure
@@ -2214,6 +2240,7 @@ fun ChangePasswordDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
                 SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
+                WaitSigninCode(repo, owner, waiting = !retries.canRetry("password", retryNow), enabled = !busy)
                 error?.let { WriteError(retries.errorMessage(it, retryNow, "password")) }
             }
         },
@@ -2714,6 +2741,11 @@ internal fun ZeroKnowledgeCustodyCard(
     var strictPassword by rememberUntilLock { "" }
     var strictSecretKey by rememberUntilLock { "" }
     var strictError by remember { mutableStateOf<String?>(null) }
+    // A mailed sign-in code goes with the start of the exchange, the step that waits.
+    val owner = rememberSigninCodeState(repo, familyId)
+    val retries = rememberAuthRetryState(formEpoch(repo))
+    val retryNow = authRetryNow()
+    val admitted = !owner.busy && (owner.ready || retries.canRetry("proof", retryNow))
     val vaultKeys by load(familyId to refreshTick) { repo.api.vaultKeys() }
     val epochState by load("epoch-$familyId" to refreshTick) { repo.api.vaultEpoch() }
     // A re-read that fails must not hide a new Secret Key the server may already require.
@@ -2823,8 +2855,9 @@ internal fun ZeroKnowledgeCustodyCard(
                 modifier = Modifier.fillMaxWidth(),
             )
             SecondFactorFields(totpEnabled, factorCode, { factorCode = it }, reauth, !busy)
+            WaitSigninCode(repo, owner, waiting = !retries.canRetry("proof", retryNow), enabled = !busy && !offline)
             OutlinedButton(
-                enabled = !busy && !offline && confirmPassword.isNotEmpty() &&
+                enabled = !busy && admitted && !offline && confirmPassword.isNotEmpty() &&
                     (!totpEnabled || factorCode.isNotBlank()) &&
                     (!vk.has_secret_key || currentSecretKey.isNotBlank()),
                 onClick = {
@@ -2838,6 +2871,8 @@ internal fun ZeroKnowledgeCustodyCard(
                     scope.launch {
                         var activating = false
                         runCatching {
+                            // Asked for first, as in `changeStrictMode`.
+                            val factor = reauth.secondFactor(familyId, code)
                             val st = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
                                 password = password,
                                 userIdentity = userEmail.trim().lowercase(java.util.Locale.ROOT),
@@ -2847,9 +2882,12 @@ internal fun ZeroKnowledgeCustodyCard(
                                 password,
                                 secretKey = sk,
                             )
+                            val admission = owner.takeProof()
                             val step1 = repo.api.setStrictTno(
                                 com.dossiermd.data.StrictTnoIn(
                                     family_id = familyId,
+                                    preauth_nonce = admission?.nonce,
+                                    attempt_grant = admission?.grant,
                                     rebind_blinded_element = com.dossiermd.security.TnoCrypto.b64uEncode(blindedElem),
                                     rebind_ke1 = com.dossiermd.security.TnoCrypto.b64uEncode(st.ke1),
                                 ),
@@ -2897,7 +2935,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                 rebindCeremonyId = rebindCeremonyId,
                                 rebindKe3 = rebindKe3,
                             )
-                            val body = reauth.secondFactor(familyId, code).on(rebindBody)
+                            val body = factor.on(rebindBody)
                             activating = true
                             repo.activateSecretKey(body)
                         }.onSuccess {
@@ -2906,10 +2944,13 @@ internal fun ZeroKnowledgeCustodyCard(
                             factorCode = ""
                             previewSecretKey = null
                             keyUnconfirmed = false
+                            owner.clear()
+                            retries.clear()
                             refreshTick++
                         }.onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             reauth.learn(e)
+                            retries.record("proof", e)
                             errorMsg = secretKeyFailureMessage(e, activating)
                             if (activating && outcomeUnknown(e)) {
                                 keyUnconfirmed = true
@@ -2931,6 +2972,7 @@ internal fun ZeroKnowledgeCustodyCard(
                     confirmPassword = ""
                     currentSecretKey = ""
                     factorCode = ""
+                    owner.clear()
                     errorMsg = null
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -2939,7 +2981,7 @@ internal fun ZeroKnowledgeCustodyCard(
             }
         }
         errorMsg?.let { err ->
-            WriteError(err)
+            WriteError(retries.errorMessage(err, retryNow, "proof"))
         }
     }
     strictPrompt?.let { nextStrict ->
@@ -2948,6 +2990,7 @@ internal fun ZeroKnowledgeCustodyCard(
             strictPassword = ""
             strictSecretKey = ""
             factorCode = ""
+            owner.clear()
             strictError = null
         }
         // The recovery copy that re-enabling 72-hour recovery stores, sealed on this device.
@@ -2987,7 +3030,7 @@ internal fun ZeroKnowledgeCustodyCard(
             onDismissRequest = { if (!busy) closePrompt() },
             confirmButton = {
                 TextButton(
-                    enabled = !busy && !offline && strictPassword.isNotEmpty() &&
+                    enabled = !busy && admitted && !offline && strictPassword.isNotEmpty() &&
                         (!totpEnabled || factorCode.isNotBlank()) &&
                         (!vk.has_secret_key || strictSecretKey.isNotBlank()),
                     onClick = {
@@ -3011,20 +3054,26 @@ internal fun ZeroKnowledgeCustodyCard(
                                             repo.unlockVaultInPlace(
                                                 familyId, userEmail, password,
                                                 oldSecretKey.trim().takeIf { vk.has_secret_key },
+                                                owner::takeProof,
                                             )
                                     },
-                                    challenge = { body -> repo.api.setStrictTno(body) },
+                                    challenge = { body ->
+                                        val admission = owner.takeProof()
+                                        repo.api.setStrictTno(body.copy(preauth_nonce = admission?.nonce, attempt_grant = admission?.grant))
+                                    },
                                     sealRecoveryCopy = sealRecoveryCopy,
                                     apply = { body -> repo.setStrictTno(body) },
                                     secondFactor = { reauth.secondFactor(familyId, code) },
                                     noServerRecovery = noServerRecovery,
                                 )
                                 closePrompt()
+                                retries.clear()
                                 refreshTick++
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
                                 reauth.learn(e)
+                                retries.record("proof", e)
                                 strictError = strictModeFailureMessage(e)
                             } finally {
                                 busy = false
@@ -3042,7 +3091,7 @@ internal fun ZeroKnowledgeCustodyCard(
             },
             title = { Text("${strictLabel(nextStrict)}?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MutedText(
                         when {
                             nextStrict -> STRICT_PROMPT_DESCRIPTION_ON
@@ -3066,8 +3115,9 @@ internal fun ZeroKnowledgeCustodyCard(
                         )
                     }
                     SecondFactorFields(totpEnabled, factorCode, { factorCode = it }, reauth, !busy)
+                    WaitSigninCode(repo, owner, waiting = !retries.canRetry("proof", retryNow), enabled = !busy && !offline)
                     strictError?.let {
-                        WriteError(it)
+                        WriteError(retries.errorMessage(it, retryNow, "proof"))
                     }
                 }
             },

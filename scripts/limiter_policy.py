@@ -1632,6 +1632,11 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("app.api.auth.twofa_recovery_acknowledge", "app.api.auth.admit_request"),
         "tests/test_recovery_acknowledgement_policy.py::test_real_redis_acknowledgement_enforcement",
     )
+    purpose_bindings(
+        "email_change_cancel",
+        ("app.api.auth_email.cancel_email_change", "app.api.auth.admit_request"),
+        "tests/test_email_verification.py::test_cancelling_a_change_has_its_own_budget",
+    )
     rescue_entry = ("app.api.auth.rescue_account", "app.services.account_rescue.redeem_rescue_link")
     purpose_bindings("rescue", (*rescue_entry, "app.services.account_rescue._admit"), public_node)
     bind_control(

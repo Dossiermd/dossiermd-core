@@ -487,6 +487,18 @@ class FamilyKeyChangeTest {
         assertTrue(runBlocking { repo.unlockVaultInPlace(family, email, password, null) })
     }
 
+    /** A mailed sign-in code is one-use: a read that fails before the password proof starts must
+     *  leave it for the next try. */
+    @Test fun aFailedReadBeforeTheProofLeavesTheMailedCode() {
+        signedIn()
+        fake.onMethod("auth/vault-keys", "GET", """{"detail":"busy"}""", 503)
+        var taken = 0
+        assertTrue(runBlocking {
+            runCatching { repo.unlockVaultInPlace(family, email, password, null, { taken++; null }) }
+        }.isFailure)
+        assertEquals(0, taken)
+    }
+
     private val second = "00000000-0000-4000-8000-0000000000a2"
 
     /** [vaultKeys] plus a second family's copy, whose signature does not match. */

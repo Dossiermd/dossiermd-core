@@ -1779,6 +1779,8 @@ def test_measurement_reference_sealed_input_amendment():
     # ADR-0062: the public minimum-version policy read (no baseline or debt row).
     client_policy_operations = {("GET", "/client-policy")}
     assert client_policy_operations <= reviewed_keys
+    email_cancel_operations = {("DELETE", "/auth/change-email")}
+    assert email_cancel_operations <= reviewed_keys
     # Retired with their handlers; their sealed baseline and debt rows stay as history.
     retired_operations = {
         ("POST", family + "/events/{event_id}/complete"),
@@ -1868,6 +1870,7 @@ def test_measurement_reference_sealed_input_amendment():
         + len(tno_auth_operations)
         + len(outward_operations)
         + len(client_policy_operations)
+        + len(email_cancel_operations)
         + len(journal_operations)
         + len(family_claim_operations)
         + len(key_change_operations)

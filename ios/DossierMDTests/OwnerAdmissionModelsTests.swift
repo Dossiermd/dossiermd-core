@@ -15,6 +15,23 @@ final class OwnerAdmissionModelsTests: XCTestCase {
         XCTAssertNil(evidence["prior_mail_token"])
     }
 
+    /// The password change and the recovery settings run their own exchange: the grant goes with its
+    /// start. TWIN: Android MailedCodeFormsTest.kt ↔ web SecurityCards.test.tsx.
+    func testTheExchangesThatStartThemselvesCarryTheGrant() throws {
+        let proof = SigninAttemptProof(preauth_nonce: "nonce", attempt_grant: "grant")
+        func fields<T: Encodable>(_ value: T) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
+        }
+        let challenge = try fields(proof.applying(to: StrictTnoIn(family_id: "family", rebind_ke1: "ke1")))
+        XCTAssertEqual(challenge["preauth_nonce"] as? String, "nonce")
+        XCTAssertEqual(challenge["attempt_grant"] as? String, "grant")
+        XCTAssertEqual(challenge["rebind_ke1"] as? String, "ke1")
+        let change = try fields(StrictTnoIn(family_id: "family", strict_tno: true))
+        XCTAssertNil(change["attempt_grant"])
+        let start = try fields(OpaqueChangePasswordStartIn(ke1: "ke1", blinded_element: "b"))
+        XCTAssertNil(start["attempt_grant"])
+    }
+
     func testPATCustomEncoderRetainsOwnerProofAndNullExpiry() throws {
         let request = ApiTokenCreate(name: "test", current_password: "password", expires_in: nil, preauth_nonce: "nonce", attempt_grant: "grant")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
