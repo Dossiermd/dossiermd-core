@@ -27,6 +27,18 @@ export function roleLabel(role: Role): string {
   return "View only";
 }
 
+/** What a role may do, in one line. Twins: Android ui/Roles.kt ↔ iOS UI/Roles.swift. */
+export function membershipAccessSummary(role: Role): string {
+  if (role === "owner") return "Full access; manages this family";
+  if (role === "admin") return "Manages users and family records";
+  if (role === "member") return "Adds and changes family records";
+  return "Reads family records";
+}
+
+/** Shown before inviting anyone. Twins: Android ui/Roles.kt ↔ iOS UI/Roles.swift. */
+export const INVITE_ACCESS_NOTE =
+  "Everyone who joins can read all of this family's records, including ones marked private. A person's own journal stays private unless they share it.";
+
 // Twins: Android ui/PendingMembership.kt ↔ iOS UI/PendingMembership.swift.
 export function pendingMembershipRole(role: Role | null | undefined): "owner" | "admin" | null {
   return role === "owner" || role === "admin" ? role : null;

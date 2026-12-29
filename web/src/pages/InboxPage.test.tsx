@@ -294,7 +294,7 @@ describe("InboxPage — the read-only demo visitor", () => {
 
   it("a real viewer still gets no Inbox read", async () => {
     renderInbox("/inbox", { unit: demoViewer.unit });
-    expect(await screen.findByText("Nothing to file")).toBeTruthy();
+    expect(await screen.findByText("View-only access")).toBeTruthy();
     expect(api.listInbox).not.toHaveBeenCalled();
   });
 });

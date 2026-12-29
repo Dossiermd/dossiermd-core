@@ -190,25 +190,27 @@ function EventRow({
         </div>
       </button>
       <WriteGate block>
-        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="flex shrink-0 items-center gap-1">
           {event.status === "scheduled" && (
             <Button
               variant="ghost"
               size="icon"
               aria-label="Mark done"
+              title={`Mark ${view.title} done`}
               onClick={() => void complete.submit(event)}
               disabled={complete.editsLocked}
             >
-              <Check />
+              <Check aria-hidden="true" />
             </Button>
           )}
           <Button
             variant="ghost"
             size="icon"
             aria-label="Delete event"
+            title={`Delete ${view.title}`}
             onClick={() => setConfirmDel(true)}
           >
-            <Trash2 />
+            <Trash2 aria-hidden="true" />
           </Button>
         </div>
       </WriteGate>

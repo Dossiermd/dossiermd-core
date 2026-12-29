@@ -1431,9 +1431,6 @@ final class TokenStore: @unchecked Sendable {
             widgetSnapshotKey, shownNotesKey, scheduledDosesKey,
             gettingStartedDoneKey, cgmConnectedKey, cgmRegionKey, cgmMemberKey, cgmPatientKey,
             cgmSourceIdKey, cgmWatermarkKey, cgmLastSyncKey, cgmLastErrorKey, cgmReadingCountKey,
-            // DossierMDRepository.HEALTH_FIRST_SYNC_STARTED (private there); Android clears it with
-            // the DataStore, and a leftover sent the next account's first sync down the resume path.
-            "health_first_sync_started",
         ] {
             defaults.removeObject(forKey: key)
         }

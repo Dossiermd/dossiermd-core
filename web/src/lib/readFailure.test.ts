@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/api");
 import { ApiError, NetworkError } from "./api";
+import { VAULT_KEYS_CHANGED, isVaultKeyEpochMismatch } from "./clientSignal";
+import { readFailureMessage } from "./readState";
 import { readDidNotComeBack, isRetryableStatus, readFailure, sanitizeRequestId } from "./readFailure";
 
 const id = "c2959ed8-d071-45dd-970b-ad3570aeeae6";
@@ -21,6 +23,14 @@ describe("sanitized read failure (native ReadFailure twins)", () => {
     const result = readFailure(new ApiError(status, "PRIVATE NOTE", undefined, api, id));
     expect(result).toEqual(api ? { kind, requestId: id } : { kind });
     expect(JSON.stringify(result)).not.toContain("PRIVATE");
+  });
+  it("tells changed family keys apart from any other 428", () => {
+    for (const code of ["vault_key_epoch_mismatch", "vault_locked", "recent_auth_required"]) {
+      const detail = { code };
+      const kind = readFailure(new ApiError(428, "PRIVATE", detail, true)).kind;
+      expect(kind === "keysChanged").toBe(isVaultKeyEpochMismatch(428, { detail }));
+    }
+    expect(readFailureMessage({ kind: "keysChanged" })).toBe(VAULT_KEYS_CHANGED);
   });
   it("keeps old-server and unrecognized failures safe", () => {
     expect(readFailure(new ApiError(503, "PRIVATE", undefined, true))).toEqual({ kind: "server" });

@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import com.google.gson.JsonNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.dossiermd.ui.design.OutlinedTextField
 
 // Record date precision, vocabulary, status and coding twins.
 // Twins: web `web/src/lib/records.ts` ↔ iOS `ios/DossierMD/UI/Records.swift` (same names, same copy).
@@ -119,7 +119,7 @@ private val RECORD_VOCABULARY = mapOf(
     "family_history" to RecordVocabulary("e.g. Family history of asthma", "Recorded date", "Family history"),
     "medication" to RecordVocabulary("e.g. Amoxicillin", "Started", "Current"),
     "lab_result" to RecordVocabulary("e.g. Blood count", "Test date", "Test result"),
-    "immunization" to RecordVocabulary("e.g. Flu vaccination", "Given", "Immunization"),
+    "immunization" to RecordVocabulary("e.g. Flu vaccination", "Given", "Immunisation"),
 )
 
 fun recordVocabulary(type: String): RecordVocabulary =

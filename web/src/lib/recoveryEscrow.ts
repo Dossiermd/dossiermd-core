@@ -67,6 +67,13 @@ export const RECOVERY_ESCROW_COPY = {
   banner_cancel_recovery: "Cancel recovery",
   cancelled_reset: "Password reset cancelled",
   cancelled_recovery: "Recovery cancelled",
+  cancelled_keys_released: "Recovery stopped, but the keys were already released",
+  released_notice: "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys.",
+  released_change: "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice.",
+  released_switch: "Switch to {family} first.",
+  released_cannot_change:
+    "This login can't change them, because it doesn't have all of the family's keys. Another owner can, or you can after you reset your password with the recovery phrase.",
+  released_change_off: "Changing keys is switched off on this server. Ask the person who runs it.",
   error_disabled: "72-hour recovery isn't available on this server.",
   error_refused:
     "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again.",
@@ -93,6 +100,17 @@ type TextCopyKey = Exclude<RecoveryEscrowCopyKey, "start_points">;
 /** Fill `{release}` in a copy template. */
 export function withRelease(template: string, release: string): string {
   return template.replace("{release}", release);
+}
+
+/** One family whose keys a recovery gave out (`/me` `keys_released`), told until they change.
+ *  `active`: it is the family the page's key change acts on. */
+export function keysReleasedNotice(date: string, family: string, active: boolean, canChange: boolean, changeOff: boolean): string {
+  const copy = RECOVERY_ESCROW_COPY;
+  return [
+    copy.released_notice.replace("{date}", date),
+    changeOff ? copy.released_change_off : canChange ? copy.released_change : copy.released_cannot_change,
+    ...(active || changeOff || !canChange ? [] : [copy.released_switch]),
+  ].map((sentence) => sentence.replace("{family}", () => family)).join(" ");
 }
 
 /** What the screens do with a refusal:
@@ -187,6 +205,13 @@ export function recoveryEscrowOffered(
 ): boolean {
   return serverEnabled && families.some((f) => f.recovery_escrow === true);
 }
+
+/** Web only, for the pages the mailed cancel links open: the keys went out before the cancel. */
+export const RECOVERY_TOO_LATE = {
+  title: "This recovery already went through",
+  subtitle: "Your family's keys were released before you cancelled.",
+  body: "We've blocked that device from setting a new password, if it hadn't already. It still has a copy of your family's keys. Secure your email account first. Then sign in, change your password, and change the keys of each family you own on the Security page. If another warning email arrives, use its link too: a new request needs its own.",
+};
 
 export type ResetHoldKind = "reset" | "recovery" | "recovery_ready";
 

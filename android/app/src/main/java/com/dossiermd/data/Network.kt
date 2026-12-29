@@ -242,7 +242,8 @@ private fun localAnswer(request: Request, code: Int, detail: String): Response =
  * and before anything else sees it, into the web's proof: the password runs an OPAQUE exchange
  * with `POST /auth/opaque/reauth/start` on this device, and the request goes out with
  * `opaque_ceremony_id` + `opaque_ke3` where the password was (the field sent empty, or left out for
- * step-up and cancelling a held reset). A wrong password is found on the device and answered as
+ * step-up and cancelling a held reset). A mailed sign-in code's grant moves from the form to that
+ * start, the step that waits. A wrong password is found on the device and answered as
  * the server's own 400, so the forms' copy is unchanged. Nothing protected is sent when:
  * - the body is an email change with the password still in it (the form uses
  *   [com.dossiermd.security.OpaqueAccount.emailChange]): a local 409;
@@ -300,7 +301,7 @@ internal class OpaquePasswordProofInterceptor(
             com.dossiermd.security.OpaqueAccount.reauthProof(email, password, secretKey = null) { ke1 ->
                 val started = send(
                     Request.Builder().url(baseUrl + "auth/opaque/reauth/start")
-                        .post(gson.toJson(OpaqueProofStartIn(ke1)).toRequestBody(json)).build(),
+                        .post(gson.toJson(OpaqueProofStartIn(ke1, preauth_nonce = text(fields, "preauth_nonce"), attempt_grant = text(fields, "attempt_grant"))).toRequestBody(json)).build(),
                 )
                 if (!started.isSuccessful) {
                     refused = started
@@ -318,6 +319,9 @@ internal class OpaquePasswordProofInterceptor(
         val proven = com.dossiermd.security.OpaqueAccount.provenBody(fields, path, proof)
         return request.newBuilder().method(request.method, proven.toString().toRequestBody(json)).build()
     }
+
+    private fun text(fields: com.google.gson.JsonObject, name: String): String? =
+        fields.get(name)?.takeIf { it.isJsonPrimitive }?.asString
 
     private class StartRefused : RuntimeException()
 
@@ -492,10 +496,14 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             if (code == VAULT_KEY_EPOCH_CODE) {
                 // Buffered and closed first, so the refresh can use this call.
                 answer = keysChangedIfEpochMismatch(answer)
-                if (!refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) {
-                    askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
-                    break
+                // One read at a time: a page's reads are refused together, and the first one's answer
+                // (new keys, or the question for the password) serves them all.
+                val refreshed = synchronized(keyRefresh) {
+                    refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch).also {
+                        if (!it) askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
+                    }
                 }
+                if (!refreshed) break
             }
             scope = VaultGrantScope(
                 includePrivate = scope.includePrivate || code == "vault_private_key_required",
@@ -570,10 +578,12 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         // [sent] (the server's `actual_key_epoch`) only skips a fetch another request already
         // made: the bundle held now is newer than the one this request was sealed with.
         val already = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
-        if (sent != null && already != null && already > sent) return farEnough(already)
+        if (sent != null && already != null && already > sent) return@runCatching farEnough(already)
+        // The fetch before this one already found that only the password opens them.
+        if (expected != null && VaultUnlockPrompt.knows(familyId, expected)) return@runCatching false
         val path = request.url.encodedPath
         // A new API key or AI assistant connection names its family in the body, not the path.
-        val api = Regex("/(families|me)/").find(path)?.range?.first ?: return false
+        val api = Regex("/(families|me)/").find(path)?.range?.first ?: return@runCatching false
         val keysRequest = request.newBuilder()
             .url(request.url.newBuilder().encodedPath(path.substring(0, api) + "/auth/vault-keys").query(null).build())
             .method("GET", null)
@@ -581,13 +591,15 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             .removeHeader("Idempotency-Key")
             .build()
         val vaultKeys = chain.proceed(keysRequest).use { answer ->
-            if (!answer.isSuccessful) return false
+            if (!answer.isSuccessful) return@runCatching false
             AppGson.fromJson(answer.body.string(), VaultKeysOut::class.java)
-        } ?: return false
+        } ?: return@runCatching false
         val appLock = runBlocking { tokens.biometricEnabled() || tokens.pinLockEnabled() }
         val held = com.dossiermd.security.VaultCustody.refreshFamilyBundle(vaultKeys, familyId, tokens.appContext, appLock)
         farEnough(held)
     }.getOrDefault(false)
+
+    private val keyRefresh = Any()
 }
 
 /**

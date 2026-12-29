@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 import app.db as db
 from app.audit.log import AUDIT_FIXED_REASON
-from app.models.audit import AuditLog
+from app.models.audit import AuditAction, AuditLog
 from app.models.supplement import Supplement
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
@@ -154,11 +154,15 @@ async def test_legacy_incomplete_pair_is_unchanged_on_notes_edit(creation_case, 
 
 
 async def _audit_count(case):
+    """Without the log of opened family keys, which a refused request keeps."""
     async with db.SessionLocal() as session:
         return await session.scalar(
             select(func.count())
             .select_from(AuditLog)
-            .where(AuditLog.family_id == uuid.UUID(case.family_id))
+            .where(
+                AuditLog.family_id == uuid.UUID(case.family_id),
+                AuditLog.action != AuditAction.key_unwrap,
+            )
         )
 
 

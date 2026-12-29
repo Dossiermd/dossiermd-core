@@ -1,4 +1,5 @@
 import { useAuth } from "@/providers/AuthProvider";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -122,7 +123,7 @@ export function QuickDoseDialog({
     setDose("");
   };
   const requestClose = () => {
-    if (log.snapshot) setConfirmLeave(true);
+    if (log.unconfirmed) setConfirmLeave(true);
     else onOpenChange(false);
   };
   // Held with the rest of the form while a dose is unconfirmed, so it never skips that question.
@@ -302,6 +303,7 @@ export function QuickDoseDialog({
           </DialogHeader>
           <fieldset disabled={log.editsLocked} aria-describedby={logErrorId} className="mt-4 space-y-4">
             <MemberSelect id="qd-member" members={members} value={memberId} onChange={changePerson} />
+            <DeceasedNotice person={members.find((m) => m.id === memberId)} />
 
             <PrivateOmittedLine resources={["supplements"]} memberId={memberId} familyId={familyId} />
             {list.isPending ? (

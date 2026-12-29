@@ -62,7 +62,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,6 +98,8 @@ import com.dossiermd.data.VoiceIntentRequest
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -521,7 +522,7 @@ private fun VoiceAssistantContent(
         // TWIN: web VoiceAssistantDialog / iOS VoiceAssistant — an unresolved save locks
         // editing, but only an active request blocks leaving the retained draft.
         if (!write.busy && !undoing && !parsing) {
-            if (write.snapshot != null) leaving = true else close()
+            if (write.unconfirmed) leaving = true else close()
         }
     }
     LaunchedEffect(open) { if (!open) cancelListening() }
@@ -563,7 +564,7 @@ private fun VoiceAssistantContent(
                         }
                     }
                     speechError?.let { e ->
-                        Text(e.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        WriteError(e.message)
                         if (e.canRetry && !e.offerPackDownload) OutlinedButton(onClick = { onMicTap() }) { Text("Try again") }
                         if (e.offerPackDownload) OutlinedButton(onClick = { downloadPack() }) { Text("Download offline speech (one-time)") }
                     }
@@ -631,7 +632,7 @@ private fun VoiceAssistantContent(
                 } else {
                     MutedText(VoiceLabels.PRIVATE_CREATION)
                     // ── Confirm card ────────────────────────────────────────────────
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = heard,
                             onValueChange = { heard = it },
@@ -679,7 +680,7 @@ private fun VoiceAssistantContent(
                 }
                 error?.let {
                     Spacer(Modifier.height(2.dp))
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         },
@@ -1211,7 +1212,7 @@ internal fun CaptureListeningScreen(
                     )
                 }
                 captureHelp()
-                if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (error != null) WriteError(error)
                 Spacer(Modifier.height(4.dp))
                 SectionLabel("Try saying")
                 listOf(

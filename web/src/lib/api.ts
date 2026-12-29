@@ -1913,7 +1913,7 @@ export const api = {
   rescueAccount: (token: string) =>
     request<Schemas["AccountRescueOut"]>("/auth/rescue", { method: "POST", body: { token }, auth: false, retry: false }),
   // Cancelling needs the current password or a passkey made before the reset was requested.
-  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<void>("/auth/reset-hold", { method: "DELETE", body }),
+  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<Schemas["ResetHoldCancelOut"]>("/auth/reset-hold", { method: "DELETE", body }),
   securityActivity: (params: { limit?: number; before?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.limit !== undefined) query.set("limit", String(params.limit));
@@ -4377,7 +4377,7 @@ async function sealVoiceJournalAction(
   const author = seal?.sealAuthorUserId?.trim() || null;
   const ownMemberId = seal?.sealMemberId;
   const ownJournal = ownMemberId === undefined || action.member_id == null || action.member_id === ownMemberId;
-  if (!author || !ownJournal || !(await mustSealOwnJournal(author))) return action;
+  if (!author || !ownJournal || !mustSealOwnJournal(author)) return action;
   const memberId = action.member_id ?? ownMemberId;
   if (!memberId) throw journalKeyLockedError();
 

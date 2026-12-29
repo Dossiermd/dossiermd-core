@@ -27,6 +27,7 @@ import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 
 /**
@@ -52,7 +53,7 @@ fun ScreeningScreen(
 
     if (memberId == null) {
         ScreenColumn("Screening", eyebrow = "Records") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -78,13 +79,13 @@ fun ScreeningScreen(
                     onRetry = { refresh++ },
                 )
             } else {
-                CenteredLoader()
+                SectionLoading()
             }
             return@ScreenColumn
         }
         // An empty appointment list is valid input: preventive recommendations still apply.
         // A FAILED read is not an empty one, and neither failure below may reach the plan.
-        if (events == null) CenteredLoader()
+        if (events == null) SectionLoading()
         else if (events?.isFailure == true) {
             // Was "Couldn't load — pull again later.", which named a pull-to-refresh gesture
             // this screen does not have (states-05).
@@ -119,7 +120,7 @@ fun ScreeningScreen(
                 onRetry = { refresh++ },
             )
         } else if (hereditary == null) {
-            CenteredLoader()
+            SectionLoading()
         } else {
             val list = events?.getOrThrow().orEmpty()
             val today = today()
@@ -257,7 +258,7 @@ internal fun ScheduleScreeningDialog(def: ScreeningDef, onDismiss: () -> Unit, b
     val locked = busy || write?.editsLocked == true
     var date by remember(def) { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!busy) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!busy) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) FormDialog(
         onDismissRequest = dismiss,

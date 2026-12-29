@@ -278,7 +278,8 @@
             "enum": [
               "email_restored",
               "account_secured",
-              "reset_cancelled"
+              "reset_cancelled",
+              "keys_released"
             ],
             "title": "Outcome",
             "type": "string"
@@ -1999,6 +2000,19 @@
             "maxLength": 40,
             "title": "Questionnaire Key",
             "type": "string"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when putting a deleted assessment back: its original `created_at`, so it keeps its place among the results of its day. Leave it out for a new one. A time in the future counts as now.",
+            "title": "Recorded At"
           },
           "taken_on": {
             "format": "date",
@@ -21800,6 +21814,31 @@
         "title": "KeyChangeMemberCopy",
         "type": "object"
       },
+      "KeysReleasedOut": {
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "released_at": {
+            "format": "date-time",
+            "title": "Released At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "released_at",
+          "can_change"
+        ],
+        "title": "KeysReleasedOut",
+        "type": "object"
+      },
       "LabPanelCreate": {
         "properties": {
           "collected_on": {
@@ -23383,6 +23422,14 @@
             "title": "Is Superuser",
             "type": "boolean"
           },
+          "keys_released": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeysReleasedOut"
+            },
+            "title": "Keys Released",
+            "type": "array"
+          },
           "location_cell": {
             "anyOf": [
               {
@@ -23799,6 +23846,12 @@
       "MeasurementBatch": {
         "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
         "properties": {
+          "keep_stored": {
+            "default": false,
+            "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+            "title": "Keep Stored",
+            "type": "boolean"
+          },
           "measurements": {
             "items": {
               "additionalProperties": true,
@@ -23862,7 +23915,7 @@
           },
           "skipped_stored": {
             "default": 0,
-            "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+            "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
             "minimum": 0.0,
             "title": "Skipped Stored",
             "type": "integer"
@@ -28533,6 +28586,19 @@
       "OpaqueChangePasswordStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "blinded_element": {
             "maxLength": 128,
             "title": "Blinded Element",
@@ -28542,6 +28608,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -28868,6 +28947,19 @@
       "OpaqueProofStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "blinded_element": {
             "anyOf": [
               {
@@ -28884,6 +28976,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -36384,6 +36489,20 @@
           "sole_key_holder"
         ],
         "title": "ResetFamilyOut",
+        "type": "object"
+      },
+      "ResetHoldCancelOut": {
+        "description": "``keys_released``: a 72-hour recovery had already given its device the family keys, so\nthis cancel stopped only the reset they were for.",
+        "properties": {
+          "keys_released": {
+            "title": "Keys Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys_released"
+        ],
+        "title": "ResetHoldCancelOut",
         "type": "object"
       },
       "ResetHoldCancelRequest": {
@@ -50482,6 +50601,19 @@
             "title": "Activity Type",
             "type": "string"
           },
+          "calories": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calories"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -50493,6 +50625,19 @@
               }
             ],
             "title": "Class Name"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
           },
           "duration_min": {
             "anyOf": [
@@ -50526,6 +50671,19 @@
             "maxItems": 100,
             "title": "Exercises",
             "type": "array"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
           },
           "instructor": {
             "anyOf": [
@@ -50923,6 +51081,176 @@
           "status"
         ],
         "title": "WorkoutSessionOut",
+        "type": "object"
+      },
+      "WorkoutSessionUpdate": {
+        "properties": {
+          "activity_type": {
+            "default": "strength_training",
+            "maxLength": 4096,
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutExerciseIn"
+            },
+            "maxItems": 100,
+            "title": "Exercises",
+            "type": "array"
+          },
+          "instructor": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructor"
+          },
+          "member_id": {
+            "format": "uuid",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "performed_on": {
+            "format": "date",
+            "title": "Performed On",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "maxItems": 100000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "source": {
+            "default": "manual",
+            "maxLength": 4096,
+            "title": "Source",
+            "type": "string"
+          },
+          "source_app": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source App"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "completed",
+            "maxLength": 4096,
+            "title": "Status",
+            "type": "string"
+          },
+          "studio": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "member_id",
+          "performed_on"
+        ],
+        "title": "WorkoutSessionUpdate",
         "type": "object"
       },
       "WorkoutSetIn": {
@@ -62754,8 +63082,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No password reset is waiting."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetHoldCancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
           "400": {
             "description": "The credential or ceremony could not be verified."
@@ -93141,7 +93476,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkoutSessionCreate"
+                "$ref": "#/components/schemas/WorkoutSessionUpdate"
               }
             }
           },
@@ -98246,6 +98581,12 @@
           "MeasurementBatch": {
             "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
             "properties": {
+              "keep_stored": {
+                "default": false,
+                "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+                "title": "Keep Stored",
+                "type": "boolean"
+              },
               "measurements": {
                 "items": {
                   "additionalProperties": true,
@@ -98309,7 +98650,7 @@
               },
               "skipped_stored": {
                 "default": 0,
-                "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+                "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
                 "minimum": 0.0,
                 "title": "Skipped Stored",
                 "type": "integer"

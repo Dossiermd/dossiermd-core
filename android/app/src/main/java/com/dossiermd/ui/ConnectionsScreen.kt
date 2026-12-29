@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +76,8 @@ import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.launch
 
 // TWIN: web ConnectionsPage.tsx ↔ iOS Screens/ConnectionsScreen.swift.
@@ -265,7 +266,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
     val incomingCount = rows.count { it.status == "pending" && it.direction == "incoming" }
     val acceptedCount = rows.count { it.status == "accepted" }
     ScreenColumn("Connections", eyebrow = "More · Sharing", onBack = onBack, intro = conns?.getOrNull()?.let { "$incomingCount waiting on you · $acceptedCount in place" }) {
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+        error?.let { WriteError(it) }
         LinksNotKeptNotice(notKept)
         if (conns?.isFailure == true) TextButton(onClick = { refresh++ }) { Text("Retry connections") }
         ListState(conns, empty = "No connections yet.") { list ->
@@ -366,7 +367,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
         if (setupOpen) {
         if (manageable) SectionCard("Your connection code") {
             MutedText(CONNECTION_COPY.getValue("share"))
-            codeError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+            codeError?.let { WriteError(it) }
             if (metadata?.isFailure == true) SectionReadError("Couldn't check your connection code.", onRetry = { metadataRefresh++ })
             val issued = issue.issued
             if (issued != null) {
@@ -488,7 +489,7 @@ private fun ConnectionLinksPanel(
     // Compact, always-visible summary (matches the redesign): each linked person reads as
     // "Mine ↔ Theirs · Linked", "Name · Waiting to confirm", or "Name · Needs your
     // confirmation". The full propose/confirm/remove controls live behind "Manage links".
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    error?.let { WriteError(it) }
     SectionLabel("Linked people")
     if (active.isEmpty()) {
         // A link that exists but could not be read must not read as a link that was never made
@@ -830,11 +831,7 @@ internal fun DisconnectDialog(
                 error?.let {
                     // Below the long form the refusal would go unseen, so it scrolls itself into view and is spoken.
                     LaunchedEffect(it) { errorInView.bringIntoView() }
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.bringIntoViewRequester(errorInView).semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    WriteError(it, Modifier.bringIntoViewRequester(errorInView))
                 }
             }
         },

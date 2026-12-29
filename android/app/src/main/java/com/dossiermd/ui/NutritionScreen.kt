@@ -25,7 +25,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -86,6 +85,8 @@ import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import com.dossiermd.ui.theme.tabular
@@ -147,7 +148,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
 
     if (memberId == null) {
         ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }

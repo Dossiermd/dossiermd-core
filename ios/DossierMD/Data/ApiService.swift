@@ -490,6 +490,26 @@ class ApiService: @unchecked Sendable {
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse, answered: inout Set<String>,
         owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, familyId: String?, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
+        guard let retryGrant = await grantAnswering(
+            data, response, answered: &answered, method: request.httpMethod ?? "GET",
+            owner: owner, bearer: bearer, rawPath: rawPath, familyId: familyId, origin: origin
+        ) else { return nil }
+        request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
+        let resent = try await dataResponse(for: request)
+        VaultCustody.cacheEpochFromHeader(
+            resent.1.value(forHTTPHeaderField: "X-Vault-Epoch"),
+            dateHeader: resent.1.value(forHTTPHeaderField: "Date"),
+            baseURL: origin
+        )
+        return resent
+    }
+
+    /// The grant that answers one 428 vault code, or nil when nothing should be sent again. Shared
+    /// by the buffered calls above and `streamRequest`.
+    private func grantAnswering(
+        _ data: Data, _ response: HTTPURLResponse, answered: inout Set<String>, method: String,
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, familyId: String?, origin: URL
+    ) async -> String? {
         guard response.statusCode == 428,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let detail = obj["detail"] as? [String: Any],
@@ -519,23 +539,15 @@ class ApiService: @unchecked Sendable {
                 return nil
             }
         }
-        guard let retryGrant = VaultCustody.grantHeaderForRequest(
+        return VaultCustody.grantHeaderForRequest(
             rawPath: rawPath,
-            method: request.httpMethod ?? "GET",
+            method: method,
             bearerToken: bearer,
             baseURL: origin,
             includePrivate: answered.contains("vault_private_key_required"),
             includeBlindSeeds: answered.contains("vault_pending_batches"),
             familyId: addressedFamilyId
-        ) else { return nil }
-        request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
-        let resent = try await dataResponse(for: request)
-        VaultCustody.cacheEpochFromHeader(
-            resent.1.value(forHTTPHeaderField: "X-Vault-Epoch"),
-            dateHeader: resent.1.value(forHTTPHeaderField: "Date"),
-            baseURL: origin
         )
-        return resent
     }
 
     /// After a 428 `vault_key_epoch_mismatch` for `familyId`: true when this device now holds that
@@ -555,6 +567,8 @@ class ApiService: @unchecked Sendable {
         if let held = VaultCustody.heldKeyEpoch(familyId), let sent = detail["actual_key_epoch"] as? Int, held > sent {
             return farEnough()
         }
+        // An earlier answer already showed that only the password opens them.
+        if let expected, VaultUnlockPrompt.shared.knows(familyId, epoch: expected) { return false }
         let keys: VaultKeysOut
         do { keys = try await request("GET", "auth/vault-keys") } catch { return false }
         guard VaultCustody.refreshFamilyBundle(
@@ -723,7 +737,8 @@ class ApiService: @unchecked Sendable {
     /// Encodes a JSON body. The account password is never sent (`AccountPasswordBody`): the password runs an OPAQUE exchange with
     /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
     /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
-    /// out. A wrong password is found here and reads as the server's own 400. Nothing protected is
+    /// out. A mailed sign-in code's grant moves from the form to that start, the step that waits.
+    /// A wrong password is found here and reads as the server's own 400. Nothing protected is
     /// sent for an email change that still carries the password (the form runs
     /// `opaqueEmailChange`) or a Secret Key account, which the app cannot ask for mid-form yet.
     /// TWIN: Android data/Network.kt `OpaquePasswordProofInterceptor` ↔ web lib/opaqueAccount.ts
@@ -740,8 +755,9 @@ class ApiService: @unchecked Sendable {
         let keys = try await vaultKeys()
         if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
         let email = try await me().email
+        let admission = body as? OwnerAdmissionRequest
         let proof = try await OpaqueAccount.reauthProof(email: email, password: password, secretKey: nil) { ke1 in
-            try await self.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1))
+            try await self.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, preauth_nonce: admission?.preauth_nonce, attempt_grant: admission?.attempt_grant))
         }
         return try OpaqueAccount.provenBody(encoded, proof: proof, omit: carrier.omitsPasswordBesideProof)
     }
@@ -956,50 +972,26 @@ class ApiService: @unchecked Sendable {
             }
         }
         var preReadErrorBody: Data?
-        if response.statusCode == 428, let bearer = activeBearer, request.httpBodyStream == nil {
-            var raw428 = Data()
-            for try await byte in bytes { raw428.append(byte); if raw428.count > 16_384 { break } }
-            preReadErrorBody = raw428
-            if let obj = try? JSONSerialization.jsonObject(with: raw428) as? [String: Any],
-               let detail = obj["detail"] as? [String: Any],
-               let code = detail["code"] as? String,
-               (code == "vault_grant_stale" || code == "vault_locked" || code == VAULT_KEY_EPOCH_CODE) {
-                // ONLY re-send keys for the family the original request addressed.
-                let addressedFamilyId = VaultCustody.familyIdFromPath(rawPath)
-                let rawDetailFamily = (detail["family_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let serverFamilyId = (rawDetailFamily?.isEmpty == false) ? rawDetailFamily : nil
-                if let addressedFamilyId, serverFamilyId == nil || serverFamilyId == addressedFamilyId {
-                    if let epObj = detail["vault_epoch"],
-                       let epData = try? JSONSerialization.data(withJSONObject: epObj),
-                       let epStr = String(data: epData, encoding: .utf8) {
-                        VaultCustody.cacheEpochFromHeader(
-                            epStr,
-                            dateHeader: response.value(forHTTPHeaderField: "Date"),
-                            baseURL: reqOriginUrl
-                        )
-                    }
-                    var keysReady = true
-                    if code == VAULT_KEY_EPOCH_CODE {
-                        keysReady = await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: reqOriginUrl)
-                        if !keysReady { askForPassword(owner, addressedFamilyId, detail["expected_key_epoch"] as? Int) }
-                    }
-                    if keysReady, let retryGrant = VaultCustody.grantHeaderForRequest(
-                        rawPath: rawPath,
-                        method: method,
-                        bearerToken: bearer,
-                        baseURL: reqOriginUrl
-                    ) {
-                        request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
-                        (bytes, response) = try await bytesResponse(for: request)
-                        responseReceivedAt = tokens.authRetryNow()
-                        preReadErrorBody = nil
-                        VaultCustody.cacheEpochFromHeader(
-                            response.value(forHTTPHeaderField: "X-Vault-Epoch"),
-                            dateHeader: response.value(forHTTPHeaderField: "Date"),
-                            baseURL: reqOriginUrl
-                        )
-                    }
-                }
+        // The same answers to the 428 vault codes as a buffered call's (`resendWithVaultKeys`).
+        if let bearer = activeBearer, request.httpBodyStream == nil {
+            var answered: Set<String> = []
+            while response.statusCode == 428 {
+                var refusal = Data()
+                for try await byte in bytes { refusal.append(byte); if refusal.count > 16_384 { break } }
+                preReadErrorBody = refusal
+                guard let retryGrant = await grantAnswering(
+                    refusal, response, answered: &answered, method: method,
+                    owner: owner, bearer: bearer, rawPath: rawPath, familyId: nil, origin: reqOriginUrl
+                ) else { break }
+                request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
+                (bytes, response) = try await bytesResponse(for: request)
+                responseReceivedAt = tokens.authRetryNow()
+                preReadErrorBody = nil
+                VaultCustody.cacheEpochFromHeader(
+                    response.value(forHTTPHeaderField: "X-Vault-Epoch"),
+                    dateHeader: response.value(forHTTPHeaderField: "Date"),
+                    baseURL: reqOriginUrl
+                )
             }
         }
         guard (200 ..< 300).contains(response.statusCode) else {
@@ -1185,8 +1177,8 @@ class ApiService: @unchecked Sendable {
     }
 
     // The body proves it's you (password, or a passkey older than the reset).
-    func cancelResetHold(_ body: ResetHoldCancelRequest) async throws {
-        try await requestVoid("DELETE", "auth/reset-hold", body: body)
+    func cancelResetHold(_ body: ResetHoldCancelRequest) async throws -> ResetHoldCancelOut {
+        try await request("DELETE", "auth/reset-hold", body: body)
     }
 
     func securityActivity(limit: Int? = nil, before: String? = nil) async throws -> [SecurityActivityOut] {
@@ -2020,15 +2012,6 @@ class ApiService: @unchecked Sendable {
             ("custom_metric", customMetric), ("start", window.start), ("end", window.end), ("tz", window.tz),
             ("bands", bands), ("threshold_unit", threshold_unit),
             ("hist_bins", String(histBins)), ("agp_slots", String(agpSlots)),
-        ])
-    }
-
-    /// Delete all of a member's readings from one source (e.g. "health_app") — for a clean
-    /// re-import after the de-duplicated sync fix. `sourceId` scopes the wipe to ONE
-    /// registered source so a re-import never also deletes FILE imports.
-    func deleteMeasurementsBySource(_ familyId: String, memberId: String, source: String, sourceId: String? = nil) async throws {
-        try await requestVoid("DELETE", "families/\(p(familyId))/measurements", query: [
-            ("member_id", memberId), ("source", source), ("source_id", sourceId),
         ])
     }
 

@@ -606,7 +606,7 @@ final class NativeRefreshFlightTests: XCTestCase {
                 return .init(status: 409, contentType: "application/json", body: #"{"detail":{"code":"refresh_superseded"}}"#)
             }
             if request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-access-1" {
-                return .init(status: 200, contentType: "application/json", body: #"{"id":"user-1","email":"a@example.test","display_name":"T"}"#)
+                return .init(status: 200, contentType: "application/json", body: #"{"id":"user-1","email":"a@example.test","display_name":"T","units":[]}"#)
             }
             return .init(status: 401, contentType: "application/json", body: "{}")
         }

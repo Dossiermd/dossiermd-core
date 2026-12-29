@@ -108,7 +108,7 @@ import UIKit
     func testTheGlucoseCardShowsTheDailyPatternInTheAccountsUnit() throws {
         var summary = try summaryCase("complete")
         summary.profile = profile([[0, 47, 14, 14]])
-        let us = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@example.com","display_name":"A","country":"US"}"#.utf8))
+        let us = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@example.com","display_name":"A","units":[],"country":"US"}"#.utf8))
         let labels = renderedLabels(in: GlucoseAnalyticsCard(summaryState: .ready(summary), unit: accountGlucoseUnit(us)))
         XCTAssertTrue(labels.contains { $0.contains("overlaid on one 24-hour clock") && $0.contains("mg/dL") }, "\(labels)")
         XCTAssertTrue(labels.contains("Glucose (mg/dL)"))

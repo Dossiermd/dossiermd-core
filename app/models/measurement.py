@@ -156,8 +156,9 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     )
 
     # The calendar day a phone's running total (steps, water, …) counts, in the phone's own zone;
-    # NULL for every other reading. It only says which stored total a fuller one replaces, so the
-    # day keeps one row: readers place the reading by ``measured_at`` like any other.
+    # or of a cloud connection's whole-day figure stored ahead of its ``day_stamp``, until a sync
+    # moves it there; NULL for every other reading. It only says which stored reading a later sync
+    # means, so the day keeps one row: readers place it by ``measured_at`` like any other.
     total_day: Mapped[datetime.date | None] = mapped_column(Date, default=None)
 
     # Profile mirror: when set, this row is a *copy* of a reading the same person

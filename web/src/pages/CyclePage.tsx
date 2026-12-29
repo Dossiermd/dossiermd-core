@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useRouteHeading } from "@/components/RouteFocus";
 import { QuickActionRouteScope } from "@/components/QuickActions";
 import type { Schemas } from "@/lib/schema";
@@ -16,8 +17,8 @@ import { PollReadError } from "@/components/PollReadError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -708,14 +709,20 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
           })()}
 
           {/* Day-logger modal (the design's "Log today" dialog) + the calendar below. */}
-          <QuickActionRouteScope><Dialog open={logOpen} onOpenChange={setLogOpen}>
+          <QuickActionRouteScope><GuardedDialog open={logOpen} onOpenChange={setLogOpen} writes={[save]}>
             {/* pb-0: the sticky save footer supplies the bottom inset, so it can sit flush
                 against the dialog edge (a padded parent would cap the sticky range short). */}
             <DialogContent className="pb-0">
               <DialogHeader>
                 <DialogTitle className="font-serif text-lg font-semibold">
-                  Log {formatDate(date, { weekday: "short", month: "short", day: "numeric" })}
+                  {canEdit || user?.is_demo ? "Log " : ""}
+                  {formatDate(date, { weekday: "short", month: "short", day: "numeric" })}
                 </DialogTitle>
+                {members.data && members.data.length > 1 && members.data.find((m) => m.id === activeMember) && (
+                  <DialogDescription>
+                    For {members.data.find((m) => m.id === activeMember)?.display_name}.
+                  </DialogDescription>
+                )}
               </DialogHeader>
               <fieldset disabled={save.editsLocked || clearingDay} aria-describedby={saveErrorId} className={cn("space-y-4", !(canEdit || user?.is_demo) && "pb-6")}>
               <Field label="Date" htmlFor="cy-date">
@@ -735,7 +742,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   </Button>
                 </div>
               ) : <Spinner />)}
-              <fieldset disabled={dayUnread} className="space-y-4">
+              {/* A viewer can still change the date and read a day again, both above. */}
+              <fieldset disabled={dayUnread || !(canEdit || user?.is_demo)} className="space-y-4">
               <div>
                 <p className="mb-1.5 text-sm font-medium">Flow</p>
                 <ChoiceChipGroup
@@ -897,7 +905,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   demo-mode wrapper sits inside it (block mode keeps the buttons full-width). */}
               {/* Viewers get no save controls — skip the strip entirely so they don't see an
                   empty sticky footer (WriteGate would render null inside it). */}
-              {(canEdit || user?.is_demo) && (
+              {(canEdit || user?.is_demo) ? (
               <div className="sticky bottom-0 -mx-6 space-y-2 border-t bg-card px-6 py-3">
                 <WriteGate block className="space-y-2">
                   <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy || !privacyReady}>
@@ -918,12 +926,16 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   {!pendingDelete && del.variables?.id === current?.id && <FormError message={deleteError} />}
                 </WriteGate>
               </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  View-only access — ask a family owner or admin to make changes.
+                </p>
               )}
               </fieldset>
               </fieldset>
               <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
             </DialogContent>
-          </Dialog></QuickActionRouteScope>
+          </GuardedDialog></QuickActionRouteScope>
 
           {hasData && (
             <CycleCalendar

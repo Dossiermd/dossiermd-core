@@ -23,7 +23,7 @@ it("accepts only the exact bundled version and descriptor",()=>{
 });
 it("decodes counted rejection receipts and defaults older server responses",async()=>{
   vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({measurements:[],skipped_invalid:1,rejected:[{index:2,detail:{code:"measurement_value_out_of_bounds",metric_type:"blood_pressure",field:"value2",entered_unit:"kPa",allowed_units:["mmHg","kPa"],min:1.3,max:29.3}}]}),{status:201})).mockResolvedValueOnce(new Response("[]",{status:201})));
-  const body={source:"device" as const,measurements:[{}]};
+  const body={source:"device" as const,keep_stored:false,measurements:[{}]};
   const counted=await api.batchMeasurements("f",body);
   expect(counted.skipped_cloud).toBe(0);
   expect(counted.rejected[0].detail).toMatchObject({field:"value2",entered_unit:"kPa",max:29.3});

@@ -415,6 +415,14 @@ func markEveryReading(_ discrete: Bool, _ sparse: Bool, _ ranged: Bool = false) 
     discrete || sparse || ranged
 }
 
+/// The points of `times` (ascending) with no neighbour within `gap` on either side: the line,
+/// which breaks at every gap, draws nothing through them. Twin: android and web `isolatedPoints`.
+func isolatedPoints(_ times: [Int64], _ gap: Int64) -> [Int] {
+    times.indices.filter { i in
+        (i == 0 || times[i] - times[i - 1] > gap) && (i == times.count - 1 || times[i + 1] - times[i] > gap)
+    }
+}
+
 // MARK: - Each reading with its own range
 
 /// One reading's own range as the chart draws it: a whisker at `t`. Twin: android `ChartPointRange`.
@@ -1471,19 +1479,22 @@ struct MeasurementChart: View {
                     style: StrokeStyle(lineWidth: 3, dash: [12, 8])
                 )
             }
-            // Only the latest point gets a marker (the editorial look) — tap selection still
-            // highlights any point below. A sparse chart marks every reading: its one to four
-            // markers ARE the data.
-            for p in markAll ? pts : Array(pts.suffix(1)) {
+            // The latest point gets a marker (the editorial look) — tap selection still highlights
+            // any point below — and so does a reading with a gap on both sides: no line reaches
+            // it, so without a marker it is not drawn at all. A sparse chart marks every reading:
+            // its one to four markers ARE the data.
+            let marked = markAll ? Set(pts.indices) : Set(isolatedPoints(ts, gapThreshold) + [pts.count - 1])
+            for (i, p) in pts.enumerated() where marked.contains(i) {
                 let c = CGPoint(x: px(p.t), y: py(p.value))
                 context.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(lineColor))
             }
-            // A BP reading is two points: without its own marker a single reading drew only the
-            // systolic dot. The latest-only marker stays systolic, as on web.
-            if markAll && paired {
-                for p in pts {
-                    guard let v2 = p.value2 else { continue }
-                    let c = CGPoint(x: px(p.t), y: py(v2))
+            // A BP reading is two points, and the second needs its own marker.
+            if paired {
+                let seconds = pts.filter { $0.value2 != nil }
+                let marked2 = markAll ? Array(seconds.indices) : isolatedPoints(seconds.map { $0.t }, gapThreshold)
+                for i in marked2 {
+                    guard let v2 = seconds[i].value2 else { continue }
+                    let c = CGPoint(x: px(seconds[i].t), y: py(v2))
                     context.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(axisColor))
                 }
             }

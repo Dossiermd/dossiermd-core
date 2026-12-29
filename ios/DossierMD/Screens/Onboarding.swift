@@ -231,9 +231,10 @@ private struct SetupUnitsPage: View {
     }
 }
 
-/// Blank is fine; otherwise a whole year from 1850 to `thisYear`.
+/// Blank is fine; otherwise a whole year from 120 years ago (the server's limit for a living person) to
+/// `thisYear`. Twins: web lib/lifeDates.ts `birthYearProblem`, Android ui/OnboardingScreens.kt.
 func birthYearOk(_ text: String, thisYear: Int) -> Bool {
-    text.isEmpty || Int(text).map { (1850...thisYear).contains($0) } == true
+    text.isEmpty || Int(text).map { (thisYear - 120...thisYear).contains($0) } == true
 }
 
 private struct SetupAboutYouPage: View {

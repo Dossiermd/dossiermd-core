@@ -33,6 +33,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -275,7 +276,7 @@ fun GrowthScreen(
 
         // Without the person, their birth date and sex are unknown, not missing.
         if (memberId == null || membersState?.isSuccess != true) {
-            ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { CenteredLoader() }
+            ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { SectionLoading() }
             return@ScreenColumn
         }
 

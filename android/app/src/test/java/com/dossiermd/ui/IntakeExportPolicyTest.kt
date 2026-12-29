@@ -87,6 +87,7 @@ class IntakeExportPolicyTest {
             compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", true, {}) }
             compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Delete export").assertExists() }.isSuccess }
             compose.onNodeWithContentDescription("Delete export").performClick()
+            compose.onNodeWithText("Delete").performClick()
             compose.awaitText("We couldn't delete this export yet; please try again shortly.")
             compose.onNodeWithText("artifact_cleanup_deferred", substring = true).assertDoesNotExist()
             compose.onNodeWithContentDescription("Delete export").assertIsEnabled()
@@ -104,6 +105,7 @@ class IntakeExportPolicyTest {
                 MockResponse().setResponseCode(204)
             }
             compose.onNodeWithContentDescription("Delete export").performClick()
+            compose.onNodeWithText("Delete").performClick()
             compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Delete export").assertDoesNotExist() }.isSuccess }
             assertEquals(listOf("DELETE $path", "DELETE $path"), api.requests.filter { it.startsWith("DELETE") })
             assertFalse(api.requests.any { it.startsWith("POST") || it.startsWith("PUT") || it.contains("auth/refresh") })
@@ -134,9 +136,11 @@ class IntakeExportPolicyTest {
             }
             compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", true, {}) }
             compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Delete export").assertExists() }.isSuccess }
+            compose.onNodeWithContentDescription("Delete export").performClick()
+            compose.awaitText("Delete")
             if (mode == "offline") OfflineState.markOffline(null)
             if (mode == "deadline") compose.mainClock.autoAdvance = false
-            compose.onNodeWithContentDescription("Delete export").performClick()
+            compose.onNodeWithText("Delete").performClick()
             if (mode == "deadline") {
                 compose.mainClock.advanceTimeByFrame()
                 compose.mainClock.advanceTimeBy(OfflinePolicy.FORM_WRITE_DEADLINE_MS)

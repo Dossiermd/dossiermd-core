@@ -59,7 +59,6 @@ import {
   decryptClientJournalText,
   encryptClientJournalText,
   isOpaqueSession,
-  markOpaqueSession,
   setServerKeyConfirmHandler,
   stashPendingTwofaMuk,
   storeJournalKey,
@@ -2551,6 +2550,25 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     localStorage.clear();
   });
 
+  it("the assistant's answer adds the private key only after the server asks for it, once", async () => {
+    const { epoch, epochKp } = await setupUnlockedFamily();
+    const needsPrivate = () => resp(428, { detail: { code: "vault_private_key_required", family_id: familyId } });
+    const streamed = { ok: true, status: 200, headers: new Headers({ "content-type": "text/event-stream" }),
+      body: new Response('data: {"type":"done","thread_id":"t1"}\n\n').body } as unknown as Response;
+    const path = `/families/${familyId}/assistant/chat/stream`;
+    const flags = (call: number) => extractGrantFlags(fetchMock.mock.calls[call][1] as RequestInit, epoch, epochKp, "POST", path);
+    fetchMock.mockResolvedValueOnce(needsPrivate()).mockResolvedValueOnce(streamed);
+    await expect(assistantChatStream(familyId, { question: "q" }, () => {})).resolves.toMatchObject({ thread_id: "t1" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await flags(0)).toBe(0x00);
+    expect(await flags(1)).toBe(0x01);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(needsPrivate());
+    await expect(assistantChatStream(familyId, { question: "q" }, () => {})).rejects.toMatchObject({ status: 428 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("retries once with dk_private (flags & 0x01) on 428 vault_private_key_required and succeeds", async () => {
     const { epoch, epochKp } = await setupUnlockedFamily();
     fetchMock
@@ -2752,9 +2770,8 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("is refused for a session the OPAQUE flow opened when the journal key is unavailable, even with no other sign of custody", async () => {
-      localStorage.clear(); // no server pin, no epoch, no key: the old rule sent this in plain text
-      markOpaqueSession(userId);
+    it("is refused when the journal key is unavailable, even with no other sign of custody", async () => {
+      localStorage.clear(); // a passkey sign-in before the vault is open: no server pin, no key, no mark
       fetchMock.mockResolvedValue(resp(200, []));
       await expect(api.applyVoiceIntent(familyId, journalAction, seal))
         .rejects.toMatchObject({ status: 428, nothingSent: true });

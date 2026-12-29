@@ -435,6 +435,11 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       studio: s.studio ?? null,
       instructor: s.instructor ?? null,
       duration_min: s.duration_min ?? null,
+      ...(s.source === "health_app" && {
+        distance_m: s.total_distance_m,
+        calories: s.calories,
+        external_id: s.external_id,
+      }),
       exercises: s.exercises.map((ex) => ({
         catalog_item_id: ex.catalog_item_id,
         name: ex.name,
@@ -481,6 +486,9 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
     void restore.submit(next);
   }, [restoreQueue, restore]);
 
+  // From a connected account, whose syncs leave a deleted workout out. A phone's health store
+  // gives its workouts an ID too, but those can be restored.
+  const fromAccount = (s: WorkoutSession) => !!s.external_id && s.source !== "health_app";
   const del = useMutation({
     mutationFn: (s: WorkoutSession) => api.deleteWorkout(familyId!, s.id),
     onSuccess: (_res, s) => {
@@ -489,7 +497,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       // quietly restore a lesser workout. Say what happened instead of half-recovering it.
       if (s.has_route) {
         toast.success("Workout removed — the GPS track can't be restored");
-      } else if (s.external_id) {
+      } else if (fromAccount(s)) {
         // Nor for a synced one: create takes no heart rate, calories or vendor id, and later
         // syncs leave a deleted workout out.
         toast.success("Workout removed — a synced workout can't be restored");
@@ -890,7 +898,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
               `Delete “${pendingSession.title || activityLabel(pendingSession.activity_type)}”?` +
               (pendingSession.has_route
                 ? " Its GPS track is deleted with it and can't be restored."
-                : pendingSession.external_id
+                : fromAccount(pendingSession)
                   ? " It came from a connected account and can't be restored."
                   : "")
             : undefined
@@ -1120,7 +1128,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
                     void createPlan.submit(body);
                   }}
                   planLocked={createPlan.editsLocked}
-                  planPending={createPlan.snapshot !== null}
+                  planPending={createPlan.unconfirmed}
                   planBusy={createPlan.busy}
                   plansSaved={plansSaved}
                   onPlanCancelled={createPlan.clear}
@@ -1244,7 +1252,7 @@ function RecentWorkoutsFeed({
         {shown.map((s) => {
           const mins = sessionDurationMinutes(s);
           const vol = sessionVolume(s);
-          const dist = s.total_distance_m ?? sessionDistanceM(s);
+          const dist = s.has_route && s.total_distance_m != null ? s.total_distance_m : sessionDistanceM(s);
           const sets = countedSetCount(s);
           const prs = prCounts.get(s.id) ?? 0;
           const titleLine = [
@@ -2028,7 +2036,7 @@ function CreatePlanDialog({
   onCreate: (body: WorkoutPlanCreate) => void;
   /** The create is in flight or its outcome is unknown: the plan Retry resends stays as shown. */
   locked: boolean;
-  /** An attempt exists (unresolved or refused): leaving needs confirmation. */
+  /** An attempt may be stored: leaving needs confirmation. */
   pending: boolean;
   /** The send is in flight: the dialog cannot close until it answers (as the upload dialogs). */
   busy: boolean;
@@ -2072,8 +2080,8 @@ function CreatePlanDialog({
       open={open}
       onOpenChange={(o) => {
         if (!o && busy) return;
-        if (!o && locked && !pending) return;
         if (!o && pending) { setConfirmLeave(true); return; }
+        if (!o) onCancelled();
         setOpen(o);
         if (o && !pending) reset();
       }}
@@ -2590,7 +2598,7 @@ export function SessionCard({
   const unitSystem: UnitSystem = user?.unit_system === "imperial" ? "imperial" : "metric";
   const vol = sessionVolume(s);
   // Prefer the route's Tier-0 summary (moving time / distance) for GPS sessions.
-  const dist = s.total_distance_m ?? sessionDistanceM(s);
+  const dist = s.has_route && s.total_distance_m != null ? s.total_distance_m : sessionDistanceM(s);
   const secs = sessionDurationSeconds(s);
   const elapsedSeconds = sessionElapsedSeconds(s);
   const knownMoving = (s.moving_seconds != null && Number.isFinite(s.moving_seconds) && s.moving_seconds >= 0) || movingTimeLabel(s.source, s.duration_min) === "Moving";

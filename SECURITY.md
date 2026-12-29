@@ -104,7 +104,8 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
   when the server responds with a typed `HTTP 428` retry code. Background phone uploads use the
-  write-only ingest path with no key bundle attached, except rows that replace a stored one (below).
+  write-only ingest path with no key bundle attached, except rows that replace a stored one
+  (below) and the first full year after a sign-in, whose `keep_stored` needs the keys to tell what is stored.
   A keyless write can only add: without a usable
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
   already stored at the same person, metric, instant (for a day's running total, day) and writer is
@@ -115,7 +116,8 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   keys a provider's correction cannot be told from a repeat (`_persist_blind_tno_samples` in
   `app/services/connector_ingest.py`). A correction that only a background, keyless pull sees is
   therefore not applied until a pull carrying a member's key sees it; if no keyed pull covers that
-  day again, it is never applied. For the same reason every pull for such a family leaves out a
+  day again, it is never applied. That includes a night's figure, such as heart rate variability,
+  that the provider reported before the night was over. For the same reason every pull for such a family leaves out a
   day's steps and calories until that day is over everywhere, at 16:00 UTC the next day. A keyless
   pull still sees the incoming readings in plain text
   while it encrypts them.
@@ -228,7 +230,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   - **Public endpoints.** Only `/public/holds/cancel` and `/public/breakglass/veto` are
     unauthenticated, and only that prefix is routed from the web origin
     (`/recovery-hsm/public/*`). Their limiter counts FAILED attempts only, so a shared proxy
-    address cannot lock a valid link out.
+    address cannot lock a valid link out. A valid link answers what it could still do:
+    `cancelled`/`vetoed`, `already_released` when the keys had already gone out, or `superseded`
+    when a newer request replaced the one it was for.
   - **Secrets.** The published development seed is refused in production/staging and beside any
     real token; Compose blanks the seed on the api and worker and gives them no fallback token,
     so the feature stays off until the operator sets `DM_RECOVERY_HSM_TOKEN`,
@@ -276,7 +280,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
     `birth_date`, `deceased_on` and `blood_type`; a reading's `measurements.metric_type` and
     `source_app` (which device or app recorded it, and so often which condition is being
     monitored); a dose's `DoseLog.kind` (insulin, medication); and the thresholds of a
-    personal reference range (`metric_ranges` low/high/target). Login display names
+    personal reference range (`metric_ranges` low/high/target); and the names a family gives
+    its own quick-add foods, supplements and medications (`food_catalog_items.name`,
+    `supplement_catalog_items.name`). Login display names
     (`users.display_name`), family names (`families.name`) and invitation addresses
     (`invitations.email`) are plaintext too. Each reading a login writes also records that
     login (`measurements.written_by_user_id`), stamped by the server from the
@@ -1490,7 +1496,11 @@ to release; the cost is that someone with the inbox can push back the owner's ow
 owner can cancel). The owner gets mail with a `reset_hold` link, a `security_reset_hold` bell
 row and a banner on the Security page (`DELETE /auth/reset-hold`). Cancelling from a session needs
 the current password or a passkey made before the reset was requested; a session alone, or a
-newer passkey, is refused. The mailed `reset_hold` link still cancels.
+newer passkey, is refused. The mailed `reset_hold` link still cancels. No cancel takes back keys a
+72-hour recovery already released: `family_keys.recovery_released_at` records the release (with a
+`recovery_keys_released` audit row), the owners see it on the Security page, and only a key change
+clears it. A backup does not carry it, so a restored family starts without it. It cannot be
+dismissed, because whoever finished the recovery could dismiss it.
 
 **Export notice.** `security_alerts.notify_export_ordered`. When a full
 copy of a family's data is ordered (`GET /export`, `GET /backup`, `GET /archive`, a

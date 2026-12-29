@@ -133,6 +133,11 @@ struct SignUpScreen: View {
                 .accessibilityIdentifier("signup.confirm")
             CoverLink(resent ? "Sent." : RESEND_COPY) { resend(step) }
                 .disabled(busy || resent)
+                // A code that never arrives can be asked for again. TWIN: web EmailCodeStep, Android SignUpScreen.
+                .task(id: resent) {
+                    guard resent, (try? await Task.sleep(for: .seconds(30))) != nil else { return }
+                    resent = false
+                }
             CoverLink("Use a different email") { back() }
                 .disabled(busy)
         }

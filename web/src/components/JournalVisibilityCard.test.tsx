@@ -5,7 +5,7 @@ import { JOURNAL_ELSEWHERE_COPY, JOURNAL_SHARE_COPY } from "@/lib/journal";
 import { journalShareAgreed, setJournalShareAgreed } from "@/lib/journalWords";
 import type { JournalEntry } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
-import { clearVaultCustody, encryptClientJournalText, markOpaqueSession, openClientJournalText, storeJournalKey } from "@/lib/vaultCustody";
+import { clearVaultCustody, encryptClientJournalText, openClientJournalText, storeJournalKey } from "@/lib/vaultCustody";
 import { toast } from "sonner";
 import { JournalVisibilityCard } from "./JournalVisibilityCard";
 
@@ -150,7 +150,6 @@ describe("JournalVisibilityCard", () => {
 
   it("says so when this browser has no key to change the words with", async () => {
     await clearVaultCustody();
-    markOpaqueSession("u1");
     const update = show("family", [plain(1)]);
     fireEvent.click(screen.getByRole("button", { name: "Make it private again" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(JOURNAL_SHARE_COPY.noKey));

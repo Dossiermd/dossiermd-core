@@ -49,6 +49,7 @@ import { SupplementsCard } from "@/components/SupplementsCard";
 import { GiveLoginAccessDialog } from "@/components/GiveLoginAccessDialog";
 import { GraduateDialog } from "@/components/GraduateDialog";
 import { PhoneShortLabel } from "@/components/PhoneShortLabel";
+import { useDialogOpen } from "@/components/useDialogOpen";
 import { UploadDocumentDialog } from "@/components/UploadDocumentDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
@@ -468,6 +469,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const familyId = activeUnit?.id;
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [actionDialog, setActionDialog] = useState<"upload" | "edit" | "share" | "login" | "grant" | "claim" | null>(null);
+  const dialogOpen = useDialogOpen();
   const moreButton = useRef<HTMLButtonElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -524,9 +526,20 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const member = useQuery({
     queryKey: ["member", familyId, memberId],
     queryFn: () => api.getMember(familyId!, memberId!),
-    // Avoid refetching the departed profile while leave or its accepted result is open.
-    enabled: !!familyId && !!memberId && !leaveOpen,
+    // Held while a dialog is open: a live refresh could close it over typed input or a link that
+    // is shown only once, or find the person gone before their own removal has answered.
+    enabled: ({ state }) => !!familyId && !!memberId && !leaveOpen
+      && (state.data === undefined || !dialogOpen),
   });
+  // A read already under way when the dialog opened would do the same: read again once it closes.
+  // (The claim dialog reads the person itself.)
+  const holdMember = dialogOpen && member.data !== undefined && actionDialog !== "claim";
+  useEffect(() => {
+    if (!holdMember) return;
+    const queryKey = ["member", familyId, memberId];
+    if (!qc.isFetching({ queryKey })) return;
+    void qc.cancelQueries({ queryKey }).then(() => qc.invalidateQueries({ queryKey, refetchType: "none" }));
+  }, [holdMember, qc, familyId, memberId]);
   const records = useFeatureQuery([], {
     ...personRecordsQuery(familyId!, memberId!), select: recordRows,
     enabled: !!familyId && !!memberId,
@@ -911,10 +924,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
 
       <WriteGate>
         <EditDetailsDialog familyId={activeUnit.id} member={m} open={actionDialog === "edit"} onOpenChange={changeActionDialog} />
-        {!linked && (
+        {(!linked || actionDialog === "claim") && (
           <>
             {canManage && !m.user_id && <ClaimGrantDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "grant"} onOpenChange={changeActionDialog} />}
-            {canClaim && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
+            {/* Reads the person itself, so it stays until it closes: a refresh can show the new login before the claim is answered. */}
+            {(canClaim || actionDialog === "claim") && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
             <UploadDocumentDialog familyId={activeUnit.id} members={[m]} open={actionDialog === "upload"} onOpenChange={changeActionDialog} />
             {flag("reports") && (
               <ReportShareDialog familyId={activeUnit.id} member={m} open={actionDialog === "share"} onOpenChange={changeActionDialog} />

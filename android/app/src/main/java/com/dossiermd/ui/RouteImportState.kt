@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.dossiermd.ui.design.WriteError
 
 /** Keep one selected route and its read bytes until acknowledged or explicitly discarded.
  *
@@ -82,7 +83,7 @@ internal class RouteImportState(
     /** The canonical recovery line for this attempt (its Retry resends the frozen file). */
     @Composable
     fun Recovery() {
-        readError?.let { androidx.compose.material3.Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+        readError?.let { WriteError(it) }
         FormActionMessage(write.error?.let { if (write.phase == WritePhase.FAILED) "Could not import this route. $it" else it },
             onRetry = write.replayAction, failureRevision = write.failureRevision,
             onStartNewAfterReview = write.startNewAction)

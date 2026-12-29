@@ -3503,7 +3503,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     private func session(flags: [String: Bool] = [:], hidden: [String] = []) throws -> Session {
         let hiddenJSON = hidden.map { "\"\($0)\"" }.joined(separator: ",")
         let json = """
-        {"id":"u1","email":"a@example.com","display_name":"A","hidden_features":[\(hiddenJSON)]}
+        {"id":"u1","email":"a@example.com","display_name":"A","units":[],"hidden_features":[\(hiddenJSON)]}
         """
         let me = try JSONDecoder().decode(Me.self, from: Data(json.utf8))
         return Session(me: me, activeFamilyId: "f1", selfMemberId: nil, featureFlags: flags, flagResolution: .resolved)
@@ -5631,16 +5631,16 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     func testEmailStatusDecodesOlderSessionsAndPendingChanges() throws {
         let decoder = JSONDecoder()
-        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A"}"#.utf8))
+        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A","units":[]}"#.utf8))
         XCTAssertEqual("unchecked", old.email_status)
         XCTAssertNil(old.pending_email)
         let null = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":null,"pending_email":null}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":null,"pending_email":null}"#.utf8
         ))
         XCTAssertEqual("unchecked", null.email_status)
         XCTAssertNil(null.pending_email)
         let pending = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":"unverified","pending_email":"new@b.c"}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":"unverified","pending_email":"new@b.c"}"#.utf8
         ))
         XCTAssertEqual("unverified", pending.email_status)
         XCTAssertEqual("new@b.c", pending.pending_email)
@@ -6679,17 +6679,17 @@ extension TwinLogicTests {
             value: convertLabValue("hba1c", 62, "mmol/mol", "%"),
             unit: "%", ref_low: 4.05, ref_high: 6.45, flag: "critical_low")
         let before = result
-        XCTAssertEqual(labValue(result, "en-GB"), "7.8 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "7.8 %")
         let format: (Double) -> String = { formatLabValue("hba1c", $0, "%", locale: "en-GB") }
         XCTAssertEqual(bandCaptions("reference range", (4.05, 6.45), nil, false, " %", format), ["reference range 4.1–6.5 %"])
         XCTAssertTrue(chartDescription(.day, false, 2, nil, false, 7.8229801445694935, 8.05, nil, format).contains("range 7.8–8.1"))
         XCTAssertEqual(result, before)
         result.value = 62; result.unit = "mmol/mol"
-        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol")
         result.value = nil; result.value_text = "Not detected <0.004"; result.unit = nil
-        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004 ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004")
         result.value = 0; result.unit = "%"
-        XCTAssertEqual(labValue(result, "en-GB"), "0.0 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "0.0 %")
     }
 
     func testHubResolvedCapabilityAndPresentation() {
@@ -7115,7 +7115,7 @@ extension TwinLogicTests {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         ]
         let text = importSummary(Dictionary(uniqueKeysWithValues: leftOut.map { ($0, 1) }))
         XCTAssertTrue(text.hasPrefix("Imported 0 items. Left out 1 impossible date and "), text)

@@ -93,7 +93,13 @@ export function InboxPage() {
 
   let body;
   if (!canRead) {
-    body = <EmptyState icon={<InboxIcon />} title="Nothing to file" description={EMPTY_BODY} />;
+    body = (
+      <EmptyState
+        icon={<InboxIcon />}
+        title="View-only access"
+        description="Filing forwarded emails requires Can edit access. Ask a family owner or admin if you need to file records."
+      />
+    );
   } else if (items.isPending) {
     body = <PageSkeleton kind="list" rows={4} />;
   } else if (items.isError && !items.data) {
