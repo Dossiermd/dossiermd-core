@@ -113,10 +113,11 @@ check below confirms that the code you checked out is that commit. It needs
 2. If you build the images yourself, build the new ones instead:
 
    ```bash
-   docker compose build
+   DOSSIERMD_BUILD=$(git rev-parse HEAD) docker compose build
    ```
 
-   This rebuilds the `edge` image too, with the new web app and console: the old copies do not
+   `DOSSIERMD_BUILD` writes the commit into the API image, so that you can check in step 6 which
+   build runs. This rebuilds the `edge` image too, with the new web app and console: the old copies do not
    match the new API. It does not rebuild the restore runner, which
    [a restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup) needs from the
    same release. If you have built one before, rebuild it too:
@@ -177,7 +178,20 @@ Which step you take depends on `DM_AUTO_CREATE_SCHEMA`.
 3. If `worker` shows `Exited`, read its log with `docker compose logs worker`, then start it
    again with `docker compose up -d worker`.
 
-4. Sign in to the web app and open a record. Seeing your data confirms that the API can decrypt
+4. Check that the new build is the one that runs:
+
+   ```bash
+   docker compose logs api worker | grep "starting process="
+   git rev-parse HEAD
+   ```
+
+   The last line of each service names the build and the newest database migration that its image
+   holds. `build` must equal the commit that `git rev-parse HEAD` prints. If it is an older commit,
+   the containers still run the old images: go back to step 4. `unknown` means that the image was
+   built without `DOSSIERMD_BUILD`. The API also reports `build` at `/api/readyz`, such as
+   `https://app.example.com/api/readyz`.
+
+5. Sign in to the web app and open a record. Seeing your data confirms that the API can decrypt
    it.
 
 ## If the upgrade fails

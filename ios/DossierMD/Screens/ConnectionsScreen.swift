@@ -225,11 +225,11 @@ private struct ConnectionsContent: View {
             if phase == .background { resetAuthority() }
             else if phase == .active { metadataRefresh += 1; recheckIfNeeded() }
         }
-        .task(id: issue.issued?.expires_at) {
+        .task(id: issue.issued?.code) {
             guard let issued = issue.issued, let expiry = isoMillis(issued.expires_at) else { return }
             let delay = max(0, Double(expiry) / 1000 - Date().timeIntervalSince1970)
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            issue.expire(); showQr = false
+            issue.expire(issued); if issue.issued == nil { showQr = false }
         }
         .loadTask(id: "\(owner)|\(metadataRefresh)", into: $metadata) {
             guard canManage(session) else { throw CancellationError() }

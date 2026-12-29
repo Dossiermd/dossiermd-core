@@ -70,7 +70,7 @@ func grainForSpan(_ spanDays: Int) -> Grain {
 
 /// The chart grain for a time-range selection ("All" has no start → widest = daily buckets; an
 /// unparseable custom range reads the same way, never as raw).
-func grainForRange(_ sel: TimeRangeSel, today: String = isoDate()) -> Grain {
+func grainForRange(_ sel: TimeRangeSel, today: String = today()) -> Grain {
     let bounds = rangeBounds(sel, today: today)
     guard let start = bounds.start,
           let s = LocalDate.parse(start),
@@ -176,7 +176,7 @@ func bucketToPoint(_ d: MeasurementDailyOut, cumulative: Bool = false, within: M
         member_id: d.member_id,
         metric_type: d.metric_type,
         unit: d.unit,
-        measured_at: bucketInstant(d, within: within),
+        measured_at: bucketInstant(d, within: within, cumulative: cumulative),
         value: value,
         value2: cumulative ? nil : d.value2_mean,
         source: "device",
@@ -334,13 +334,18 @@ func seriesProbeTotal(returned: Int, seriesCount: Int, live: Bool) -> Int? {
 }
 
 /// A bucket's OWN timestamp: `hour` is 0-23 (UTC) for an hour bucket, -1 (or absent) for a
-/// whole day.
-private func bucketInstant(_ d: MeasurementDailyOut, within: MeasurementWindow? = nil) -> String {
+/// whole day, which stands at noon in the display zone so every label names the bucket's own day.
+/// A day's total stands on its own date, or two UTC days would be added into one account day; only what
+/// the window's last day already holds of the next UTC day joins it.
+private func bucketInstant(_ d: MeasurementDailyOut, within: MeasurementWindow? = nil, cumulative: Bool = false) -> String {
     let nominal: String
     if d.grain == "hour", let hour = d.hour, hour >= 0 {
         nominal = "\(d.day)T\(String(format: "%02d", hour)):00:00Z"
+    } else if cumulative {
+        let last = within.map { isoDate($0.endExclusiveInstant.addingTimeInterval(-0.001), in: displayZone()) }
+        return civilNoonIso(last.map { Swift.min($0, d.day) } ?? d.day)
     } else {
-        nominal = "\(d.day)T12:00:00Z"
+        nominal = civilNoonIso(d.day)
     }
     guard let within, let at = measurementInstant(nominal) else { return nominal }
     let ms = rollupMs(at)
