@@ -37,12 +37,14 @@ import com.dossiermd.data.TokenStore
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.theme.Tone
 
 /**
@@ -165,16 +167,19 @@ fun ImportFromFileCard(
     var mobileConfirm by remember { mutableStateOf<PendingTransfer?>(null) }
     LaunchedEffect(Unit) { wifiOnly = TokenStore(context).bgWifiOnly() }
 
+    fun confirmedUpload(size: Long?, go: () -> Unit) {
+        if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
+            mobileConfirm = PendingTransfer(size, "upload", go)
+        } else {
+            go()
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), afterUnlock { uri ->
         val mid = memberId
         if (uri != null && mid != null && allowed && !importState.importing) {
             val size = pickedSizeBytes(context, listOf(uri))
-            val go = { vm.previewImport(session, mid, format, uri, onAuthorizationError) }
-            if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
-                mobileConfirm = PendingTransfer(size, "upload", go)
-            } else {
-                go()
-            }
+            confirmedUpload(size) { vm.previewImport(session, mid, format, uri, onAuthorizationError) }
         }
     })
 
@@ -230,6 +235,13 @@ fun ImportFromFileCard(
     importState.preview?.let { preview ->
         ImportPreviewDialog(
             preview = preview,
+            // Without the roster the dialog says "the person you chose" and offers no change.
+            members = (members.readFact() as? ReadFact.Known)?.value.orEmpty(),
+            onChangePerson = { id ->
+                if (id != preview.member_id) confirmedUpload(importState.fileBytes) { vm.changeImportPerson(session, id, onAuthorizationError) }
+            },
+            reading = importState.importing,
+            error = importState.message,
             committing = importState.committing,
             onCommit = {
                 vm.commitImport(session, preview.run_id, onAuthorizationError) { ImportsRefresh.bump() }
@@ -284,8 +296,16 @@ fun ImportPreviewDialog(
     committing: Boolean,
     onCommit: () -> Unit,
     onDismiss: () -> Unit,
+    members: List<MemberDto> = emptyList(),
+    /** Reads the same file again for the person picked. */
+    onChangePerson: (String) -> Unit = {},
+    reading: Boolean = false,
+    error: String? = null,
 ) {
     var showErrors by remember { mutableStateOf(false) }
+    var choosing by remember(preview.run_id) { mutableStateOf(false) }
+    // A person whose records live in another family is never an import target here.
+    val people = members.filter { it.linked_unit_name == null }
     val issues = importPreviewIssues(preview)
     val rowIssues = issues.filter { it.row != null && preview.skipped > 0 }
     val fileIssues = issues.filter { it.row == null || preview.skipped == 0 }
@@ -297,6 +317,17 @@ fun ImportPreviewDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                FormActionMessage(error, null)
+                Text(importPersonLine(members.find { it.id == preview.member_id }?.display_name),
+                    style = MaterialTheme.typography.titleMedium)
+                if (people.size > 1) {
+                    if (choosing) {
+                        ChipRow(people.map { it.id to it.display_name }, preview.member_id, enabled = !reading && !committing, onSelect = onChangePerson)
+                        MutedText(if (reading) "Reading the file…" else IMPORT_CHANGE_PERSON_HINT)
+                    } else {
+                        TextButton(enabled = !committing, onClick = { choosing = true }) { Text("Change person") }
+                    }
+                }
                 MutedText(preview.filename)
                 ImportFigures(preview)
                 MutedText(importDedupLine(preview.duplicates))
@@ -366,7 +397,7 @@ fun ImportPreviewDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !committing && preview.staged > 0, onClick = onCommit) {
+            TextButton(enabled = !committing && !reading && preview.staged > 0, onClick = onCommit) {
                 Text(if (committing) "Importing…" else importCommitLabel(preview))
             }
         },

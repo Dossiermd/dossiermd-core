@@ -59,6 +59,24 @@ class RelationshipsTest {
         assertNull(memberRelationship("Cousin", "alex", shareParents = true, biological = true))
     }
 
+    /** Twins: web relationships.test.ts `sharedParentLinks`, iOS RelationshipsTests.swift. */
+    @Test fun `shared parent links are listed for the second person first`() {
+        fun edge(id: String, from: String, to: String, type: String, biological: Boolean = true) =
+            com.dossiermd.data.RelationshipOut(id, from, to, type, biological = biological)
+        val rels = listOf(
+            edge("s", "alex", "sam", "sibling"),
+            edge("x1", "jo", "alex", "partner"), edge("x2", "jo", "sam", "partner"),
+            edge("p1", "mum", "alex", "parent"), edge("p2", "dad", "alex", "parent"),
+            edge("p3", "mum", "sam", "parent", biological = false),
+            edge("p5", "mum", "robin", "parent"),
+        )
+        // Dad is only Alex's parent, so his link is not what keeps them related.
+        assertEquals(listOf("p3", "p1"), sharedParentLinks(rels, "alex", "sam").map { it.id })
+        val both = rels + edge("p4", "dad", "sam", "parent")
+        assertEquals(listOf("p3", "p4", "p1", "p2"), sharedParentLinks(both, "alex", "sam").map { it.id })
+        assertEquals(listOf("p1", "p2", "p3", "p4"), sharedParentLinks(both, "sam", "alex").map { it.id })
+    }
+
     @Test fun `previews use possessive copy`() {
         for (case in fixture["previews"].asJsonArray.map { it.asJsonObject }) {
             assertEquals(case.toString(), case.str("expected"),

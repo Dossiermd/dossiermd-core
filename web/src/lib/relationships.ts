@@ -165,7 +165,8 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
  * removed: every parent edge from someone who is a parent of BOTH, into `a` or `b` — `b`'s
  * links first. Any `biological` value counts, because the tree's kinship label reads every
  * parent edge. Auto-created shared-parent links carry no marker, so both people's are listed
- * and the user picks which (if any) are wrong.
+ * and the user picks which (if any) are wrong. TWINS: `sharedParentLinks` in Android ui/Relationships.kt
+ * and iOS UI/Relationships.swift.
  */
 export function sharedParentLinks(
   rels: readonly Relationship[],

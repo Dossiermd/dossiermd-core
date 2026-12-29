@@ -97,6 +97,23 @@ beforeEach(() => {
 });
 
 describe("InsuranceClaimDialog on the Insurance page", () => {
+  // The Insurance page can open the editor before a policy added elsewhere is in its list.
+  it("brings an untouched policy back when the list grows to hold it, never over a changed one", async () => {
+    const late = { ...policy, id: "policy-late", insurer: "Late Mutual" };
+    const props = { existing: { ...claim, policy_id: "policy-late" }, open: true, onOpenChange: () => {} };
+    const { rerenderDialog } = renderDialog({ ...props, policies: [policy] });
+    expect(field("Policy").value).toBe("");
+    rerenderDialog({ ...props, policies: [policy, late] });
+    expect(field("Policy").value).toBe("policy-late");
+    type("Policy", "policy-1");
+    rerenderDialog({ ...props, policies: [policy, { ...late }] });
+    expect(field("Policy").value).toBe("policy-1");
+    type("Policy", "policy-late");
+    submit("Save changes");
+    await waitFor(() => expect(state.updateInsuranceClaim).toHaveBeenCalledTimes(1));
+    expect(state.updateInsuranceClaim.mock.calls[0][2]).toMatchObject({ policy_id: "policy-late" });
+  });
+
   it("adds a claim for the person it covers through the API", async () => {
     renderDialog({});
     fireEvent.click(screen.getByRole("button", { name: "Add claim" }));

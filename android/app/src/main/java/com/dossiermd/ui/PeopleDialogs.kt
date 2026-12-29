@@ -82,8 +82,9 @@ internal fun AddMemberDialog(
     }
     var managedAcked by rememberSaveable { mutableStateOf(prefs.getBoolean("managed_person_ack", false)) }
     var ackChecked by rememberSaveable { mutableStateOf(false) }
+    val datesProblem = lifeDatesProblem(birthDate, birthYear, deceased, deceasedOn, deceasedApprox, today())?.message
     // Name + relationship anchor + sex + date of birth are all required (mirrors web).
-    val valid = name.isNotBlank() && (members.isEmpty() || relationshipChoiceReady(term, anchorId, members.map { it.id })) &&
+    val valid = datesProblem == null && name.isNotBlank() && (members.isEmpty() || relationshipChoiceReady(term, anchorId, members.map { it.id })) &&
         sex.isNotBlank() && (birthDate.isNotBlank() || birthYear.isNotBlank() || birthUnknown) && (managedAcked || ackChecked)
 
     var leaving by remember { mutableStateOf(false) }
@@ -100,7 +101,7 @@ internal fun AddMemberDialog(
         onDismissRequest = requestDismiss,
         confirmButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormActionMessage(write?.error ?: error, networkFormBlockReason(OfflineState.offline), onRetry = onRetry?.takeIf { write?.canRetry == true },
+                FormActionMessage(write?.error ?: error, networkFormBlockReason(OfflineState.offline) ?: datesProblem, onRetry = onRetry?.takeIf { write?.canRetry == true },
                     // Retry sends: offline it waits for the connection (TWIN: iOS DialogSheet `retryEnabled: !busy && blockedReason == nil`).
                     retryEnabled = !OfflineState.offline, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ if (onStartNewAfterReview != null) onStartNewAfterReview() else write.startNewAfterReview() }) else null)
                 Button(
@@ -225,6 +226,8 @@ fun EditMemberDialog(
     var cause by rememberSaveable(member.id) { mutableStateOf("") }
     var causeHereditary by rememberSaveable(member.id) { mutableStateOf(true) }
     val marksNewlyDeceased = deceased && !member.is_deceased
+    val datesProblem = lifeDatesProblem(birthDate, birthYear, deceased, deceasedOn, deceasedApprox, today())?.message
+        ?.takeUnless { lifeDatesUnchanged(member, birthDate, birthYear, deceased, deceasedOn, deceasedApprox) }
 
     EditorDialog(
         presentation = EditorPresentation.Page,
@@ -232,11 +235,11 @@ fun EditMemberDialog(
         intro = "Their demographics — what the emergency card and the age on every chart read from.",
         confirmButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormActionMessage(error, if (OfflineState.offline) "Connect to update this person. Your draft is kept." else null)
+                FormActionMessage(error, if (OfflineState.offline) "Connect to update this person. Your draft is kept." else datesProblem)
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    enabled = name.isNotBlank() && !saving && !OfflineState.offline,
+                    enabled = name.isNotBlank() && datesProblem == null && !saving && !OfflineState.offline,
                     onClick = {
                         if (saving || OfflineState.offline) return@Button
                         onSave(

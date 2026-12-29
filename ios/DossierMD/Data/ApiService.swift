@@ -1682,7 +1682,7 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "families/\(p(familyId))/insurance-claims", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func updateInsuranceClaim(_ familyId: String, _ claimId: String, _ body: InsuranceClaimUpdate) async throws -> InsuranceClaimOut {
+    func updateInsuranceClaim(_ familyId: String, _ claimId: String, _ body: [String: JSONValue]) async throws -> InsuranceClaimOut {
         try await request("PATCH", "families/\(p(familyId))/insurance-claims/\(p(claimId))", body: body)
     }
 
@@ -1708,7 +1708,7 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "families/\(p(familyId))/medical-expenses", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func updateMedicalExpense(_ familyId: String, _ expenseId: String, _ body: MedicalExpenseUpdate) async throws -> MedicalExpenseOut {
+    func updateMedicalExpense(_ familyId: String, _ expenseId: String, _ body: [String: JSONValue]) async throws -> MedicalExpenseOut {
         try await request("PATCH", "families/\(p(familyId))/medical-expenses/\(p(expenseId))", body: body)
     }
 
