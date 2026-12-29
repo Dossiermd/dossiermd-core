@@ -15,7 +15,7 @@ import pytest
 from icalendar.timezone import tzp
 
 from app.services.inbound_mail.constants import MAX_PROPOSALS
-from app.services.inbound_mail.ics import parse_ics
+from app.services.inbound_mail.ics import parse_ics, proposals_from_json, proposals_to_json
 
 
 def _cal(*events: str, method: str = "REQUEST") -> bytes:
@@ -100,6 +100,60 @@ def test_cancel_method_and_cancelled_status() -> None:
     )
     [c] = parse_ics(_cal(_event("DTSTART:20261014T093000Z")), "UTC", part_id="2")
     assert (a.kind, b.kind, c.kind) == ("cancel", "cancel", "new")
+
+
+@pytest.mark.parametrize(
+    ("lines", "method", "kind"),
+    [
+        (("RRULE:FREQ=WEEKLY",), "CANCEL", "cancel_series"),
+        (("RRULE:FREQ=WEEKLY", "STATUS:CANCELLED"), "REQUEST", "cancel_series"),
+        (("RECURRENCE-ID:20261014T093000Z",), "CANCEL", "cancel"),
+        (("RRULE:FREQ=WEEKLY", "RECURRENCE-ID:20261014T093000Z"), "CANCEL", "cancel"),
+        (("RRULE:FREQ=WEEKLY",), "REQUEST", "new"),
+    ],
+)
+def test_a_rule_without_one_visit_named_cancels_the_series(lines, method, kind) -> None:
+    cal = _cal(_event("DTSTART:20261014T093000Z", *lines), method=method)
+    [proposal] = parse_ics(cal, "UTC", part_id="2")
+    assert proposal.kind == kind
+    assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "RECURRENCE-ID:20261013T233000Z",
+        "RECURRENCE-ID;TZID=Europe/London:20261014T093000",
+        "RECURRENCE-ID;VALUE=DATE:20261014",
+    ],
+)
+def test_the_visit_an_invite_names_is_kept(line) -> None:
+    [proposal] = parse_ics(
+        _cal(_event("DTSTART:20261016T093000Z", line)), "Europe/London", part_id="2"
+    )
+    assert (str(proposal.date), str(proposal.visit_on)) == ("2026-10-16", "2026-10-14")
+    assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
+
+
+def test_the_visit_named_in_utc_is_dated_where_the_event_is() -> None:
+    event = _event(
+        "DTSTART;TZID=America/New_York:20261014T200000", "RECURRENCE-ID:20261015T000000Z"
+    )
+    [proposal] = parse_ics(_cal(event), "Europe/London", part_id="2")
+    assert proposal.visit_on == proposal.date
+    # No account zone: both follow the offset of the forwarded email.
+    in_utc = _event("DTSTART:20261015T000000Z", "RECURRENCE-ID:20261015T000000Z")
+    sent = datetime.datetime.fromisoformat("2026-10-01T09:00:00-05:00")
+    [proposal] = parse_ics(_cal(in_utc), None, part_id="2", forwarded_at=sent)
+    assert (str(proposal.date), str(proposal.visit_on)) == ("2026-10-14", "2026-10-14")
+
+
+@pytest.mark.parametrize("value", ["P1D", "garbage", ""])
+def test_an_unreadable_visit_does_not_lose_the_event(value) -> None:
+    cal = _cal(_event("DTSTART:20261014T093000Z", f"RECURRENCE-ID:{value}"))
+    [proposal] = parse_ics(cal, "UTC", part_id="2")
+    assert (str(proposal.date), proposal.visit_on) == ("2026-10-14", None)
+    assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
 
 
 def test_title_location_clinician_and_uid_hash() -> None:
@@ -479,6 +533,7 @@ async def test_no_ics_parse_while_parsing_is_off(monkeypatch) -> None:
                     "clinician": None,
                     "location": None,
                     "uid_hash": None,
+                    "visit_on": None,
                 }
             ],
         },

@@ -12,7 +12,7 @@ import datetime
 import hashlib
 import re
 from itertools import islice
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import icalendar
@@ -94,6 +94,20 @@ def _localise(
     return dt.astimezone(fallback_zone), fallback_tz
 
 
+def _visit_on(
+    prop: Any, zone: ZoneInfo, event_zone: datetime.tzinfo | None
+) -> datetime.date | None:
+    """The date RECURRENCE-ID names, in the zone of the event's own date; None if unreadable."""
+    try:
+        named = prop.dt
+        if isinstance(named, datetime.datetime):
+            named = _with_zone(named, prop.params.get("TZID"), zone)
+            return (named if named.tzinfo is None else named.astimezone(event_zone or zone)).date()
+        return named if isinstance(named, datetime.date) else None
+    except Exception:  # noqa: BLE001 - hostile value; the event itself still counts
+        return None
+
+
 def parse_ics(
     data: bytes,
     default_tz: str | None,
@@ -128,6 +142,7 @@ def parse_ics(
             time: str | None = None
             end_time: str | None = None
             tz: str | None = None
+            event_zone: datetime.tzinfo | None = None
             if isinstance(start, datetime.datetime):
                 start = _with_zone(start, start_prop.params.get("TZID"), zone)
                 local, tz = _localise(
@@ -135,28 +150,37 @@ def parse_ics(
                 )
                 day = local.date()
                 time = local.strftime("%H:%M")
+                event_zone = _zone(tz) or local.tzinfo
                 end_prop = event.get("DTEND")
                 if end_prop is not None:
                     end = end_prop.dt
                     if isinstance(end, datetime.datetime):
                         end = _with_zone(end, end_prop.params.get("TZID"), zone)
                         # The proposal carries one zone; compare/format its end in that zone too.
-                        tz_zone = _zone(tz) or local.tzinfo or zone
-                        end_local = end if end.tzinfo is None else end.astimezone(tz_zone)
+                        end_local = (
+                            end if end.tzinfo is None else end.astimezone(event_zone or zone)
+                        )
                         if end_local.date() == day:
                             end_time = end_local.strftime("%H:%M")
             elif isinstance(start, datetime.date):
                 day = start
             else:
                 continue
+            visit_prop = event.get("RECURRENCE-ID")
+            visit_on = _visit_on(visit_prop, zone, event_zone)
             status = str(event.get("STATUS", "") or "").strip().upper()
+            kind: Literal["new", "cancel", "cancel_series"] = "new"
+            if method == "CANCEL" or status == "CANCELLED":
+                # RECURRENCE-ID names one visit; the rule without it, the whole series.
+                series = "RRULE" in event and visit_prop is None
+                kind = "cancel_series" if series else "cancel"
             uid = str(event.get("UID", "") or "").strip()
             organizer = event.get("ORGANIZER")
             params = getattr(organizer, "params", None)
             proposals.append(
                 Proposal(
                     proposal_id=f"ics:{part_id}:{index}",
-                    kind="cancel" if method == "CANCEL" or status == "CANCELLED" else "new",
+                    kind=kind,
                     date=day,
                     time=time,
                     end_time=end_time,
@@ -167,6 +191,7 @@ def parse_ics(
                     confidence=1.0,
                     source="ics",
                     uid_hash=hashlib.sha256(uid.encode()).hexdigest() if uid else None,
+                    visit_on=visit_on,
                 )
             )
         except Exception:  # noqa: BLE001, S112 - hostile event; no content in logs
@@ -185,6 +210,7 @@ _PROPOSAL_KEYS = {
     "clinician",
     "location",
     "uid_hash",
+    "visit_on",
 }
 
 
@@ -202,6 +228,7 @@ def proposals_to_json(proposals: list[Proposal]) -> list[dict[str, Any]]:
             "clinician": p.clinician,
             "location": p.location,
             "uid_hash": p.uid_hash,
+            "visit_on": p.visit_on.isoformat() if p.visit_on else None,
         }
         for p in proposals
     ]
@@ -222,7 +249,7 @@ def proposals_from_json(frame: object, part_id: str) -> list[Proposal]:
         number = index[len(prefix) :]
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)", number) or int(number) >= MAX_PROPOSALS:
             raise ValueError
-        if item["kind"] not in ("new", "cancel"):
+        if item["kind"] not in ("new", "cancel", "cancel_series"):
             raise ValueError
         for key in ("time", "end_time"):
             if item[key] is not None and not (
@@ -242,7 +269,8 @@ def proposals_from_json(frame: object, part_id: str) -> list[Proposal]:
             isinstance(uid_hash, str) and re.fullmatch(r"[0-9a-f]{64}", uid_hash)
         ):
             raise ValueError
-        if not isinstance(item["date"], str):
+        visit_on = item["visit_on"]
+        if not isinstance(item["date"], str) or not isinstance(visit_on, str | None):
             raise ValueError
         out.append(
             Proposal(
@@ -258,6 +286,7 @@ def proposals_from_json(frame: object, part_id: str) -> list[Proposal]:
                 confidence=1.0,
                 source="ics",
                 uid_hash=uid_hash,
+                visit_on=None if visit_on is None else datetime.date.fromisoformat(visit_on),
             )
         )
     return out
