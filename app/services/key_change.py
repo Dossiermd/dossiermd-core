@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime
 import logging
 import uuid
+from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import select, update
@@ -30,7 +31,7 @@ from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key_change import FamilyKeyChange
 from app.models.schedule import Notification
 from app.models.user import User
-from app.realtime import publish_change
+from app.realtime import publish_change, publish_user_change
 from app.security.grant_context import with_vault_bundle
 from app.security.locks import acquire_family_crypto_lock, backup_capture_lock
 from app.security.opaque import b64u_decode, b64u_encode
@@ -198,10 +199,23 @@ async def run_key_change(
                 await _fail(family_id, attempt_id, "running", error)
         if error is None:
             if reindex_ticket is not None:
-                await _queue_reindex(redis, family_id, reindex_ticket)
+                await queue_reindex(redis, family_id, reindex_ticket)
             await _purge_holds(family_id, attempt_id, "done")
             for fid in (family_id, *other_families):
                 await publish_change(redis, fid, "notifications")
+            await tell_owners(redis, [family_id])
+
+
+async def tell_owners(redis: Any | None, family_ids: Collection[uuid.UUID]) -> None:
+    """Open apps read ``/me`` again: ``keys_released`` changed. Best effort, after the commit."""
+    async with db.SessionLocal() as session:
+        owners = await session.scalars(
+            select(Membership.user_id)
+            .where(Membership.family_id.in_(family_ids), Membership.role == Role.owner)
+            .distinct()
+        )
+    for owner_id in owners.all():
+        await publish_user_change(redis, owner_id, "profile")
 
 
 async def _claim(family_id: uuid.UUID, attempt_id: uuid.UUID) -> bool:
@@ -270,30 +284,29 @@ async def _change(
                 # A 72-hour hold started before the change carries the old keys.
                 row.holds_to_purge = True
                 await session.commit()
-        return others, await _reindex_ticket(new_keys) if redis is not None else None
+        return others, await reindex_ticket_for(new_keys) if redis is not None else None
     finally:
         new_keys.zeroize()
 
 
-async def _reindex_ticket(new_keys: VaultKeyBundle) -> str | None:
+async def reindex_ticket_for(new_keys: VaultKeyBundle) -> str | None:
+    """A ticket for ``reindex_family_job`` with the family's standard key only, or None."""
     try:
         await ensure_sealing_key()
         return seal_vault_ticket(new_keys, purpose="reindex", allow_private=False)
-    except Exception as exc:  # noqa: BLE001 — the change stands; search fills up with later edits
-        logger.warning("key change reindex not queued error=%s", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001 — the caller's work stands; later requests index
+        logger.warning("reindex not queued error=%s", type(exc).__name__)
         return None
 
 
-async def _queue_reindex(redis: Any, family_id: uuid.UUID, ticket: str) -> None:
+async def queue_reindex(redis: Any, family_id: uuid.UUID, ticket: str) -> None:
     try:
         await stash_reindex_ticket(redis, family_id, ticket)
         await redis.enqueue_job(
             "reindex_family_job", str(family_id), _job_id=f"reindex:{family_id}"
         )
     except Exception as exc:  # noqa: BLE001 — as above
-        logger.warning(
-            "key change reindex not queued family=%s error=%s", family_id, type(exc).__name__
-        )
+        logger.warning("reindex not queued family=%s error=%s", family_id, type(exc).__name__)
 
 
 async def _require_same_owner(session: AsyncSession, row: FamilyKeyChange) -> uuid.UUID:

@@ -20,6 +20,7 @@ import { MemberAvatar } from "@/components/MemberAvatar";
 import { AllClear, SignalList, SignalsUnavailable } from "@/components/SignalList";
 import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { IconTile, Segmented } from "@/components/ui/section";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { ALLERGY_SEVERITY, allergySeverityRank } from "@/lib/allergies";
 import { humanAuditAction } from "@/lib/auditLabels";
@@ -41,7 +42,7 @@ import { readState } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
 import { diffSignals, shiftDate, signalCoverage } from "@/lib/signals";
 import { useSignalInput } from "@/lib/useSignals";
-import { formatDate, formatDateTime, today } from "@/lib/utils";
+import { formatDate, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -60,7 +61,7 @@ import { useUnit } from "@/providers/UnitProvider";
  */
 
 function greeting(): string {
-  const h = new Date().getHours();
+  const h = Number(zonedHhmm(new Date().toISOString()).slice(0, 2));
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
@@ -117,8 +118,7 @@ function HomeContent() {
   const coverage = useMemo(() => (input ? signalCoverage(input, day) : null), [input, day]);
 
   const allergies = useFeatureQuery([], {
-    queryKey: ["records", familyId, me?.id, "allergy"],
-    queryFn: ({ signal }) => api.listRecords(familyId!, { member_id: me!.id }, signal),
+    ...personRecordsQuery(familyId!, me?.id ?? ""), select: recordRows,
     enabled: !!familyId && !!me,
   });
   const audit = useQuery({
@@ -500,9 +500,9 @@ function HomeContent() {
                 </span>
               )}
               <span>
-                {humanAuditAction(e.action)}{" "}
+                {humanAuditAction(e.action)}
                 <span className="text-muted-foreground">
-                  {e.actor_label} · {formatDateTime(e.created_at)}
+                  {e.actor_label ? ` · ${e.actor_label}` : ""} · {formatDateTime(e.created_at)}
                 </span>
               </span>
             </span>

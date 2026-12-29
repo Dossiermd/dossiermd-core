@@ -34,7 +34,7 @@ import { DividedList, SectionCard } from "@/components/ui/section";
 import { ApiError, api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { hydrationMeasuredAt } from "@/lib/nutrition";
-import { assessmentFlags, audienceHint, canStartQuestionnaire, severityBadgeClass } from "@/lib/questionnaires";
+import { assessmentFlags, audienceHint, canStartQuestionnaire, severeAdvice, severityBadgeClass } from "@/lib/questionnaires";
 import { readState, sectionReadError } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
 import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
@@ -117,13 +117,15 @@ function InstrumentSection({
   // Map scores into the shared chart (score over time). Oldest → newest for the line.
   const chart: Measurement[] = useMemo(
     () =>
+      // Rows are newest-first; reversed first, so two takes of one day stay in order too.
       [...rows]
+        .reverse()
         .map((a) => ({
           id: a.id,
           member_id: a.member_id,
           metric_type: "other" as const,
           custom_metric: def.short_name,
-          unit: "score",
+          unit: null,
           measured_at: civilNoonIso(a.taken_on),
           value: a.score,
           value2: null,
@@ -220,6 +222,8 @@ function InstrumentSection({
       <AssessmentFlagCallout
         flags={latestFlags}
         bandSeverity={latest.band_severity}
+        category={def.category}
+        advice={severeAdvice(def, latest.score)}
         resources={crisis}
         className="mt-3"
       />
@@ -528,7 +532,8 @@ function AssessmentRestore({ familyId, assessment, onSaved }: { familyId: string
     onAcknowledged: () => { qc.invalidateQueries({ queryKey: ["assessments", familyId] }); toast.success("Assessment restored"); onSaved(); },
   });
   const submit = () => void write.submit({ member_id: assessment.member_id, questionnaire_key: assessment.questionnaire_key,
-    taken_on: assessment.taken_on, answers: assessment.answers, notes: assessment.notes });
+    taken_on: assessment.taken_on, answers: assessment.answers, notes: assessment.notes,
+    recorded_at: assessment.created_at });
   const latestSubmit = useRef(submit); latestSubmit.current = submit;
   useEffect(() => {
     let current = true;
@@ -844,7 +849,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
         can chart over time — and the Trigger patterns view can test it as a day-before factor.
       </p>
       <FormWriteError id={logErrorId} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
-      <div aria-describedby={logErrorId} className="grid gap-3 sm:grid-cols-3">
+      <div aria-describedby={logErrorId} className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         {scales.map((sc) => {
           const v = todayReading(sc.name)?.value ?? null;
           return (
@@ -855,10 +860,9 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
                   <span className="ml-1 text-xs text-muted-foreground">today: {v}/10</span>
                 )}
               </p>
-              {/* An 11-column grid: a flex-wrap row put 0–9 on one line and orphaned "10"
-                  on the next, on every viewport. */}
+              {/* Fixed columns, so "10" is never alone on a line; two rows where 11 buttons would be too small to tap. */}
               <div
-                className="grid grid-cols-11 gap-1"
+                className="grid grid-cols-6 gap-1.5 sm:grid-cols-11 xl:grid-cols-6"
                 role="group"
                 aria-label={`${sc.label}, 0 (${sc.low}) to 10 (${sc.high})`}
               >
@@ -874,7 +878,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
                       aria-pressed={v === i}
                       aria-label={`${sc.label} ${i} of 10`}
                       className={cn(
-                        "aspect-square rounded-md border text-xs font-semibold transition-colors",
+                        "inline-flex min-h-[44px] items-center justify-center rounded-md border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         "disabled:cursor-not-allowed disabled:opacity-60",
                         v === i
                           ? sc.higherIsWorse && i >= 7

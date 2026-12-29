@@ -8,6 +8,12 @@ import XCTest
 /// See android/app/src/test/java/com/dossiermd/TwinLogicTest.kt — kept in lockstep.
 final class TwinLogicTests: XCTestCase {
 
+    // TWIN: Android RangeMenuTest, web RangeMenu.test.tsx.
+    func testRangeMenuNamesEachWindowInWords() {
+        XCTAssertEqual(TIME_RANGE_PRESETS.map { rangeMenuLabel($0.key) },
+                       ["7 days", "14 days", "30 days", "90 days", "1 year", "All time"])
+    }
+
     // TWIN: web units.test.ts ↔ Android TwinLogicTest.
     func testIntervalScalesAreTheTemperatures() {
         let vectors: [(String, String?, Bool)] = [
@@ -621,7 +627,6 @@ final class TwinLogicTests: XCTestCase {
     // ↔ Android TwinLogicTest.kt ↔ web SharePasswordEmail.test.tsx
     func testSharePasswordsLeaveEmail() {
         XCTAssertEqual(SHARE_PASSWORD_EMAIL_NOTE, "The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call.")
-        XCTAssertEqual(SCHEDULE_PASSWORD_NOTE, "Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them.")
     }
 
     func testRegimenClassErrorsRetainEveryExisting422DetailShape() throws {
@@ -1566,6 +1571,8 @@ final class TwinLogicTests: XCTestCase {
         let hint = "That's a big change from your last reading. Did you mean 181 lb?"
         let prev = jumpReading("weight", 82.5, "kg", jumpT - jumpDay)
         XCTAssertEqual(swap, measurementSoftPrompt("blood_pressure", 80, 120, "mmHg", nil, jumpT))
+        // A reversed normal pair is called swapped, not a low systolic.
+        XCTAssertEqual(swap, measurementSoftPrompt("blood_pressure", 72, 118, "mmHg", nil, jumpT))
         XCTAssertNil(measurementSoftPrompt("blood_pressure", 120, 80, "mmHg", nil, jumpT))
         XCTAssertEqual(hint, measurementSoftPrompt("weight", 181, nil, "kg", prev, jumpT))
         // A blank unit field means the canonical unit.
@@ -1575,6 +1582,21 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertNil(measurementSoftPrompt("weight", nil, nil, "kg", prev, jumpT))
         // An ordinary change says nothing.
         XCTAssertNil(measurementSoftPrompt("weight", 83, nil, "kg", prev, jumpT))
+    }
+
+    // The same cases: ranges.test.ts and TwinLogicTest.kt.
+    func testASavedWeightGoalKeepsThePersonsOwnLowAndHigh() throws {
+        func mine(_ low: Double?, _ high: Double?, _ unit: String?) -> MetricRangeOut {
+            MetricRangeOut(id: "r", member_id: "m", metric_type: "weight", unit: unit, low: low, high: high)
+        }
+        let fresh = try XCTUnwrap(weightTargetRange("m", nil, target: 150, unit: "lb"))
+        XCTAssertEqual("lb", fresh.unit); XCTAssertNil(fresh.low); XCTAssertNil(fresh.high); XCTAssertEqual(150, fresh.target)
+        let oneEdge = try XCTUnwrap(weightTargetRange("m", mine(60, nil, "kg"), target: 70, unit: "kg"))
+        XCTAssertEqual(60, oneEdge.low); XCTAssertNil(oneEdge.high); XCTAssertEqual(70, oneEdge.target)
+        let kept = try XCTUnwrap(weightTargetRange("m", mine(60, 80, "kg"), target: 150, unit: "lb"))
+        XCTAssertEqual("kg", kept.unit); XCTAssertEqual(60, kept.low); XCTAssertEqual(80, kept.high)
+        XCTAssertEqual(68.0389, try XCTUnwrap(kept.target), accuracy: 0.0001)
+        XCTAssertNil(weightTargetRange("m", mine(60, 80, nil), target: 70, unit: "kg"))
     }
 
     func testTheSoftConfirmButtonSaysWhatItDoes() {
@@ -3504,7 +3526,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     private func session(flags: [String: Bool] = [:], hidden: [String] = []) throws -> Session {
         let hiddenJSON = hidden.map { "\"\($0)\"" }.joined(separator: ",")
         let json = """
-        {"id":"u1","email":"a@example.com","display_name":"A","hidden_features":[\(hiddenJSON)]}
+        {"id":"u1","email":"a@example.com","display_name":"A","units":[],"hidden_features":[\(hiddenJSON)]}
         """
         let me = try JSONDecoder().decode(Me.self, from: Data(json.utf8))
         return Session(me: me, activeFamilyId: "f1", selfMemberId: nil, featureFlags: flags, flagResolution: .resolved)
@@ -4041,10 +4063,24 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     func testCrisisResourcesTriggerRule() {
-        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: true, bandSeverity: "none"))
-        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe"))
-        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "high"))
-        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: nil))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: true, bandSeverity: "none", category: "respiratory"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "mental_health"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "substance_use"))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "respiratory"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: nil))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "high", category: "mental_health"))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: nil, category: "mental_health"))
+    }
+
+    func testSevereAdviceComesFromASevereBandOnly() {
+        var def = phq9Def()
+        def.bands = [
+            QuestionnaireBandOut(min: 1, max: 4, label: "Grade 4", severity: "high", advice: "Not this"),
+            QuestionnaireBandOut(min: 5, max: 5, label: "Grade 5", severity: "severe", advice: "See your doctor promptly."),
+        ]
+        XCTAssertEqual(severeAdvice(def, 5), "See your doctor promptly.")
+        XCTAssertNil(severeAdvice(def, 4))
+        XCTAssertNil(severeAdvice(nil, 5))
     }
 
     // --- assessments: picker grouping + filtering ----------------------------------
@@ -4067,10 +4103,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(["ibd_surveillance_colonoscopy", "bone_density_scan"], ibd.map(\.key))
         XCTAssertEqual(["IBD surveillance colonoscopy", "Bone density scan (DEXA)"], ibd.map(\.label))
         XCTAssertEqual([3, 0], ibd.map(\.intervalYears))
-        XCTAssertEqual(
-            [["colonoscopy", "chromoendoscopy", "ibd surveillance"], ["dexa", "dxa", "bone density"]],
-            ibd.map(\.aliases)
-        )
         XCTAssertTrue(ibd.allSatisfy(\.conditionOnly))
         XCTAssertFalse(GENERAL_SCREENINGS.contains { $0.key == "bone_density_scan" })
     }
@@ -4198,8 +4230,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertTrue(lanes.allSatisfy { $0.days == nil })
     }
 
-    func testDayCellAnchorsAtNoonUTC() {
-        // UTC has no DST — which is exactly why it is the key.
+    func testOverlayDrawsAMedicationStartedTodayBeforeNoon() throws {
+        let now = dayCell("2026-07-20") - 3 * 3_600_000
+        let lanes = buildRegimenLanes(
+            RegimenInput(supplements: [lisinopril(startedOn: "2026-07-20", spans: [SupplementSpanOut(started_on: "2026-07-20", ended_on: nil)])]),
+            RegimenWindow(startMs: dayCell("2026-06-20"), endMs: now),
+            BuildOptions(nowMs: now)
+        )
+        XCTAssertEqual(try XCTUnwrap(lanes.first?.days).map(\.day), [dayCell("2026-07-20")])
+        // A chart that ends on this morning's reading still draws the day.
+        let shown = try XCTUnwrap(lanesInView(lanes, dayCell("2026-06-20"), now).first)
+        XCTAssertEqual([shown.days?.first?.day, shown.marks.first?.at, shown.spans.first?.start], [now, now, now])
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        let marks = [LaneMark(at: now + 5 * 3_600_000, type: .dose, label: "insulin")]
+        let dose = RegimenLane(id: "d", label: "Insulin", kind: .doseLog, spans: [], marks: marks, days: nil, isPrivate: false, approximate: false)
+        XCTAssertEqual(lanesInView([dose], dayCell("2026-06-20"), now).first?.marks, marks)
+        XCTAssertEqual(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).first?.days?.first?.day, dayCell("2026-07-20"))
+    }
+
+    func testDayCellRoundTripsAcrossADstBoundary() {
         for d in ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"] {
             XCTAssertEqual(d, isoDay(dayCell(d)))
         }
@@ -4976,6 +5025,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Times are in Australia/Sydney", scheduleZoneLine(sydney, own: "Europe/London"))
         XCTAssertEqual("Uses your time zone: Australia/Sydney", scheduleZoneLine(sydney, own: "Australia/Sydney"))
         XCTAssertEqual("Uses your time zone: Europe/London", scheduleZoneLine(zoneless, own: "Europe/London"))
+        // Moving it is the person's own tap: only the zone changes, and saving keeps it.
+        let moved = setZone(sydney, "Europe/London")
+        var expected = sydney
+        expected.tz = "Europe/London"
+        XCTAssertEqual(expected, moved)
+        XCTAssertEqual(moved, normalizeForSave(moved, scheduleZone(moved, own: "Asia/Tokyo")))
     }
 
     // --- widget Meds slices (port twin: android widget/WidgetRefresh.kt medsSlices) ----------
@@ -5618,16 +5673,16 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     func testEmailStatusDecodesOlderSessionsAndPendingChanges() throws {
         let decoder = JSONDecoder()
-        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A"}"#.utf8))
+        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A","units":[]}"#.utf8))
         XCTAssertEqual("unchecked", old.email_status)
         XCTAssertNil(old.pending_email)
         let null = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":null,"pending_email":null}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":null,"pending_email":null}"#.utf8
         ))
         XCTAssertEqual("unchecked", null.email_status)
         XCTAssertNil(null.pending_email)
         let pending = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":"unverified","pending_email":"new@b.c"}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":"unverified","pending_email":"new@b.c"}"#.utf8
         ))
         XCTAssertEqual("unverified", pending.email_status)
         XCTAssertEqual("new@b.c", pending.pending_email)
@@ -5932,6 +5987,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(proposalKindLabel("new"), "New appointment")
         XCTAssertEqual(proposalKindLabel("reschedule"), "Changed appointment")
         XCTAssertEqual(proposalKindLabel("cancel"), "Cancelled appointment")
+        XCTAssertEqual(proposalKindLabel("cancel_series"), "Cancelled repeating appointment")
         XCTAssertEqual(proposalKindLabel("weird"), "weird")
         XCTAssertNil(homeInboxLine(0))
         XCTAssertEqual(homeInboxLine(1), "1 forwarded email to file")
@@ -6003,11 +6059,13 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(inboxAttentionCount(nil), 0)
         let actions: [(String, Bool, [String])] = [
             ("new", false, ["add", "skip"]),
-            ("new", true, ["add", "skip"]),
+            ("new", true, ["add", "update", "skip"]),
             ("reschedule", true, ["update", "add", "skip"]),
             ("reschedule", false, ["add", "skip"]),
             ("cancel", true, ["cancel", "skip"]),
             ("cancel", false, ["skip"]),
+            ("cancel_series", true, ["cancel_series", "cancel", "skip"]),
+            ("cancel_series", false, ["skip"]),
             ("weird", false, ["add", "skip"]),
         ]
         for (kind, matched, expected) in actions {
@@ -6019,6 +6077,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(proposalActionLabel("add", kind: "reschedule", matched: false), "Add to calendar")
         XCTAssertEqual(proposalActionLabel("update", kind: "reschedule", matched: true), "Update this event")
         XCTAssertEqual(proposalActionLabel("cancel", kind: "cancel", matched: true), "Cancel this event")
+        XCTAssertEqual(proposalActionLabel("cancel", kind: "cancel_series", matched: true), "Cancel only this visit")
+        XCTAssertEqual(proposalActionLabel("cancel_series", kind: "cancel_series", matched: true), "Cancel the whole series")
         XCTAssertEqual(proposalActionLabel("skip", kind: "new", matched: false), "Skip")
         XCTAssertEqual(proposalActionLabel("weird", kind: "new", matched: false), "weird")
     }
@@ -6594,7 +6654,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Move up", HubCopy.MOVE_UP)
         XCTAssertEqual("Move down", HubCopy.MOVE_DOWN)
         XCTAssertEqual("Size", HubCopy.SIZE)
-        XCTAssertEqual("Share", HubCopy.SHARE)
         XCTAssertEqual("Print", HubCopy.PRINT)
         XCTAssertEqual("New hub", HubCopy.NEW_HUB)
         XCTAssertEqual("Start from a template", HubCopy.START_FROM_TEMPLATE)
@@ -6605,13 +6664,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Someone else changed this hub", HubCopy.CONFLICT_TITLE)
         XCTAssertEqual("Load theirs", HubCopy.LOAD_THEIRS)
         XCTAssertEqual("Keep mine", HubCopy.KEEP_MINE)
-        XCTAssertEqual("Left out of the shared view", HubCopy.LEFT_OUT)
-        XCTAssertEqual("Journals are never shared", HubCopy.DROP_JOURNAL)
-        XCTAssertEqual("Marked private", HubCopy.DROP_PRIVATE)
-        XCTAssertEqual(
-            "This hub contains information from a private condition and cannot be shared.",
-            HubCopy.SHARE_BLOCKED
-        )
         XCTAssertEqual("Editing needs a connection.", HubCopy.OFFLINE)
         XCTAssertEqual("Own window", HubCopy.OWN_WINDOW)
         XCTAssertEqual("Edit tile", HubCopy.EDIT_TILE)
@@ -6674,17 +6726,17 @@ extension TwinLogicTests {
             value: convertLabValue("hba1c", 62, "mmol/mol", "%"),
             unit: "%", ref_low: 4.05, ref_high: 6.45, flag: "critical_low")
         let before = result
-        XCTAssertEqual(labValue(result, "en-GB"), "7.8 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "7.8 %")
         let format: (Double) -> String = { formatLabValue("hba1c", $0, "%", locale: "en-GB") }
         XCTAssertEqual(bandCaptions("reference range", (4.05, 6.45), nil, false, " %", format), ["reference range 4.1–6.5 %"])
         XCTAssertTrue(chartDescription(.day, false, 2, nil, false, 7.8229801445694935, 8.05, nil, format).contains("range 7.8–8.1"))
         XCTAssertEqual(result, before)
         result.value = 62; result.unit = "mmol/mol"
-        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol")
         result.value = nil; result.value_text = "Not detected <0.004"; result.unit = nil
-        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004 ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004")
         result.value = 0; result.unit = "%"
-        XCTAssertEqual(labValue(result, "en-GB"), "0.0 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "0.0 %")
     }
 
     func testHubResolvedCapabilityAndPresentation() {
@@ -7110,7 +7162,7 @@ extension TwinLogicTests {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         ]
         let text = importSummary(Dictionary(uniqueKeysWithValues: leftOut.map { ($0, 1) }))
         XCTAssertTrue(text.hasPrefix("Imported 0 items. Left out 1 impossible date and "), text)

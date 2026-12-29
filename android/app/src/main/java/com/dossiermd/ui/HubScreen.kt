@@ -14,15 +14,11 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.MoreVert
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,12 +36,18 @@ import com.dossiermd.data.HubSaveResult
 import com.dossiermd.data.HubTile
 import com.dossiermd.data.Session
 import com.dossiermd.data.TileResult
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
  * One hub: header (title, linked condition, the hub window via the shared
- * TimeRangeChips, Customize / Share), the responsive tile grid ([hubColumns] from the window
+ * RangeMenu, Customize / Share), the responsive tile grid ([hubColumns] from the window
  * width), and edit mode — Add tile, per-tile Edit / Move up / Move down / Size / Remove, one PUT on
  * Save with the layout version, and the 409 "Load theirs / Keep mine" dialog. Every number is
  * resolved server-side (POST hub-data); offline, the vaulted layout + last data render read-only.
@@ -75,7 +77,6 @@ fun HubScreen(
     var draft by remember(fid, hubId) { mutableStateOf<HubDraft?>(null) }
     var sheet by remember(fid, hubId) { mutableStateOf<HubTileSheetState?>(null) }
     var templatesOpen by remember(fid, hubId) { mutableStateOf(false) }
-    var shareOpen by remember(fid, hubId) { mutableStateOf(false) }
     var conflict by remember(fid, hubId) { mutableStateOf<HubOut?>(null) }
     var confirmDelete by remember(fid, hubId) { mutableStateOf(false) }
     val writes = rememberFormWrite(fid to hubId)
@@ -84,7 +85,7 @@ fun HubScreen(
 
     val recordsState by featureLoad(session, emptyList(), listOf(fid, hub?.member_id, hub?.record_id, "hub-record")) {
         val h = hub
-        if (h == null || h.record_id == null) emptyList() else readPersonRecordsOrSaved(repo.api, fid, h.member_id)
+        if (h == null || h.record_id == null) emptyList() else readRecordsOrSaved(repo.api, fid, h.member_id).rows
     }
     val memberState by key(fid, hub?.member_id) { load(fid to hub?.member_id) {
         hub?.member_id?.let { repo.api.member(fid, it) }
@@ -159,45 +160,51 @@ fun HubScreen(
         })
     }
 
-    ScreenColumn(draft?.title ?: hub?.title ?: "Hub", eyebrow = listOfNotNull(memberState?.getOrNull()?.display_name, linked).joinToString(" · ").ifBlank { null }, onBack = onBack) {
+    var shortcutProblem by remember(session.me.id, fid, hubId) { mutableStateOf<ShortcutProblem?>(null) }
+    ScreenColumn(
+        draft?.title ?: hub?.title ?: "Hub",
+        // A hub named after its condition says the name once. TWIN: iOS HubScreen, web HubPage.
+        eyebrow = listOfNotNull(memberState?.getOrNull()?.display_name, linked?.takeIf { it != hub?.title }).joinToString(" · ").ifBlank { null },
+        onBack = onBack,
+        trailing = hub?.let { h ->
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FavoriteHubButton(repo, session, h.id, legacyRecordId = h.record_id, memberId = h.member_id, onProblem = { shortcutProblem = it })
+                    if (draft == null) {
+                        HubOverflow(
+                            h,
+                            editable = editable,
+                            enabled = !offline && !saving,
+                            onCustomize = if (canCustomize) ({ error = null; draft = draftFrom(h) }) else null,
+                            onHide = { act({ repo.api.hideHub(fid, h.id) }, onBack) },
+                            onRevert = { act({ revertHub(repo.api, fid, h.id) { HubsRefresh.bump(HubRefreshKind.LAYOUT) } }, onBack) },
+                            onDelete = { confirmDelete = true },
+                        )
+                    }
+                }
+            }
+        },
+    ) {
         val h = hub
         val c = ctx
         when {
-            hubState == null -> CenteredLoader()
+            hubState == null -> SectionLoading()
             h == null || c == null -> MutedText(hubReadError(hubState?.exceptionOrNull()))
             else -> {
-                FavoriteHubButton(repo, session, h.id, legacyRecordId = h.record_id, memberId = h.member_id)
                 if (offline) {
                     resolvedData?.let { saved ->
                         MutedText("Saved view: ${fmtDate(shownWindow.start)}–${fmtDate(shownWindow.end)}. " +
                             "Updated ${fmtInstant(hubInstantMs(saved.generated_at))}.")
                     }
-                } else TimeRangeChips(sel) { sel = it }
+                } else RangeMenu(sel, onChange = { sel = it })
                 if (offline && canCustomize) MutedText(HubCopy.OFFLINE)
-                (error ?: writes.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                (error ?: writes.error)?.let { WriteError(it) }
+                shortcutProblem?.let { problem ->
+                    MutedText(problem.message)
+                    problem.retry?.let { TextButton(onClick = it) { Text("Try again") } }
+                }
                 val d = draft
-                if (d == null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (canCustomize) {
-                            OutlinedButton(enabled = !offline && !saving, onClick = { error = null; draft = draftFrom(h) }) {
-                                Text(HubCopy.CUSTOMIZE)
-                            }
-                        }
-                        if (editable) {
-                            OutlinedButton(enabled = !offline && !saving, onClick = { shareOpen = true }) { Text(HubCopy.SHARE) }
-                            HubOverflow(
-                                h,
-                                enabled = !offline && !saving,
-                                onHide = { act({ repo.api.hideHub(fid, h.id) }, onBack) },
-                                onRevert = { act({ revertHub(repo.api, fid, h.id) { HubsRefresh.bump(HubRefreshKind.LAYOUT) } }, onBack) },
-                                onDelete = { confirmDelete = true },
-                            )
-                        }
-                    }
-                } else {
+                if (d != null) {
                     OutlinedTextField(
                         value = d.title,
                         enabled = canCustomize && !saving && !offline,
@@ -335,7 +342,6 @@ fun HubScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(HubCopy.CANCEL) } },
         )
     }
-    if (shareOpen && hub != null) HubShareDialog(repo, session, hub, sel, onDismiss = { shareOpen = false })
 }
 
 @Composable
@@ -413,19 +419,24 @@ private fun HubEmptyState(canCustomize: Boolean, onAddFirst: () -> Unit, onTempl
 @Composable
 private fun HubOverflow(
     hub: HubOut,
+    editable: Boolean,
     enabled: Boolean,
+    onCustomize: (() -> Unit)?,
     onHide: () -> Unit,
     onRevert: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val actions = hubActions(hub)
-    if (actions.isEmpty()) return
+    val actions = if (editable) hubActions(hub) else emptySet()
+    if (actions.isEmpty() && onCustomize == null) return
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreVert, contentDescription = "More actions for ${hub.title}")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onCustomize != null) {
+                DropdownMenuItem(text = { Text(HubCopy.CUSTOMIZE) }, enabled = enabled, onClick = { open = false; onCustomize() })
+            }
             if ("hide" in actions) {
                 DropdownMenuItem(text = { Text(HubCopy.HIDE_HUB) }, enabled = enabled, onClick = { open = false; onHide() })
             }

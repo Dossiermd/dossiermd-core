@@ -17,16 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -56,8 +53,11 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.security.OutwardSeal
 import com.dossiermd.security.TnoCrypto
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
@@ -104,7 +104,6 @@ fun BreakGlassPanel(repo: DossierMDRepository, session: Session, connection: Con
 private fun OwnerGrants(repo: DossierMDRepository, session: Session, connection: ConnectionOut) {
     val manage = canManage(session)
     val fid = session.activeFamilyId
-    val sealedOwner = remember(fid) { OutwardShares.sealsOnDevice(fid) }
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     var showGrant by remember { mutableStateOf(false) }
@@ -128,8 +127,8 @@ private fun OwnerGrants(repo: DossierMDRepository, session: Session, connection:
     // This family's own safety code (from the vault key this device holds) and the
     // contact family's (from the key the server names for the connection, shown on every row so
     // the two families can compare them out of band).
-    val ownCode = remember(fid, sealedOwner) { if (sealedOwner) OutwardShares.ownSafetyCode(fid) else null }
-    val contactKey = rememberContactKey(repo, fid, connection, wanted = sealedOwner && manage && mine.isNotEmpty())
+    val ownCode = remember(fid) { OutwardShares.ownSafetyCode(fid) }
+    val contactKey = rememberContactKey(repo, fid, connection, wanted = manage && mine.isNotEmpty())
     val contactCode = contactKey.code
     val context = LocalContext.current
 
@@ -185,13 +184,13 @@ private fun OwnerGrants(repo: DossierMDRepository, session: Session, connection:
                     "${if (g.sections.isNotEmpty()) "${g.sections.size} sections" else "all sections"}, " +
                         "after ${g.delay_hours}h",
                 )
-                // ADR-0061: a device-held family's grant releases the copy last prepared on a
-                // device, so say how old it is (none / stale / as of).
-                if (sealedOwner && g.active) MutedText(OutwardSharingCopy.ownerEmergencyLine(
+                // ADR-0061: a grant releases the copy last prepared on a device, so say how old
+                // it is (none / stale / as of).
+                if (g.active) MutedText(OutwardSharingCopy.ownerEmergencyLine(
                     g.snapshot_as_of?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() },
                     System.currentTimeMillis(), { fmtDay(it) }, { fmtDateTime(java.time.Instant.ofEpochMilli(it).toString()) },
                 ))
-                if (sealedOwner && contactCode != null) {
+                if (contactCode != null) {
                     MutedText("${OutwardSharingCopy.SAFETY_CODE_LABEL}: $contactCode")
                 }
             }
@@ -204,7 +203,7 @@ private fun OwnerGrants(repo: DossierMDRepository, session: Session, connection:
         }
         // Keys are made automatically only against settings a person approved; a
         // grant still waiting for keys needs its owner to look at it and save it again.
-        val review = sealedOwner && g.active && remember(g, contactKey.answer) {
+        val review = g.active && remember(g, contactKey.answer) {
             OutwardShares.needsReview(
                 g, fid, contactKey.answer, connection.other_family_id,
                 com.dossiermd.data.EmergencyApprovalSeqs.remembered(context, session.me.id, g.id),
@@ -311,10 +310,10 @@ internal suspend fun emergencyCopyNotice(prepare: suspend () -> Unit): String? =
 }
 
 /**
- * The grantee's requests with each released one's link or sealed block as first seen: the server
+ * The grantee's requests with each released one's sealed block as first seen: the server
  * sends them only in the answer that released them, so they are kept in [kept] (memory only, by
  * request id) and filled back in on later reads. The kept copy wins: after "Get a new link" the
- * list on screen may still carry the link that was replaced. A request no longer listed as released drops its
+ * list on screen may still carry the block that was replaced. A request no longer listed as released drops its
  * kept copy. TWIN: web `keptUrls`/`reconcileUrls`, iOS `keepReleases`.
  */
 internal fun keepReleases(
@@ -326,10 +325,8 @@ internal fun keepReleases(
     return reqs.map { r ->
         if (r.status != "released") return@map r
         val prev = kept[r.id]
-        val merged = r.copy(
-            url = prev?.url ?: r.url?.takeIf { it.isNotBlank() }, emergency = prev?.emergency ?: r.emergency,
-        )
-        if (merged.url != null || merged.emergency != null) kept[r.id] = merged
+        val merged = r.copy(emergency = prev?.emergency ?: r.emergency)
+        if (merged.emergency != null) kept[r.id] = merged
         merged
     }
 }
@@ -354,8 +351,6 @@ internal fun breakGlassRow(
     req?.status == "released" -> when {
         req.emergency != null ->
             if (req.emergency.snapshot == null) BreakGlassRow.NO_COPY else BreakGlassRow.OPEN
-        // A server-supplied link opens only as https (the same guard as OAuth links).
-        req.url?.let(::safeAuthorizeUrl) != null -> BreakGlassRow.OPEN
         else -> BreakGlassRow.LINK_LOST
     }
     req?.status == "pending" ->
@@ -468,7 +463,7 @@ private fun rememberContactKey(
 
 /** Grant dialog: whose profile, which sections (none = all), veto window, link validity,
  *  and the explicit "include private" opt-in (off by default). With [existing] it edits that
- *  grant (its person and connection fixed); for a device-held family saving makes the grant's
+ *  grant (its person and connection fixed); saving makes the grant's
  *  next emergency keys against exactly what the person entered. */
 @Composable
 private fun GrantDialog(
@@ -484,7 +479,6 @@ private fun GrantDialog(
     val fid = session.activeFamilyId
     val scope = rememberCoroutineScope()
     val sharing = rememberSharingAuth(repo, fid)
-    val sealed = remember(fid) { OutwardShares.sealsOnDevice(fid) }
     var confirmEnd by remember { mutableStateOf(false) }
     // Saving over a grant whose released link goes beyond the new terms ends that link, so
     // the decision needs the grants as they are NOW: read on open, Save off until it lands. The
@@ -506,7 +500,7 @@ private fun GrantDialog(
     var grantError by remember { mutableStateOf<String?>(null) }
     var contactRetry by remember { mutableStateOf(0) }
     // Read once for display; the save makes keys only for this key.
-    val contactKey = rememberContactKey(repo, fid, connection, wanted = sealed, retry = contactRetry)
+    val contactKey = rememberContactKey(repo, fid, connection, wanted = true, retry = contactRetry)
     val owner = OutwardShares.GrantOwner(session.me.id, session.me.email)
     val context = LocalContext.current
 
@@ -543,18 +537,16 @@ private fun GrantDialog(
                             stepUp,
                         )
                     }
-                    // ADR-0061: a device-held family's grant is created with no
+                    // ADR-0061: the grant is created with no
                     // keys; this device makes its first epoch and copy now, only if
                     // the grant returned is the one submitted. Any other failure is
                     // said (`EMERGENCY_COPY_NOT_PREPARED`), never shown as success; the
                     // grant waits for keys (its row offers Review).
-                    if (sealed) {
-                        notice = emergencyCopyNotice {
-                            OutwardShares.rekeyEmergencyGrant(repo.rawApi, fid, grant, owner,
-                                repo.activeBaseUrl ?: throw IllegalStateException("no server"),
-                                connection.other_family_id, submitted, context)
-                            OutwardShares.refreshEmergencySnapshot(repo.rawApi, fid, grant.id, session.me.id, context)
-                        }
+                    notice = emergencyCopyNotice {
+                        OutwardShares.rekeyEmergencyGrant(repo.rawApi, fid, grant, owner,
+                            repo.activeBaseUrl ?: throw IllegalStateException("no server"),
+                            connection.other_family_id, submitted, context)
+                        OutwardShares.refreshEmergencySnapshot(repo.rawApi, fid, grant.id, session.me.id, context)
                     }
                 } else {
                     val update = BreakGlassGrantUpdate(
@@ -563,19 +555,15 @@ private fun GrantDialog(
                         include_private = private,
                         link_expires_days = expires,
                     )
-                    if (sealed) {
-                        // One update carrying the settings and their new keys: the
-                        // server refuses a changed delay or scope without them.
-                        sharing.runSharing { stepUp ->
-                            OutwardShares.rekeyEmergencyGrant(repo.rawApi, fid, existing, owner,
-                                repo.activeBaseUrl ?: throw IllegalStateException("no server"),
-                                connection.other_family_id, submitted, context, settings = update, stepUp = stepUp)
-                        }
-                        notice = emergencyCopyNotice {
-                            OutwardShares.refreshEmergencySnapshot(repo.rawApi, fid, existing.id, session.me.id, context)
-                        }
-                    } else {
-                        sharing.runSharing { stepUp -> repo.api.updateBreakGlassGrant(fid, existing.id, update, stepUp) }
+                    // One update carrying the settings and their new keys: the
+                    // server refuses a changed delay or scope without them.
+                    sharing.runSharing { stepUp ->
+                        OutwardShares.rekeyEmergencyGrant(repo.rawApi, fid, existing, owner,
+                            repo.activeBaseUrl ?: throw IllegalStateException("no server"),
+                            connection.other_family_id, submitted, context, settings = update, stepUp = stepUp)
+                    }
+                    notice = emergencyCopyNotice {
+                        OutwardShares.refreshEmergencySnapshot(repo.rawApi, fid, existing.id, session.me.id, context)
                     }
                 }
                 // Inside the success branch. `onGranted()` used to run outside
@@ -616,9 +604,9 @@ private fun GrantDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             Button(
-                // A device-held family's save needs the contact's key on screen first.
+                // A save needs the contact's key on screen first.
                 enabled = memberId.isNotBlank() && !busy && freshGrants?.isSuccess == true &&
-                    (!sealed || contactKey.sha256 != null),
+                    contactKey.sha256 != null,
                 onClick = {
                     // Ask first when this save ends a released link. Twin of web/iOS GrantDialog.
                     when (
@@ -657,16 +645,14 @@ private fun GrantDialog(
                         "profile. You get a veto window before anything is released, and every " +
                         "request is recorded in your activity log.",
                 )
-                if (sealed) {
-                    val code = contactKey.code
-                    if (code != null) {
-                        SafetyCodeBlock(code, OutwardSharingCopy.safetyCodeContactHint(connection.other_family_name))
-                    } else if (contactKey.failed) {
-                        SectionReadError(
-                            "Couldn't load ${connection.other_family_name}'s safety code.",
-                            onRetry = { contactRetry++ },
-                        )
-                    }
+                val code = contactKey.code
+                if (code != null) {
+                    SafetyCodeBlock(code, OutwardSharingCopy.safetyCodeContactHint(connection.other_family_name))
+                } else if (contactKey.failed) {
+                    SectionReadError(
+                        "Couldn't load ${connection.other_family_name}'s safety code.",
+                        onRetry = { contactRetry++ },
+                    )
                 }
                 MutedText("Whose profile")
                 // A failed read is not "nobody to grant access to". Twin of iOS GrantDialog.
@@ -693,7 +679,7 @@ private fun GrantDialog(
                 if (subjectOnly != null) MutedText(includePrivateSubjectOnly(subjectOnly.display_name))
                 else ToggleRow("Include private items", includePrivate) { includePrivate = it }
                 if (subjectOnly == null) MutedText(
-                    "Off by default. When on, records and documents you marked private (Tier-2) " +
+                    "Off by default. When on, records and documents you marked private " +
                         "are included in the emergency report. Genetic data is never included.",
                 )
             }
@@ -869,12 +855,13 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
     /** The one tap that opens a released copy. */
     fun openReport(req: BreakGlassRequestOut) {
         emergencyOpenError = null
-        // ADR-0061: a device-held family's copy opens with a key made HERE from the
-        // released shares, at the tap, straight into the browser's URL fragment. With the
-        // sealed block present, only that device-built URL is used, never the server's.
-        val url = if (req.emergency != null) runCatching {
-            OutwardShares.contactReleaseUrl(session.activeFamilyId, connection.other_family_id, req.grant_id, req.emergency)
-        }.getOrNull() else req.url?.let(::safeAuthorizeUrl)
+        // ADR-0061: the copy opens with a key made HERE from the released shares, at the tap,
+        // straight into the browser's URL fragment. Only that device-built URL is ever opened.
+        val url = req.emergency?.let {
+            runCatching {
+                OutwardShares.contactReleaseUrl(session.activeFamilyId, connection.other_family_id, req.grant_id, it)
+            }.getOrNull()
+        }
         if (url != null) openInBrowser(context, url)
         else emergencyOpenError = req.id
     }

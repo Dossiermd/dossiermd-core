@@ -20,7 +20,9 @@ import pytest
 from sqlalchemy import select
 
 from app import db
+from app.models.audit import AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
+from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey
 from app.models.outward import (
     BLOB_DELETED,
@@ -167,18 +169,36 @@ async def _pair(client) -> tuple[Owner, Device]:
     return Owner(owner, mid, contact, conn.json()["id"]), contact
 
 
-async def _request_and_release(owner: Owner, contact: Device, clock: list[int]) -> dict:
+async def _request_and_release(
+    owner: Owner, contact: Device, clock: list[int], *, receiver: Device | None = None
+) -> dict:
     made = await contact.post(
         f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
         {"member_id": owner.mid},
     )
     assert made.status_code == 201, made.text
     clock[0] += 120  # the recovery service holds every request at least a minute
-    polled = await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
+    polled = await (receiver or contact).get(
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}"
+    )
     assert polled.status_code == 200, polled.text
     [row] = [r for r in polled.json() if r["id"] == made.json()["id"]]
-    assert row["status"] == "released" and row["url"] is None
+    assert row["status"] == "released" and row["emergency"] is not None
     return row
+
+
+async def _receivers(owner: Owner) -> list[str]:
+    """Who the owner family's log says received an emergency copy, oldest first."""
+    async with db.SessionLocal() as session:
+        rows = await session.scalars(
+            select(AuditLog)
+            .where(
+                AuditLog.family_id == owner.dev.fid,
+                AuditLog.action == AuditAction.break_glass_release,
+            )
+            .order_by(AuditLog.created_at)
+        )
+        return [f"{row.actor_type.value}:{row.actor_id}" for row in rows]
 
 
 def _join(contact: Device, owner: Owner, gid: str, release: dict) -> bytes:
@@ -208,7 +228,7 @@ async def _open(client, token: str, k: bytes) -> dict:
     handle = await open_handle(client, "report", token)
     meta = await client.post("/capabilities/report/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
-    assert meta.json()["sealed"] is True and meta.json()["needs_link_key"] is True
+    assert meta.json()["needs_link_key"] is True
     got = await client.post("/capabilities/report/sealed", json={}, headers=handle)
     assert got.status_code == 200, got.text
     assert "no-store" in got.headers["cache-control"]
@@ -248,7 +268,6 @@ async def test_emergency_round_trip_moves_the_snapshot_and_closes_the_epoch(clie
         assert blob.state == BLOB_RELEASED
         assert await session.get(EmergencySnapshot, grant.id) is None
         assert grant.epoch_released is True
-        assert link.password_hash is None and link.sealing == "v1"
         assert link.expires_at == blob.expires_at
         assert (
             await session.scalar(
@@ -837,6 +856,22 @@ async def test_a_grant_waiting_for_keys_is_pending_only_for_its_creator(client, 
     assert other.json()["emergency"] == []
 
 
+async def test_no_copy_is_made_for_a_family_being_deleted(client, hsm):
+    owner, contact = await _pair(client)
+    gid = await owner.grant()
+    pending = f"/families/{owner.dev.fid}/outward/pending"
+    prepare = f"/families/{owner.dev.fid}/breakglass/grants/{gid}/snapshot/prepare"
+    assert [g["grant_id"] for g in (await owner.dev.get(pending)).json()["emergency"]] == [gid]
+    async with db.SessionLocal() as session:
+        family = await session.get(Family, uuid.UUID(str(contact.fid)))
+        family.erasure_requested_at = datetime.datetime.now(datetime.UTC)
+        await session.commit()
+    assert (await owner.dev.get(pending)).json()["emergency"] == []
+    refused = await owner.dev.post(prepare)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "grant_not_active"
+
+
 async def test_the_recovery_service_refuses_a_share_framed_for_another_owner(client, hsm):
     """Share B's frame names its owner; the service checks it against the login the api
     vouches for, so a share framed for someone else never starts a hold."""
@@ -853,6 +888,27 @@ async def test_the_recovery_service_refuses_a_share_framed_for_another_owner(cli
     async with db.SessionLocal() as session:
         rows = (await session.scalars(select(BreakGlassRequest))).all()
         assert all(r.status != "pending" for r in rows)
+
+
+async def test_the_log_names_the_admin_who_received_the_sealed_copy(client, hsm):
+    owner, contact = await _pair(client)
+    receiver, _ = await device_member(client, "em-receiver")
+    receiver_id = uuid.UUID(str(receiver.reg["user_id"]))
+    async with db.SessionLocal() as session:
+        session.add(Membership(family_id=contact.fid, user_id=receiver_id, role=Role.admin))
+        await session.commit()
+    gid = await owner.grant()
+    await owner.snapshot(gid)
+    release = await _request_and_release(owner, contact, hsm, receiver=receiver)
+    assert release["emergency"]["snapshot"] is not None
+    assert await _receivers(owner) == [f"user:{receiver_id}"]
+    async with db.SessionLocal() as session:
+        request = await session.get(BreakGlassRequest, uuid.UUID(release["id"]))
+        [entry] = await session.scalars(
+            select(AuditLog).where(AuditLog.action == AuditAction.break_glass_release)
+        )
+        # Securing the receiver's account finds the link by this id.
+        assert str(request.released_link_id) in entry.evidence_ids
 
 
 async def test_a_grant_without_keys_releases_an_explicit_empty_copy(client, hsm):
@@ -875,6 +931,7 @@ async def test_a_grant_without_keys_releases_an_explicit_empty_copy(client, hsm)
     assert em["owner_family_id"] == str(owner.dev.fid)
     assert em["epoch"] is None and em["snapshot"] is None
     assert em["wrapped_share_a"] is None and em["wrapped_share_b_release"] is None
+    assert await _receivers(owner) == []  # nobody received anything
 
 
 async def test_the_owner_reads_the_contact_familys_vault_key(client, hsm):

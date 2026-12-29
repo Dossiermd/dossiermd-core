@@ -1,10 +1,10 @@
-"""Measurement chunk compaction — the nightly packer.
+"""Measurement chunk compaction — the packer of old device readings.
 
 Packs closed UTC days of device/health_app readings older than the watermark into
 one immutable :class:`MeasurementChunk` per (member, metric, custom_metric, unit,
 source, source_id, day), then deletes the packed rows — cutting per-reading storage
 ~50-100x and read-path GCM ops ~100x. Recent data (the trailing
-``DM_MEASUREMENT_COMPACT_AFTER_DAYS``, default 90) always stays as editable rows,
+``DM_MEASUREMENT_COMPACT_AFTER_DAYS``, default 30) always stays as editable rows,
 which is what keeps reminders, connector dedup, and the default chart window
 row-only with zero new code.
 
@@ -20,23 +20,20 @@ Safety properties (each has a regression test):
   mismatch rolls the group back and is counted, never committed.
 * **Audit durability** — the boundary-open ``key_unwrap`` row is committed BEFORE
   any group runs and the per-family ``measurement_compact`` row after the loop, in
-  their own transactions, so group rollbacks (all of shadow mode) can never erase
-  the decryption trail. "Write nothing" != "commit nothing".
+  their own transactions, so group rollbacks can never erase the decryption trail.
+  "Write nothing" != "commit nothing".
 * **Crypto mutual exclusion** — every group transaction takes the per-family
   advisory try-lock that ``rotate_tno_family_keys`` also takes, plus a ``FamilyKey.
   key_version`` re-check (column select — an entity select would return the
   identity-mapped stale object), so a chunk can never commit under a retiring DEK.
 * **Idempotent by construction** — committed groups vanish from the candidate
-  query; a crash mid-family resumes next run; late rows for an already-chunked day
+  query; a crash mid-family resumes on a later read; late rows for an already-chunked day
   become rows the next run coalesces into the chunk (exact-timestamp dedup,
   row wins — the same rule the read merge and rollup maintenance apply).
 
-The worker holds no key for a ``tno_v3`` family, so ``pack_on_read`` packs that family's days
-inside a keyed request instead, a second's work at a time.
-
-Shadow mode (``DM_MEASUREMENT_COMPACTION=shadow``) runs the full pipeline — claim,
-pack, encrypt, verify — then rolls every group back, logging Tier-0 stats only
-(never values, never custom_metric free text: DB-Tier-0 does not imply log-safe).
+No job holds a family's key, so ``pack_on_read`` packs a family's days inside a keyed request,
+a second's work at a time. It logs Tier-0 stats only (never values, never custom_metric free
+text: DB-Tier-0 does not imply log-safe).
 """
 
 from __future__ import annotations
@@ -58,7 +55,6 @@ from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import RestoreGuardedSession
 from app.models.audit import AuditAction
-from app.models.family_key import FamilyKey
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
 from app.security.boundary import may_write_on_read, open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
@@ -151,6 +147,7 @@ def _candidate_filter(stmt, watermark: datetime.datetime, settle: datetime.datet
         Measurement.measured_at < watermark,
         Measurement.created_at < settle,
         Measurement.origin_id.is_(None),  # never pack a mirror
+        Measurement.left_at.is_(None),  # a chunk has no room for the mark
         Measurement.notes_ciphertext.is_(None),  # a noted reading stays a row
         Measurement.document_id.is_(None),  # a chunk has no room for the document link
         or_(Measurement.custom_metric.is_(None), Measurement.custom_metric != "h1:v3blind"),
@@ -174,27 +171,6 @@ async def demo_family_ids(session: AsyncSession) -> set[uuid.UUID]:
         except ValueError:
             continue
     return out
-
-
-async def families_with_compaction_work(
-    session: AsyncSession, now: datetime.datetime
-) -> list[uuid.UUID]:
-    """Tier-0 pre-filter (the ``families_with_reminder_work`` pattern): only families
-    holding candidate rows are visited, so an idle family's DEK is never unwrapped. A
-    ``tno_v3`` family is left out: no job holds its key (see ``pack_on_read``)."""
-    watermark, settle = _cutoffs(now)
-    stmt = _candidate_filter(
-        select(Measurement.family_id)
-        .where(~exists().where(FamilyKey.family_id == Measurement.family_id))
-        .distinct(),
-        watermark,
-        settle,
-    )
-    fids = set((await session.execute(stmt)).scalars())
-    if not fids:
-        return []
-    fids -= await demo_family_ids(session)
-    return sorted(fids)
 
 
 def _group_key_filter(stmt, group: _Group):
@@ -223,21 +199,19 @@ async def _candidate_groups(
     family_id: uuid.UUID,
     watermark: datetime.datetime,
     settle: datetime.datetime,
-    max_groups: int | None,
     *,
     since: datetime.date | None = None,
     until: datetime.date | None = None,
     stats: CompactionStats | None = None,
 ) -> list[_Group]:
     """Discover (chunk key, day) groups from Tier-0 columns, oldest days first (the
-    historical backfill drains oldest-first across nights). Discovery bucketing uses
+    history drains oldest-first across reads). Discovery bucketing uses
     Python-side UTC-day normalisation of each candidate's timestamp — never SQL
     ``date()``, whose bucketing is dialect/TZ-dependent; the per-group claim select
     re-bounds the exact UTC day, so discovery only has to find keys, not be exact.
     ``since`` and ``until`` bound the days, the second one excluded.
 
-    A group too small to pack is left out here: its rows stay, so at the front of every run
-    they would use up ``max_groups`` and the newer days would never be packed."""
+    A group too small to pack is left out here."""
     stmt = _candidate_filter(
         select(
             Measurement.member_id,
@@ -302,10 +276,7 @@ async def _candidate_groups(
         }
         if stats is not None:
             stats.skipped_small += len(small)
-    ordered = sorted(
-        seen.keys() - small, key=lambda g: (g.day, str(g.member_id), g.metric_type.value)
-    )
-    return ordered[:max_groups]
+    return sorted(seen.keys() - small, key=lambda g: (g.day, str(g.member_id), g.metric_type.value))
 
 
 async def _sibling_chunks(
@@ -477,7 +448,6 @@ async def _pack_groups(
     family_id: uuid.UUID,
     groups: list[_Group],
     *,
-    mode: str,
     watermark: datetime.datetime,
     settle: datetime.datetime,
     stats: CompactionStats,
@@ -508,7 +478,7 @@ async def _pack_groups(
                 await asyncio.sleep(_ON_READ_BUSY_WAIT)
                 continue
             break
-        if built and mode == "on":
+        if built:
             await session.commit()
         else:
             await session.rollback()
@@ -519,49 +489,7 @@ async def _pack_groups(
     return None
 
 
-async def compact_family(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    *,
-    mode: str,
-    now: datetime.datetime | None = None,
-) -> CompactionStats:
-    """Compact one family with a fresh audited lease per group transaction.
-    ``mode`` is "shadow" (full pipeline, groups rolled back) or "on"."""
-    stats = CompactionStats()
-    settings = get_settings()
-    now = now or datetime.datetime.now(tz=datetime.UTC)
-    watermark, settle = _cutoffs(now)
-    if not await chunks_available(session):
-        return stats
-    groups = await _candidate_groups(
-        session,
-        family_id,
-        watermark,
-        settle,
-        settings.measurement_compact_max_groups,
-        stats=stats,
-    )
-    if not groups:
-        return stats
-
-    # Candidate discovery is read-only; every group obtains its own current lease.
-    await session.commit()
-    try:
-        await _pack_groups(
-            session, family_id, groups, mode=mode, watermark=watermark, settle=settle, stats=stats
-        )
-    except FamilyBusy:
-        await session.rollback()
-        log.info("compaction: family %s busy (rotation or concurrent run) — skipped", family_id)
-
-    await _record_run(session, family_id, mode, stats)
-    return stats
-
-
-async def _record_run(
-    session: AsyncSession, family_id: uuid.UUID, mode: str, stats: CompactionStats
-) -> None:
+async def _record_run(session: AsyncSession, family_id: uuid.UUID, stats: CompactionStats) -> None:
     """The run's audit row, in its own transaction, and its log line."""
     await record_audit(
         session,
@@ -570,8 +498,7 @@ async def _record_run(
         action=AuditAction.measurement_compact,
         family_id=family_id,
         reason=(
-            f"{'shadow: would pack' if mode == 'shadow' else 'compacted'} "
-            f"{stats.rows_packed} rows into {stats.chunks_written} chunks "
+            f"compacted {stats.rows_packed} rows into {stats.chunks_written} chunks "
             f"({stats.coalesced} coalesced, {stats.skipped_small} small groups skipped, "
             f"{stats.verify_failures} verify failures, {stats.packed_bytes} packed bytes)"
         ),
@@ -579,10 +506,9 @@ async def _record_run(
     await session.commit()
     # Tier-0-only stats (no values, no custom_metric free text — log-safety rule).
     log.info(
-        "compaction family=%s mode=%s groups=%d rows=%d chunks=%d coalesced=%d "
+        "compaction family=%s groups=%d rows=%d chunks=%d coalesced=%d "
         "small_skipped=%d verify_failures=%d packed_bytes=%d per_metric=%s",
         family_id,
-        mode,
         stats.groups,
         stats.rows_packed,
         stats.chunks_written,
@@ -618,9 +544,9 @@ async def _on_read_window_end(
 
 
 async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: Principal) -> bool:
-    """Pack some of a ``tno_v3`` family's old days with the keys of this request. Whether it did.
+    """Pack some of a family's old days with the keys of this request. Whether it did.
 
-    The nightly job holds no key for such a family. A chart read therefore packs for about
+    No job holds a family's key. A chart read therefore packs for about
     ``_ON_READ_SECONDS``, oldest days first, and a later read goes on from there. Once a process
     has been through every day it looks again after midnight UTC, when one more day is old enough.
     Only for a login that may write to the family, as for folding on a read, and the read goes on
@@ -631,17 +557,21 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
     if get_settings().measurement_compaction != "on":
         return False
     now = datetime.datetime.now(tz=datetime.UTC)
-    look_at, since = _ON_READ_NEXT.get(family_id, (now, datetime.date.min))
-    if now < look_at:
+    first_look = (now, datetime.date.min)
+    if now < _ON_READ_NEXT.get(family_id, first_look)[0]:
         return False
     if not await may_write_on_read(session, family_id, principal):
         return False
     if not await chunks_available(session) or family_id in await demo_family_ids(session):
         return False
+    # A page's reads arrive together, and another may have begun during the awaits above. Nothing
+    # is awaited from here until the family is taken, so only one request of this process packs.
+    look_at, since = _ON_READ_NEXT.get(family_id, first_look)
+    if now < look_at:
+        return False
+    _ON_READ_NEXT[family_id] = (now + _ON_READ_PAUSE, since)
     await session.commit()
 
-    # Set before the work, so that no other request of this process starts the same.
-    _ON_READ_NEXT[family_id] = (now + _ON_READ_PAUSE, since)
     tomorrow = _midnight(now.date() + datetime.timedelta(days=1))
     deadline = time.monotonic() + _ON_READ_SECONDS
     watermark, settle = _cutoffs(now)
@@ -651,14 +581,13 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
             while True:
                 until = await _on_read_window_end(own, family_id, since, watermark, settle)
                 groups = await _candidate_groups(
-                    own, family_id, watermark, settle, None, since=since, until=until, stats=stats
+                    own, family_id, watermark, settle, since=since, until=until, stats=stats
                 )
                 await own.commit()
                 stopped = await _pack_groups(
                     own,
                     family_id,
                     groups,
-                    mode="on",
                     watermark=watermark,
                     settle=settle,
                     stats=stats,
@@ -683,7 +612,7 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
             )
         if stats.chunks_written:
             try:
-                await _record_run(own, family_id, "on", stats)
+                await _record_run(own, family_id, stats)
             except Exception as exc:  # noqa: BLE001 -- the days are packed; the read goes on
                 log.warning(
                     "packing on a read not recorded family=%s error=%s",

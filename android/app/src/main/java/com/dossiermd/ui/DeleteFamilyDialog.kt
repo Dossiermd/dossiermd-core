@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +20,8 @@ import com.dossiermd.data.FamilyEraseRequest
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.widget.clearWidgets
 
 internal fun deleteFamilyFailureMessage(error: Throwable, fallback: String): String =
@@ -60,7 +60,8 @@ internal fun DeleteFamilyDialog(
         )
         return
     }
-    val preview by load(familyId) { repo.api.familyErasePreview(familyId) }
+    var previewRefresh by remember(familyId) { mutableStateOf(0) }
+    val preview by load(listOf(familyId, previewRefresh)) { repo.api.familyErasePreview(familyId) }
     val totpStatus by load(familyId) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = (vm.auth as? AuthState.LoggedIn)?.session?.me,
         twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
@@ -73,7 +74,11 @@ internal fun DeleteFamilyDialog(
     if (loaded == null) {
         AlertDialog(
             onDismissRequest = dismissOwner,
-            confirmButton = {},
+            confirmButton = {
+                if (preview?.isFailure == true) {
+                    TextButton(onClick = { previewRefresh++ }) { Text("Try again") }
+                }
+            },
             dismissButton = { TextButton(onClick = dismissOwner) { Text("Cancel") } },
             title = { Text("Delete this family?") },
             text = {
@@ -120,6 +125,8 @@ internal fun DeleteFamilyDialog(
                     label = "Password",
                     enabled = !write.busy,
                     password = true,
+                    keyboardType = KeyboardType.Password,
+                    contentType = androidx.compose.ui.autofill.ContentType.Password,
                 )
                 if (totpEnabled) {
                     DossierTextField(

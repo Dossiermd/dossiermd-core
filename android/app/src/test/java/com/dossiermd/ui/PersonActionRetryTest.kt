@@ -62,11 +62,12 @@ class PersonActionRetryTest {
     @Test fun personMeasurementsCanCollapse() {
         api.on("$base/measurements", "[]")
         open()
-        compose.awaitText("No measurements yet.")
-        compose.onNodeWithText("▾  Measurements", substring = false).performScrollTo().performClick()
+        compose.awaitText("▸  Charts and recent readings")
         compose.onNodeWithText("No measurements yet.").assertDoesNotExist()
-        compose.onNodeWithText("▸  Measurements", substring = false).performClick()
-        compose.onNodeWithText("No measurements yet.").assertExists()
+        compose.onNodeWithText("▸  Charts and recent readings", substring = false).performScrollTo().performClick()
+        compose.awaitText("No measurements yet.")
+        compose.onNodeWithText("▾  Charts and recent readings", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("No measurements yet.").assertDoesNotExist()
     }
 
     @Test fun personMedicationsCanCollapse() {

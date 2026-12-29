@@ -862,7 +862,7 @@ async def test_single_sample_at_closed_span_end_stays_duplicate(client, storage)
         ObservationSource,
     )
     from app.services.measurement import MeasurementValue, create_measurement, explode_chunk
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     token, family, member = await _ctx(client, "window-import@example.com")
     user = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
@@ -895,9 +895,7 @@ async def test_single_sample_at_closed_span_end_stays_duplicate(client, storage)
                 )
         await session.commit()
         if storage == "chunks":
-            stats = await compact_family(
-                session, family, mode="on", now=now + datetime.timedelta(hours=25)
-            )
+            stats = await compact_family(session, family, now=now + datetime.timedelta(hours=25))
             assert stats.rows_packed == 30
             await session.commit()
             from sqlalchemy import select

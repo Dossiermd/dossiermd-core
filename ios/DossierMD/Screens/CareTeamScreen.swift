@@ -92,7 +92,7 @@ struct CareTeamScreen: View {
             await MainActor.run { if !Task.isCancelled { providersMore = HistoryContinuationState(window) } }
             return window.items
         }
-        .loadTask(id: fid, session: session, flags: [], into: $records) { try await repo.api.records(fid) }
+        .loadTask(id: fid, session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid).rows }
         // TWIN: web separate create/edit instances / Android owner-only CreateFormMemory.
         .background {
             ProviderDialog(
@@ -340,7 +340,7 @@ private struct ProviderDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     private var recovery: some View {
         FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
@@ -438,7 +438,7 @@ private struct ProviderDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = []; emergency = false; relationship = "" }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in

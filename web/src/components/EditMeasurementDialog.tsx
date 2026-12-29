@@ -10,23 +10,13 @@ import { Spinner } from "@/components/ui/feedback";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
-import { MEASUREMENT_TIME_GAP, measurementTimeOptions } from "@/lib/measurementBackEntry";
+import { isCalendarDate, lastReadingDay, MEASUREMENT_AFTER_DEATH, MEASUREMENT_DATE_INVALID, MEASUREMENT_FUTURE_TIME, MEASUREMENT_TIME_GAP, measurementTimeOptions } from "@/lib/measurementBackEntry";
 import { looksSwapped, unusualNote, measurementDraftError, measurementServerRefusal, measurementValueAllowed, type MeasurementFormError } from "@/lib/measurementBounds";
 import { ownWrite } from "@/lib/realtime";
 import { measurementSeriesKey, metricIsPaired, seriesLabel } from "@/lib/schedule";
-import type { Measurement } from "@/lib/types";
+import type { Measurement, Member } from "@/lib/types";
 import { useMeasurementBounds } from "@/lib/useMeasurementBounds";
 import { DECIMAL_HINT, effectiveTimeZone, formatDecimalInput, parseNumber, today as todayIso, zonedHhmm } from "@/lib/utils";
-
-function isStrictCalendarDate(value: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return false;
-  const y = parseInt(m[1], 10);
-  const mo = parseInt(m[2], 10);
-  const d = parseInt(m[3], 10);
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
-}
 
 /**
  * Edit ONE reading — the single editor, shared by the Data table and the Measurements page.
@@ -52,13 +42,13 @@ function isStrictCalendarDate(value: string): boolean {
 export function EditMeasurementDialog({
   familyId,
   measurement,
-  memberName,
+  member,
   onClose,
   onSaved,
 }: {
   familyId: string;
   measurement: Measurement;
-  memberName?: string;
+  member?: Member;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -78,13 +68,16 @@ export function EditMeasurementDialog({
   const [offsetAt, setOffsetAt] = useState<number | null>(null);
   useEffect(() => setOffsetAt(null), [date, time]);
   const zone = effectiveTimeZone();
+  const today = todayIso();
+  const lastDay = lastReadingDay(member, today);
   const dateTimeChanged = date !== opened.date || time !== opened.time;
 
   // Left alone, the reading keeps its exact instant: the fields hold no seconds, and a clock
   // change can repeat an hour. Android's edit dialog does the same.
   const resolveMeasuredAt = (): { iso: string } | { error: string } => {
     if (!dateTimeChanged) return { iso: measurement.measured_at };
-    if (!isStrictCalendarDate(date)) return { error: "Enter a valid date." };
+    if (!isCalendarDate(date)) return { error: MEASUREMENT_DATE_INVALID };
+    if (date <= today && date > lastDay) return { error: MEASUREMENT_AFTER_DEATH };
     const options = measurementTimeOptions(date, time || "00:00", zone);
     if (!options.length) return { error: MEASUREMENT_TIME_GAP };
     const chosen = options.length === 1 ? options[0] : options.find((o) => o.instantMs === offsetAt);
@@ -113,7 +106,6 @@ export function EditMeasurementDialog({
   const [confirmedUnusual, setConfirmedUnusual] = useState(false);
   useEffect(() => setConfirmedUnusual(false), [value, value2, unit, date, time, notes, offsetAt]);
 
-  const today = todayIso();
   const metricName = seriesLabel(measurementSeriesKey(measurement));
 
   const save = useMutation({
@@ -143,20 +135,13 @@ export function EditMeasurementDialog({
     if (save.isPending) return;
     const refusal = measurementDraftError(measurement.metric_type, value, hasV2 ? value2 : null, unit);
     if (refusal) { setFormError(refusal); return; }
-    // Emptied, or a year too long to be one: the date inputs allow both.
-    if (!isStrictCalendarDate(date)) {
-      setFormError({ field: "", message: "Enter a valid date." });
-      return;
-    }
     const resolvedAt = resolveMeasuredAt();
     if ("error" in resolvedAt) {
       setFormError({ field: "", message: resolvedAt.error });
       return;
     }
     if (Date.parse(resolvedAt.iso) > Date.now()) {
-      const msg = "Measurement time can't be in the future.";
-      setFormError({ field: "", message: msg });
-      toast.error(msg);
+      setFormError({ field: "", message: MEASUREMENT_FUTURE_TIME });
       return;
     }
     // Unusual, or a reversed BP: confirm, never refuse.
@@ -173,7 +158,7 @@ export function EditMeasurementDialog({
         <DialogHeader>
           <DialogTitle>Edit reading</DialogTitle>
           <DialogDescription>
-            {memberName ? `${metricName} for ${memberName}.` : `${metricName} reading.`}
+            {member ? `${metricName} for ${member.display_name}.` : `${metricName} reading.`}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -218,7 +203,7 @@ export function EditMeasurementDialog({
               />
             </Field>
           </div>
-          {dateTimeChanged && isStrictCalendarDate(date) && (
+          {dateTimeChanged && isCalendarDate(date) && (
             <MeasurementOffsetChoice
               id="ed-offset"
               date={date}

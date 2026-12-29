@@ -13,15 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -58,10 +54,15 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
@@ -618,12 +619,14 @@ private fun IntegrationsSliceSkeleton(
             cloudPrecedenceNote("oura", "active").orEmpty(),
             MaterialTheme.typography.bodyMedium,
         )
-        val errorHeight = if (sourceSlice) 0.dp else measuredHeight(
+        val errorHeight = if (sourceSlice) 0.dp else maxOf(18.dp, measuredHeight(
             // Four public, structural words reserve the same wrapping depth as a real
             // provider diagnostic without exposing or inventing any diagnostic copy.
+            // [WriteError]'s banner takes 52dp of width for its 18dp icon and 28dp of height for its edges.
             "Provider connection needs your attention",
             MaterialTheme.typography.bodySmall,
-        )
+            with(density) { (maxWidth - Space.cardPaddingH * 2 - 52.dp).roundToPx() }.coerceAtLeast(0),
+        )) + 28.dp
         val metadataHeight = if (sourceSlice) {
             // The skeleton stands in for exactly one row, and a single (= last) row never
             // draws a trailing divider — reserve no space for one. The chip line adds
@@ -731,7 +734,7 @@ private fun ScreenTimeCard(
             Text("On", style = MaterialTheme.typography.titleSmall)
             MutedText(buildString { on.lastSync?.let { append("Synced ${fmtDate(it)}") } })
             on.lastError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             var confirmTurnOff by remember { mutableStateOf(false) }
             var turningOff by remember { mutableStateOf(false) }
@@ -797,6 +800,8 @@ private fun CgmBroadcastCard(
     var refresh by remember { mutableStateOf(0) }
     val enabled by load(refresh) { repo.tokens.cgmBroadcastEnabled() }
     val target by load(refresh) { repo.tokens.cgmBroadcastTarget() }
+    val lastReading by load(refresh) { repo.tokens.cgmGlanceAt() }
+    val dropped by load(refresh) { repo.tokens.cgmBroadcastDropped() }
     val on = enabled?.getOrNull() ?: false
     val storedMember = target?.getOrNull()?.second
 
@@ -856,6 +861,16 @@ private fun CgmBroadcastCard(
         } else if (on) {
             val name = members.firstOrNull { it.id == (storedMember ?: picked) }?.display_name
             MutedText("Readings are filed to ${name ?: "the selected person"}.")
+            lastReading?.getOrNull()?.let { MutedText("Last reading received ${fmtDateTime(java.time.Instant.ofEpochMilli(it).toString())}.") }
+        }
+        dropped?.getOrNull()?.let {
+            val at = fmtDateTime(java.time.Instant.ofEpochMilli(it.latestAtMillis).toString())
+            Text(
+                if (it.count == 1) "1 reading could not be saved and was dropped on $at."
+                else "${it.count} readings could not be saved and were dropped, the latest on $at.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -917,7 +932,7 @@ private fun CgmOnDeviceCard(
                 },
             )
             connected.lastError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             var confirmDisconnect by remember { mutableStateOf(false) }
             var disconnecting by remember { mutableStateOf(false) }
@@ -1010,7 +1025,8 @@ private fun CgmLiveControls(
 
     MutedText(
         "Or keep syncing continuously: DossierMD pulls on your chosen interval and shows an " +
-            "ongoing notification while it does. This uses noticeably more battery, and it stops " +
+            "ongoing notification while it does. With the screen off, a check can come later than " +
+            "the interval you chose. This uses noticeably more battery, and it stops " +
             "when the phone restarts — turn it back on here after a reboot.",
     )
     ToggleRow("Keep syncing live", on) { want ->
@@ -1071,13 +1087,13 @@ private fun IntegrationRow(
         )
         cloudPrecedenceNote(integration.provider, integration.status)?.let { MutedText(it) }
         cloudPrecedenceErrorNote(integration.provider, integration.status)?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            WriteError(it)
         }
         if (integration.provider == "polar") MutedText(POLAR_HISTORY_NOTE)
         integration.last_error?.let {
             if (policyDeniedMessage(it) != null) MutedText(POLICY_DENIED_MESSAGE)
             else if (integration.status == DISCONTINUED_STATUS) MutedText(it)
-            else Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            else WriteError(it)
         }
         var confirmRemove by remember(integration.id) { mutableStateOf(false) }
         var removing by remember(integration.id) { mutableStateOf(false) }
@@ -1391,7 +1407,7 @@ private fun ConnectLibreViewDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         },

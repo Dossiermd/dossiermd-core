@@ -221,4 +221,119 @@ class VaultSyncDatasetsTest {
         // Family-wide datasets still refresh: they do not depend on the roster.
         assertEquals(listOf("c1"), stored<CycleLogOut>(VaultDatasets.CYCLE_LOGS).map { it.id })
     }
+
+    // TWIN: iOS VaultSyncTests.testTheCareTeamIsSavedOnlyWhileTheFeatureIsOn.
+    @Test fun theCareTeamIsSavedOnlyWhileTheFeatureIsOn() = runBlocking {
+        api.on("$base/care-providers", """[{"id":"cp-1","member_id":"m1","name":"Rosa Whitaker","roles":["emergency_contact"],"record_ids":[]}]""")
+        fun session(on: Boolean) = testSession(featureFlags = TEST_FEATURE_FLAGS + ("care_team" to on))
+        VaultSync.refresh(api.service(), vault, session(true))
+        assertEquals(listOf("cp-1"), stored<com.dossiermd.data.CareProviderOut>(VaultDatasets.CARE_PROVIDERS).map { it.id })
+        VaultSync.refresh(api.service(), vault, session(false))
+        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS))
+    }
+
+    // TWIN: iOS VaultSyncTests.testARosterWithAPersonLiftsTheirRefusal.
+    @Test fun aRosterWithAPersonLiftsTheirRefusal() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        for (person in listOf("m1", "gone")) vault.refusedPeople.refuse("user-1", FAMILY_ID, person, 404)
+        VaultSync.refresh(api.service(), vault, testSession())
+        assertEquals(setOf("gone"), vault.refusedPeople.of("user-1", FAMILY_ID).keys)
+    }
+
+    @Test fun aLaterChangeReplacesAReadStillUnderWay() {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        fun list(name: String) = """[{"id":"s","member_id":"m1","kind":"medication","name":"$name"}]"""
+        api.onMethodResponse("$base/supplements", "GET") {
+            val answer = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json")
+            if (reads.incrementAndGet() == 1) answer.setBody(list("Before")).setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            else answer.setBody(list("After"))
+        }
+        val repo = api.repository(vault)
+        repo.refreshVaultDataset(VaultDatasets.SUPPLEMENTS)
+        val until = System.currentTimeMillis() + 5_000
+        while (reads.get() == 0 && System.currentTimeMillis() < until) Thread.sleep(10)
+        repo.refreshVaultDataset(VaultDatasets.SUPPLEMENTS)
+        Thread.sleep(1_500)
+        assertEquals(listOf("After"), stored<com.dossiermd.data.SupplementOut>(VaultDatasets.SUPPLEMENTS).map { it.name })
+        assertEquals(2, reads.get())
+    }
+
+    // TWIN: iOS VaultSyncTests.testThePerPersonCopiesOfSomeoneWhoLeftAreDeleted.
+    @Test fun thePerPersonCopiesOfSomeoneWhoLeftAreDeleted() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        fun save(dataset: String, json: String) = vault.write("user-1", FAMILY_ID, dataset, json)
+        save(VaultDatasets.MEMBERS, """[{"id":"m1"},{"id":"gone"}]""")
+        val summary = com.dossiermd.data.offline.SUMMARY_SNAPSHOT_PREFIX
+        fun copies(person: String) = listOf(VaultDatasets.hubList(person), VaultDatasets.hubLayout("$person-hub"), VaultDatasets.hubData("$person-hub", "90d"),
+            VaultDatasets.hubLayout("$person-old"), VaultDatasets.hubData("$person-old", "30d"), VaultDatasets.hubAccess(person), summary + person)
+        for (person in listOf("m1", "gone", "earlier")) {
+            for (name in copies(person)) save(name, """{"member_id":"$person"}""")
+            save(VaultDatasets.hubList(person), """[{"id":"$person-hub","member_id":"$person"}]""")
+        }
+        save(VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
+        val noHubs = testSession(featureFlags = TEST_FEATURE_FLAGS + ("condition_hubs" to false))
+        // While the saved copies can't be opened, nothing tells whose they are: none is deleted.
+        temp.root.walk().first { it.name == VaultDatasets.MEMBERS + ".bin" }.writeText("x")
+        VaultSync.refresh(api.service(), vault, noHubs)
+        for (name in copies("gone")) assertTrue(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        VaultSync.refresh(api.service(), vault, noHubs)
+        // "earlier" is in neither roster: they left before the last sweep.
+        for (name in copies("gone") + copies("earlier")) assertFalse(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        for (name in copies("m1")) assertTrue(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.journalDraft("gone", "2026-12-01")))
+    }
+
+    // TWIN: iOS VaultSyncTests.testADamagedListOfRefusalsKeepsTheRosterJustRead.
+    @Test fun aDamagedListOfRefusalsKeepsTheRosterJustRead() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        vault.refusedPeople.refuse("user-1", FAMILY_ID, "gone", 404)
+        temp.root.walkTopDown().first { it.name == "${VaultDatasets.REFUSED_PEOPLE}.bin" }.writeBytes(ByteArray(40))
+        vault = OfflineVault(temp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }
+        VaultSync.refresh(api.service(), vault, testSession())
+        assertEquals(listOf("m1", "m2", "m3"), stored<com.dossiermd.data.MemberDto>(VaultDatasets.MEMBERS).map { it.id })
+        assertTrue(vault.refusedPeople.of("user-1", FAMILY_ID).isEmpty())
+    }
+
+    // TWIN: iOS VaultSyncTests.testAContactChangedDuringASweepKeepsItsNewNumber.
+    @Test fun aContactChangedDuringASweepKeepsItsNewNumber() = runBlocking {
+        fun contact(phone: String) = """{"id":"cp-1","member_id":"m1","name":"Rosa Whitaker","phone":"$phone","roles":["emergency_contact"],"record_ids":[]}"""
+        vault.setActiveScope("user-1", FAMILY_ID)
+        vault.write("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS, "[${contact("555-0123")}]")
+        api.onMethodResponse("$base/care-providers", "GET") {
+            vault.editRows("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS, "cp-1", gson.fromJson(contact("555-0199"), com.dossiermd.data.CareProviderOut::class.java))
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("[${contact("555-0123")}]")
+        }
+        VaultSync.refresh(api.service(), vault, testSession(featureFlags = TEST_FEATURE_FLAGS + ("care_team" to true)))
+        assertEquals(listOf("555-0199"), stored<com.dossiermd.data.CareProviderOut>(VaultDatasets.CARE_PROVIDERS).map { it.phone })
+    }
+
+    /** A family with [count] records; reading from [failFrom] on fails. */
+    private fun recordsApi(count: Int, failFrom: Int = Int.MAX_VALUE): ApiService {
+        val live = api.service()
+        return object : ApiService by live {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<com.dossiermd.data.RecordOut> {
+                val from = offset ?: 0
+                if (from >= failFrom) throw java.io.IOException("Synthetic lost connection")
+                return (from until minOf(from + limit!!, count)).map {
+                    com.dossiermd.data.RecordOut(id = "r$it", member_id = "m1", record_type = "note", title = "Note $it")
+                }
+            }
+        }
+    }
+
+    // TWIN: iOS VaultSyncTests.testEveryPageOfTheRecordsIsSavedOrTheCopySaysItStops.
+    @Test fun everyPageOfTheRecordsIsSavedOrTheCopySaysItStops() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        suspend fun saved(server: ApiService): Pair<Int, Boolean> {
+            runCatching { VaultSync.refreshDataset(server, vault, "user-1", FAMILY_ID, VaultDatasets.RECORDS) }
+            val copy = com.google.gson.JsonParser.parseString(vault.read("user-1", FAMILY_ID, VaultDatasets.RECORDS)!!.first).asJsonObject
+            return copy["rows"].asJsonArray.size() to copy["complete"].asBoolean
+        }
+        assertEquals(4_500 to true, saved(recordsApi(4_500)))
+        assertEquals("a page that fails keeps the copy before", 4_500 to true, saved(recordsApi(4_600, failFrom = 2_001 - 2)))
+        val (rows, complete) = saved(recordsApi(30_000))
+        assertFalse(complete)
+        assertTrue("$rows", rows in 10_000..12_000)
+    }
 }

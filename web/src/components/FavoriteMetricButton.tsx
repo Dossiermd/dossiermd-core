@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Star } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
 import type { MetricType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -29,13 +30,15 @@ export function FavoriteMetricButton({
   const label = favorite ? "Unpin from sparklines" : "Pin to sparklines";
   const toggle = useMutation({
     mutationFn: () =>
-      api.favoriteMetric(familyId, {
-        member_id: memberId,
-        metric_type: metricType,
-        custom_metric: customMetric ?? null,
-        favorite: !favorite,
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["metric-ranges", familyId] }),
+      ownWrite(qc, familyId, "metric-ranges", () =>
+        api.favoriteMetric(familyId, {
+          member_id: memberId,
+          metric_type: metricType,
+          custom_metric: customMetric ?? null,
+          favorite: !favorite,
+        }),
+      ),
+    onSuccess: () => awaitOwnRefresh(qc, ["metric-ranges", familyId]),
     onError: () => toast.error("Could not update favourite."),
   });
   return (

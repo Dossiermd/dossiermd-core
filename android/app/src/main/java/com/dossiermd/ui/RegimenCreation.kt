@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +28,7 @@ import com.dossiermd.data.SupplementSpanOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.dossiermd.ui.design.OutlinedTextField
 
 // What the medication and supplement forms check before they save: the dose pair and a course's
 // length, with the one field group for each, and the review of an entry the person already has. TWIN: web lib/regimenCreation.ts and
@@ -88,12 +88,15 @@ private fun conflictDetail(error: Throwable?): JsonObject? {
 private fun JsonObject.text(key: String): String? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
 
+/** `detail.code` of the same answer. */
+internal fun conflictCode(error: Throwable?): String? = conflictDetail(error)?.text("code")
+
 private const val DUPLICATE_CHANGED = "regimen_duplicate_review_changed"
 private val DUPLICATE_CODES = setOf("regimen_duplicate_review_required", DUPLICATE_CHANGED)
 
 /** The server compared the entry with the person's list before it stored anything: the write's key
  *  is not spent, and the same key sends the confirmation. */
-internal fun isDuplicateRefusal(error: Throwable?): Boolean = conflictDetail(error)?.text("code") in DUPLICATE_CODES
+internal fun isDuplicateRefusal(error: Throwable?): Boolean = conflictCode(error) in DUPLICATE_CODES
 
 /** The review a duplicate refusal asks for. Null when it is something else, carries no version to
  *  confirm with (an automated caller), or answers for another person or kind than was sent. */

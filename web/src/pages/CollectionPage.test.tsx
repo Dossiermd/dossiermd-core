@@ -230,7 +230,7 @@ describe("CollectionPage linked records", () => {
     renderPage();
     const chip = await screen.findByRole("button", { name: "Asthma · Unknown person" });
     expect(screen.queryByRole("button", { name: /Other/ })).toBeNull();
-    expect(vi.mocked(api.listRecords).mock.calls[0][1]).toEqual({ member_id: "person-1" });
+    expect(vi.mocked(api.listRecords).mock.calls[0][1]).toMatchObject({ member_id: "person-1" });
     fireEvent.click(chip);
     expect(screen.getByText("Detail for rec-1")).toBeTruthy();
   });

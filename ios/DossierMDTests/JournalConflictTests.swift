@@ -46,7 +46,7 @@ import XCTest
         vault.setActiveScope("user-1", "family-1")
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"synthetic@example.com","display_name":"Maya","country":"GB","onboarding":{}}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"synthetic@example.com","display_name":"Maya","units":[],"country":"GB","onboarding":{}}"#.utf8))
         session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "m1", featureFlags: [:], role: "owner", flagResolution: .resolved)
         let server = Server()
         self.server = server
@@ -65,6 +65,13 @@ import XCTest
                 return .init(status: 200, contentType: "application/json", 
                     body: URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
                         .first { $0.name == "end" }?.value.flatMap { server.older[$0] } ?? server.entries, gate: server.gate)
+            }
+            if path.hasSuffix("/journal-visibility") {
+                return .init(status: 200, contentType: "application/json", body: #"{"member_id":"m1","journal_visibility":"family"}"#)
+            }
+            if path.hasSuffix("/journal-words") {
+                server.entries = "[]"
+                return .init(status: 200, contentType: "application/json", body: #"{"skipped_ids":[]}"#)
             }
             if path.hasSuffix("/journal-entries/j1") {
                 guard let newer = server.deleteFinds else { server.entries = "[]"; return .init(status: 204, contentType: "application/json", body: "") }
@@ -92,7 +99,13 @@ import XCTest
     }
     private func puts() throws -> [JournalEntryUpsert] {
         try RepoStubURLProtocol.requests(pathSuffix: "/journal-entries", method: "PUT").map {
-            try JSONDecoder().decode(JournalEntryUpsert.self, from: XCTUnwrap($0.body))
+            var body = try JSONDecoder().decode(JournalEntryUpsert.self, from: XCTUnwrap($0.body))
+            // The editor seals the words; read them as the author would.
+            if let sealed = body.encrypted_text {
+                XCTAssertEqual(body.text, "")
+                body.text = try XCTUnwrap(VaultCustody.decryptJournalText(authorUserId: "user-1", entryDateIso: body.entry_date, encryptedTextB64: sealed))
+            }
+            return body
         }
     }
     private typealias Host = DecimalFormHost<AnyView>
@@ -120,6 +133,14 @@ import XCTest
     private func shows(_ text: String, _ host: Host) async throws {
         try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(text) == true } }
     }
+    /// Lets the held read answer. On a slow simulator the typing can outlast the read's own deadline;
+    /// the read is then asked for again, as a person would.
+    private func answerLate(_ gate: RecoveryResponseGate, _ host: Host) async throws {
+        func shown(_ text: String) -> Bool { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(text) == true } }
+        gate.release()
+        try await host.waitFor { shown(JournalConflictCopy.CHANGED) || shown("Try again") }
+        if !shown(JournalConflictCopy.CHANGED) { try await host.activate("Try again") }
+    }
     private func holds(_ text: String, _ host: Host) async throws {
         try await host.waitFor { self.editor(host)?.text == text }
     }
@@ -131,7 +152,7 @@ import XCTest
         let host = render()
         defer { gate.release(); host.close() }
         try await type("Typed before it loaded.", host)
-        gate.release()
+        try await answerLate(gate, host)
         try await shows(JournalConflictCopy.CHANGED, host)
         try await shows("Written on the laptop.", host)
         try await holds("Typed before it loaded.", host)
@@ -153,7 +174,7 @@ import XCTest
         let host = render()
         defer { gate.release(); host.close() }
         try await type("Typed before it loaded.", host)
-        gate.release()
+        try await answerLate(gate, host)
         try await host.activate(JournalConflictCopy.USE_SAVED)
         try await holds("Written on the laptop.", host)
         XCTAssertEqual(try puts().count, 0)
@@ -314,7 +335,7 @@ import XCTest
     func testAnUnsavedPrivateDraftIsKeptSealedAndComesBack() async throws {
         server.visibility = "private"
         let day = "2026-09-05"
-        let kept = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Half a thought", mood: 4, tags: ["work"]), base: nil, sealAuthor: "user-1", day: day))
+        let kept = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Half a thought", mood: 4, tags: ["work"]), base: nil, sealAuthor: "user-1", day: day, familyId: "family-1", memberId: "m1"))
         XCTAssertEqual(kept.text, "")
         repo.keepJournalDraft("user-1", "family-1", "m1", day, kept)
         let stored = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
@@ -373,7 +394,7 @@ import XCTest
 
     /// A password reset makes a new journal key; words sealed with the old one never open again.
     func testWordsSealedWithAReplacedJournalKeyCanBeDiscarded() async throws {
-        let sealed = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Sealed"), base: nil, sealAuthor: "user-1", day: today))
+        let sealed = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Sealed"), base: nil, sealAuthor: "user-1", day: today, familyId: "family-1", memberId: "m1"))
         repo.keepJournalDraft("user-1", "family-1", "m1", today, sealed)
         let opens = openJournalDrafts(await repo.journalDrafts("user-1", "family-1", "m1"), "user-1")
         XCTAssertEqual(opens.unreadable, [])
@@ -444,7 +465,7 @@ import XCTest
         try await type("All done.", host)
         try await Task.sleep(nanoseconds: 900_000_000)
         let kept = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
-        XCTAssertEqual(kept?.draft.text, "All done.")
+        XCTAssertEqual(kept?.draft.open("user-1", today)?.text, "All done.")
         server.entries = entry("All done.", "r1")
         try await host.activate("Save today's entry")
         try await host.waitFor { (try? self.puts().count) == 1 }
@@ -511,6 +532,25 @@ import XCTest
         editor.follow(JournalDraft(text: "restored"), "r2")
         XCTAssertFalse(editor.moved("r2"))
         XCTAssertEqual(editor.text, "restored, and more")
+    }
+
+    func testAServerThatSaysSharedNeverGetsTheWordsWithoutAYesOnThisDevice() async throws {
+        defer { JournalShareAgreement.clear() }
+        let words = try XCTUnwrap(VaultCustody.encryptJournalText(authorUserId: "user-1", entryDateIso: today, plaintext: "Mine alone.", familyId: "family-1", memberId: "m1"))
+        server.entries = entry("", "r1").replacingOccurrences(of: #""mood":null"#, with: #""mood":null,"author_user_id":"user-1","encrypted_text":"\#(words)""#)
+        func sent() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/journal-words", method: "POST").count }
+        let host = render(inScene: true)
+        defer { host.close() }
+        try await shows(JournalShareCopy.NOT_SHARED, host)
+        try await host.settle()
+        XCTAssertEqual(sent(), 0)
+        try await host.activate(JournalShareCopy.SHARE_HERE)
+        try await host.waitFor { AlertActions.presentedAlert()?.message == JournalShareCopy.body("your family") }
+        XCTAssertEqual(sent(), 0)
+        try await host.activate(JournalShareCopy.CONFIRM)
+        try await host.waitFor { sent() == 1 }
+        let body = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/journal-words", method: "POST").first?.body)
+        XCTAssertEqual(try JSONDecoder().decode(JournalWordsUpdate.self, from: body).entries.first?.text, "Mine alone.")
     }
 
     func testAConfirmedSaveIsReconciledByAnyNewerRevision() throws {

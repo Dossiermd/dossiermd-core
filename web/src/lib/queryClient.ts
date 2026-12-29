@@ -1,5 +1,6 @@
-import { QueryClient, onlineManager, type Query } from "@tanstack/react-query";
+import { QueryClient, onlineManager, skipToken, type Query } from "@tanstack/react-query";
 import { hasSession, LOCAL_PHI_CLEARED_EVENT, sessionIdentity, NetworkError } from "@/lib/api";
+import { forgetReadsBeforeKey, onPrivateKeyArrived } from "@/lib/privateOmitted";
 import { NEVER_AUTO_REFRESH } from "@/lib/realtime";
 
 /** TanStack refetches every stale, observed query when the browser comes back online. Left at its
@@ -120,5 +121,75 @@ export function clearQueriesOnSessionBoundary(client: QueryClient): () => void {
     window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, onBoundary);
     unsubscribe();
     mutations();
+  };
+}
+
+/** Two that the app writes itself and never fetches, and the open conversation, whose fetch would
+ *  replace an answer still being written. */
+const KEPT_AS_IS = ["import-staging", "hub-data-access", "assistant-thread"];
+
+/**
+ * When a family's private key arrives, read again what was read without it. Lists on screen keep
+ * their rows until the answer lands, and the "left out" line stays with them until then
+ * (lib/privateOmitted.ts). A list no page shows is dropped: opened later from the cache, it would
+ * show its short rows with no line. A read in flight is cancelled first, because TanStack's
+ * invalidate would settle for the first answer of a list that has none yet.
+ *
+ * Wire it to a fresh client. Returns the unsubscribe.
+ */
+export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
+  const lists = (query: Query) => refetchOnReconnect(query) && !KEPT_AS_IS.includes(String(query.queryKey[0]));
+  const cache = client.getQueryCache();
+  let short = new Set<Query>();
+  let settled = true;
+  // A list that failed keeps its short rows, so the notes stay until each is answered or gone.
+  const settle = () => {
+    if (settled) return;
+    if (short.size) return;
+    settled = true;
+    forgetReadsBeforeKey();
+  };
+  const prepare = (query: Query) => {
+    if (query.getObserversCount() === 0) {
+      cache.remove(query);
+      return;
+    }
+    if (query.options.queryFn !== skipToken) return;
+    // A part of the page that is switched off set the options last. Read with those of the part
+    // that shows the list; with none, nothing shows it.
+    const shown = query.observers.find(({ options }) => options.enabled !== false && options.queryFn !== skipToken);
+    if (shown) query.setOptions(shown.options);
+    else query.reset();
+  };
+  const changes = cache.subscribe((event) => {
+    if (settled || !short.has(event.query)) return;
+    // Not at once: the next page may be about to show the same list.
+    if (event.type === "observerRemoved") setTimeout(() => {
+      if (short.has(event.query) && event.query.getObserversCount() === 0) cache.remove(event.query);
+    });
+    // A write the app makes itself, such as a saved day, leaves the rest of the list short.
+    const read = event.type === "updated" && event.action.type === "success" && !event.action.manual;
+    if (read || event.type === "removed") {
+      short.delete(event.query);
+      settle();
+    }
+  });
+  const arrivals = onPrivateKeyArrived(() => {
+    void (async () => {
+      settled = true;
+      cache.findAll({ predicate: lists }).forEach(prepare);
+      await client.cancelQueries({ predicate: lists });
+      const reread = client.invalidateQueries({ predicate: lists });
+      short = new Set(cache.findAll({ predicate: lists }).filter((query) => query.state.data !== undefined && !query.isStatic()));
+      settled = false;
+      // A closed dialog that stays mounted opens on what it read before.
+      const closed = [...short].filter((query) => !query.isActive()).map((query) => query.fetch().catch(() => {}));
+      await Promise.all([reread, ...closed]);
+      settle();
+    })();
+  });
+  return () => {
+    changes();
+    arrivals();
   };
 }

@@ -7,7 +7,7 @@ import secrets
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 import app.db as _db
 from app.models.api_key import PersonalAccessToken
@@ -558,6 +558,13 @@ async def test_a_token_that_may_only_write_learns_nothing_about_a_mirrored_value
         assert response.status_code == 201, response.text
         return response.json()[0]["id"] if endpoint == "batch" else response.json()["id"]
 
+    if endpoint == "batch":
+        keep = {"source": "device", "keep_stored": True}
+        keep["measurements"] = [_item(member_id, day) | {"overwrite": False}]
+        path = "/api/v1/measurements/batch"
+        response = await client.post(path, headers=_auth(raw), json=keep)
+        assert response.status_code == (201 if read else 403)
+        assert not read or response.json() == []
     ids = [await send(), await send()]
     if read:
         assert ids == [mirror_id, mirror_id]
@@ -698,7 +705,7 @@ async def test_later_batch_overwrite_wins_before_chunk_comparison(client, final_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["off", "shadow", "on"])
+@pytest.mark.parametrize("mode", ["off", "on"])
 @pytest.mark.parametrize(
     "storage", ["packed", "compactable", "naive-compactable", "routine", "watermark"]
 )
@@ -751,8 +758,7 @@ async def test_crypto_lock_precedes_probe_and_delete_for_compactable_overwrites(
     monkeypatch.setattr(AsyncSession, "execute", record_execute)
     monkeypatch.setattr(measurement, "acquire_family_crypto_lock", record_lock)
     result = await _post(client, token, unit_id, [{**item, "value": 7.0}])
-    # Every mode, "off" included: the mode is per process (the CLI can pack while the
-    # API reads "off"), so it can't prove no pack is in flight.
+    # Both modes: the mode is per process, so "off" here can't prove no pack is in flight.
     compactable = storage not in {"routine", "watermark"}
     # Every bulk encryption takes the family lock, including the
     # ordinary-row path; compactable overwrites also lock before the chunk probe.
@@ -801,3 +807,58 @@ async def test_overwrite_normalizes_custom_metric_for_builtin_metric(client, pac
     assert len(matching) == 1
     assert matching[0]["id"] == result[0]["id"]
     assert matching[0]["value"] == 80.0
+
+
+@pytest.mark.asyncio
+async def test_many_overwrites_cost_one_lookup(client):
+    token, unit_id, member_id = await _ctx(client, "batch-lookup@example.com")
+    day = _day(2)
+    selects: list[str] = []
+
+    def count(_conn, _cursor, statement, *_):
+        if "FROM measurements" in statement:
+            selects.append(statement)
+
+    async def cost(n):
+        items = [
+            _item(member_id, day, measured_at=_at(day, 6, i % 60), source_app=f"app {i // 60}")
+            for i in range(n)
+        ]
+        await _post(client, token, unit_id, items)
+        selects.clear()
+        result = await _post(client, token, unit_id, [{**i, "value": 7.0} for i in items])
+        assert len(result) == n
+        return len(selects)
+
+    engine = _db.SessionLocal.kw["bind"].sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        few, many = await cost(3), await cost(90)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert few == many
+    readings = await _fetch_all(client, token, unit_id, member_id)
+    assert [r["value"] for r in readings] == [7.0] * 90
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("packed", [False, True])
+@pytest.mark.parametrize("first_overwrites", [False, True])
+async def test_an_overwrite_replaces_every_earlier_reading_of_its_batch(
+    client, packed, first_overwrites
+):
+    if packed:
+        token, unit_id, member_id, day = await _packed(client)
+    else:
+        token, unit_id, member_id = await _ctx(client, "batch-superseded@example.com")
+        day = _day(2)
+    items = [
+        _item(member_id, day, value=5.5, overwrite=first_overwrites),
+        _item(member_id, day, value=6.0, overwrite=False),
+        _item(member_id, day, value=6.5),
+    ]
+    result = await _post(client, token, unit_id, items)
+    assert [r["value"] for r in result] == [6.5]
+    at = datetime.datetime.fromisoformat(_at(day, 6))
+    readings = await _fetch_all(client, token, unit_id, member_id)
+    assert [r["value"] for r in readings if _norm_ts(r["measured_at"]) == at] == [6.5]

@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,10 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,13 +68,17 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierPullToRefresh
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.ScreenHeader
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import kotlinx.coroutines.CancellationException

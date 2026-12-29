@@ -84,7 +84,6 @@ async def test_direct_report_services_refuse_pending_subject(client, monkeypatch
     from app.services.report_share import (
         ReportUnavailableError,
         assemble_report,
-        build_report,
         create_report_link,
         resolve_active_report,
     )
@@ -129,18 +128,6 @@ async def test_direct_report_services_refuse_pending_subject(client, monkeypatch
                     )
             await session.rollback()
             assert await resolve_active_report(session, case.raw_token) is None
-            await session.rollback()
-            stored = await session.get(ProfileShareLink, case.link_id)
-            if stored is None:
-                # The real person cut already deleted its capability rows.
-                assert state == "pending_person"
-                detached = ProfileShareLink(id=case.link_id, family_id=fid, member_id=mid)
-                with pytest.raises(HTTPException) as gone:
-                    await build_report(session, detached)
-                assert gone.value.status_code == 404
-            else:
-                with pytest.raises(ReportUnavailableError):
-                    await build_report(session, stored)
             await session.rollback()
     effects.assert_zero()
 
@@ -275,7 +262,7 @@ async def test_pending_subject_rows_stay_unchanged_after_refusals(client):
 
 
 @pytest.mark.parametrize("state", ["ledger_only", "pending_login", "pending_family"])
-@pytest.mark.parametrize("entry", ["open", "meta", "content"])
+@pytest.mark.parametrize("entry", ["open", "meta", "sealed"])
 async def test_capability_report_routes_refuse_an_erasing_subject(client, entry, state):
     """The capability handle routes share the erasure guard: opening, or using a handle opened while the
     subject was live, answers the uniform capability 404 once its erasure is pending."""
@@ -298,7 +285,7 @@ async def test_capability_report_routes_refuse_an_erasing_subject(client, entry,
         response = await client.post(
             f"/capabilities/report/{entry}",
             json={},
-            headers={"X-Capability-Handle": handle, "X-Share-Password": case.password or ""},
+            headers={"X-Capability-Handle": handle},
         )
     assert response.status_code == 404, response.text
     assert response.json() == {"detail": {"code": "capability_unavailable"}}

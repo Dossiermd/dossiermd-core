@@ -19,13 +19,15 @@ async def linked_pair(client):
     b, bf, bm = await _ctx(client, f"pair-b-{uuid.uuid4().hex}@example.com")
     cid = await _connect(client, a, af, b, bf)
     proposed = await client.post(
-        f"/connections/{cid}/links",
+        f"/families/{af}/connections/{cid}/links",
         headers=_auth(a),
-        json={"member_id": am, "suggested_member_id": bm},
+        json={"member_id": am},
     )
     assert proposed.status_code == 201, proposed.text
     lid = proposed.json()["id"]
-    confirmed = await client.post(f"/links/{lid}/confirm", headers=_auth(b), json={"member_id": bm})
+    confirmed = await client.post(
+        f"/families/{bf}/links/{lid}/confirm", headers=_auth(b), json={"member_id": bm}
+    )
     assert confirmed.status_code == 200, confirmed.text
     rec = await client.post(
         f"/families/{af}/records",

@@ -17,10 +17,11 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.log import record_audit
+from app.audit.log import AuditDetails, record_audit
+from app.deps import CurrentUser, refresh_current_user
 from app.models.audit import ActorType, AuditAction
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.connection import ConnectionStatus, UnitConnection
@@ -99,16 +100,17 @@ async def create_request(
     *,
     connection: UnitConnection,
     grant: BreakGlassGrant,
-    requested_by_user_id: uuid.UUID,
+    current: CurrentUser,
     reason: str | None,
 ) -> BreakGlassRequest:
     """Invoke a grant. Assumes the caller has already verified the connection is accepted,
     involves the caller's family, and that ``grant`` is the active grant for the target."""
     locked_grant, locked_connection = await _locked_grant(session, grant.id)
+    await refresh_current_user(session, current)
     if (
         locked_grant is None
         or locked_connection is None
-        or not await _grant_allowed(session, locked_grant, locked_connection, requested_by_user_id)
+        or not await _grant_allowed(session, locked_grant, locked_connection, current.user_id)
     ):
         raise emergency_unavailable()
     grant, connection = locked_grant, locked_connection
@@ -142,7 +144,7 @@ async def create_request(
     req = BreakGlassRequest(
         grant_id=grant.id,
         family_id=grant.family_id,  # owner family
-        requested_by_user_id=requested_by_user_id,
+        requested_by_user_id=current.user_id,
         reason=(reason or "").strip()[:300] or None,
         veto_deadline=_now() + datetime.timedelta(hours=grant.delay_hours),
         status="pending",
@@ -177,13 +179,16 @@ async def create_request(
         if owner_user is None:
             raise emergency_unavailable()
         hsm = get_recovery_hsm_client()
-        if await session.scalar(
-            select(BreakGlassRequest.id)
-            .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "cancelled")
-            .limit(1)
+        # No request of this grant waits (the lookup above, under its lock), so a timer still open
+        # belongs to one that was cancelled or never saved, and would block this one. A decline the
+        # service missed is told again first: ending the hold would lose it.
+        for declined in await session.scalars(
+            select(BreakGlassRequest.id).where(
+                BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "vetoed"
+            )
         ):
-            # A timer that outlived its cancelled request (a key change) would block this one.
-            await hsm.veto_breakglass_grant(grant_id=grant.id)
+            await hsm.veto_breakglass_hold(request_id=declined)
+        await hsm.end_breakglass_grant(grant_id=grant.id)
         await hsm.start_breakglass_hold(
             request_id=req.id,
             grant_id=grant.id,
@@ -208,8 +213,9 @@ async def create_request(
     )
     await record_audit(
         session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
-        actor_id=str(requested_by_user_id),
+        actor_type=ActorType.user,
+        actor_id=str(current.user_id),
+        actor_family_id=connection.other_family(grant.family_id),
         action=AuditAction.break_glass_request,
         family_id=grant.family_id,
         resource=str(grant.member_id),
@@ -221,7 +227,16 @@ async def create_request(
 async def veto_request(
     session: AsyncSession, *, req: BreakGlassRequest, actor_user_id: uuid.UUID
 ) -> None:
-    if req.status != "pending":
+    # A release locks this row too, so a veto that loses the race reads "released" instead of
+    # overwriting it. Only this row: a family freeze is refused while any connected family
+    # changes its keys, and that must never refuse a veto.
+    locked = await session.scalar(
+        select(BreakGlassRequest)
+        .where(BreakGlassRequest.id == req.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or locked.status != "pending":
         return
     req.status = "vetoed"
     from app.services.recovery_hsm_client import get_recovery_hsm_client
@@ -229,12 +244,55 @@ async def veto_request(
     await get_recovery_hsm_client().veto_breakglass_hold(request_id=req.id)
     await record_audit(
         session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
+        actor_type=ActorType.user,
         actor_id=str(actor_user_id),
         action=AuditAction.break_glass_veto,
         family_id=req.family_id,
         resource=str(req.id),
     )
+
+
+async def end_finished_holds(session: AsyncSession) -> int:
+    """Drop the key shares the recovery service still keeps for access that has ended, however it
+    ended. Needed are only those of a waiting request whose grant has its keys, and of a released
+    copy whose link can still be replaced (``reissue_sealed_release``); neither comes back once it
+    is over. A request that is gone counts as ended."""
+    from app.services.recovery_hsm_client import get_recovery_hsm_client
+
+    hsm = get_recovery_hsm_client()
+    kept = await hsm.breakglass_holds()
+    if not kept:
+        return 0
+    rows = await session.execute(
+        select(
+            BreakGlassRequest.id,
+            BreakGlassRequest.status,
+            BreakGlassGrant.wrapped_share_b.is_not(None),
+            and_(
+                BreakGlassRequest.status == "released",
+                BreakGlassRequest.release_epoch == BreakGlassGrant.key_epoch,
+                BreakGlassGrant.wrapped_share_a.is_not(None),
+                ProfileShareLink.blob_id.is_not(None),
+                ProfileShareLink.revoked_at.is_(None),
+                ProfileShareLink.expires_at > _now(),
+            ),
+        )
+        .join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id)
+        .outerjoin(ProfileShareLink, ProfileShareLink.id == BreakGlassRequest.released_link_id)
+        .where(BreakGlassRequest.id.in_(kept))
+    )
+    requests = {rid: (status, keyed, replaceable) for rid, status, keyed, replaceable in rows}
+    ended = 0
+    for rid in kept:
+        status, keyed, replaceable = requests.get(rid, (None, False, False))
+        if (status == "pending" and keyed) or replaceable:
+            continue
+        if status == "vetoed":  # the service never heard of it, or lost it: a decline is final
+            await hsm.veto_breakglass_hold(request_id=rid)
+        else:
+            await hsm.end_breakglass_hold(request_id=rid)
+        ended += 1
+    return ended
 
 
 async def _locked_grant(
@@ -367,39 +425,41 @@ async def resolve_request(
     session: AsyncSession,
     *,
     req: BreakGlassRequest,
-    actor_user_id: uuid.UUID,
+    current: CurrentUser,
     released: dict[uuid.UUID, Any] | None = None,
-) -> tuple[BreakGlassRequest, str | None]:
-    """Advance a pending request whose veto window has elapsed. Returns
-    ``(request, raw_token)`` — raw_token only when a link is freshly minted this call.
-    A device-held family's release mints no live link: its ``EmergencyReleaseOut`` goes
-    into ``released`` (keyed by request id) and raw_token stays ``None``.
+) -> BreakGlassRequest:
+    """Advance a pending request whose veto window has elapsed. The
+    release's ``EmergencyReleaseOut`` goes into ``released`` (keyed by request id).
 
     Safe to call repeatedly / lazily (idempotent): only a still-``pending`` request past its
     deadline, whose grant is still active and connection still accepted, releases. A withdrawn
     grant (or a severed connection) cancels the request instead of releasing.
 
-    ``actor_user_id`` is who receives the link. Their role in the requesting family is checked
-    again under the locks: without it nothing happens, and the request waits for an admin.
+    ``current`` is who receives the link. Their session and their right to receive it are checked
+    again under the locks: a session ended meanwhile is refused, and without the right nothing
+    happens and the request waits for another admin. The request keeps who asked and who received.
     """
     grant, connection = await _locked_grant(session, req.grant_id)
-    current = await session.scalar(
+    locked = await session.scalar(
         select(BreakGlassRequest)
         .where(BreakGlassRequest.id == req.id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if current is None:
-        return req, None
-    req = current
+    if locked is None:
+        return req
+    req = locked
     if req.status != "pending":
-        return req, None
+        return req
+    await refresh_current_user(session, current)
     if (
         grant is not None
         and connection is not None
-        and not await _administers(session, actor_user_id, connection.other_family(grant.family_id))
+        and not await _administers(
+            session, current.user_id, connection.other_family(grant.family_id)
+        )
     ):
-        return req, None
+        return req
     # Pending erasure retires the request at once: never wait for the veto deadline,
     # and never say why (the grantee sees an ordinary cancellation with no link).
     if grant is not None and await subject_erasure_pending(
@@ -411,9 +471,9 @@ async def resolve_request(
                 Notification.kind == "break_glass", Notification.source_record_id == req.id
             )
         )
-        return req, None
+        return req
     if _now() < _aware(req.veto_deadline):
-        return req, None
+        return req
 
     if (
         grant is None
@@ -423,12 +483,19 @@ async def resolve_request(
         or not await _grant_allowed(session, grant, connection, req.requested_by_user_id)
     ):
         req.status = "cancelled"
-        return req, None
+        return req
+    if not await _grant_allowed(session, grant, connection, current.user_id):
+        return req
 
     # The server holds no key to build the report, so the release hands over the sealed
     # snapshot (ADR-0061).
     return await _release_sealed(
-        session, req=req, grant=grant, connection=connection, released=released
+        session,
+        req=req,
+        grant=grant,
+        connection=connection,
+        actor_user_id=current.user_id,
+        released=released,
     )
 
 
@@ -579,8 +646,10 @@ async def sever_emergency_access(
     *,
     family_a: uuid.UUID,
     family_b: uuid.UUID,
+    acting_family_id: uuid.UUID | None = None,
     actor_user_id: uuid.UUID | None = None,
     principal: Principal | None = None,
+    veto: bool = True,
 ) -> int:
     """Disconnect ends emergency access between two families in BOTH directions: every grant
     on any connection between the pair (current and historical — a grant a pre-fix disconnect
@@ -588,7 +657,10 @@ async def sever_emergency_access(
     are cancelled and already-released (password-less, possibly Tier-2) report links are
     revoked. Grants are deactivated, not deleted, so the request history keeps its trail.
     Access-reducing only; never decrypts, never publishes. Returns the number of grants
-    changed."""
+    changed.
+
+    ``veto=False`` leaves the recovery service alone: a family's deletion removes the grants and
+    requests next, so no hold of theirs can ever be released."""
     if principal is None:
         if actor_user_id is None:
             raise ValueError("emergency revocation actor required")
@@ -623,7 +695,7 @@ async def sever_emergency_access(
             if req.status == "pending":
                 req.status = "cancelled"
                 cancelled += 1
-        if cancelled:
+        if cancelled and veto:
             await hsm.veto_breakglass_grant(grant_id=grant.id)
         if requests:
             # The owner's "review/veto" and the grantee's "ready" bell entries would otherwise
@@ -643,6 +715,7 @@ async def sever_emergency_access(
                 session,
                 actor_type=principal.actor_type,
                 actor_id=principal.actor_id,
+                actor_family_id=acting_family_id,
                 action=AuditAction.break_glass_grant_revoke,
                 family_id=grant.family_id,
                 resource=str(grant.id),
@@ -653,62 +726,6 @@ async def sever_emergency_access(
             )
             changed += 1
     return changed
-
-
-async def reissue_release(
-    session: AsyncSession,
-    *,
-    req: BreakGlassRequest,
-    grant: BreakGlassGrant,
-    old_link: ProfileShareLink,
-    actor_user_id: uuid.UUID,
-) -> str:
-    """Replace a released emergency link whose one-time URL was lost (a dropped response or a
-    refresh used to strand it, leaving only a NEW request with a NEW veto window mid-emergency).
-
-    The previous link stops working. The replacement copies the RELEASED link's scope
-    (sections, conditions, Tier-2 opt-in, window) — never the grant's current terms — and its
-    expiry, so a reissue can never widen what was released or keep it open longer. A released
-    link that goes beyond the grant's current terms is never replaced: narrowing the grant
-    ends such a link, and this refuses one that survived. No new veto window: the owner already
-    let this release through. The caller has checked eligibility
-    (connection accepted, grant active, request released, link live). Returns the raw token
-    (shown once; only its hash is stored); never publishes."""
-    current_grant, connection = await _locked_grant(session, grant.id)
-    if (
-        current_grant is None
-        or connection is None
-        # An erasing subject's release is never replaced, and is refused exactly
-        # like a revoked one: the same refusal for every reason.
-        or await subject_erasure_pending(
-            session, family_id=current_grant.family_id, member_id=current_grant.member_id
-        )
-        or not await _grant_allowed(session, current_grant, connection, actor_user_id)
-    ):
-        raise emergency_unavailable()
-    grant = current_grant
-    current = await session.get(BreakGlassRequest, req.id, populate_existing=True)
-    current_link = await session.get(ProfileShareLink, old_link.id, populate_existing=True)
-    if (
-        current is None
-        or current.status != "released"
-        or current_link is None
-        or current.released_link_id != current_link.id
-        or current.grant_id != grant.id
-        or current_link.revoked_at is not None
-        or _aware(current_link.expires_at) <= _now()
-    ):
-        raise emergency_unavailable()
-    req = current
-    old_link = current_link
-    # An unknown-only stored scope is unavailable, and a scope beyond the grant's
-    # current terms is never re-minted: refuse before retiring the old link.
-    sections = link_sections(old_link)
-    if not sections or link_exceeds(grant, old_link):
-        raise emergency_unavailable()
-    # A device-held family's pre-ADR-0061 link could only be rebuilt by joining the shares on
-    # the server, which no longer happens: it ends like any other unavailable link.
-    raise emergency_unavailable()
 
 
 # --- device-sealed emergency copies (ADR-0061) ----------------------------------------
@@ -917,7 +934,7 @@ async def _move_snapshot_to_release(
     binds its own blob id, so it is never copied). A token-bearing sealed link is minted
     for it. ``None`` when no ready snapshot of the current epoch exists."""
     from app.models.outward import BLOB_READY, BLOB_RELEASED, EmergencySnapshot, OutwardBlob
-    from app.services.outward import SEALING_V1, blob_servable, manifest_eligible
+    from app.services.outward import blob_servable, manifest_eligible
 
     snapshot = await session.get(EmergencySnapshot, grant.id, populate_existing=True)
     if snapshot is None or snapshot.epoch != grant.key_epoch:
@@ -943,10 +960,8 @@ async def _move_snapshot_to_release(
         expires_in_days=grant.link_expires_days,
         created_by_user_id=grant.created_by_user_id,
         principal=RELEASE_PRINCIPAL,
-        password=None,
         include_tier2=grant.include_private,
     )
-    link.sealing = SEALING_V1
     link.blob_id = blob.id
     link.activated_at = _now()
     blob.state = BLOB_RELEASED
@@ -962,8 +977,9 @@ async def _release_sealed(
     req: BreakGlassRequest,
     grant: BreakGlassGrant,
     connection: UnitConnection,
+    actor_user_id: uuid.UUID,
     released: dict[uuid.UUID, Any] | None,
-) -> tuple[BreakGlassRequest, None]:
+) -> BreakGlassRequest:
     """The release of a device-held family's grant: Share B rewrapped to the
     contact, the snapshot moved to a released copy, and the epoch closed. The server never
     holds both shares and never mints a live link."""
@@ -977,15 +993,15 @@ async def _release_sealed(
         # The sealed copy may hold a section this server no longer knows, so its link could not
         # name it: release nothing, before the recovery service hands over its share.
         req.status = "cancelled"
-        return req, None
+        return req
     if is_sealed_grant(grant) and grant.wrapped_share_a is not None:
         epoch = grant.key_epoch
         wrapped_b = await _share_b_release(session, grant, req, caller_family_id, epoch)
         if wrapped_b == "too_early":
-            return req, None
+            return req
         if isinstance(wrapped_b, str):
             req.status = "cancelled"
-            return req, None
+            return req
         moved = await _move_snapshot_to_release(session, grant)
         snapshot = None
         if moved is not None:
@@ -1017,19 +1033,23 @@ async def _release_sealed(
         # The history shows what was minted, in the same transaction as the mint.
         req.sections = grant.sections or ""
         req.include_private = grant.include_private
-    await record_audit(
-        session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
-        actor_id=str(req.requested_by_user_id),
-        action=AuditAction.break_glass_release,
-        family_id=grant.family_id,
-        resource=str(grant.member_id),
-        reason=(
-            f"emergency copy released [{','.join(grant_sections(grant))}], "
-            f"private={'yes' if grant.include_private else 'no'}, "
-            f"copy={'yes' if link is not None else 'no'}"
-        ),
-    )
+    if out.epoch is not None:  # without emergency keys nobody received anything
+        req.received_by_user_id = actor_user_id
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(actor_user_id),
+            actor_family_id=caller_family_id,
+            action=AuditAction.break_glass_release,
+            family_id=grant.family_id,
+            resource=str(grant.member_id),
+            reason=(
+                f"emergency copy released [{','.join(grant_sections(grant))}], "
+                f"private={'yes' if grant.include_private else 'no'}, "
+                f"copy={'yes' if link is not None else 'no'}"
+            ),
+            details=AuditDetails(related_ids=(link.id,)) if link is not None else None,
+        )
     grantee_member = await _self_member(session, caller_family_id)
     if grantee_member is not None:
         session.add(
@@ -1043,7 +1063,7 @@ async def _release_sealed(
         )
     if released is not None and out is not None:
         released[req.id] = out
-    return req, None
+    return req
 
 
 async def reissue_sealed_release(
@@ -1052,7 +1072,7 @@ async def reissue_sealed_release(
     req: BreakGlassRequest,
     grant: BreakGlassGrant,
     old_link: ProfileShareLink,
-    actor_user_id: uuid.UUID,
+    current: CurrentUser,
 ) -> Any:
     """The same released copy under a new token, the same expiry, the
     previous token revoked, and a fresh Share B wrap. Unavailable once the owner has set a
@@ -1060,36 +1080,37 @@ async def reissue_sealed_release(
     from app.models.outward import BLOB_RELEASED, OutwardBlob
     from app.schemas import EmergencyReleaseOut, EmergencySnapshotLink
     from app.security import outward_seal as seal
-    from app.services.outward import SEALING_V1, blob_servable
+    from app.services.outward import blob_servable
 
     current_grant, connection = await _locked_grant(session, grant.id)
+    await refresh_current_user(session, current)
     if (
         current_grant is None
         or connection is None
         or await subject_erasure_pending(
             session, family_id=current_grant.family_id, member_id=current_grant.member_id
         )
-        or not await _grant_allowed(session, current_grant, connection, actor_user_id)
+        or not await _grant_allowed(session, current_grant, connection, current.user_id)
     ):
         raise emergency_unavailable()
     grant = current_grant
-    current = await session.get(BreakGlassRequest, req.id, populate_existing=True)
+    current_req = await session.get(BreakGlassRequest, req.id, populate_existing=True)
     current_link = await session.get(ProfileShareLink, old_link.id, populate_existing=True)
     if (
-        current is None
-        or current.status != "released"
+        current_req is None
+        or current_req.status != "released"
         or current_link is None
-        or current.released_link_id != current_link.id
-        or current.grant_id != grant.id
+        or current_req.released_link_id != current_link.id
+        or current_req.grant_id != grant.id
         or current_link.revoked_at is not None
         or current_link.blob_id is None
         or _aware(current_link.expires_at) <= _now()
-        or current.release_epoch is None
-        or current.release_epoch != grant.key_epoch
+        or current_req.release_epoch is None
+        or current_req.release_epoch != grant.key_epoch
         or grant.wrapped_share_a is None
     ):
         raise emergency_unavailable()
-    req, old_link = current, current_link
+    req, old_link = current_req, current_link
     blob = await session.scalar(
         select(OutwardBlob)
         .where(OutwardBlob.id == old_link.blob_id, OutwardBlob.family_id == grant.family_id)
@@ -1116,7 +1137,6 @@ async def reissue_sealed_release(
         expires_in_days=grant.link_expires_days,
         created_by_user_id=grant.created_by_user_id,
         principal=RELEASE_PRINCIPAL,
-        password=None,
         include_tier2=old_link.include_tier2,
         window_days=old_link.window_days,
         expires_at=_aware(old_link.expires_at),  # never extended
@@ -1125,19 +1145,21 @@ async def reissue_sealed_release(
     # cannot retire the copy.
     old_link.blob_id = None
     old_link.revoked_at = _now()
-    link.sealing = SEALING_V1
     link.blob_id = blob.id
     link.activated_at = _now()
     await session.flush()
     req.released_link_id = link.id
+    req.received_by_user_id = current.user_id
     await record_audit(
         session,
         actor_type=ActorType.user,
-        actor_id=str(actor_user_id),
+        actor_id=str(current.user_id),
+        actor_family_id=connection.other_family(grant.family_id),
         action=AuditAction.break_glass_release,
         family_id=grant.family_id,
         resource=str(grant.member_id),
         reason="emergency link reissued; previous link revoked",
+        details=AuditDetails(related_ids=(link.id,)),
     )
     return EmergencyReleaseOut(
         request_id=req.id,

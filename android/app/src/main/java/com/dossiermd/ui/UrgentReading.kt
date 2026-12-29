@@ -3,7 +3,6 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,6 +17,7 @@ import com.dossiermd.data.MeasurementUrgencyOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.SeriesSummaryOut
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import kotlin.math.floor
 import kotlin.math.roundToLong

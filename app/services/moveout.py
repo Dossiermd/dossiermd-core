@@ -48,7 +48,7 @@ from app.audit.log import (
     audit_entry_fields,
     sanitize_audit_fields,
 )
-from app.db import RestoreGuardedSession
+from app.db import RestoreGuardedSession, side_session
 from app.export.portable import (
     PreparedPortableImport,
     apply_portable_import,
@@ -216,11 +216,7 @@ async def prepare_move_out(
             family_id=family_id if family_kdf_engine(session) else None,
             family_engine=family_kdf_engine(session),
         ):
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as staging:
+            async with side_session(session) as staging:
                 await acquire_family_crypto_lock(staging, family_id, blocking=True)
                 # The copy's keyed read folds pending one-way batches: before the fence, and as
                 # the person asking, since only a login may fold.
@@ -443,7 +439,8 @@ async def move_out_member(
     if prepared.source_transaction is not source_transaction:
         await validate_move_out_source(session, family_id, prepared)
 
-    # Remote archive/blob and key work was prepared before the final family lock.
+    # The archive and the keys were prepared before the final family lock. With an external file
+    # store the import still writes the person's files under it, several at a time.
     # The destination remains private until this same transaction commits.
     if not user.pub_user_kem:
         raise MoveOutError(422, "zero-knowledge vault keys are required to create a unit")
@@ -558,6 +555,7 @@ async def move_out_member(
                 proposer_user_id=bridge_proposer_user_id,
                 proposer_member_id=new_self.id if self_move else member_id,
                 suggested_member_id=member_id if self_move else new_self.id,
+                proposer_member_name=display_name,
             )
         except HTTPException as exc:
             raise MoveOutError(409, "Connection request unavailable. Please try again.") from exc

@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite, type FormWriteHandle, type WriteSnapshot } from "@/lib/useFormWrite";
@@ -11,7 +12,6 @@ import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -165,6 +165,7 @@ export function NewbornPage() {
                 </Button>
                 <BottleDialog
                   key={activeMember}
+                  memberName={person?.display_name}
                   open={bottleOpen}
                   onOpenChange={setBottleOpen}
                   write={bottle}
@@ -294,14 +295,16 @@ function StatTile({ label, value }: { label: string; value: string }) {
 
 /** Stays open, with what was typed, until the entry is confirmed as saved. */
 function BottleDialog({
+  memberName,
   open,
   onOpenChange,
   write,
   onLog,
 }: {
+  memberName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  write: Pick<FormWriteHandle<unknown, unknown>, "phase" | "error" | "busy" | "canRetry" | "failureRevision" | "editsLocked" | "retry" | "startNewAfterReview">;
+  write: Pick<FormWriteHandle<unknown, unknown>, "phase" | "snapshot" | "error" | "busy" | "unconfirmed" | "canRetry" | "failureRevision" | "editsLocked" | "retry" | "startNewAfterReview">;
   onLog: (volumeMl: number, kind: "bottle" | "pump", at: string) => void;
 }) {
   const errorId = useId();
@@ -317,8 +320,7 @@ function BottleDialog({
     loggedAt.current = null;
   }, [write.phase]);
   return (
-    <Dialog open={open} onOpenChange={(next) => {
-      if (!next && write.busy) return;
+    <GuardedDialog open={open} writes={[write]} onOpenChange={(next) => {
       loggedAt.current = null; // A retry resends its own captured body; anything else is a new feed.
       onOpenChange(next);
     }}>
@@ -339,7 +341,9 @@ function BottleDialog({
         >
           <DialogHeader>
             <DialogTitle>Log a bottle or pumping session</DialogTitle>
-            <DialogDescription>Volume in millilitres.</DialogDescription>
+            <DialogDescription>
+              {memberName ? `For ${memberName}. ` : ""}Volume in millilitres.
+            </DialogDescription>
           </DialogHeader>
           <fieldset disabled={write.editsLocked} className="mt-4 space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -366,6 +370,6 @@ function BottleDialog({
           )}
         </form>
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

@@ -41,21 +41,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -128,13 +126,16 @@ import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
 import com.dossiermd.security.checkRecoveryPhrase
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ListReadError
-import com.dossiermd.ui.design.ListReadLoading
-import com.dossiermd.ui.design.ListReadSkeletonSection
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Motion
 import com.dossiermd.ui.theme.ThemeMode
@@ -268,14 +269,17 @@ fun <T> load(
     block: suspend () -> T,
 ): androidx.compose.runtime.State<Result<T>?> {
     val runs = remember { LoadRetryState() }
+    ForgetClosedList(runs)
     return produceState<Result<T>?>(initialValue = null, key, OfflineState.recoveryVersion) {
         // TWIN: iOS LoadState.tracked. Activity is separate from retained display values.
         inFlight?.value = true
         try {
             if (runs.beginRun(key)) value = null
+            val begun = PrivateOmitted.begin(runs)
             val settled = boundedRead(block = block)
             runs.record(settled)
             value = settled
+            PrivateOmitted.answered(runs, begun)
         } finally {
             // A cancelled older producer must not clear the replacement run's activity.
             if (kotlinx.coroutines.currentCoroutineContext().isActive) inFlight?.value = false
@@ -339,7 +343,9 @@ internal fun <T> loadRetained(
 ): RetainedRead<T> {
     val state = remember(identity) { RetainedRead<T>() }
     val latestRead by rememberUpdatedState(block)
+    ForgetClosedList(state)
     LaunchedEffect(state, key, OfflineState.recoveryVersion) {
+        val begun = PrivateOmitted.begin(state)
         state.begin(now())
         val next = boundedRead { withReadObservation { latestRead() } }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -347,6 +353,8 @@ internal fun <T> loadRetained(
             onSuccess = { state.accept(Result.success(it.value), now(), it.observation) },
             onFailure = { state.accept(Result.failure(it), now()) },
         )
+        // A failed read keeps the earlier rows.
+        if (state.refreshError == null) PrivateOmitted.answered(state, begun)
     }
     return state
 }
@@ -490,7 +498,7 @@ internal fun EventDetailDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!busy && write?.busy != true) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = {
@@ -748,7 +756,7 @@ private fun BiometricLockSettings(vm: MainViewModel) {
         }
     }
     (vm.lockError ?: vm.pinError)?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        WriteError(it)
     }
 }
 
@@ -857,6 +865,8 @@ fun SecurityScreen(
     var changeEmailOpen by remember { mutableStateOf(false) }
     var pendingEmailCode by remember { mutableStateOf<String?>(null) }
     var verifyEmailOpen by remember { mutableStateOf(false) }
+    // The new address, once the open verify dialog asks for the code of a change instead.
+    var verifyBecameChange by remember { mutableStateOf<String?>(null) }
     var emailBusy by remember { mutableStateOf(false) }
     var emailError by remember { mutableStateOf<String?>(null) }
     var emailCodeSent by remember { mutableStateOf(false) }
@@ -891,9 +901,8 @@ fun SecurityScreen(
         }
     }
     ScreenColumn("Security", eyebrow = "More · System") {
-        if (session.me.reset_hold_kind != null || session.me.reset_hold_release_at != null) {
-            ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
-        }
+        ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
+        KeysReleasedNotice(session)
         SignInProtectionCard(repo, offline, onOpenProtection)
         SectionCard("Email address") {
             MutedText(
@@ -915,6 +924,7 @@ fun SecurityScreen(
                                 repo.api.startEmailVerify()
                                 retries.clear("verify-email")
                                 refreshEmail()
+                                verifyBecameChange = null
                                 verifyEmailOpen = true
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -962,7 +972,7 @@ fun SecurityScreen(
             if (emailCodeSent) {
                 Text("Sent.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            emailError?.let { Text(retries.errorMessage(it, retryNow, "verify-email", "resend-email"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email")) }
             if (offline) MutedText("Connect to the internet to change your email.")
             OutlinedButton(
                 onClick = { pendingEmailCode = null; changeEmailOpen = true },
@@ -1031,7 +1041,7 @@ fun SecurityScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (checking) "Checking…" else retries.label("check-phrase", "Check phrase", retryNow)) }
-            checkError?.let { Text(retries.errorMessage(it, retryNow, "check-phrase"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            checkError?.let { WriteError(retries.errorMessage(it, retryNow, "check-phrase")) }
             checkResult?.let { valid ->
                 Text(
                     if (valid) "✓ That's the correct phrase — it unlocks this family's key."
@@ -1049,11 +1059,7 @@ fun SecurityScreen(
                         "working immediately, and your data is untouched.",
                 )
                 if (session.activeFamilyId in reissueUnconfirmedUnits) {
-                    Text(
-                        REISSUE_UNCONFIRMED_NOTICE,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    WriteError(REISSUE_UNCONFIRMED_NOTICE)
                 }
             }
             OutlinedButton(onClick = onOpenData, modifier = Modifier.fillMaxWidth()) {
@@ -1071,20 +1077,26 @@ fun SecurityScreen(
         familyId = session.activeFamilyId,
         me = session.me,
     ) { changePwOpen = false }
-    if (changeEmailOpen) {
+    // The code being entered is now for a change started on another device; without one, the
+    // dialog asks for the verify code again. TWIN: iOS SecurityScreen.swift.
+    LaunchedEffect(session.me.pending_email) {
+        if (verifyEmailOpen) verifyBecameChange = session.me.pending_email
+    }
+    val verifyChange = verifyBecameChange.takeIf { verifyEmailOpen }
+    if (changeEmailOpen || verifyChange != null) {
+        val close = { changeEmailOpen = false; verifyEmailOpen = false }
         ChangeEmailDialog(
             repo,
             // Changing the email bumps token_version — every session is invalidated, so sign out.
-            onChanged = { changeEmailOpen = false; vm.logout() },
-            onDismiss = { changeEmailOpen = false; refreshEmail() },
-            pendingEmail = pendingEmailCode,
+            onChanged = { close(); vm.logout() },
+            onDismiss = { close(); refreshEmail() },
+            pendingEmail = verifyChange ?: pendingEmailCode,
             enabled = emailEditable,
             onIssued = { refreshEmail() },
             familyId = session.activeFamilyId,
             me = session.me,
         )
-    }
-    if (verifyEmailOpen) {
+    } else if (verifyEmailOpen) {
         VerifyEmailDialog(
             repo,
             session.me.email,
@@ -1289,10 +1301,10 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
             }
         },
         dismissButton = { if (!done) TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text(if (done) "Thanks!" else "Send feedback") },
+        title = { Text(if (done) "Thank you" else "Send feedback") },
         text = {
             if (done) {
-                MutedText("Your feedback was sent to the team. Thank you!")
+                MutedText("Your feedback was sent to the team. Thank you.")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("Report a bug, suggest an idea, or tell us what's working.")
@@ -1422,7 +1434,7 @@ private val IMPORT_NOT_ITEMS = setOf(
     "duplicate_reminders_off",
     "record_document_links_dropped",
     "meal_photos_dropped_malware",
-    "record_explanations_skipped_no_file",
+    "workout_values_dropped",
 )
 
 /** A finished background import in one line: how many items it added, then what it left out.
@@ -1954,12 +1966,7 @@ fun <T> ListState(
             targetState == null -> if (loadingContent != null) {
                 loadingContent()
             } else {
-                // One ListState is one list, so one skeleton section rather than the two-card
-                // page archetype.
-                ListReadLoading(
-                    loadingLabel,
-                    sections = listOf(ListReadSkeletonSection(rows = 3, leading = false)),
-                )
+                SectionLoading(loadingLabel)
             }
             targetState.isFailure -> {
                 val error = targetState.exceptionOrNull()!!
@@ -2074,6 +2081,16 @@ fun RowItem(
         }
     }
     if (showDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The delete control at the end of a [RowItem] with no page of its own. The row itself takes no
+ *  tap, so a stray touch deletes nothing; [description] names the entry for a screen reader.
+ *  TWIN: ios/DossierMD/UI/Common.swift `RowDeleteButton`. */
+@Composable
+fun RowDeleteButton(description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(Icons.Outlined.Delete, contentDescription = description, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 // TWIN: ios/DossierMD/Screens/AccountDialogs.swift (outcomeUnknown, changePasswordFailureMessage)
@@ -2197,7 +2214,7 @@ fun ChangePasswordDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
                 SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
-                error?.let { Text(retries.errorMessage(it, retryNow, "password"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                error?.let { WriteError(retries.errorMessage(it, retryNow, "password")) }
             }
         },
     )
@@ -2226,7 +2243,7 @@ internal fun EmailCodeField(
     val scope = rememberCoroutineScope()
     var code by rememberUntilLock(email) { "" }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(email) { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     val writable = enabled && !OfflineState.offline
@@ -2247,7 +2264,7 @@ internal fun EmailCodeField(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "6-digit code" },
         )
-        error?.let { Text(retries.errorMessage(it, retryNow, "confirm", "resend"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        error?.let { WriteError(retries.errorMessage(it, retryNow, "confirm", "resend")) }
         Button(
             enabled = writable && !busy && isCompleteCode(code) && retries.canRetry("confirm", retryNow),
             modifier = Modifier.fillMaxWidth(),
@@ -2354,6 +2371,16 @@ fun ChangeEmailDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(pendingEmail) }
+    // Another device can replace or end the change while this is open: follow the newest /me.
+    // TWIN: iOS ChangeEmailDialog; web EmailCard's step.
+    val waiting = me?.pending_email
+    var followed by remember { mutableStateOf(waiting) }
+    LaunchedEffect(waiting) {
+        if (waiting != followed) {
+            followed = waiting
+            if (pending != null) pending = waiting
+        }
+    }
     val valid = enabled && !OfflineState.offline && email.isNotBlank() && current.isNotBlank()
     val queue = remember(repo) { runCatching { repo.offlineQueue() }.getOrNull() }
     val queued = rememberQueuedWriteCount(queue)
@@ -2444,7 +2471,7 @@ fun ChangeEmailDialog(
                     SignOutQueueNote(queued, style = MaterialTheme.typography.bodySmall)
                     SigninCodeEntry(repo, owner, enabled = !busy && enabled)
                     error?.let {
-                        Text(retries.errorMessage(it, retryNow, "email"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        WriteError(retries.errorMessage(it, retryNow, "email"))
                     }
                 }
             }
@@ -2912,7 +2939,7 @@ internal fun ZeroKnowledgeCustodyCard(
             }
         }
         errorMsg?.let { err ->
-            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            WriteError(err)
         }
     }
     strictPrompt?.let { nextStrict ->
@@ -3040,7 +3067,7 @@ internal fun ZeroKnowledgeCustodyCard(
                     }
                     SecondFactorFields(totpEnabled, factorCode, { factorCode = it }, reauth, !busy)
                     strictError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        WriteError(it)
                     }
                 }
             },

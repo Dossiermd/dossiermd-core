@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
@@ -40,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,8 +58,11 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.SearchHit
 import com.dossiermd.data.operatorFlagValue
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.StatusTagPlacement
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint
@@ -188,7 +188,7 @@ private fun SearchContent(
 
     // Twins: web GlobalSearch.tsx / iOS SearchScreen.swift. Debounce raw edits, including
     // whitespace and edit-back, even when the trimmed query stays the same.
-    LaunchedEffect(searchIdentity, query, refresh) {
+    LaunchedEffect(searchIdentity, query, refresh, OfflineState.recoveryVersion) {
         error = false
         hits = emptyList(); truncated = false
         val q = query.trim()
@@ -290,7 +290,6 @@ private fun SearchContent(
                     }) else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
                 )
             },
             bodyContentModifier = Modifier.imePadding(),

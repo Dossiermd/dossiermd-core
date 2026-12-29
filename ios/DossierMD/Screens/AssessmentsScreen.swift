@@ -20,17 +20,7 @@ private let RETAKE_CADENCES = [
 
 /// ISO date `months` calendar months from today (in the display zone).
 private func retakeDate(_ months: Int) -> String {
-    let parts = today().split(separator: "-").compactMap { Int($0) }
-    var comps = DateComponents()
-    if parts.count == 3 {
-        comps.year = parts[0]
-        comps.month = parts[1]
-        comps.day = parts[2]
-    }
-    let cal = Calendar.current
-    let base = cal.date(from: comps) ?? Date()
-    let d = cal.date(byAdding: .month, value: months, to: base) ?? base
-    return isoDate(d)
+    LocalDate.now().plusMonths(months).description
 }
 
 /// The post-save "track this over time?" prompt payload (questionnaire key + short name).
@@ -320,6 +310,8 @@ struct AssessmentsScreen: View {
                                         flags: latest.flags.map { ($0.question_id, $0.label, $0.advice) },
                                         anyCrisis: latest.flags.contains { $0.crisis },
                                         bandSeverity: latest.band_severity,
+                                        category: def.category,
+                                        advice: severeAdvice(def, latest.score),
                                         crisis: crisis
                                     )
                                 }
@@ -519,15 +511,16 @@ private struct InstrumentChart: View {
     let rows: [AssessmentOut]
 
     var body: some View {
-        let sorted = rows.sorted { $0.taken_on < $1.taken_on }
+        // Reversed first (rows are newest-first), so two takes of one day stay in order too.
+        let sorted = rows.reversed().sorted { $0.taken_on < $1.taken_on }
         if sorted.count >= 2 {
             let pts = sorted.map { a in
                 MeasurementOut(
                     id: a.id,
                     member_id: a.member_id,
                     metric_type: "other",
-                    unit: "score",
-                    measured_at: "\(a.taken_on)T12:00:00",
+                    unit: nil,
+                    measured_at: civilNoonIso(a.taken_on),
                     value: Double(a.score),
                     value2: nil,
                     notes: a.interpretation,
@@ -589,6 +582,7 @@ private struct AssessmentReminderDialog: View {
     @State private var selectedCadence: String? = nil
 
     private var saving: Bool { writes.values.contains { $0.saving } }
+    private var unconfirmed: Bool { writes.values.contains { $0.unconfirmed } }
     private var locked: Bool { saving || writes.values.contains { $0.editsLocked } }
 
     private func schedule(_ def: QuestionnaireDefOut, _ cadence: RetakeCadence) {
@@ -741,7 +735,7 @@ private struct AssessmentReminderDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        if writes.values.contains(where: { $0.snapshot != nil }) { leaving = true } else { onDismiss() }
+                        if unconfirmed { leaving = true } else { onDismiss() }
                     }
                         .disabled(saving)
                 }
@@ -749,7 +743,7 @@ private struct AssessmentReminderDialog: View {
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(locked)
+        .interactiveDismissDisabled(saving || unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides this person's reminder attempts (CreateSubmitStore); returning
         // restores them. The session boundary erases them in the store.
@@ -836,7 +830,7 @@ private struct ScheduleRetakeDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("No thanks") {
-                        if submit.snapshot != nil { leaving = true } else { onDismiss(false) }
+                        if submit.unconfirmed { leaving = true } else { onDismiss(submit.snapshot != nil) }
                     }
                         .disabled(submit.saving)
                 }
@@ -844,7 +838,7 @@ private struct ScheduleRetakeDialog: View {
         }
         .leaveFormPrompt($leaving) { onDismiss(true) }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); returning restores it.
         .retainsCreateSubmit(owner: writeOwner, row: submitRow)
@@ -861,7 +855,7 @@ struct PerQuestionTrend: View {
 
     var body: some View {
         if rows.count >= 2 {
-            let oldestFirst = rows.sorted { $0.taken_on < $1.taken_on }
+            let oldestFirst = rows.reversed().sorted { $0.taken_on < $1.taken_on }
             Button(expanded ? "Hide per-question trend" : "Per-question trend") {
                 expanded.toggle()
             }
@@ -945,15 +939,16 @@ private struct AssessmentRow: View {
 
     var body: some View {
         let subtitle = ([fmtDate(a.taken_on)] + (a.notes.map { [$0] } ?? []))
-            .joined(separator: " · ") +
-            (onDelete != nil ? " · tap to delete" : "")
+            .joined(separator: " · ")
         RowItem(
             title: "\(a.score)/\(a.max_score)",
             subtitle: subtitle,
-            onClick: onDelete,
             trailing: {
                 if let severity = a.severity {
                     SeverityBadge(severity: severity, label: a.interpretation ?? "")
+                }
+                if let onDelete {
+                    RowDeleteButton(description: "Delete assessment of \(fmtDate(a.taken_on))", action: onDelete)
                 }
             }
         )
@@ -1091,7 +1086,7 @@ struct TakeAssessmentDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     private var recovery: some View {
         FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
@@ -1134,7 +1129,7 @@ struct TakeAssessmentDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // TWIN: Android TakeAssessmentDialog / web TakeAssessmentDialog's fresh-open generation.
         // The launcher can change while hidden; an unresolved snapshot always keeps its instrument.
@@ -1155,7 +1150,7 @@ struct TakeAssessmentDialog: View {
             if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
     }
 
     /// Grouped by the catalog's own `category`, with a filter once the list is long enough to
@@ -1237,7 +1232,7 @@ struct TakeAssessmentDialog: View {
                         }
                         // The warning belongs beside the answer that caused it, including before
                         // the remaining questions are answered (twin of Android and web).
-                        itemCallout(fired.filter { $0.question_id == q.id })
+                        itemCallout(fired.filter { $0.question_id == q.id }, category: def.category)
                     }
 
                     HStack {
@@ -1253,13 +1248,14 @@ struct TakeAssessmentDialog: View {
                             )
                         }
                     }
-                    // A severe total still brings up where to get help, unless a crisis answer
-                    // already shows it above.
+                    // A severe total still brings up where to get help, where that fits, unless a
+                    // crisis answer already shows it above.
                     if !fired.contains(where: \.crisis) {
                         AssessmentFlagCallout(
                             flags: [],
                             anyCrisis: false,
                             bandSeverity: band?.severity,
+                            category: def.category,
                             crisis: crisis
                         )
                     }
@@ -1277,16 +1273,20 @@ struct TakeAssessmentDialog: View {
             }
         }
         // The warning appears without moving focus, so VoiceOver has to be told.
-        .onChange(of: riskAnnouncement(fired: fired, bandSeverity: band?.severity)) { _, text in
+        .onChange(of: riskAnnouncement(
+            fired: fired, bandSeverity: band?.severity, category: def.category,
+            advice: complete ? band?.advice : nil
+        )) { _, text in
             if !text.isEmpty { announce(text) }
         }
     }
 
-    private func itemCallout(_ flags: [QuestionnaireItemFlagOut]) -> AssessmentFlagCallout {
+    private func itemCallout(_ flags: [QuestionnaireItemFlagOut], category: String) -> AssessmentFlagCallout {
         AssessmentFlagCallout(
             flags: flags.map { ($0.question_id, $0.label, $0.advice) },
             anyCrisis: flags.contains { $0.crisis },
             bandSeverity: nil,
+            category: category,
             crisis: crisis
         )
     }
@@ -1409,6 +1409,7 @@ private struct ScopedAssessmentsPersonSection: View {
                         MutedText("No assessments yet — record a PHQ-9, GAD-7, fall-risk check, and more.")
                     } else {
                         ForEach(latest) { a in
+                            let def = catalog.first { $0.key == a.questionnaire_key }
                             RowItem(
                                 title: "\(shortName[a.questionnaire_key] ?? a.questionnaire_key)  \(a.score)/\(a.max_score)",
                                 subtitle: fmtDate(a.taken_on),
@@ -1417,6 +1418,14 @@ private struct ScopedAssessmentsPersonSection: View {
                                         SeverityBadge(severity: severity, label: a.interpretation ?? "")
                                     }
                                 }
+                            )
+                            AssessmentFlagCallout(
+                                flags: a.flags.map { ($0.question_id, $0.label, $0.advice) },
+                                anyCrisis: a.flags.contains { $0.crisis },
+                                bandSeverity: a.band_severity,
+                                category: def?.category,
+                                advice: severeAdvice(def, a.score),
+                                crisis: crisis
                             )
                         }
                         MedicalDisclaimer(

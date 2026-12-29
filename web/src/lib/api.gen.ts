@@ -2500,26 +2500,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/capabilities/document/content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Document Content
-         * @description Bytes for a revocable blob URL; never a token-bearing src/href.
-         */
-        post: operations["document_content_capabilities_document_content_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/capabilities/document/meta": {
         parameters: {
             query?: never;
@@ -2531,7 +2511,7 @@ export interface paths {
         put?: never;
         /**
          * Document Meta
-         * @description Protected names stay hidden until the password is presented.
+         * @description Never a file name: that rides inside the sealed copy.
          */
         post: operations["document_meta_capabilities_document_meta_post"];
         delete?: never;
@@ -2673,23 +2653,6 @@ export interface paths {
          *     min(10 minutes, the original expiry). Repeated opens mint independent handles.
          */
         post: operations["open_capability_capabilities_open_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/capabilities/report/content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Report Content */
-        post: operations["report_content_capabilities_report_content_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2901,29 +2864,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/connections/{connection_id}/candidate-members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Candidate Members
-         * @description The *other* connected unit's members (Tier-0 only) so an owner/admin can pick who to
-         *     link. Owner/admin only — proposing and confirming a link need that role, so nobody else
-         *     needs the roster. Disclosed to users before a request is sent or accepted
-         *     (ConnectionScopeNotice).
-         */
-        get: operations["list_candidate_members_connections__connection_id__candidate_members_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/connections/{connection_id}/copy-routine": {
         parameters: {
             query?: never;
@@ -2938,24 +2878,6 @@ export interface paths {
          * @description Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy).
          */
         post: operations["copy_shared_routine_connections__connection_id__copy_routine_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/connections/{connection_id}/links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Links */
-        get: operations["list_links_connections__connection_id__links_get"];
-        put?: never;
-        /** Propose Link */
-        post: operations["propose_link_connections__connection_id__links_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3628,11 +3550,7 @@ export interface paths {
         /** List Collection Share Links */
         get: operations["list_collection_share_links_families__family_id__collections__collection_id__share_links_get"];
         put?: never;
-        /**
-         * Create Collection Share Link
-         * @description Temporary public link to view a whole collection (served as a .zip).
-         */
-        post: operations["create_collection_share_link_families__family_id__collections__collection_id__share_links_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3698,6 +3616,31 @@ export interface paths {
         get: operations["condition_pack_catalog_families__family_id__condition_pack_catalog_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/connections/{connection_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Links
+         * @description The people linked over this connection, as this family may see them.
+         */
+        get: operations["list_links_families__family_id__connections__connection_id__links_get"];
+        put?: never;
+        /**
+         * Propose Link
+         * @description Offer one of this family's people to the connected family, which says who that is among
+         *     its own. The person's name is sealed for the other family, whose apps show it.
+         */
+        post: operations["propose_link_families__family_id__connections__connection_id__links_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4020,12 +3963,7 @@ export interface paths {
          */
         get: operations["list_share_links_families__family_id__documents__document_id__share_links_get"];
         put?: never;
-        /**
-         * Create Share Link
-         * @description Create a temporary public link to view this document (e.g. for a physician).
-         *     Anyone with the link can view it until it expires; revoke anytime.
-         */
-        post: operations["create_share_link_families__family_id__documents__document_id__share_links_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5441,6 +5379,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/families/{family_id}/links/{link_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Link
+         * @description Say which of this family's people the other family offered. Refused when the offered
+         *     person's name can't be read: nobody should confirm someone they can't name.
+         */
+        post: operations["confirm_link_families__family_id__links__link_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/links/{link_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Link
+         * @description Either side's admin may sever the identity link.
+         */
+        post: operations["remove_link_families__family_id__links__link_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/meal-photos": {
         parameters: {
             query?: never;
@@ -6222,6 +6201,31 @@ export interface paths {
         patch: operations["set_journal_visibility_families__family_id__members__member_id__journal_visibility_patch"];
         trace?: never;
     };
+    "/families/{family_id}/members/{member_id}/journal-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Journal Words
+         * @description Save the words of the caller's own entries again after the journal was shared with the
+         *     family, or made private again. **Author only.**
+         *
+         *     The only way plain words of a sealed journal reach the server: every ordinary save stays
+         *     sealed. The words must fit who may read the journal now, else 409
+         *     ``journal_visibility_changed`` and nothing is stored.
+         */
+        post: operations["save_journal_words_families__family_id__members__member_id__journal_words_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/members/{member_id}/move-out": {
         parameters: {
             query?: never;
@@ -6322,12 +6326,7 @@ export interface paths {
         /** List Member Report Links */
         get: operations["list_member_report_links_families__family_id__members__member_id__report_links_get"];
         put?: never;
-        /**
-         * Create Member Report Link
-         * @description The older way to share a report. A share is a copy sealed on the device now, so this
-         *     refuses and names the way (…/report-links/prepare).
-         */
-        post: operations["create_member_report_link_families__family_id__members__member_id__report_links_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7173,27 +7172,6 @@ export interface paths {
         head?: never;
         /** Update Report Schedule */
         patch: operations["update_report_schedule_families__family_id__report_schedules__schedule_id__patch"];
-        trace?: never;
-    };
-    "/families/{family_id}/report-schedules/{schedule_id}/password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Replace Report Schedule Password
-         * @description Replace the password for future sends, returning it only in this response. A
-         *     device-held family sets a new password on a device instead (PATCH ``sealed_keys``).
-         */
-        post: operations["replace_report_schedule_password_families__family_id__report_schedules__schedule_id__password_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/families/{family_id}/report-schedules/{schedule_id}/runs/prepare": {
@@ -8129,6 +8107,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8191,43 +8172,6 @@ export interface paths {
         put?: never;
         /** Start Accept Invitation */
         post: operations["start_accept_invitation_invitations_accept_start_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/links/{link_id}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Confirm Link */
-        post: operations["confirm_link_links__link_id__confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/links/{link_id}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Remove Link
-         * @description Either side's admin may sever the identity link.
-         */
-        post: operations["remove_link_links__link_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8621,6 +8565,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -9058,7 +9005,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "email_restored" | "account_secured" | "reset_cancelled";
+            outcome: "email_restored" | "account_secured" | "reset_cancelled" | "keys_released";
             shares_ended?: components["schemas"]["RescueSharesEndedOut"] | null;
         };
         /** AccountRescueRequest */
@@ -9824,6 +9771,11 @@ export interface components {
             /** Questionnaire Key */
             questionnaire_key: string;
             /**
+             * Recorded At
+             * @description Only when putting a deleted assessment back: its original `created_at`, so it keeps its place among the results of its day. Leave it out for a new one. A time in the future counts as now.
+             */
+            recorded_at?: string | null;
+            /**
              * Taken On
              * Format: date
              */
@@ -10466,8 +10418,6 @@ export interface components {
             sections?: string[];
             /** Status */
             status: string;
-            /** Url */
-            url?: string | null;
             /**
              * Veto Deadline
              * Format: date-time
@@ -10725,14 +10675,6 @@ export interface components {
              * @enum {string}
              */
             status: "usable" | "discard";
-        };
-        /** CapabilityDocumentContentRequest */
-        CapabilityDocumentContentRequest: {
-            /**
-             * Download
-             * @default false
-             */
-            download: boolean;
         };
         /**
          * CapabilityEmptyRequest
@@ -11741,7 +11683,7 @@ export interface components {
             /** Degree */
             degree: number | null;
             /** Display Name */
-            display_name: string;
+            display_name: string | null;
             /** Generation */
             generation?: number | null;
             /** Is Deceased */
@@ -13048,6 +12990,11 @@ export interface components {
             /** Scheduled Time */
             scheduled_time?: string | null;
             /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
+            /**
              * Timezone
              * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
              */
@@ -13128,6 +13075,11 @@ export interface components {
             scheduled_for: string;
             /** Scheduled Time */
             scheduled_time: string | null;
+            /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
             status: components["schemas"]["EventStatus"];
             /** Supplement Id */
             readonly supplement_id?: string | null;
@@ -13195,6 +13147,11 @@ export interface components {
             scheduled_for?: string | null;
             /** Scheduled Time */
             scheduled_time?: string | null;
+            /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
             status?: components["schemas"]["EventStatus"] | null;
             /**
              * Timezone
@@ -15869,7 +15826,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "add" | "update" | "cancel" | "skip";
+            action: "add" | "update" | "cancel" | "cancel_series" | "skip";
             /** Date */
             date?: string | null;
             /** Event Id */
@@ -16152,7 +16109,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new" | "reschedule" | "cancel";
+            kind: "new" | "reschedule" | "cancel" | "cancel_series";
             /** Location */
             location?: string | null;
             /** Match Event Id */
@@ -17083,6 +17040,13 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Locked By Kind
+             * @default {}
+             */
+            locked_by_kind: {
+                [key: string]: number;
+            };
+            /**
              * Total
              * @default 0
              */
@@ -17197,6 +17161,40 @@ export interface components {
         JournalVisibilityUpdate: {
             journal_visibility: components["schemas"]["JournalVisibility"];
         };
+        /**
+         * JournalWordsItem
+         * @description One entry's words in their other form: exactly one of the two fields.
+         */
+        JournalWordsItem: {
+            /** Encrypted Text */
+            encrypted_text?: string | null;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text?: string | null;
+        };
+        /** JournalWordsOut */
+        JournalWordsOut: {
+            /** Skipped Ids */
+            skipped_ids: string[];
+        };
+        /**
+         * JournalWordsUpdate
+         * @description The author's device saves the words of its own entries again: plain while the journal is
+         *     shared with the family, sealed while it is private.
+         */
+        JournalWordsUpdate: {
+            /** Entries */
+            entries: components["schemas"]["JournalWordsItem"][];
+        };
         /** KeyChangeMemberCopy */
         KeyChangeMemberCopy: {
             /**
@@ -17213,6 +17211,21 @@ export interface components {
             user_id: string;
             /** Wrapped Vk */
             wrapped_vk: string;
+        };
+        /** KeysReleasedOut */
+        KeysReleasedOut: {
+            /** Can Change */
+            can_change: boolean;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Released At
+             * Format: date-time
+             */
+            released_at: string;
         };
         /** LabPanelCreate */
         LabPanelCreate: {
@@ -17523,28 +17536,6 @@ export interface components {
             detail: components["schemas"]["SessionValidationItem"][];
         };
         /**
-         * LinkCandidateOut
-         * @description A member of the *other* connected unit, offered (Tier-0 only) so the
-         *     proposer can pick / suggest who to link to. Deliberately leaner than
-         *     FamilyMemberOut — no cross-tenant login/photo leakage.
-         */
-        LinkCandidateOut: {
-            /** Birth Year */
-            birth_year: number | null;
-            /** Display Name */
-            display_name: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Deceased */
-            is_deceased: boolean;
-            /** Is Self */
-            is_self: boolean;
-            sex: components["schemas"]["BiologicalSex"] | null;
-        };
-        /**
          * LinkStatus
          * @enum {string}
          */
@@ -17788,6 +17779,11 @@ export interface components {
              * @default false
              */
             is_superuser: boolean;
+            /**
+             * Keys Released
+             * @default []
+             */
+            keys_released: components["schemas"]["KeysReleasedOut"][];
             /** Location Cell */
             location_cell?: string | null;
             /**
@@ -17956,8 +17952,17 @@ export interface components {
          *     endpoint can validate each reading individually and **skip** the bad ones rather than
          *     rejecting the entire sync with a 422 — a single odd reading (e.g. a future timestamp
          *     from device clock skew) must never block a whole device sync. See the batch endpoint.
+         *
+         *     A value sent as text is the exception: it is a fault in the sender, not one odd reading, and
+         *     a skipped row is easy to miss, so it refuses the batch before anything is stored.
          */
         MeasurementBatch: {
+            /**
+             * Keep Stored
+             * @description Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.
+             * @default false
+             */
+            keep_stored: boolean;
             /** Measurements */
             measurements: {
                 [key: string]: unknown;
@@ -17989,7 +17994,7 @@ export interface components {
             skipped_invalid: number;
             /**
              * Skipped Stored
-             * @description Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.
+             * @description Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.
              * @default 0
              */
             skipped_stored: number;
@@ -18770,16 +18775,15 @@ export interface components {
              * Format: uuid
              */
             a_family_id: string;
+            /** A Member Birth Year */
+            a_member_birth_year?: number | null;
             /**
              * A Member Id
              * Format: uuid
              */
             a_member_id: string;
-            /**
-             * A Member Name
-             * @default
-             */
-            a_member_name: string;
+            /** A Member Name */
+            a_member_name?: string | null;
             /**
              * B Family Id
              * Format: uuid
@@ -18813,11 +18817,6 @@ export interface components {
              * @description One of YOUR unit's members, to be linked to a person in the connected unit.
              */
             member_id: string;
-            /**
-             * Suggested Member Id
-             * @description Optional: the likely matching person in the OTHER unit, pre-filling the confirmer's choice. They still confirm (or change it).
-             */
-            suggested_member_id?: string | null;
         };
         /** MemberPublicKeyOut */
         MemberPublicKeyOut: {
@@ -19835,10 +19834,14 @@ export interface components {
         };
         /** OpaqueChangePasswordStartIn */
         OpaqueChangePasswordStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element: string;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueChangePasswordStartOut */
         OpaqueChangePasswordStartOut: {
@@ -19960,10 +19963,14 @@ export interface components {
         };
         /** OpaqueProofStartIn */
         OpaqueProofStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element?: string | null;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueProofStartOut */
         OpaqueProofStartOut: {
@@ -22230,69 +22237,10 @@ export interface components {
              */
             recipient_email: string;
             /**
-             * Shows Password
-             * @default false
-             */
-            shows_password: boolean;
-            /**
              * Template Id
              * Format: uuid
              */
             template_id: string;
-        };
-        /** ReportScheduleCreated */
-        ReportScheduleCreated: {
-            /** Active */
-            active: boolean;
-            /** Cadence */
-            cadence: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Last Run At */
-            last_run_at?: string | null;
-            /**
-             * Last Status
-             * @default
-             */
-            last_status: string;
-            /**
-             * Member Id
-             * Format: uuid
-             */
-            member_id: string;
-            /**
-             * Next Run At
-             * Format: date-time
-             */
-            next_run_at: string;
-            /** Password */
-            password: string | null;
-            /** Password Set */
-            password_set: boolean;
-            /** Prepared As Of */
-            prepared_as_of?: string | null;
-            /** Recipient Email */
-            recipient_email: string;
-            /**
-             * Sealed
-             * @default false
-             */
-            sealed: boolean;
-            /**
-             * Template Id
-             * Format: uuid
-             */
-            template_id: string;
-            /** Template Name */
-            template_name: string;
         };
         /** ReportScheduleOut */
         ReportScheduleOut: {
@@ -22333,11 +22281,6 @@ export interface components {
             prepared_as_of?: string | null;
             /** Recipient Email */
             recipient_email: string;
-            /**
-             * Sealed
-             * @default false
-             */
-            sealed: boolean;
             /**
              * Template Id
              * Format: uuid
@@ -22395,11 +22338,6 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** ReportSchedulePasswordOut */
-        ReportSchedulePasswordOut: {
-            /** Password */
-            password: string;
-        };
         /** ReportScheduleUpdate */
         ReportScheduleUpdate: {
             /** Active */
@@ -22427,36 +22365,6 @@ export interface components {
         ReportSelectionErrorResponse: {
             detail: components["schemas"]["ReportSelectionErrorDetail"];
         };
-        /** ReportShareCreate */
-        ReportShareCreate: {
-            /** Condition Ids */
-            condition_ids?: string[];
-            /**
-             * Expires In Days
-             * @default 14
-             */
-            expires_in_days: number;
-            /** Hub Ref */
-            hub_ref?: string | null;
-            /** Label */
-            label?: string | null;
-            /**
-             * Password Protect
-             * @default true
-             */
-            password_protect: boolean;
-            /** Recipient Email */
-            recipient_email?: string | null;
-            /** Review Token */
-            review_token?: string | null;
-            /**
-             * Sections
-             * @description Omit for the safe default sections. Never empty; hub links send none.
-             */
-            sections?: string[];
-            /** Window Days */
-            window_days?: number | null;
-        };
         /** ReportShareLinkOut */
         ReportShareLinkOut: {
             /** Access Count */
@@ -22471,11 +22379,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /**
-             * Emailed
-             * @default false
-             */
-            emailed: boolean;
             /**
              * Expires At
              * Format: date-time
@@ -22497,8 +22400,6 @@ export interface components {
              * Format: uuid
              */
             member_id: string;
-            /** Password */
-            password?: string | null;
             /**
              * Password Protected
              * @default false
@@ -22515,10 +22416,6 @@ export interface components {
             sections: string[];
             /** Selection Policy Version */
             selection_policy_version?: string | null;
-            /** Token */
-            token?: string | null;
-            /** Url */
-            url?: string | null;
         };
         /**
          * ReportShareMeta
@@ -22543,11 +22440,6 @@ export interface components {
              * @default false
              */
             requires_password: boolean;
-            /**
-             * Sealed
-             * @default false
-             */
-            sealed: boolean;
         };
         /** ReportSleepNight */
         ReportSleepNight: {
@@ -22850,6 +22742,11 @@ export interface components {
              */
             emergency_grants: number;
             /**
+             * Emergency Requests
+             * @default 0
+             */
+            emergency_requests: number;
+            /**
              * Incomplete
              * @default false
              */
@@ -22929,6 +22826,15 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Sole Key Holder */
             sole_key_holder: boolean;
+        };
+        /**
+         * ResetHoldCancelOut
+         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
+         *     this cancel stopped only the reset they were for.
+         */
+        ResetHoldCancelOut: {
+            /** Keys Released */
+            keys_released: boolean;
         };
         /**
          * ResetHoldCancelRequest
@@ -23136,6 +23042,24 @@ export interface components {
             /** Superset Group */
             superset_group?: number | null;
         };
+        /** RoutineExerciseOut */
+        RoutineExerciseOut: {
+            /** Catalog Item Id */
+            catalog_item_id?: string | null;
+            /**
+             * Measurement Type
+             * @default weight_reps
+             */
+            measurement_type: string;
+            /** Name */
+            name: string;
+            /** Rest Seconds */
+            rest_seconds?: number | null;
+            /** Sets */
+            sets?: components["schemas"]["RoutineSetOut"][];
+            /** Superset Group */
+            superset_group?: number | null;
+        };
         /** RoutineOut */
         RoutineOut: {
             /**
@@ -23144,7 +23068,7 @@ export interface components {
              */
             activity_type: string;
             /** Exercises */
-            exercises?: components["schemas"]["RoutineExercise"][];
+            exercises?: components["schemas"]["RoutineExerciseOut"][];
             /**
              * Id
              * Format: uuid
@@ -23167,6 +23091,22 @@ export interface components {
          * @description A planned set in a routine — the numbers are *targets* (no completion).
          */
         RoutineSet: {
+            /** Distance M */
+            distance_m?: number | null;
+            /** Duration Seconds */
+            duration_seconds?: number | null;
+            /** Reps */
+            reps?: number | null;
+            /**
+             * Set Type
+             * @default working
+             */
+            set_type: string;
+            /** Weight */
+            weight?: number | null;
+        };
+        /** RoutineSetOut */
+        RoutineSetOut: {
             /** Distance M */
             distance_m?: number | null;
             /** Duration Seconds */
@@ -24076,6 +24016,8 @@ export interface components {
             document_links: number;
             /** Emergency Grants */
             emergency_grants: number;
+            /** Emergency Requests */
+            emergency_requests: number;
             /** Failed */
             failed: boolean;
             /** Intake Links */
@@ -24704,40 +24646,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** ShareLinkCreate */
-        ShareLinkCreate: {
-            /**
-             * Expires In Days
-             * @default 14
-             */
-            expires_in_days: number;
-            /**
-             * Password Protect
-             * @default true
-             */
-            password_protect: boolean;
-            /** Recipient Email */
-            recipient_email?: string | null;
-        };
         /**
          * ShareLinkMeta
          * @description Public, no-PHI metadata for a share link — lets the viewer page show a gate
-         *     before pulling the file. The filename is shown (the holder already has the link).
+         *     before pulling the file. The file's name rides inside the sealed copy.
          */
         ShareLinkMeta: {
             /** As Of */
             as_of?: string | null;
-            /** Content Type */
-            content_type?: string | null;
-            /** Display Name */
-            display_name?: string | null;
             /**
              * Expires At
              * Format: date-time
              */
             expires_at: string;
-            /** Filename */
-            filename?: string | null;
             /** Files */
             files?: number | null;
             kdf?: components["schemas"]["OutwardKdfOut"] | null;
@@ -24753,11 +24674,6 @@ export interface components {
              * @default false
              */
             requires_password: boolean;
-            /**
-             * Sealed
-             * @default false
-             */
-            sealed: boolean;
         };
         /** ShareLinkOut */
         ShareLinkOut: {
@@ -24774,11 +24690,6 @@ export interface components {
              */
             created_at: string;
             /**
-             * Emailed
-             * @default false
-             */
-            emailed: boolean;
-            /**
              * Expires At
              * Format: date-time
              */
@@ -24790,17 +24701,11 @@ export interface components {
             id: string;
             /** Last Accessed At */
             last_accessed_at: string | null;
-            /** Password */
-            password?: string | null;
             /**
              * Password Protected
              * @default false
              */
             password_protected: boolean;
-            /** Token */
-            token?: string | null;
-            /** Url */
-            url?: string | null;
         };
         /**
          * ShareOverviewItem
@@ -25847,6 +25752,10 @@ export interface components {
         SupplementIntakeCreate: {
             /** Dose */
             dose?: string | null;
+            /** Reminder On */
+            reminder_on?: string | null;
+            /** Reminder Time */
+            reminder_time?: string | null;
             /**
              * Source
              * @default manual
@@ -25896,6 +25805,8 @@ export interface components {
             /** Adherence 30D */
             adherence_30d?: number | null;
             adherence_availability?: components["schemas"]["AdherenceAvailabilityOut"] | null;
+            /** Answered Times */
+            answered_times?: string[];
             /** Brand */
             brand?: string | null;
             /** Code System */
@@ -25968,6 +25879,10 @@ export interface components {
             reminder_event_id?: string | null;
             /** Reminder Times */
             reminder_times?: string[];
+            /** Reminder Times By Day */
+            reminder_times_by_day?: {
+                [key: string]: string[];
+            };
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
@@ -27726,14 +27641,20 @@ export interface components {
              * @default strength_training
              */
             activity_type: string;
+            /** Calories */
+            calories?: number | null;
             /** Class Name */
             class_name?: string | null;
+            /** Distance M */
+            distance_m?: number | null;
             /** Duration Min */
             duration_min?: number | null;
             /** Ended At */
             ended_at?: string | null;
             /** Exercises */
             exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** External Id */
+            external_id?: string | null;
             /** Instructor */
             instructor?: string | null;
             /**
@@ -27847,6 +27768,56 @@ export interface components {
             total_distance_m?: number | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
+        };
+        /** WorkoutSessionUpdate */
+        WorkoutSessionUpdate: {
+            /**
+             * Activity Type
+             * @default strength_training
+             */
+            activity_type: string;
+            /** Class Name */
+            class_name?: string | null;
+            /** Duration Min */
+            duration_min?: number | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Exercises */
+            exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** Instructor */
+            instructor?: string | null;
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Performed On
+             * Format: date
+             */
+            performed_on: string;
+            /** Route */
+            route?: components["schemas"]["RoutePoint"][] | null;
+            /**
+             * Source
+             * @default manual
+             */
+            source: string;
+            /** Source App */
+            source_app?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @default completed
+             */
+            status: string;
+            /** Studio */
+            studio?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** WorkoutSetIn */
         WorkoutSetIn: {
@@ -35483,12 +35454,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No password reset is waiting. */
-            204: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ResetHoldCancelOut"];
+                };
             };
             /** @description The credential or ceremony could not be verified. */
             400: {
@@ -36036,84 +36009,12 @@ export interface operations {
             };
         };
     };
-    document_content_capabilities_document_content_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The handle from POST /capabilities/open; memory-only on the client. */
-                "X-Capability-Handle"?: string | null;
-                "X-Share-Password"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CapabilityDocumentContentRequest"];
-            };
-        };
-        responses: {
-            /** @description The file bytes (safe inline types) or a collection ZIP. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/octet-stream": unknown;
-                };
-            };
-            /** @description Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapabilityUnavailableOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description The request could not be accepted. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
     document_meta_capabilities_document_meta_post: {
         parameters: {
             query?: never;
             header?: {
                 /** @description The handle from POST /capabilities/open; memory-only on the client. */
                 "X-Capability-Handle"?: string | null;
-                "X-Share-Password"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -36651,77 +36552,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapabilityOpenOut"];
-                };
-            };
-            /** @description Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapabilityUnavailableOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description The request could not be accepted. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    report_content_capabilities_report_content_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The handle from POST /capabilities/open; memory-only on the client. */
-                "X-Capability-Handle"?: string | null;
-                "X-Share-Password"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CapabilityEmptyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportOut"];
                 };
             };
             /** @description Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability. */
@@ -37348,39 +37178,6 @@ export interface operations {
             };
         };
     };
-    list_candidate_members_connections__connection_id__candidate_members_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                connection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkCandidateOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     copy_shared_routine_connections__connection_id__copy_routine_post: {
         parameters: {
             query: {
@@ -37410,76 +37207,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoutineOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_links_connections__connection_id__links_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                connection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    propose_link_connections__connection_id__links_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                connection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemberLinkPropose"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"];
                 };
             };
             /** @description Validation Error */
@@ -37694,6 +37421,8 @@ export interface operations {
             query?: {
                 /** @description One-use 43-character base64url ticket from POST /events/ticket. */
                 ticket?: string | null;
+                /** @description This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`. */
+                origin?: string | null;
             };
             header?: never;
             path?: never;
@@ -38415,7 +38144,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Filter to a single AuditAction value. */
                 action?: string | null;
-                /** @description Filter by actor: 'people' (co-members) or 'system'. */
+                /** @description Filter by actor: 'people' (members and connected families) or 'system'. */
                 actor?: string | null;
                 /** @description Substring match (case-insensitive) on action, projected resource UUID or fixed reason. */
                 q?: string | null;
@@ -39467,69 +39196,6 @@ export interface operations {
             };
         };
     };
-    create_collection_share_link_families__family_id__collections__collection_id__share_links_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShareLinkCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ShareLinkOut"];
-                };
-            };
-            /** @description Private source or current sharing policy refusal; private_source includes a fixed message. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description A fresh sharing proof is required; repeat with X-Step-Up-Token. */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecentAuthRequiredResponse"];
-                };
-            };
-            /** @description The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ForegroundErrorOut"];
-                };
-            };
-        };
-    };
     prepare_collection_link_families__family_id__collections__collection_id__share_links_prepare_post: {
         parameters: {
             query?: never;
@@ -39594,7 +39260,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description vault_locked: the request carries no family key grant. */
+            /** @description A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant. */
             428: {
                 headers: {
                     [name: string]: unknown;
@@ -39668,6 +39334,78 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_links_families__family_id__connections__connection_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_link_families__family_id__connections__connection_id__links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberLinkPropose"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"];
                 };
             };
             /** @description Validation Error */
@@ -40649,69 +40387,6 @@ export interface operations {
             };
         };
     };
-    create_share_link_families__family_id__documents__document_id__share_links_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                document_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShareLinkCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ShareLinkOut"];
-                };
-            };
-            /** @description Private source or current sharing policy refusal; private_source includes a fixed message. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description A fresh sharing proof is required; repeat with X-Step-Up-Token. */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecentAuthRequiredResponse"];
-                };
-            };
-            /** @description The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ForegroundErrorOut"];
-                };
-            };
-        };
-    };
     prepare_document_link_families__family_id__documents__document_id__share_links_prepare_post: {
         parameters: {
             query?: never;
@@ -40776,7 +40451,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description vault_locked: the request carries no family key grant. */
+            /** @description A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant. */
             428: {
                 headers: {
                     [name: string]: unknown;
@@ -44592,6 +44267,78 @@ export interface operations {
             };
         };
     };
+    confirm_link_families__family_id__links__link_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberLinkConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_link_families__family_id__links__link_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_meal_photo_families__family_id__meal_photos_post: {
         parameters: {
             query?: never;
@@ -46796,6 +46543,44 @@ export interface operations {
             };
         };
     };
+    save_journal_words_families__family_id__members__member_id__journal_words_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalWordsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalWordsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     move_out_families__family_id__members__member_id__move_out_post: {
         parameters: {
             query?: never;
@@ -47096,83 +46881,6 @@ export interface operations {
             };
         };
     };
-    create_member_report_link_families__family_id__members__member_id__report_links_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportShareCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportShareLinkOut"];
-                };
-            };
-            /** @description Feature not available, or the person's report is unavailable (fixed copy; never an identity or erasure explanation). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Private source or current sharing policy refusal (private_source includes a fixed message), or a review refusal: detail.code report_review_required (no current receipt) or report_changed (the report differs from the review). Nothing is created, hashed or sent. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid request, or a report selection refusal: the machine code is report_sections_empty, report_section_unknown, report_sections_null or report_sections_hub_only. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["ReportSelectionErrorResponse"];
-                };
-            };
-            /** @description A fresh sharing proof is required; repeat with X-Step-Up-Token. */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecentAuthRequiredResponse"];
-                };
-            };
-            /** @description The family's report-work budget is spent; see Retry-After. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ForegroundErrorOut"];
-                };
-            };
-        };
-    };
     prepare_report_link_families__family_id__members__member_id__report_links_prepare_post: {
         parameters: {
             query?: never;
@@ -47237,7 +46945,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description vault_locked: the request carries no family key grant. */
+            /** @description A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant. */
             428: {
                 headers: {
                     [name: string]: unknown;
@@ -49593,7 +49301,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportScheduleCreated"];
+                    "application/json": components["schemas"]["ReportScheduleOut"];
                 };
             };
             /** @description Validation Error */
@@ -49612,15 +49320,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecentAuthRequiredResponse"];
-                };
-            };
-            /** @description The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ForegroundErrorOut"];
                 };
             };
         };
@@ -49707,49 +49406,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecentAuthRequiredResponse"];
-                };
-            };
-        };
-    };
-    replace_report_schedule_password_families__family_id__report_schedules__schedule_id__password_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                schedule_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportSchedulePasswordOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ForegroundErrorOut"];
                 };
             };
         };
@@ -52177,7 +51833,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkoutSessionCreate"];
+                "application/json": components["schemas"]["WorkoutSessionUpdate"];
             };
         };
         responses: {
@@ -52607,76 +52263,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    confirm_link_links__link_id__confirm_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemberLinkConfirm"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_link_links__link_id__remove_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };

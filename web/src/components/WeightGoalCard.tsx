@@ -9,11 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
+import { LoadError } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
+import { weightTargetRange } from "@/lib/ranges";
+import { ownWrite } from "@/lib/realtime";
 import { measurementForComputation, metricValueOrNull } from "@/lib/units";
 import { normaliseKg } from "@/lib/schedule";
-import type { Measurement, Member, MetricRange, WeightGoal } from "@/lib/types";
+import type { Measurement, Member, WeightGoal } from "@/lib/types";
 import { parseNumber, formatDecimalInput, formatDate, today } from "@/lib/utils";
 
 // NHS/CDC guidance: sustainable loss is ~0.5–1 kg per week. The card flags a pace
@@ -66,7 +69,14 @@ export function WeightGoalCard({
   const excluded = series.filter((m) => !measurementForComputation(m)).length;
   const goal = goalQ.data ?? null;
 
-  // Never prompt to start a new weight goal for a deceased family member (existing historical goals stay readable).
+  if (goalQ.isError && !goal) {
+    return (
+      <SectionCard label="Weight goal">
+        <LoadError variant="inline" title="Couldn't load the weight goal." onRetry={() => void goalQ.refetch()} retrying={goalQ.isFetching} />
+      </SectionCard>
+    );
+  }
+  // Nobody sets a goal for someone who has died; one they had stays readable.
   if (member.is_deceased && !goal) return null;
 
   return (
@@ -128,7 +138,7 @@ function GoalProgress({
   const displayUnit = goal.unit === "lb" ? "lb" : "kg";
   const targetKg = kg(goal.target_value, goal.unit);
   if(targetKg===null) return null;
-  const startKg = goal.start_value != null ? kg(goal.start_value, goal.unit) : null;
+  const startKg = goal.start_value ?? null; // stored in kg on save, whatever the goal's unit
   const toDisplay = (vKg: number) =>
     displayUnit === "lb" ? (metricValueOrNull("weight", vKg, "kg", "lb") ?? vKg) : vKg;
   const targetShown = toDisplay(targetKg);
@@ -255,53 +265,37 @@ function GoalDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (targetValue == null || targetValue <= 0) throw new Error("Enter a positive target weight.");
-      // Keep start_value in `unit` so GoalProgress never double-converts lb values.
-      const startValue =
-        existing?.start_value != null
-          ? (metricValueOrNull("weight", existing.start_value, existing.unit, unit) ?? existing.start_value)
-          : latest
-            ? metricValueOrNull("weight", latest.value, latest.unit, unit)
-            : null;
+      // Read first, never from the cache: saving a range replaces all of it, so an unread low or
+      // high would be erased. A failed read stops the save before anything is written.
+      const ranges = await api.listMetricRanges(familyId, memberId);
+      const range = weightTargetRange(
+        ranges.find((r) => r.member_id === memberId && r.metric_type === "weight"),
+        targetValue, unit,
+      );
       const goal = await api.putWeightGoal(familyId, memberId, {
-        target_value: targetValue!,
+        target_value: targetValue,
         unit,
         // The journey starts from today's latest reading (kept on edits so progress
-        // doesn't reset when the target moves).
-        start_value: startValue,
+        // doesn't reset when the target moves). Always in kg. TWIN: Android LifestyleSections.kt.
+        start_value: existing?.start_value ?? (latest ? kg(latest.value, latest.unit) : null),
         start_date: existing?.start_date ?? today(),
         target_date: targetDate || null,
         active: true,
       });
-      // Preserve any existing personal weight low/high bounds (converted to `unit`) while updating target.
-      const cachedRanges = qc.getQueryData<MetricRange[]>(["metric-ranges", familyId, memberId])
-        ?? qc.getQueryData<MetricRange[]>(["metric-ranges", familyId]);
-      const existingRange = cachedRanges?.find(
-        (r) => r.member_id === memberId && r.metric_type === "weight" && !r.custom_metric,
-      );
-      const preservedLow =
-        existingRange?.low != null
-          ? (metricValueOrNull("weight", existingRange.low, existingRange.unit ?? unit, unit) ?? existingRange.low)
-          : null;
-      const preservedHigh =
-        existingRange?.high != null
-          ? (metricValueOrNull("weight", existingRange.high, existingRange.unit ?? unit, unit) ?? existingRange.high)
-          : null;
+      if (!range) throw new Error("Goal saved, but the chart target wasn't set: the weight range's unit needs review.");
       // One target concept: the chart's reference line is MetricRange.target.
-      await api.setMetricRange(familyId, {
-        member_id: memberId,
-        metric_type: "weight",
-        custom_metric: null,
-        unit,
-        low: preservedLow,
-        high: preservedHigh,
-        target: targetValue!,
-      });
+      await ownWrite(qc, familyId, "metric-ranges", () =>
+        api.setMetricRange(familyId, {
+          member_id: memberId,
+          metric_type: "weight",
+          custom_metric: null,
+          ...range,
+        }),
+      );
       return goal;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["weight-goal", familyId, memberId] });
-      void qc.invalidateQueries({ queryKey: ["metric-ranges", familyId] });
-      void qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       onOpenChange(false);
     },
     onError: (err) =>

@@ -260,6 +260,7 @@ class PollLatchTest {
         compose.awaitText("Archive")
 
         compose.onAllNodesWithContentDescription("Delete export")[0].performClick()
+        compose.onNodeWithText("Delete").performClick()
         compose.awaitText("Could not delete the export.")
         compose.waitUntil(10_000) { reads(EXPORTS) >= 2 }
     }
@@ -685,7 +686,11 @@ class PollLatchTest {
         fun request(status: String, id: String = "req-1", memberId: String = "mem-9") =
             """{"id":"$id","grant_id":"grant-1","member_id":"$memberId","member_name":"Maya Ellison",""" +
                 """"status":"$status","veto_deadline":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z"""" +
-                (if (status == "released") ""","url":"https://example.test/report/abc"""" else "") + "}"
+                (if (status == "released") {
+                    ""","emergency":{"request_id":"$id","owner_family_id":"fam-2","epoch":2,"wrapped_share_a":"AA",""" +
+                        """"wrapped_share_b_release":"BB","snapshot":{"token":"tok","as_of":"2026-09-23T09:00:00Z",""" +
+                        """"expires_at":"2026-10-23T09:00:00Z"}}"""
+                } else "") + "}"
 
         fun incomingRequest() = """{"id":"req-1","grant_id":"grant-1","member_id":"mem-1",""" +
             """"member_name":"Maya Ellison","requester_family_name":"The Nolans","include_private":true,""" +

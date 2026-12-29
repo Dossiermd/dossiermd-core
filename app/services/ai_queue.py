@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.extensions import entitlements
 from app.models.ai_job import AiJob
+from app.observability.metrics import METRICS
 from app.realtime import publish_change
 from app.services.documents import parse_document
 from app.services.inbound_mail.constants import KIND_INBOUND_MAIL
@@ -74,9 +75,6 @@ async def ai_job_priority(session: AsyncSession, family_id: uuid.UUID) -> int:
 #: Payload keys that carry a sealed worker ticket (``DK_Standard`` and, for a parse, the
 #: ingest seed, under the worker epoch key). They are needed only while the job can still run.
 TICKET_PAYLOAD_KEYS = ("_worker_ticket", "_ticket_family_id")
-
-#: Jobs that ended because the family's keys were not available to the worker, by kind.
-LOCKED_JOB_COUNTS: dict[str, int] = {}
 
 
 def scrub_ticket(payload: dict[str, Any] | None) -> dict[str, Any]:
@@ -325,7 +323,7 @@ async def process_next_ai_job(
             # that cannot be opened). An explicit, counted, terminal outcome — never a silent
             # drop, and never retried: the stored ticket is the only key the job has.
             error = locked
-            LOCKED_JOB_COUNTS[kind] = LOCKED_JOB_COUNTS.get(kind, 0) + 1
+            METRICS.incr(f"job_locked|{kind}")
             logger.warning(
                 "ai job skipped: family keys unavailable kind=%s id=%s family=%s reason=%s",
                 kind,
@@ -434,9 +432,8 @@ async def process_next_ai_job(
 async def _after_job(
     redis: Any | None, family_id: uuid.UUID, kind: str, result: str | None
 ) -> None:
-    """Post-run follow-through (mirrors the legacy ``parse_document_job``): announce the
-    parse-status change to open clients and reindex so the fresh text is searchable now.
-    Best-effort — the nightly reindex is the backstop."""
+    """Post-run follow-through: announce the parse-status change to open clients and reindex
+    so the fresh text is searchable now. Best-effort: the next parse or edit indexes it too."""
     if kind == KIND_EXPLAIN_RECORD:
         await publish_change(redis, family_id, "record-explanations")
         return
@@ -453,7 +450,7 @@ async def _after_job(
                 _job_id=f"reindex:{family_id}",
                 _defer_by=datetime.timedelta(seconds=10),
             )
-        except Exception:  # noqa: BLE001 — nightly reindex is the backstop
+        except Exception:  # noqa: BLE001 — the next parse or edit indexes it too
             logger.debug("reindex enqueue failed", exc_info=True)
 
 

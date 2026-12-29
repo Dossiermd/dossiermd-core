@@ -97,6 +97,21 @@ final class HubPresentationTests: XCTestCase {
         }
         XCTAssertEqual(unexpected.map { "\($0.httpMethod ?? "") \($0.url!.path)" }, [])
     }
+
+    // TWIN: Android EmergencyShareControlTest `a person DossierMD says is gone is not shown from the saved copy`.
+    @MainActor func testAPersonDossierMDRefusesIsReplacedByNotFound() async throws {
+        AuthStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if path.hasSuffix("/members/m1") { return .init(status: 404, contentType: "application/json", body: #"{"detail":"Member not found"}"#) }
+            return .init(status: 200, contentType: "application/json", body: path.hasSuffix("/members")
+                ? #"[{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}]"# : path.hasSuffix("/usage") ? "{}" : "[]")
+        }
+        let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
+        let labels = await rendered(PersonScreen(vm: vm, session: try session("owner"), memberId: "m1", onBack: {}), awaiting: "Person not found")
+        XCTAssertTrue(labels.contains { $0 == "Back to people" })
+        XCTAssertFalse(labels.contains { $0.contains("Maya Ellison") || $0.contains("Relationships") })
+    }
+
     @MainActor func testIndexUsesPublishedCapabilityIncludingMissingFlagAndViewer() async throws {
         let repo = DossierMDRepository(api: api, tokens: tokens)
         for (role, flags, builds) in [("owner", [String: Bool](), false), ("owner", ["hub_builder": false], false), ("owner", ["hub_builder": true], true), ("viewer", ["hub_builder": true], false)] {
@@ -143,12 +158,12 @@ final class HubPresentationTests: XCTestCase {
         try await waitFor { self.labels(host.view).contains("My plan") }
         try await waitFor { AuthStubURLProtocol.count(pathSuffix: "/hub-data") > 0 }
         respondHub(dataStatus: 403)
-        try tap("90D", in: window)
+        try await choose("90 days", from: "Time range", in: window)
         try await waitFor { self.labels(host.view).contains("You don't have access to this.") }
         XCTAssertFalse(labels(host.view).contains("My plan"))
         respondHub(dataStatus: 503)
         let beforeFailure = AuthStubURLProtocol.count(pathSuffix: "/hub-data")
-        try tap("30D", in: window)
+        try await choose("30 days", from: "Time range", in: window)
         try await waitFor { AuthStubURLProtocol.count(pathSuffix: "/hub-data") > beforeFailure }
         XCTAssertTrue(labels(host.view).contains("You don't have access to this."))
         XCTAssertFalse(labels(host.view).contains("My plan"))
@@ -216,6 +231,48 @@ final class HubPresentationTests: XCTestCase {
         else { XCTAssertTrue(button.accessibilityActivate()) }
     }
 
+    /// Chooses a row of a SwiftUI Menu, opened first when its button doesn't carry the rows yet.
+    @MainActor private func choose(_ row: String, from menu: String, in window: UIWindow) async throws {
+        if buttonMenuAction(row, in: window) == nil { try tap(menu, in: window) }
+        try await waitFor { buttonMenuAction(row, in: window) != nil }
+        await performMenuAction(try XCTUnwrap(buttonMenuAction(row, in: window)))
+    }
+
+    // A hub is usually named after its condition; the header must not say the name twice.
+    @MainActor func testAHubNamedAfterItsConditionSaysTheNameOnce() async throws {
+        let repo = DossierMDRepository(api: api, tokens: tokens)
+        let current = try session("owner")
+        for (condition, eyebrow) in [("Lung condition", "Maya Ellison · Lung condition"), ("Asthma", "Maya Ellison")] {
+            AuthStubURLProtocol.reset()
+            AuthStubURLProtocol.respond { request in
+                let path = request.url!.path
+                let body: String
+                if path.hasSuffix("/hubs/h1") {
+                    body = #"{"id":"h1","member_id":"m1","record_id":"r1","title":"Asthma","version":3,"default_window":{"preset":"30d"},"tiles":[]}"#
+                } else if path.hasSuffix("/members/m1") {
+                    body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}"#
+                } else if path.hasSuffix("/records") {
+                    body = #"[{"id":"r1","member_id":"m1","record_type":"condition","title":"\#(condition)"}]"#
+                } else if path.hasSuffix("/hub-data") {
+                    body = #"{"window":{"start":"2026-10-01T00:00:00Z","end":"2026-10-16T23:59:59Z"},"tz":"UTC","generated_at":"2026-10-16T12:00:00Z","tiles":[]}"#
+                } else { body = "[]" }
+                return .init(status: 200, contentType: "application/json", body: body)
+            }
+            // The linked condition is read only for the session the app is showing.
+            let host = UIHostingController(rootView: HubScreen(repo: repo, session: current, hubId: "h1")
+                .environment(\.currentFeatureSession, { current }))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await waitFor { AuthStubURLProtocol.count(pathSuffix: "/records") > 0 }
+            try await waitFor { self.labels(host.view).contains(eyebrow) }
+            // Time for the condition's name to arrive and, wrongly, to be added.
+            try await Task.sleep(nanoseconds: 500_000_000)
+            XCTAssertEqual(Set(labels(host.view).filter { $0.hasPrefix("Maya Ellison") }), [eyebrow])
+        }
+    }
+
     @MainActor func testOpenDraftSurvivesCapabilityLossWithoutWrites() async throws {
         respondHub()
         let repo = DossierMDRepository(api: api, tokens: tokens)
@@ -225,8 +282,8 @@ final class HubPresentationTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await waitFor { self.control("Customize", in: window) != nil }
-        try tap("Customize", in: window)
+        try await waitFor { self.control("More actions for My hub", in: window) != nil }
+        try await choose("Customize", from: "More actions for My hub", in: window)
         try await waitFor { self.field(in: host.view) != nil }
         let title = try XCTUnwrap(field(in: host.view))
         title.text = "Unsaved name"
@@ -278,8 +335,8 @@ final class HubPresentationTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await waitFor { self.control("Customize", in: window) != nil }
-        try tap("Customize", in: window)
+        try await waitFor { self.control("More actions for My hub", in: window) != nil }
+        try await choose("Customize", from: "More actions for My hub", in: window)
         try await waitFor { self.control("Start from a template", in: window) != nil }
         try tap("Start from a template", in: window)
         try await waitFor { self.labels(window).contains { $0.contains("Asthma") } }

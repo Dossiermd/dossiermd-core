@@ -24,6 +24,7 @@ from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_locks
 from app.security.principal import Principal
+from tests.connection_code_support import current_for
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 
 pytestmark = pytest.mark.security_foundation
@@ -104,7 +105,9 @@ async def owner_case(client, operation):
         fid = uuid.UUID(fid)
         families = {fid, uuid.UUID(other)}
         proposal = await client.post(
-            f"/connections/{cid}/links", headers=_auth(token), json={"member_id": mid}
+            f"/families/{fid}/connections/{cid}/links",
+            headers=_auth(token),
+            json={"member_id": mid},
         )
         assert proposal.status_code == 201, proposal.text
         target_id = uuid.UUID(proposal.json()["id"])
@@ -133,7 +136,7 @@ async def owner_case(client, operation):
         current = deps.CurrentUser(await session.get(User, uid), Principal.user(str(uid)))
         try:
             if operation == "link-remove":
-                result = await links.remove_link(target_id, current, session, None)
+                result = await links.remove_link(fid, target_id, current, session, None)
                 return result.status
             if operation == "breakglass-request":
                 # These are deliberately loaded before the service waits for its family lock.
@@ -143,15 +146,14 @@ async def owner_case(client, operation):
                     session,
                     connection=connection,
                     grant=grant,
-                    requested_by_user_id=uid,
+                    current=await current_for(session, uid),
                     reason="Synthetic emergency",
                 )
             else:
                 request = await session.get(BreakGlassRequest, target_id)
-                result, raw = await breakglass.resolve_request(
-                    session, req=request, actor_user_id=uid
+                result = await breakglass.resolve_request(
+                    session, req=request, current=await current_for(session, uid)
                 )
-                assert raw is None  # a release hands over the sealed copy, never a link
             await session.commit()
             return result.status
         except HTTPException as exc:

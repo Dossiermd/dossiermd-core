@@ -1,11 +1,10 @@
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
 import { WriteGate } from "@/components/WriteGate";
-import { UnitContext } from "@/providers/UnitProvider";
 import { dailyTotals } from "@/lib/analytics";
 import { api } from "@/lib/api";
 import { getSparklineDays } from "@/lib/prefs";
@@ -73,7 +72,6 @@ export function MeasurementSparklines({
 }) {
   // The signed-in account's /me: its unit system re-renders the tiles when Settings changes it.
   const { user } = useAuth();
-  const hasUnitContext = useContext(UnitContext) !== null;
   useFormatPreferences();
   const queryClient = useQueryClient();
   const on = !!familyId && !!memberId;
@@ -411,16 +409,6 @@ export function MeasurementSparklines({
             {verdict}
           </>
         );
-        const favoriteBtn = (
-          <FavoriteMetricButton
-            familyId={familyId}
-            memberId={memberId}
-            metricType={s.latest.metric_type}
-            customMetric={s.latest.custom_metric}
-            favorite={isFav(s)}
-            className={cn("absolute", panel ? "right-0.5 top-0.5" : "right-0.5 top-0.5 bg-card/80")}
-          />
-        );
         return (
           <div key={s.key} className="relative">
             {onPick ? (
@@ -435,7 +423,16 @@ export function MeasurementSparklines({
                 {body}
               </Link>
             )}
-            {hasUnitContext ? <WriteGate>{favoriteBtn}</WriteGate> : favoriteBtn}
+            <WriteGate>
+              <FavoriteMetricButton
+                familyId={familyId}
+                memberId={memberId}
+                metricType={s.latest.metric_type}
+                customMetric={s.latest.custom_metric}
+                favorite={isFav(s)}
+                className={cn("absolute right-0.5 top-0.5", !panel && "bg-card/80")}
+              />
+            </WriteGate>
           </div>
         );
       })}

@@ -54,11 +54,17 @@ struct CreateSubmit {
     /// part was refused. Its fields stay as sent and leaving the sheet reads again.
     private(set) var maybeStored = false
     private var uncertain = false
+    /// Part of the attempt was stored; a later refusal of its Retry does not undo that.
+    private var partlyStored = false
     private var correctable = false
     private var lastWall: Int64?
     private var startedMono: Int64 = 0
     private var initialAge: Int64 = 0
     var editsLocked: Bool { snapshot != nil && (saving || uncertain || !correctable) }
+    /// The held attempt may have stored something: its answer is still due or never came, or only part
+    /// of it was refused. Leaving the form asks first (`leaveFormPrompt`); after a refusal that stored
+    /// nothing it closes at once. TWIN: web useFormWrite `unconfirmed` / Android FormWriteState.unconfirmed.
+    var unconfirmed: Bool { snapshot != nil && (saving || uncertain || partlyStored) }
     /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
     /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
     var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
@@ -109,7 +115,7 @@ struct CreateSubmit {
         if let outcome, failure == nil {
             phase = outcome == .SYNCED ? .CONFIRMED : .QUEUED
             snapshot = nil; key = UUID().uuidString; error = nil
-            uncertain = false; correctable = false; lastWall = nil
+            uncertain = false; partlyStored = false; correctable = false; lastWall = nil
             return
         }
         guard let failure else { return }
@@ -119,6 +125,7 @@ struct CreateSubmit {
         let refused = failure as? LocalWriteRefusal
         // Part of the attempt is stored: definite, but locked with Retry (never correctable).
         let partial = failure as? PartialWriteRefusal
+        if partial != nil { partlyStored = true }
         // Only DossierMD's own JSON 404/409 spends the key; a gateway's page with that status says
         // nothing about the write, so its outcome is unknown (Retry). TWIN: Android FormWriteState.
         // An exact quota refusal stored nothing (the server rolled the key's reservation
@@ -129,7 +136,10 @@ struct CreateSubmit {
         // reaching the review proves that no attempt under the key stored anything, a lost one
         // included. TWIN: web useFormWrite ↔ Android FormWriteState.
         let duplicate = isDuplicateRefusal(failure)
-        if duplicate { uncertain = false }
+        // The server reads its receipt before it checks the date, so a moved event also proves that
+        // nothing was stored under this key.
+        let moved = isEventMoved(failure)
+        if duplicate || moved { uncertain = false }
         let spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
         let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota && !duplicate
         let unknown = !local && !knownOffline && refused == nil && partial == nil
@@ -137,7 +147,7 @@ struct CreateSubmit {
         uncertain = uncertain || unknown
         correctable = !uncertain && (local || knownOffline || refused != nil || quota || duplicate || api?.status == 422)
         if spent {
-            phase = .PARKED; error = savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
+            phase = .PARKED; error = moved ? EVENT_MOVED : savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
         } else if uncertain {
             phase = .UNKNOWN; error = KEYED_WRITE_UNKNOWN
         } else {
@@ -163,7 +173,7 @@ struct CreateSubmit {
 
     mutating func clear() {
         key = UUID().uuidString; saving = false; error = nil; lastFailure = nil; snapshot = nil; phase = .EDITING
-        uncertain = false; correctable = false; lastWall = nil; attempt += 1
+        uncertain = false; partlyStored = false; correctable = false; lastWall = nil; attempt += 1
     }
 
     /// This submit's key, or nil while the previous submit is still in flight: a second tap on
@@ -260,6 +270,8 @@ struct AddEventDialog: View {
     var defaultType: String = "appointment"
     // A fresh reminder the person words themselves. Ignored in edit, which reads the event.
     var customReminder: Bool = false
+    // The Screening page is on, so a "Screening" event can say which one it is.
+    var offerScreenings: Bool = false
     // Book a fresh event for several people at once — the base event is created once per
     // selected member (each gets its own reminder + resolves separately). Ignored in edit.
     var allowMultipleMembers: Bool = false
@@ -281,6 +293,9 @@ struct AddEventDialog: View {
     @State private var custom: Bool
     @State private var metric: String
     @State private var customMetric: String
+    // Which screening a "Screening" event is: what the Screening page counts, whatever the title.
+    // TWIN: web AddEventDialog.tsx ↔ Android ui/WriteDialogs.kt AddEventDialog.
+    @State private var screeningKey: String
     @State private var date: String
     @State private var time: String
     @State private var adoptZone = false
@@ -330,6 +345,7 @@ struct AddEventDialog: View {
         onDelete: (() -> Void)? = nil,
         defaultType: String = "appointment",
         customReminder: Bool = false,
+        offerScreenings: Bool = false,
         allowMultipleMembers: Bool = false,
         onSaveMembers: (@MainActor ([String: String], EventCreate) async throws -> Void)? = nil,
         draft: EventCreate? = nil,
@@ -351,6 +367,7 @@ struct AddEventDialog: View {
         self.onDelete = onDelete
         self.defaultType = defaultType
         self.customReminder = customReminder
+        self.offerScreenings = offerScreenings
         self.allowMultipleMembers = allowMultipleMembers
         self.onSaveMembers = onSaveMembers
         self.draft = draft
@@ -368,6 +385,7 @@ struct AddEventDialog: View {
         _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? (custom ? "other" : defaultType))
         _metric = State(initialValue: existing?.metric_type ?? "weight")
         _customMetric = State(initialValue: existing?.custom_metric ?? "")
+        _screeningKey = State(initialValue: existing?.screening_key ?? "")
         _date = State(initialValue: existing?.scheduled_for ?? seedDraft?.scheduled_for ?? today())
         _time = State(initialValue: existing?.scheduled_time ?? seedDraft?.scheduled_time ?? "")
         _title = State(initialValue: existing?.title ?? seedDraft?.title ?? "")
@@ -447,7 +465,8 @@ struct AddEventDialog: View {
             // A reminder fires on the day itself, so no days before.
             reminder_days_before: isReminder ? 0 : (Int(reminder.trimmed) ?? 7),
             metric_type: isMeasurement ? metric : nil,
-            custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil
+            custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil,
+            screening_key: type == "screening" ? screeningKey.blankToNil : nil
         )
         guard let writeOwner, existing == nil, !draftMode else {
             guard let key = submit.begin() else { return }
@@ -527,7 +546,7 @@ struct AddEventDialog: View {
     private func reseed(from snapshot: WriteSnapshot) -> Bool {
         guard storeOwner != nil, let sent = try? snapshot.decoded(EventCreate.self) else { return false }
         memberId = sent.member_id; selectedMembers = sent.member_id.isEmpty ? [] : [sent.member_id]
-        type = sent.event_type; custom = sent.is_reminder == true; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""
+        type = sent.event_type; custom = sent.is_reminder == true; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""; screeningKey = sent.screening_key ?? ""
         date = sent.scheduled_for; time = sent.scheduled_time ?? ""; title = sent.title
         notes = sent.notes ?? ""; location = sent.location ?? ""; reminder = String(sent.reminder_days_before)
         repeatEvery = sent.recurrence_interval.map(String.init) ?? ""; repeatUnit = sent.recurrence_unit ?? "week"
@@ -541,7 +560,7 @@ struct AddEventDialog: View {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
         let daily = customReminder || defaultType == "measurement"
-        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; screeningKey = ""; date = today(); time = ""; title = ""; notes = ""; location = ""
         reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }
@@ -554,7 +573,7 @@ struct AddEventDialog: View {
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline, localOnly: draftMode),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? {
@@ -600,6 +619,13 @@ struct AddEventDialog: View {
                 MutedText("Type")
                 // A medication's reminders come from its own schedule.
                 ChipRow(options: EVENT_TYPES.filter { $0.0 != "medication" || existing?.event_type == "medication" }, selected: type) { type = $0 }
+            }
+            if offerScreenings && type == "screening" && !draftMode {
+                SearchablePickerField(
+                    label: "Which screening?", value: screeningKey,
+                    options: [("", "Not in this list")] + SCREENINGS.map { ($0.key, $0.label) },
+                    onPick: { screeningKey = $0 },
+                    supportingText: "Choose one to count this on the Screening page.")
             }
             if isMeasurement {
                 MutedText("What to record each time")
@@ -1085,7 +1111,7 @@ struct AddRecordDialog: View {
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
@@ -1231,7 +1257,7 @@ struct AddRecordDialog: View {
         .task(id: "\(session.featureReadKey)|\(familyId)|\(memberId)|\(holdsConditions)") {
             guard holdsConditions, session.activeFamilyId == familyId,
                   session.permitsCurrentRead(currentSession: currentSession) else { heldConditions = []; return }
-            if let rows = try? await repo.api.records(familyId, memberId: memberId),
+            if let rows = try? await readRecordsOrSaved(repo.api, familyId, memberId: memberId).rows,
                session.permitsCurrentRead(currentSession: currentSession) {
                 heldConditions = rows.filter { $0.record_type == "condition" }
             }
@@ -1360,7 +1386,7 @@ struct AddRelationshipDialog: View {
             error: submit.error,
             blockedReason: offline.offline ? "Connect to save this relationship. Your draft is kept." : nil,
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,

@@ -53,7 +53,7 @@ struct UsersScreen: View {
             // Inviting is an admin/owner action.
             if canManage(session) {
                 SectionCard("Invite someone") {
-                    MutedText("Invite a relative to log in and share this family's records.")
+                    MutedText("Invite a relative to sign in and share this family's records.")
                     Button {
                         inviting = true
                     } label: {
@@ -66,10 +66,9 @@ struct UsersScreen: View {
                 }
 
                 SectionCard("Roles") {
-                    MutedText(
-                        "Owner manages users and all records. Can edit adds and changes records " +
-                        "for any family member. View only can read but not change."
-                    )
+                    ForEach(["owner", "admin", "member", "viewer"], id: \.self) {
+                        MutedText("\(roleLabel($0)) · \(membershipAccessSummary($0))")
+                    }
                     Button("Plan & limits", action: onOpenPlan).buttonStyle(.bordered)
                 }
             }
@@ -82,7 +81,7 @@ struct UsersScreen: View {
                 isPresented: $inviting,
                 // Only managed people with NO login can be claimed via an invite. Exclude
                 // linked (shared-in) people — they already have their own account.
-                managed: (members.value ?? []).filter { $0.user_id == nil && $0.linked_unit_name == nil },
+                managed: (members.value ?? []).filter { $0.user_id == nil && $0.linked_unit_name == nil && !$0.is_deceased },
                 roles: grantableRoles(session),
                 sharing: inviteSharing,
                 repo: repo,
@@ -130,7 +129,7 @@ struct UsersScreen: View {
 
 private struct InviteDialog: View {
     var isPresented: Binding<Bool>? = nil
-    private var unresolved: Bool { write.snapshot != nil }
+    private var unresolved: Bool { write.unconfirmed }
     @State private var leaving = false
     let managed: [MemberDto]
     let roles: [String]
@@ -173,6 +172,8 @@ private struct InviteDialog: View {
                             selected: role
                         ) { role = $0 }
                         .disabled(editsLocked)
+                        MutedText(membershipAccessSummary(role))
+                        MutedText(INVITE_ACCESS_NOTE)
                     }
                     .padding(16)
                 }

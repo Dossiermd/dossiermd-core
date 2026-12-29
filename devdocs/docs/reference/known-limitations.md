@@ -185,8 +185,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Year-only and undated records are listed in their own groups after records with an exact day.
   Within one year, an exact day and a year-only record have no defined order. A procedure shows its
   free-text outcome as its status.
-- A records list returns at most 2,000 records. Lists built on it, such as condition filters on
-  documents, do not page beyond that.
+- The phones' saved copy holds the newest 10,000 records of a family, or 8 MB of them. Offline in a family with more,
+  Me and the allergies and medical history screens show the copy and say it may be incomplete, the Android
+  Records page gives no counts of conditions and allergies, and lists to pick a condition from can lack an older one.
 - A single older history entry larger than 8 MiB, or with more than 10,000 child rows, cannot be
   shown in the history pages. The full record is still in the export.
 - The person timeline shows records, events, lab panels, documents and episodes, but not
@@ -212,16 +213,19 @@ item says what does not work or is simplified and, where there is one, the worka
 - Insurance policies have no coverage status, so no app shows an "Active" tag, and a renewal date
   is not treated as the end of cover. Claims store a service date only. The insurance screens use
   US terms (deductible, copay, coinsurance, out-of-pocket) whatever the account's country.
-- The screening planner runs in the app. The server stores no screening type and does not know
-  which screenings apply to whom. A screening is an ordinary calendar event matched by its title.
+- The screening planner runs in the app. Which screening a calendar event is, is encrypted with its
+  title, and the server does not know which screenings apply to whom. An event counts only when
+  someone chose its screening, so one added by an assistant or from an email does not count until
+  someone edits it. An event counts for one screening: a colonoscopy recorded as the IBD review
+  does not also count as bowel cancer screening.
 - The travel-health catalogue is curated in [one file](gh:app/services/travel_catalog.py) and is
   not fed from an outside source, so a lookup sends nothing off the server. "Add medication" from a
   destination creates an ongoing medication, not one tied to the trip dates.
 - The emergency card can be printed on the web or shared as text from the phones. There is no
   lock-screen or wallet version.
-- Offline, the phones' emergency card shows the last saved copy and its date, without emergency
-  contacts, which are not saved on the phone. In a family with 2,000 or more records it cannot show
-  allergies and conditions offline and says so, because the saved copy may be missing the oldest.
+- Offline, the phones' emergency card shows the last saved copy and its date. In a family with more
+  than 10,000 records, or more than 8 MB of them, it cannot show allergies and conditions offline and
+  says so, because the saved copy is missing the oldest.
 - The pedigree is exported with the browser's print dialog only. Year in review is print only and
   cannot be shared as a doctor link.
 - Six features ship switched off on a new installation: year in review, genetics, insurance,
@@ -380,15 +384,14 @@ item says what does not work or is simplified and, where there is one, the worka
 ## Condition hubs
 
 - Hubs have one layout per person, shared by every login in the family, tiles that are ordered and
-  sized rather than placed freely, no scheduled hub reports and no frozen snapshot links. A hub
-  link always shows current data and follows later edits to the hub. Composite scores such as
+  sized rather than placed freely, and no scheduled hub reports. Composite scores such as
   readiness are not available as chart series.
-- Phones cannot print a hub; they share the hub link instead. Hub layouts cannot be edited offline.
+- A hub cannot be shared by link: a link opens a copy sealed on a family device, and hubs have no
+  sealed copy yet. Print it from the web app instead.
+- Phones cannot print a hub. Hub layouts cannot be edited offline.
 - Tiles for documents, medications and screening show current state and do not follow the hub's
   time window.
-- A custom hub window is at most 3660 days. A shared hub link's window is between 7 and 365 days,
-  counted back from today: a custom range is shared as its length, ending today. The share dialog
-  says so.
+- A custom hub window is at most 3660 days.
 - One hub request decrypts at most 200,000 rows (`DM_HUB_DECRYPT_BUDGET`). The count is
   conservative, so a tile can say "Too much data for this window" even when the readings shown
   would fit. Choose a shorter window.
@@ -526,7 +529,8 @@ item says what does not work or is simplified and, where there is one, the worka
 - Only the Classes view has its own feature flag. Overview, Strength, Cardio and Sport follow the
   single exercise flag.
 - Health Connect sync on Android writes a daily exercise-minutes reading beside imported workout
-  sessions, so the same activity appears in both places.
+  sessions, so the same activity appears in both places. A workout keeps the
+  values it was first stored with, also when its source app changes them or adds the distance later.
 - The Exercise hub's wearables card shows only measurements already synced. It is not a
   connection, and there is no distance tile.
 
@@ -545,8 +549,22 @@ item says what does not work or is simplified and, where there is one, the worka
   earlier can be read only in the family where it was edited. Open and save it once with a newer
   version before you move it to another family or export it for an import.
 - The written text of a journal entry by a person with their own login is encrypted by their app
-  under a key the server never holds. The mood and other fields are stored under the family's
+  under a key the server never holds, until the author shares the journal. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.
+- The words of a shared journal are shared by the author's app,
+  on a device where the author agreed to it. A voice note, or an entry written on another device or
+  offline, reaches the family when the author next opens the journal on such a device. Until then the
+  family sees its mood and tags. The author is asked again after signing out.
+- The app shares only words that were written in that journal. Entries that came with an import or
+  from another family, or that an older version of the app saved, stay locked in a shared journal. The
+  author sees how many when they share the journal, and later only those among the days on screen. To
+  share one, open the entry, change the words and save it.
+- Update DossierMD on all your devices together. An app older than the one that saved a journal entry
+  can't open its words, and shows the entry as locked until the app is updated.
+- You can't add a voice note to such an entry. Open the entry and type there instead.
+- Making a journal private again closes it to the family at once, but the words are locked with the
+  author's own key only when their app finishes, on a device that has the key. A backup made while
+  the journal was shared keeps the words, and the family recovery phrase opens it.
 - Sharing a journal gives read access only. A co-member cannot write in it or share it on.
 - The journal and the free-text note on a sleep entry never go into reports, shares, global search
   or the assistant. Mood insights are worked out on the device.
@@ -570,8 +588,10 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Global search over encrypted names builds a short-lived index in the API process's memory,
   kept for 90 seconds by default. There is no stored index, because one would reveal which words
-  repeat. A family beyond the index limits gets a slower, truncated search. See
-  [search settings](configuration.md#search) and
+  repeat. A change drops the index in every API process, except that a new custom measurement series
+  from a phone sync or a file import is found once the index expires. While Redis is unreachable, a
+  process can also miss a change made by another one until then. A family beyond the index limits
+  gets a slower, truncated search. See [search settings](configuration.md#search) and
   [search over encrypted data](../explanation/security/encryption-model.md#search-over-encrypted-data).
 - Search does not cover journal text, cycle logs or the shared reference catalogues. Recent
   searches are not remembered.
@@ -625,12 +645,18 @@ item says what does not work or is simplified and, where there is one, the worka
 - A scheduled report whose email the mail server refuses is tried three times in all, on daily
   runs, and then skipped until its next date. A temporary failure is retried daily for as long as
   it lasts. Only the schedule's status says so; nobody is emailed about it.
+- If the worker stops while it sends a scheduled report, it finishes that send within about an hour
+  of starting again. An email that may already have left is not sent again, and the schedule then
+  says that delivery is unconfirmed. Redis keeps the record of what left for one day. After a
+  longer stop the report counts as unconfirmed and waits for its next date. If Redis lost its data
+  or `DM_JWT_SECRET` changed during the stop, the recipient can get a second email with a new link,
+  and the first link stops working.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an
   approximate age.
-- Document and report links offer expiry, a password and an optional recipient email. There is no
+- Document and report links offer expiry and a password. There is no
   per-link download permission, no watermark and no choice of individual values.
 - The phone apps create and share report links but have no report viewer and cannot print; the
   report opens in a browser.
@@ -650,8 +676,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - A sharing confirmation is tied to the current access token, so a token refresh within its five
   minutes asks once more.
 - A collection download that is cut off part-way may not send its "link used" notification.
-- A hub link from a person with no account time zone, and an archive made by the CLI or the worker,
-  show dates in UTC.
+- An archive made by the CLI or the worker shows dates in UTC.
 - An intake link can be used up to 100 times (10 by default). A used-up link stops working and a
   new one is needed. A family can hold at most 100 unreviewed questionnaires. Intake links are not
   in backups or archives.
@@ -682,16 +707,14 @@ item says what does not work or is simplified and, where there is one, the worka
   because it can't tell whether they are already stored, and says how many.
 - A stored reading that can't be decrypted does not block other readings on its day, but it keeps
   the family's prepared chart totals switched off. After you delete it, the server switches them
-  on again within about a week, or at once when an operator runs
-  `python -m app.cli backfill-rollups --family <id>`. The server
+  on again within about a week. The server
   holds no key, so its totals are rebuilt while someone who may edit the family looks at a chart.
   A long history takes several visits, and its long charts show single readings over a shorter
   period until then.
 - A custom series name typed while the app has no keys keeps its own
-  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there is
-  met only by readings with the reminder's exact spelling. When a device sends the name in other
-  letters, the reminder stays due until the next reading typed in an unlocked app, which gives the
-  reminder the device's spelling. A private reminder keeps its own spelling.
+  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there
+  takes the spelling of the newest reading as soon as the app has the keys, and until then it can stay
+  due. A private reminder keeps its own spelling, and only readings with that exact spelling meet it.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
@@ -714,7 +737,10 @@ item says what does not work or is simplified and, where there is one, the worka
   import older history from a CSV file. Readings uploaded by older phone builds were rounded when
   converted to mmol/L, and that cannot be undone.
 - On Android, readings broadcast by a glucose app wait in a buffer of the newest 60 readings. During
-  a long upload outage, older readings are dropped.
+  a long upload outage, older readings are dropped. The Integrations card counts them.
+- When a glucose app and the LibreView connection on an Android phone both file to the same person,
+  their readings carry no source app. Readings the glucose app sent before LibreView was connected keep
+  their label, so the first LibreView sync can store some of the same minutes a second time.
 - Dexcom readings that come through Health Connect arrive on the Health Connect sync schedule, and
   the Dexcom app writes them late. Use the Dexcom connection for near-live readings.
 - Polar is off by default. Its sleep covers the last 28 days and its exercises the last 30 days of
@@ -725,8 +751,14 @@ item says what does not work or is simplified and, where there is one, the worka
   and heart rate and HRV within sleep are not imported. Oura's sleep score is not used as perceived
   sleep quality. Unknown Oura activity names are stored as "other".
 - Health Connect is read when the app opens and by a periodic background job. There is no listener
-  for changes, so a reading written in the background appears on the next run. Readings backdated
-  further than the overlap window are not picked up. A window with an extremely large number of
+  for changes, so a reading written in the background appears on the next run. A reading that an app
+  writes late is picked up for up to a year back. If the phone did not sync for about 30 days, only
+  late readings of the last three days are. A value that an app changes after more than three days
+  keeps its first value in DossierMD, except a day's total, and one it moves to another time
+  appears at both times. An old reading, night or workout that you deleted in DossierMD comes back
+  if its app writes it again. When you allow a further type of data after the first
+  sync, its history from before the last three days is not imported; use "Re-import" for it. A
+  record deleted in Health Connect stays in DossierMD. A window with an extremely large number of
   records reports itself incomplete rather than dropping data.
 - The phone apps have no on/off switch per Health Connect source; choose which apps share data in
   the system Health Connect permissions. The Health screen shows permission state, the latest value
@@ -762,8 +794,31 @@ item says what does not work or is simplified and, where there is one, the worka
   unit can appear in its place. A phone that sends a reading again while it has no access to the
   family's keys can't be matched to the stored one, so that unit lists it twice until the phone sends
   it again with the keys. A reading in this unit's packed older history can be listed beside the
-  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup, or after the other unit is
-  erased.
+  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup or after the other unit
+  is erased.
+- When you delete a reading, its copies go from every unit you can edit. A unit you may only read,
+  or have left, keeps its copy. A reading you change is not changed there either, and replacing
+  another person's reading changes it only in the unit you are in. If you can edit that unit again
+  later, a day's total or a typed reading that you deleted and entered again is listed there beside
+  the old copy, so that day's sum is too high, and an old copy that a newer one hid is listed again
+  if you delete the newer one. Delete the old copy in that unit. If you move out of such a unit with
+  a copy of its records, or restore its backup, the old copies count as your own readings there and
+  can be copied to your other units.
+- When you can edit a unit again after a time when you could only read it, that unit is not brought
+  up to date. Readings you added in your other unit in that time are missing there, and readings
+  that changed in that time keep their old value. Only daily totals, such as steps, and custom
+  series of the last three days are corrected, at the phone's next sync with the app unlocked. For
+  other readings from Health Connect or Apple Health, use "Re-import" on the phone's Health screen,
+  in the unit that your phone syncs to. If a typed reading is missing, delete it in the unit where
+  you entered it and enter it again. Do both only once you can edit all your units: a unit you can
+  still only read keeps the old copy. You can also correct an old value by hand. The apps have no
+  step for missing readings from other sources.
+- "Re-import" sends again what the phone still holds and lets the app read, for at most the last 365
+  days, or about 30 days on Android without access to past data. Each reading replaces the stored
+  one of the same app and time, so your corrections and notes on those readings are lost, and phone
+  readings that you had deleted come back. A reading whose time you had changed stays, and the
+  phone's own is added beside it. Nothing else is deleted: a duplicate that the phone no longer
+  reports stays until you delete it by hand.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
@@ -792,7 +847,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - When a phone syncs in the background, or a cloud connection pulls without a member's device,
   new readings are added but a corrected value for a reading already stored is not applied. The
   correction lands at the next sync made while the app is open. A cloud correction that arrives
-  only in background pulls, for a day the connection has already passed, can be missed.
+  only in background pulls, for a day the connection has already passed, can be missed. This
+  includes a night's figures, such as heart rate variability, that the provider reported while you
+  were still asleep.
+- A cloud connection's figure for today, when it arrives before 10:00 UTC, has the time of that sync
+  until the next sync after 10:00 UTC. Until then, charts that group by UTC day can show it on the
+  day before in places far ahead of UTC, such as New Zealand. If you have connected the same
+  wearable in two families, today's figure can also be listed twice until then.
 
 ## Mobile apps and offline use
 
@@ -803,8 +864,8 @@ item says what does not work or is simplified and, where there is one, the worka
   forms keep what you typed while they stay open. See
   [entries made offline](../explanation/security/devices-and-offline-data.md#entries-made-offline).
 - The offline copy holds document, photo and route details but not the files. It holds 90 days of
-  measurements, thinned, so offline growth charts and wide charts show those 90 days, and the
-  blood-pressure and household checks on the home screen are left out.
+  measurements, thinned, so offline growth charts, the full readings table and wide charts show
+  those 90 days, and the blood-pressure and household checks on the home screen are left out.
 - Clinical records, the family tree, treatment and assessment data, exercise catalogues and
   routines, nutrition trends, links between records and documents, and care-team contacts are not in
   the offline copy. Screens that need every family record (family tree, family history, condition
@@ -849,7 +910,8 @@ item says what does not work or is simplified and, where there is one, the worka
   still about to share one.
 - Android release builds write nothing to the system log, so health data cannot leak there.
 - The opt-in live glucose service on Android does not restart after the phone reboots; it resumes
-  when the app is next opened. The periodic background sync covers the gap.
+  when the app is next opened. The periodic background sync covers the gap. With the screen off, a
+  check can come later than the chosen interval, because the phone is kept awake only during a check.
 - Android may delay background work after a network outage, so entries made offline can reach the
   server later than the connection returns while the app stays closed.
 - "Wi-Fi only" does not apply to glucose sync, reminders, offline-copy refresh, sending offline
@@ -1041,8 +1103,7 @@ item says what does not work or is simplified and, where there is one, the worka
   [reference catalogues](configuration.md#reference-catalogues).
 - Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
   cannot check it. Only an owner, in the app, can change a family's keys, and the master key
-  can be rotated on an installation that has families only after `DM_KHS_SEED` is pinned. The operator commands that take
-  no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
+  can be rotated on an installation that has families only after `DM_KHS_SEED` is pinned. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
 - The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 - Nothing updates an installation by itself. Each release publishes signed images for amd64 and
@@ -1057,10 +1118,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- The first hourly runs on a large existing installation rebuild chart summaries for many
-  families, capped by `DM_ROLLUP_BACKFILL_MAX_FAMILIES`. Watch the first runs.
-- Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
-  outcome is unknown is never repeated.
+- Security emails (a new sign-in, a changed sign-in email address, a password reset or recovery, a
+  new passkey or API token, a full export) wait in the database and leave within about 15 seconds.
+  They survive a restart. While the mail server or Redis is down they are tried again for up to 23
+  hours, then dropped. Deleting a login first tries its waiting emails once, then drops them.
+- Emails with a code or a link you asked for, invitations and share links are sent at once by the
+  process that needs them. If that process stops first, the email is lost: ask for a new one.
+- An email whose outcome is unknown is never sent again.
 - An invitation waits at most 3 seconds for the mail server. If it has not answered, the app shows
   "share the link below" and the send carries on.
 - Second-factor checks need Redis. While Redis is unreachable they answer a retryable 503 rather

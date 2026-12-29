@@ -157,7 +157,7 @@ async def _packed_copies(
 ) -> set[uuid.UUID]:
     """The copies in ``rows``, all of one unit, whose reading that unit holds packed.
     ``listed_once`` can't see inside a packed day."""
-    copies = {m.id: writer_key(m, m.custom_metric) for m in rows if m.origin_id is not None}
+    copies = {m.id: writer_key(m, m.custom_metric) for m in rows if m.copied}
     if not copies or not await chunks_available(session):
         return set()
     slots = {
@@ -278,8 +278,33 @@ async def _write_chunks(
         if not chunks:
             return
 
+        def _decode(chunks: list[MeasurementChunk] = chunks) -> list[tuple[tuple, list]]:
+            out = []
+            for ch in chunks:
+                for reading, v in explode_chunk(cipher, ch):
+                    if start is not None and reading.measured_at < start:
+                        continue
+                    if end is not None and reading.measured_at >= end:
+                        continue
+                    if post_filter and reading.custom_metric != custom_metric:
+                        continue
+                    key = _dedup_key(
+                        reading.member_id,
+                        reading.metric_type,
+                        ch.custom_metric,
+                        reading.unit,
+                        reading.source,
+                        reading.source_id,
+                        reading.source_app,
+                        reading.measured_at,
+                    )
+                    out.append((key, _csv_reading(reading, v)))
+            return out
+
+        lines = await asyncio.to_thread(_decode)
         # Only Tier-0 keys for this batch's exact identities and inclusive spans — never
-        # decrypt rows again or retain a history-wide set of keys alongside the spool.
+        # decrypt rows again. Any number of rows can lie in a span, so they are streamed and
+        # only the keys of this batch's own samples are kept.
         row_stmt = select(
             Measurement.member_id,
             Measurement.metric_type,
@@ -291,7 +316,7 @@ async def _write_chunks(
             Measurement.measured_at,
         ).where(
             Measurement.family_id == family_id,
-            Measurement.origin_id.is_(None),
+            ~Measurement.copied,
             or_(
                 *[
                     and_(
@@ -309,39 +334,15 @@ async def _write_chunks(
                 ]
             ),
         )
-        row_keys = {_dedup_key(*row) for row in await session.execute(row_stmt)}
+        samples = {key for key, _ in lines}
+        row_keys: set[tuple] = set()
+        async for row in await session.stream(row_stmt.execution_options(yield_per=_ROW_BATCH)):
+            if (key := _dedup_key(*row)) in samples:
+                row_keys.add(key)
 
-        def _decode(
-            chunks: list[MeasurementChunk] = chunks, row_keys: set[tuple] = row_keys
-        ) -> list[list]:
-            out = []
-            for ch in chunks:
-                for reading, v in explode_chunk(cipher, ch):
-                    if start is not None and reading.measured_at < start:
-                        continue
-                    if end is not None and reading.measured_at >= end:
-                        continue
-                    if post_filter and reading.custom_metric != custom_metric:
-                        continue
-                    if (
-                        _dedup_key(
-                            reading.member_id,
-                            reading.metric_type,
-                            ch.custom_metric,
-                            reading.unit,
-                            reading.source,
-                            reading.source_id,
-                            reading.source_app,
-                            reading.measured_at,
-                        )
-                        in row_keys
-                    ):
-                        continue
-                    out.append(_csv_reading(reading, v))
-            return out
-
-        for line in await asyncio.to_thread(_decode):
-            writer.writerow([csv_cell(cell) for cell in line])
+        for key, line in lines:
+            if key not in row_keys:
+                writer.writerow([csv_cell(cell) for cell in line])
         last = (chunks[-1].start_at, chunks[-1].id)
         if len(chunks) < _CHUNK_BATCH:
             return

@@ -107,13 +107,15 @@ async def _link_units(client, a_token, a_unit, a_member, b_token, b_unit, b_memb
     await client.post(f"/connections/{conn['id']}/accept", headers=_auth(b_token))
     link = (
         await client.post(
-            f"/connections/{conn['id']}/links",
+            f"/families/{a_unit}/connections/{conn['id']}/links",
             json={"member_id": a_member},
             headers=_auth(a_token),
         )
     ).json()
     await client.post(
-        f"/links/{link['id']}/confirm", json={"member_id": b_member}, headers=_auth(b_token)
+        f"/families/{b_unit}/links/{link['id']}/confirm",
+        json={"member_id": b_member},
+        headers=_auth(b_token),
     )
 
 
@@ -573,3 +575,69 @@ async def test_revoked_share_is_not_refreshed_or_revived(client):
         assert after.status == ShareStatus.revoked
         assert after.cek_wrapped_recipient is None
         assert after.payload_ciphertext == payload_before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause_of_death", [False, True])
+@pytest.mark.parametrize("alerts", [True, False])
+async def test_inline_propagation_tells_the_open_apps(client, monkeypatch, alerts, cause_of_death):
+    """Without a worker nobody published, so the alert waited for the next periodic refresh."""
+    from app import tasks
+
+    a_token, a_unit, amy = await _ctx(client, "live-a@example.com")
+    b_token, b_unit, bob = await _ctx(client, "live-b@example.com")
+    bob_in_a = await _member(client, a_token, a_unit, "Brother")
+    await _link_units(client, a_token, a_unit, bob_in_a, b_token, b_unit, bob)
+    dad = await _member(client, a_token, a_unit, "Dad")
+    for child in (amy, bob_in_a):
+        relation = await client.post(
+            f"/families/{a_unit}/relationships",
+            json={"from_member_id": dad, "to_member_id": child, "relation_type": "parent"},
+            headers=_auth(a_token),
+        )
+        assert relation.status_code == 201, relation.text
+    policy = await client.put(
+        f"/families/{b_unit}/sharing-policy",
+        json={"receive_history_alerts": alerts},
+        headers=_auth(b_token),
+    )
+    assert policy.status_code == 200, policy.text
+    published = []
+
+    async def capture(redis, family_id, resource):
+        published.append((str(family_id), resource))
+
+    monkeypatch.setattr(tasks, "publish_change", capture)
+    if cause_of_death:
+        r = await client.patch(
+            f"/families/{a_unit}/members/{dad}",
+            json={"is_deceased": True, "cause_of_death": "Synthetic condition"},
+            headers=_auth(a_token),
+        )
+        assert r.status_code == 200, r.text
+    else:
+        await _log_hereditary(client, a_token, a_unit, dad)
+    expected = [(a_unit, "shares"), (b_unit, "shares")]
+    if alerts:
+        expected.append((b_unit, "notifications"))
+    assert sorted(published) == sorted(expected)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_live_update_never_fails_the_record(client):
+    from app.deps import get_redis
+    from app.main import app
+
+    class DownRedis:
+        async def publish(self, *_args):
+            raise ConnectionError("redis is down")
+
+    a_token, a_unit, b_token, b_unit, _ = await _year_share(client, prefix="down")
+    members = (await client.get(f"/families/{a_unit}/members", headers=_auth(a_token))).json()
+    amy = next(m["id"] for m in members if m["is_self"])
+    app.dependency_overrides[get_redis] = DownRedis
+    try:
+        await _log_hereditary(client, a_token, a_unit, amy)
+    finally:
+        app.dependency_overrides.pop(get_redis)
+    assert len(await _history_alerts(client, b_token, b_unit)) == 2

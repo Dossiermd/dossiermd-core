@@ -5,7 +5,10 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -676,7 +679,12 @@ class TokenStore(
     // "_v2": the v1 cursor advanced even on empty syncs, pinning the window to "now"
     // and hiding backfilled history. Bumping the key resets that stale cursor once.
     private val lastSync = stringPreferencesKey("last_sync_v2")
-    private val healthFirstSyncStarted = booleanPreferencesKey("health_first_sync_started")
+    // Older days still to send: what is left of the first import, and days written late.
+    private val healthPending = stringSetPreferencesKey("health_pending")
+    // Health Connect's changes feed: where we are in it, the record types it is for, and when it was read.
+    private val healthChangesToken = stringPreferencesKey("health_changes_token")
+    private val healthChangesTypes = stringSetPreferencesKey("health_changes_types")
+    private val healthChangesAt = stringPreferencesKey("health_changes_at")
     private val healthGranted = stringPreferencesKey("health_access_granted")
     private val theme = stringPreferencesKey("theme_mode")
     private val accent = stringPreferencesKey("accent")
@@ -744,6 +752,13 @@ class TokenStore(
     private val cgmBroadcastMember = stringPreferencesKey("cgm_broadcast_member")
     private val cgmBroadcastBuffer = stringPreferencesKey("cgm_broadcast_buffer")
     private val cgmBroadcastSince = stringPreferencesKey("cgm_broadcast_since")
+    // Readings that were dropped unsaved. The count and time stay on the card after readings go
+    // through again, or nobody would see them; the next loss after that starts a new count.
+    private val cgmBroadcastDropped = intPreferencesKey("cgm_broadcast_dropped")
+    private val cgmBroadcastDroppedAt = longPreferencesKey("cgm_broadcast_dropped_at")
+    private val cgmBroadcastDropping = booleanPreferencesKey("cgm_broadcast_dropping")
+    // The latest minutes sent, so that a repeat is not sent again (see bufferReading).
+    private val cgmBroadcastSent = stringPreferencesKey("cgm_broadcast_sent")
     // Newest reading already patched into the widget/Wear snapshot, so a re-broadcast of the same
     // value doesn't re-write the snapshot and re-push to the watch (see [cgmGlanceAt]).
     private val cgmGlanceAt = stringPreferencesKey("cgm_glance_at")
@@ -1738,22 +1753,30 @@ class TokenStore(
      *  the next sync instead of reusing a dead id forever. */
     suspend fun clearHealthSourceId() = editPrefs { it.remove(sourceId) }.let { }
     suspend fun lastSync(): String? = context.dataStore.data.first()[lastSync]
-    suspend fun setLastSync(iso: String) = editPrefs { it[lastSync] = iso }.let { }
+    /** [pending]: the older days still to send. */
+    suspend fun setLastSync(iso: String, pending: Set<String> = emptySet()) = editPrefs {
+        it[lastSync] = iso
+        it[healthPending] = pending
+    }.let { }
+    suspend fun healthPending(): Set<String> = context.dataStore.data.first()[healthPending].orEmpty()
 
-    /**
-     * Whether a FIRST Health Connect sync started sending and never reached its cursor advance.
-     *
-     * The first pull is a full year across 50+ chunks and has no cursor by definition, so it sent
-     * `overwrite = false` — the server's only dedup switched off for exactly the sync most likely
-     * to be interrupted. A 502 part-way left no watermark, and the automatic retry re-inserted
-     * every chunk that had already landed. This flag is set before the loop and cleared once the
-     * cursor lands, so only a RESUMED first sync pays for per-row dedup.
-     */
-    suspend fun healthFirstSyncStarted(): Boolean =
-        context.dataStore.data.first()[healthFirstSyncStarted] == true
-    suspend fun setHealthFirstSyncStarted(value: Boolean) =
-        editPrefs { it[healthFirstSyncStarted] = value }.let { }
-    suspend fun clearLastSync() = editPrefs { it.remove(lastSync) }.let { }
+    suspend fun clearLastSync() = editPrefs {
+        listOf(lastSync, healthChangesToken, healthChangesAt).forEach { key -> it.remove(key) }
+        listOf(healthChangesTypes, healthPending).forEach { key -> it.remove(key) }
+    }.let { }
+
+    suspend fun healthChangesToken(): String? = context.dataStore.data.first()[healthChangesToken]
+    suspend fun healthChangesTypes(): Set<String> = context.dataStore.data.first()[healthChangesTypes].orEmpty()
+    suspend fun healthChangesAt(): java.time.Instant? =
+        context.dataStore.data.first()[healthChangesAt]?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+
+    /** In one edit: once the feed has moved on, only [pending] still names what it reported. */
+    suspend fun setHealthChanges(token: String, types: Set<String>, at: java.time.Instant, pending: Set<String>) = editPrefs {
+        it[healthChangesToken] = token
+        it[healthChangesTypes] = types
+        it[healthChangesAt] = at.toString()
+        it[healthPending] = pending
+    }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we
      *  hold access, so a later loss (revoked in system settings, or reset by an OS/app update)
@@ -1810,6 +1833,8 @@ class TokenStore(
         context.dataStore.data.first().let { it[cgmBroadcastFamily] to it[cgmBroadcastMember] }
 
     suspend fun setCgmBroadcastTarget(familyId: String, memberId: String) = editPrefs {
+        // What waits was read from someone else's sensor.
+        if (it[cgmBroadcastFamily] != familyId || it[cgmBroadcastMember] != memberId) it.clearBroadcastReadings()
         it[cgmBroadcastFamily] = familyId
         it[cgmBroadcastMember] = memberId
     }.let { }
@@ -1821,10 +1846,40 @@ class TokenStore(
     suspend fun clearCgmBroadcastTarget() = editPrefs {
         it.remove(cgmBroadcastFamily)
         it.remove(cgmBroadcastMember)
-        it.remove(cgmBroadcastBuffer)
-        it.remove(cgmBroadcastSince)
-        it.remove(cgmGlanceAt)
+        it.clearBroadcastReadings()
     }.let { }
+
+    private fun MutablePreferences.clearBroadcastReadings() {
+        remove(cgmBroadcastBuffer)
+        remove(cgmBroadcastSince)
+        remove(cgmGlanceAt)
+        remove(cgmBroadcastDropped)
+        remove(cgmBroadcastDroppedAt)
+        remove(cgmBroadcastDropping)
+        remove(cgmBroadcastSent)
+    }
+
+    private fun Preferences.sentMinutes(): List<Long> =
+        this[cgmBroadcastSent].orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+
+    private fun MutablePreferences.addDropped(count: Int) {
+        if (count <= 0) return
+        this[cgmBroadcastDropped] = count + if (this[cgmBroadcastDropping] == true) this[cgmBroadcastDropped] ?: 0 else 0
+        this[cgmBroadcastDroppedAt] = System.currentTimeMillis()
+        this[cgmBroadcastDropping] = true
+    }
+
+    /** What waits to be sent and whom it is for, read at once: the person can be changed meanwhile. */
+    internal suspend fun cgmBroadcastOutbox(hasSession: Boolean): Pair<BroadcastTarget, List<GlucoseReading>>? =
+        context.dataStore.data.first().let {
+            val target = broadcastTarget(it[cgmBroadcastEnabled] == "1", hasSession, it[cgmBroadcastFamily], it[cgmBroadcastMember])
+            target?.to(decodeBufferedReadings(it[cgmBroadcastBuffer]))
+        }
+
+    /** Pushed readings lost in the latest outage, or null when none were. */
+    suspend fun cgmBroadcastDropped(): DroppedReadings? = context.dataStore.data.first().let {
+        DroppedReadings(it[cgmBroadcastDropped] ?: return null, it[cgmBroadcastDroppedAt] ?: return null)
+    }
 
     /**
      * Append one received reading to the pending flush buffer and report whether it is now due.
@@ -1845,23 +1900,40 @@ class TokenStore(
                 existingSince = prefs[cgmBroadcastSince]?.toLongOrNull(),
                 reading = reading,
                 receivedAtMillis = receivedAtMillis,
+                sentMinutes = prefs.sentMinutes().toSet(),
             )
+            if (state.pending.isEmpty()) return@editPrefs
             prefs[cgmBroadcastBuffer] = encodeBufferedReadings(state.pending)
             prefs[cgmBroadcastSince] = state.since.toString()
+            prefs.addDropped(state.dropped)
         }
         return state
     }
 
     /**
-     * Flush succeeded — drop the readings it [sent], and only those (see `remainingAfterFlush`).
+     * Flush succeeded — drop the readings it [sent] for [target], and only those (see
+     * `remainingAfterFlush`). Does nothing when the person was changed meanwhile.
      *
      * One transform for the same reason as [appendCgmBroadcastReading]: a reading an overlapping
      * receiver appended during the POST must survive the clear. The debounce marker goes only when
-     * the buffer is empty; otherwise it restarts at now, since what remains arrived during the flush.
+     * the buffer is empty; otherwise it restarts at now. The ones not in [storedMinutes] are lost.
      */
-    suspend fun clearCgmBroadcastReadings(sent: List<GlucoseReading>) = editPrefs { prefs ->
-        val remaining = remainingAfterFlush(decodeBufferedReadings(prefs[cgmBroadcastBuffer]), sent)
+    internal suspend fun clearCgmBroadcastReadings(
+        target: BroadcastTarget, sent: List<GlucoseReading>, storedMinutes: Set<Long>,
+    ) = editPrefs { prefs ->
+        if (prefs[cgmBroadcastFamily] != target.familyId || prefs[cgmBroadcastMember] != target.memberId) return@editPrefs
+        val before = decodeBufferedReadings(prefs[cgmBroadcastBuffer])
+        val remaining = remainingAfterFlush(before, sent)
+        // One that rolled out of the full buffer while it was on its way was counted as lost.
+        val rolledOut = sent.size - (before.size - remaining.size)
+        prefs[cgmBroadcastDropped]?.let {
+            if (it > rolledOut) prefs[cgmBroadcastDropped] = it - rolledOut
+            else { prefs.remove(cgmBroadcastDropped); prefs.remove(cgmBroadcastDroppedAt) }
+        }
+        prefs.addDropped((sent.map { it.minute } - storedMinutes).distinct().size)
+        prefs[cgmBroadcastSent] = (prefs.sentMinutes() + storedMinutes).takeLast(BUFFER_MAX).joinToString(",")
         if (remaining.isEmpty()) {
+            prefs.remove(cgmBroadcastDropping)
             prefs.remove(cgmBroadcastBuffer)
             prefs.remove(cgmBroadcastSince)
         } else {
@@ -1945,9 +2017,10 @@ class TokenStore(
                 cgmWatermark, cgmLastSync, cgmLastError, cgmReadingCount,
                 // The broadcast/live keys go too: a stale family+member would otherwise keep a
                 // pushed reading flowing into a family the user has disconnected from or left.
-                cgmBroadcastEnabled, cgmBroadcastFamily, cgmBroadcastMember, cgmBroadcastBuffer,
-                cgmBroadcastSince, cgmGlanceAt, cgmLiveEnabled, cgmLiveInterval, cgmLiveHeartbeat,
+                cgmBroadcastEnabled, cgmBroadcastFamily, cgmBroadcastMember,
+                cgmLiveEnabled, cgmLiveInterval, cgmLiveHeartbeat,
             ).forEach { k -> it.remove(k) }
+            it.clearBroadcastReadings()
         }
     }
 

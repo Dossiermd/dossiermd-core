@@ -538,8 +538,7 @@ describe("upload size pre-check", () => {
     pick(dialog, "#doc-file", [fileOf("mri.pdf", 2 * MB)]);
     uploadDocument(dialog);
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toMatch(/mri\.pdf.*1\.0 MB/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/mri\.pdf.*1\.0 MB/);
     expect(state.uploadDocument).not.toHaveBeenCalled();
   });
 
@@ -564,8 +563,7 @@ describe("upload size pre-check", () => {
     pick(dialog, "#col-files", [fileOf("slice1.dcm", 10), fileOf("slice2.dcm", 2 * MB)]);
     fireEvent.click(within(dialog).getByRole("button", { name: /^upload/i }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toMatch(/slice2\.dcm/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/slice2\.dcm/);
     expect(state.uploadCollection).not.toHaveBeenCalled();
   });
 
@@ -582,8 +580,7 @@ describe("upload size pre-check", () => {
     pick(dialog, "#col-files", [...names.map((name) => fileOf(name, MB)), fileOf("empty.txt", 0)]);
     fireEvent.click(within(dialog).getByRole("button", { name: /^upload/i }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toMatch(message);
+    expect((await screen.findByRole("alert")).textContent).toMatch(message);
     expect(state.uploadCollection).not.toHaveBeenCalled();
   });
 });

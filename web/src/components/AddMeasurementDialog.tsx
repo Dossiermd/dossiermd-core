@@ -21,6 +21,7 @@ import {
   measurementSoftPrompt,
 } from "@/components/MeasurementReadingFields";
 import type { CaptureDraft } from "@/lib/measurementSummary";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { MeasurementUnitField } from "@/components/MeasurementUnitField";
 import { MemberSelect } from "@/components/MemberSelect";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,12 @@ import {
 } from "@/lib/measurementBounds";
 import {
   IMPORT_UNAVAILABLE,
+  isCalendarDate,
+  lastReadingDay,
   MAX_DAY_READINGS,
+  MEASUREMENT_AFTER_DEATH,
+  MEASUREMENT_DATE_INVALID,
+  MEASUREMENT_DATE_NEEDED,
   MEASUREMENT_TIME_GAP,
   READING_SAVED_NEXT,
   measurementDaySummary,
@@ -116,16 +122,6 @@ function rememberUnit(m: MetricType, unit: string) {
   } catch {
     /* ignore — preference is best-effort */
   }
-}
-
-function isStrictCalendarDate(value: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return false;
-  const y = parseInt(m[1], 10);
-  const mo = parseInt(m[2], 10);
-  const d = parseInt(m[3], 10);
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
 // TWIN: Android ui/AddMeasurementDialog.kt ↔ iOS Screens/PersonScreen.swift AddMeasurementDialog.
@@ -236,21 +232,27 @@ export function AddMeasurementDialog({
   const [offsetAt, setOffsetAt] = useState<number | null>(null);
   // Build the ISO timestamp, never in the future. A bare past date is logged at
   // midday to avoid TZ date-drift; a bare today is logged at "now" (pinned at submit,
-  // below); a typed time without a date applies to today; an explicit future date/time,
-  // an invalid date, a nonexistent (DST gap) time or an unresolved repeated hour is refused inline.
-  const effectiveDate = date;
+  // below), and so is a blank date, whatever the time field holds; an explicit future
+  // date/time, an invalid date, a nonexistent (DST gap) time or an unresolved repeated hour is refused inline.
+  // Someone who has died has no "now": their reading needs its own date.
+  const lastDay = lastReadingDay(subject, today);
+  const dayError = (day: string) =>
+    !day ? MEASUREMENT_DATE_NEEDED
+      : !isCalendarDate(day) ? MEASUREMENT_DATE_INVALID
+        : day <= today && day > lastDay ? MEASUREMENT_AFTER_DEATH : null;
   const buildMeasuredAt = (): { iso?: string } | { error: string } => {
-    if (!effectiveDate) return {}; // now
-    if (!isStrictCalendarDate(effectiveDate)) return { error: "Enter a valid date." };
+    if (!date && !subject.is_deceased) return {}; // now
+    const refused = dayError(date);
+    if (refused) return { error: refused };
     if (!time) {
-      if (effectiveDate > today) return { error: FUTURE_TIME };
-      if (effectiveDate === today) return {}; // today -> now
-      return { iso: zonedIso(effectiveDate, "12:00") };
+      if (date > today) return { error: FUTURE_TIME };
+      if (date === today) return {}; // today -> now
+      return { iso: zonedIso(date, "12:00") };
     }
     let at: number;
-    if (generated && generated.date === effectiveDate && generated.time === time) at = generated.instantMs;
+    if (generated && generated.date === date && generated.time === time) at = generated.instantMs;
     else {
-      const options = measurementTimeOptions(effectiveDate, time, zone);
+      const options = measurementTimeOptions(date, time, zone);
       if (!options.length) return { error: MEASUREMENT_TIME_GAP };
       const chosen = options.length === 1 ? options[0] : options.find((o) => o.instantMs === offsetAt);
       if (!chosen) return { error: OFFSET_REQUIRED };
@@ -378,7 +380,6 @@ export function AddMeasurementDialog({
   const afterAcknowledged = (body: Body, familyOfWrite: string) => {
     if (body.unit) rememberUnit(body.metric_type, body.unit);
     qc.invalidateQueries({ queryKey: ["events", familyOfWrite] });
-    qc.invalidateQueries({ queryKey: ["notifications", familyOfWrite] });
   };
   // A reading's time put right after the server refused it as future. Every Retry sends it again.
   const corrected = useRef<{ key: string; from: string; to: string } | null>(null);
@@ -387,7 +388,7 @@ export function AddMeasurementDialog({
   const write = useFormWrite<Body, Created>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
-      qc, snapshot.owner.familyId, "measurements", async () => {
+      qc, snapshot.owner.familyId, ["measurements", "notifications"], async () => {
         const { body, key, capturedAtMs, capturedMonoMs } = snapshot, from = body.measured_at!;
         const fixed = () => (corrected.current?.key === key && corrected.current.from === from ? corrected.current.to : null);
         const send = () => api.createMeasurement(snapshot.owner.familyId, { ...body, measured_at: fixed() ?? from }, { idempotencyKey: key });
@@ -405,7 +406,9 @@ export function AddMeasurementDialog({
         // Fence the local refresh as well as the hook's success callback.
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
-      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
+      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true),
+      // The bell is the whole family's: a change of person must not hold back its refresh.
+      (resource) => resource === "notifications" || isCurrent(snapshot.owner),
     ) }),
     failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: (ack, snapshot) => {
@@ -448,6 +451,7 @@ export function AddMeasurementDialog({
   });
   const dayUnresolved = running || Object.entries(rowStates).some(([id, r]) => r.attempted && !confirmedRows.has(id));
   const unresolved = write.snapshot !== null || dayUnresolved;
+  const unconfirmed = write.unconfirmed || running || Object.entries(rowStates).some(([id, r]) => r.unconfirmed && !confirmedRows.has(id));
   // Rows whose answer can still be had (Retry, in flight). A spent or expired row is history
   // review, not a reason to hold the sheet.
   const dayRetryable = running || Object.entries(rowStates).some(([id, r]) =>
@@ -456,14 +460,16 @@ export function AddMeasurementDialog({
   const serverError = measurementServerRefusal(write.fieldErrors);
   const displayedError = formError ?? serverError;
   const requestOpen = (next: boolean) => {
-    if (!next && unresolved) { setConfirmLeave(true); return; }
+    if (!next && unconfirmed) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next) { write.clear(); resetFields(); }
+    if (!next && !unresolved) { write.clear(); resetFields(); }
   };
   // Leaving for the importer goes through the same close confirmation.
   const goTo = (href: string) => {
-    if (unresolved) { setLeaveTo(href); setConfirmLeave(true); return; }
-    setOpen(false); write.clear(); resetFields(); navigate(href);
+    if (unconfirmed) { setLeaveTo(href); setConfirmLeave(true); return; }
+    setOpen(false);
+    if (!unresolved) { write.clear(); resetFields(); }
+    navigate(href);
   };
 
   // A controlled launcher can request a close too; the same confirmation owns every exit.
@@ -590,6 +596,8 @@ export function AddMeasurementDialog({
     if (runLatch.current) return; // Enter/double-click while a row is on the wire sends nothing.
     if (isOther && !customName.trim()) { setFormError({ field: "custom", message: "Enter a measurement name." }); return; }
     if (!date) { setFormError({ field: "date", message: "Choose the day these readings are from." }); return; }
+    const refusedDay = dayError(date);
+    if (refusedDay) { setFormError({ field: "date", message: refusedDay }); return; }
     const errors: Record<string, MeasurementFormError> = {};
     const bodies = new Map<string, Body>();
     let asked = false;
@@ -683,6 +691,7 @@ export function AddMeasurementDialog({
       {members && (
         <MemberSelect id="ms-member" members={members} value={subject.id} onChange={setSubjectId} />
       )}
+      <DeceasedNotice person={subject} />
       <Field label="Measurement" htmlFor="ms-metric">
         <Select id="ms-metric" value={metric} onChange={(e) => onMetricChange(e.target.value as MetricType)}>
           {METRICS.map((m) => (
@@ -720,9 +729,8 @@ export function AddMeasurementDialog({
   const switchMode = (next: "single" | "day") => {
     setMode(next);
     setFormError(null);
-    if (next === "day") setDate((d) => d || (subject.is_deceased && subject.deceased_on ? subject.deceased_on : today));
+    if (next === "day") setDate((d) => d || (subject.is_deceased ? "" : today));
   };
-  const maxDate = subject.is_deceased && subject.deceased_on && subject.deceased_on < today ? subject.deceased_on : today;
 
   return (
     <>
@@ -752,9 +760,7 @@ export function AddMeasurementDialog({
             <DialogDescription>
               {/* With a picker, the picker says who — "For …" would go stale on a switch. */}
               {!members && `For ${subject.display_name}. `}
-              {subject.is_deceased
-                ? "Historical record — this person is deceased."
-                : "Readings are encrypted and tracked over time."}
+              Readings are encrypted and tracked over time.
             </DialogDescription>
           </DialogHeader>
           {mode === "single" ? (
@@ -769,8 +775,8 @@ export function AddMeasurementDialog({
             <CaptureRangeContext familyId={familyId} draft={captureDraft} offerRangeFor={subject} />
             {paired && unitField("ms-unit-p")}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Date" htmlFor="ms-date" hint={subject.is_deceased ? "Historical date." : "Blank = now."}>
-                <Input id="ms-date" type="date" max={maxDate} value={date} onChange={(e) => setDate(e.target.value)} />
+              <Field label="Date" htmlFor="ms-date" hint={subject.is_deceased ? undefined : "Blank = now."}>
+                <Input id="ms-date" type="date" max={lastDay} value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
               <Field label="Time" htmlFor="ms-time" hint="Optional.">
                 <Input id="ms-time" type="time" value={time} onChange={(e) => setTime(e.target.value)}
@@ -778,10 +784,10 @@ export function AddMeasurementDialog({
                   aria-describedby={displayedError?.field === "time" ? "ms-error" : undefined} />
               </Field>
             </div>
-            {isStrictCalendarDate(effectiveDate) && (
-              <MeasurementOffsetChoice id="ms-offset" date={effectiveDate} time={time} zone={zone}
-                value={generated && generated.date === effectiveDate && generated.time === time ? null : offsetAt}
-                onChange={setOffsetAt} disabled={write.editsLocked || (!!generated && generated.date === effectiveDate && generated.time === time)} />
+            {isCalendarDate(date) && (
+              <MeasurementOffsetChoice id="ms-offset" date={date} time={time} zone={zone}
+                value={generated && generated.date === date && generated.time === time ? null : offsetAt}
+                onChange={setOffsetAt} disabled={write.editsLocked || (!!generated && generated.date === date && generated.time === time)} />
             )}
             {!subject.is_deceased && (
               <Button
@@ -848,7 +854,7 @@ export function AddMeasurementDialog({
               {header}
               {unitField("ms-unit")}
               <Field label="Date" htmlFor="ms-date" hint="The day these readings are from.">
-                <Input id="ms-date" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)}
+                <Input id="ms-date" type="date" max={lastDay} value={date} onChange={(e) => setDate(e.target.value)}
                   aria-invalid={displayedError?.field === "date" || undefined} />
               </Field>
             </fieldset>

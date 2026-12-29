@@ -240,9 +240,9 @@ class RealTrackScreenScreenshotTest {
     @Test
     fun `growth screen plots a child against the percentile bands`() {
         api.on("families/$FAMILY_ID/members", members)
-        api.on(
-            "families/$FAMILY_ID/measurements",
-            canonicalReadingsJson("""
+        api.onReadings(
+            FAMILY_ID,
+            """
             [
               {"id":"g-1","member_id":"mem-3","metric_type":"weight","unit":"kg",
                "measured_at":"2022-04-12T09:00:00+00:00","value":4.1,"source":"manual"},
@@ -275,7 +275,7 @@ class RealTrackScreenScreenshotTest {
               {"id":"g-15","member_id":"mem-3","metric_type":"head_circumference","unit":"cm",
                "measured_at":"2023-09-19T09:00:00+00:00","value":46.8,"source":"manual"}
             ]
-            """.trimIndent()),
+            """.trimIndent(),
         )
         val repo = api.repository()
 
@@ -308,13 +308,13 @@ class RealTrackScreenScreenshotTest {
             [
               {"id":"ev-1","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2021-06-14","status":"completed","completed_on":"2021-06-14",
-               "title":"Bowel cancer screening (FIT)"},
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"},
               {"id":"ev-2","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2023-09-02","status":"completed","completed_on":"2023-09-02",
-               "title":"Bowel cancer screening (FIT)"},
-              {"id":"ev-3","member_id":"mem-1","event_type":"appointment",
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"},
+              {"id":"ev-3","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2024-11-19","status":"completed","completed_on":"2024-11-19",
-               "title":"Abdominal aortic aneurysm scan"}
+               "title":"Abdominal aortic aneurysm scan","screening_key":"aaa_screen"}
             ]
             """.trimIndent(),
         )
@@ -344,10 +344,10 @@ class RealTrackScreenScreenshotTest {
             [
               {"id":"ev-1","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2021-06-14","status":"completed","completed_on":"2021-06-14",
-               "title":"Bowel cancer screening (FIT)"},
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"},
               {"id":"ev-2","member_id":"mem-1","event_type":"screening",
                "scheduled_for":"2023-09-02","status":"completed","completed_on":"2023-09-02",
-               "title":"Bowel cancer screening (FIT)"}
+               "title":"Bowel cancer screening (FIT)","screening_key":"bowel_screening"}
             ]
             """.trimIndent(),
         )
@@ -437,7 +437,7 @@ class RealTrackScreenScreenshotTest {
             AssessmentsScreen(repo, testSession(), preselectMemberId = "mem-1")
         }
         compose.awaitText("PHQ-9 (depression)")
-        compose.onNodeWithText("Score bands & question trends", substring = true).performClick()
+        compose.onNodeWithText("Score chart & question trends", substring = true).performClick()
 
         // The instrument chart owns its own window and opens on 14 days anchored to the latest
         // sitting, so a quarterly instrument shows one point and says so. "All" is what a reader

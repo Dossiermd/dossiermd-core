@@ -84,7 +84,7 @@ def test_hidden_hub_editors_do_not_read_patient_records():
     android = (ANDROID / "HubsScreen.kt").read_text()
     swift = (IOS / "HubsScreen.swift").read_text()
     assert "visible || writes.snapshot != null" in android
-    assert "if (loadOptions) repo.api.records" in android
+    assert "if (loadOptions) readRecordsOrSaved(repo.api" in android
     assert "isPresented?.wrappedValue ?? true" in swift
     assert "submit.snapshot != nil" in swift
     assert "guard loadOptions else { return [] }" in swift

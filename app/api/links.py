@@ -2,26 +2,29 @@
 
 A link is the identity bridge between two connected units' people. It needs an
 accepted ``UnitConnection``; admin (owner/admin) of the relevant side is required
-to propose, confirm, or remove.
+to propose, confirm, or remove. Every link route names the family the caller acts for: one
+person can administer both sides, and the apps send a family's keys only on its own paths.
 """
 
 from __future__ import annotations
 
 import datetime
 import uuid
+from collections.abc import Iterable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.connections import _require_admin
 from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import (
     CurrentUser,
     get_current_user,
     get_redis,
+    require_family_access,
     user_is_admin,
-    user_is_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.connection import ConnectionStatus, UnitConnection
@@ -31,38 +34,42 @@ from app.models.member_link import ACTIVE_LINK_STATUSES, LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.realtime import publish_change
 from app.schemas import (
-    LinkCandidateOut,
     MemberLinkConfirm,
     MemberLinkOut,
     MemberLinkPropose,
     RoutineCopy,
     RoutineOut,
 )
+from app.security.envelope import FamilyCipher
+from app.security.locks import acquire_family_crypto_read_lock
+from app.security.tno_metadata import open_tno_grant_cipher
 from app.services.connection_authority import (
     ACTING_FAMILY,
     lock_connection_sides,
-    require_bridge_admin,
     require_connection_side,
 )
 from app.services.exercise import create_routine
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, reserve
-from app.services.integration_authority import family_actor_allowed
-from app.services.members import get_member, require_member_present
+from app.services.link_names import forget_link_names, open_link_name, seal_link_name, shown_name
+from app.services.members import family_names, get_member, require_member_present
+from app.services.ratelimit import connection_admit
 
 router = APIRouter(tags=["links"])
 
 
-async def _publish_links(redis, conn: UnitConnection, *, notify: uuid.UUID | None = None) -> None:
-    """Tell both units' channels their links changed (live UI), and optionally
-    nudge `notify`'s notifications channel. Also refreshes `members`/`tree` so the
-    "Linked" badge and connected tree update live when a link is confirmed/removed."""
+async def _publish_links(
+    redis, conn: UnitConnection, *, notify: uuid.UUID, trees: Iterable[uuid.UUID] = ()
+) -> None:
+    """Tell both units' channels their links changed (live UI), and
+    nudge `notify`'s notifications channel. Also refreshes `members` for the "Linked" badge,
+    and `tree` for every family in `trees` when a link is confirmed/removed."""
     for fid in (conn.requester_family_id, conn.addressee_family_id):
         await publish_change(redis, fid, "links")
         await publish_change(redis, fid, "members")
-        await publish_change(redis, fid, "tree")
-    if notify is not None:
-        await publish_change(redis, notify, "notifications")
+    await publish_each(redis, trees, *KINSHIP)
+    await publish_change(redis, notify, "notifications")
 
 
 async def _clear_link_notification(
@@ -92,35 +99,114 @@ async def _accepted_connection(session: AsyncSession, connection_id: uuid.UUID) 
     return conn
 
 
-async def _member_in(
-    session: AsyncSession, member_id: uuid.UUID, family_id: uuid.UUID
-) -> FamilyMember:
-    member = await get_member(session, family_id, member_id, detail="member not found in that unit")
-    return member
+async def _lock_link(
+    session: AsyncSession, link_id: uuid.UUID, family_id: uuid.UUID, user_id: uuid.UUID
+) -> tuple[UnitConnection, MemberLink]:
+    """The link, for an admin of ``family_id``, one of its sides. The caller has checked the role
+    already, so a stranger can't hold the families' locks; it is checked again under them."""
+    connection_id = await session.scalar(
+        select(MemberLink.connection_id).where(
+            MemberLink.id == link_id,
+            or_(MemberLink.a_family_id == family_id, MemberLink.b_family_id == family_id),
+        )
+    )
+    if connection_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "link not found")
+    conn = await lock_connection_sides(session, connection_id)
+    await _require_admin(session, user_id, family_id)
+    link = await session.scalar(
+        select(MemberLink)
+        .where(MemberLink.id == link_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "link not found")
+    return conn, link
 
 
-async def _link_out(session: AsyncSession, link: MemberLink) -> MemberLinkOut:
-    """Resolve members' display names (Tier-0, plaintext) for display."""
-    a = await session.get(FamilyMember, link.a_member_id)
-    b = await session.get(FamilyMember, link.b_member_id) if link.b_member_id else None
-    sug = (
-        await session.get(FamilyMember, link.suggested_b_member_id)
-        if link.suggested_b_member_id
-        else None
-    )
-    return MemberLinkOut(
-        id=link.id,
-        connection_id=link.connection_id,
-        status=link.status,
-        a_family_id=link.a_family_id,
-        a_member_id=link.a_member_id,
-        a_member_name=a.display_name if a else "(unknown)",
-        b_family_id=link.b_family_id,
-        b_member_id=link.b_member_id,
-        b_member_name=b.display_name if b else None,
-        suggested_member_id=sug.id if sug else None,
-        suggested_member_name=sug.display_name if sug else None,
-    )
+async def _links_out(
+    session: AsyncSession,
+    links: list[MemberLink],
+    family_id: uuid.UUID,
+    *,
+    is_admin: bool,
+    work_done: bool = False,
+) -> list[MemberLinkOut]:
+    """The links as ``family_id`` may see them: its own people by name, and the other family's
+    by the name sealed for it. A request without the family's keys gets the usual 428, so the
+    device sends them: a missing name would read as an offer to dismiss. ``work_done`` is for a
+    change already made, which a label must never fail."""
+    own_ids: set[uuid.UUID] = set()
+    other_ids: set[uuid.UUID] = set()
+    for link in links:
+        for fid, mid in (
+            (link.a_family_id, link.a_member_id),
+            (link.b_family_id, link.b_member_id),
+            (link.b_family_id, link.suggested_b_member_id),
+        ):
+            if mid is not None:
+                (own_ids if fid == family_id else other_ids).add(mid)
+    names = await family_names(session, family_id, own_ids, work_done=work_done)
+    others = {
+        m.id: m
+        for m in await session.scalars(
+            select(FamilyMember).where(
+                FamilyMember.id.in_(other_ids),
+                # Their family asked for this person to be deleted.
+                FamilyMember.erasure_requested_at.is_(None),
+            )
+        )
+    }
+    cipher: FamilyCipher | None = None
+    if any(m.display_name_ciphertext for m in others.values()):
+        try:
+            cipher = await open_tno_grant_cipher(session, family_id)
+        except HTTPException:
+            if not work_done:
+                raise
+
+    def out(link: MemberLink) -> MemberLinkOut:
+        mine_is_a = link.a_family_id == family_id
+        # The other family's person in an unanswered offer is for those who may answer it, and in
+        # a removed link for nobody.
+        shown = link.status == LinkStatus.confirmed or (
+            is_admin and link.status == LinkStatus.pending
+        )
+        other_id = link.b_member_id if mine_is_a else link.a_member_id
+        other = others.get(other_id) if other_id and shown else None
+        other_name = None
+        try:
+            other_name = open_link_name(cipher, link, other)
+        except HTTPException:
+            if not work_done:
+                raise
+        b_name = names.get(link.b_member_id) if link.b_member_id else None
+        suggested = None if mine_is_a else link.suggested_b_member_id
+        return MemberLinkOut(
+            id=link.id,
+            connection_id=link.connection_id,
+            status=link.status,
+            a_family_id=link.a_family_id,
+            a_member_id=link.a_member_id,
+            a_member_name=names.get(link.a_member_id) if mine_is_a else other_name,
+            a_member_birth_year=(
+                other.birth_year
+                if other is not None and not mine_is_a and link.status == LinkStatus.pending
+                else None
+            ),
+            b_family_id=link.b_family_id,
+            b_member_id=link.b_member_id,
+            b_member_name=other_name if mine_is_a else b_name,
+            suggested_member_id=suggested,
+            suggested_member_name=names.get(suggested) if suggested else None,
+        )
+
+    try:
+        return [out(link) for link in links]
+    finally:
+        if cipher is not None:
+            cipher.close()
 
 
 async def _active_links_for(session: AsyncSession, connection_id: uuid.UUID) -> list[MemberLink]:
@@ -137,52 +223,53 @@ async def _active_links_for(session: AsyncSession, connection_id: uuid.UUID) -> 
 
 
 @router.post(
-    "/connections/{connection_id}/links",
+    "/families/{family_id}/connections/{connection_id}/links",
     response_model=MemberLinkOut,
     status_code=status.HTTP_201_CREATED,
 )
 async def propose_link(
+    family_id: uuid.UUID,
     connection_id: uuid.UUID,
     req: MemberLinkPropose,
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> MemberLinkOut:
+    """Offer one of this family's people to the connected family, which says who that is among
+    its own. The person's name is sealed for the other family, whose apps show it."""
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.admin
+    )
+    await connection_admit(redis, purpose="link_offer", family_id=family_id)
     conn = await lock_connection_sides(session, connection_id)
-    member = await session.get(FamilyMember, req.member_id)
-    if member is None or not conn.involves(member.family_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "member is not in either connected unit")
-    # The proposer must administer the unit that owns the offered member.
-    await require_bridge_admin(session, current.user.id, member.family_id)
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.admin
+    )
     await _accepted_connection(session, connection_id)
-    member = await get_member(session, member.family_id, req.member_id)
-
-    a_family = member.family_id
-    b_family = conn.other_family(a_family)
-    for link in await _active_links_for(session, connection_id):
-        if req.member_id in (link.a_member_id, link.b_member_id):
+    b_family = conn.other_family(family_id)
+    member = await get_member(session, family_id, req.member_id)
+    for other in await _active_links_for(session, connection_id):
+        if req.member_id in (other.a_member_id, other.b_member_id):
             raise HTTPException(status.HTTP_409_CONFLICT, "member already has an active link here")
-
-    # Optional: the proposer's suggested counterpart in the other unit (must be a
-    # member there). It only pre-fills the confirmer's choice — it never confirms.
-    # The other family's person: a Tier-0 existence check, since its names may sit under a
-    # key only that family's devices hold (ADR-0061).
-    if req.suggested_member_id is not None:
-        await require_member_present(
-            session,
-            b_family,
-            req.suggested_member_id,
-            detail="suggested person is not in the connected unit",
+    if not shown_name(member.display_name):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Give this person a name before you link them."
         )
 
     link = MemberLink(
+        id=uuid.uuid4(),
         connection_id=connection_id,
-        a_family_id=a_family,
+        a_family_id=family_id,
         a_member_id=req.member_id,
         b_family_id=b_family,
-        suggested_b_member_id=req.suggested_member_id,
         status=LinkStatus.pending,
     )
+    if not await seal_link_name(session, link, member, member.display_name):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The other family needs to open DossierMD before you can link more people. "
+            "Try again after they have.",
+        )
     session.add(link)
     await session.flush()
     await record_audit(
@@ -190,7 +277,7 @@ async def propose_link(
         actor_type=ActorType.user,
         actor_id=str(current.user.id),
         action=AuditAction.link_propose,
-        family_id=a_family,
+        family_id=family_id,
         resource=str(link.id),
     )
     # Notify the other unit so it appears in their bell + Connections page live.
@@ -215,34 +302,28 @@ async def propose_link(
                 due_on=datetime.date.today(),
             )
         )
-    out = await _link_out(session, link)
+    [out] = await _links_out(session, [link], family_id, is_admin=True, work_done=True)
     await session.commit()
     await _publish_links(redis, conn, notify=b_family)
     return out
 
 
-@router.post("/links/{link_id}/confirm", response_model=MemberLinkOut)
+@router.post("/families/{family_id}/links/{link_id}/confirm", response_model=MemberLinkOut)
 async def confirm_link(
+    family_id: uuid.UUID,
     link_id: uuid.UUID,
     req: MemberLinkConfirm,
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> MemberLinkOut:
-    link = await session.get(MemberLink, link_id)
-    if link is None:
+    """Say which of this family's people the other family offered. Refused when the offered
+    person's name can't be read: nobody should confirm someone they can't name."""
+    await _require_admin(session, current.user.id, family_id)
+    await connection_admit(redis, purpose="link_answer", user_id=current.user_id)
+    conn, link = await _lock_link(session, link_id, family_id, current.user.id)
+    if link.b_family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "link not found")
-    conn = await lock_connection_sides(session, link.connection_id)
-    link = await session.scalar(
-        select(MemberLink)
-        .where(MemberLink.id == link_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if link is None:
-        raise HTTPException(404, "link not found")
-    # Prove the local confirmer before revealing the ceremony state.
-    await require_bridge_admin(session, current.user.id, link.b_family_id)
     if link.status != LinkStatus.pending:
         raise HTTPException(status.HTTP_409_CONFLICT, f"link is {link.status.value}")
     # The underlying connection must still be accepted — never confirm a link onto a connection
@@ -255,12 +336,33 @@ async def confirm_link(
     await require_member_present(
         session, link.a_family_id, link.a_member_id, detail="member not found in that unit"
     )
-    await _member_in(session, req.member_id, link.b_family_id)
+    member = await get_member(
+        session, family_id, req.member_id, detail="member not found in that unit"
+    )
+    offered = await session.get(FamilyMember, link.a_member_id)
+    cipher = (
+        await open_tno_grant_cipher(session, family_id)
+        if link.a_name_ciphertext is not None
+        else None
+    )
+    try:
+        offered_name = open_link_name(cipher, link, offered)
+    finally:
+        if cipher is not None:
+            cipher.close()
+    if offered_name is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "We can't show who this is, so it can't be confirmed. Dismiss it and ask the other "
+            "family to send it again.",
+        )
 
     for other in await _active_links_for(session, link.connection_id):
         if other.id != link.id and req.member_id in (other.a_member_id, other.b_member_id):
             raise HTTPException(status.HTTP_409_CONFLICT, "member already has an active link here")
 
+    # With no room for the name the link still stands: the other family sees a stand-in.
+    await seal_link_name(session, link, member, member.display_name)
     link.b_member_id = req.member_id
     link.confirmed_by_user_id = current.user.id
     link.status = LinkStatus.confirmed
@@ -296,131 +398,75 @@ async def confirm_link(
                 due_on=datetime.date.today(),
             )
         )
-    out = await _link_out(session, link)
-    conn = await session.get(UnitConnection, link.connection_id)
+    [out] = await _links_out(session, [link], family_id, is_admin=True, work_done=True)
+    trees = await tree_families(session, family_id)
     await session.commit()
-    if conn:
-        await _publish_links(redis, conn, notify=link.b_family_id)
-        await publish_change(redis, link.a_family_id, "notifications")
+    await _publish_links(redis, conn, notify=link.b_family_id, trees=trees)
+    await publish_change(redis, link.a_family_id, "notifications")
     return out
 
 
-@router.post("/links/{link_id}/remove", response_model=MemberLinkOut)
+@router.post("/families/{family_id}/links/{link_id}/remove", response_model=MemberLinkOut)
 async def remove_link(
+    family_id: uuid.UUID,
     link_id: uuid.UUID,
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> MemberLinkOut:
     """Either side's admin may sever the identity link."""
-    link = await session.get(MemberLink, link_id)
-    if link is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "link not found")
-    conn = await lock_connection_sides(session, link.connection_id)
-    link = await session.scalar(
-        select(MemberLink)
-        .where(MemberLink.id == link_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if link is None:
-        raise HTTPException(404, "link not found")
-    admin_a = await user_is_admin(
-        session, current.user.id, link.a_family_id
-    ) and await family_actor_allowed(
-        session, user_id=current.user.id, family_id=link.a_family_id, write=True
-    )
-    admin_b = await user_is_admin(
-        session, current.user.id, link.b_family_id
-    ) and await family_actor_allowed(
-        session, user_id=current.user.id, family_id=link.b_family_id, write=True
-    )
-    if not (admin_a or admin_b):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "link not found")
+    await _require_admin(session, current.user.id, family_id)
+    await connection_admit(redis, purpose="link_answer", user_id=current.user_id)
+    conn, link = await _lock_link(session, link_id, family_id, current.user.id)
     if link.status not in ACTIVE_LINK_STATUSES:
         raise HTTPException(status.HTTP_409_CONFLICT, f"link is {link.status.value}")
+    trees = await tree_families(session, family_id)  # before the link is cut
     link.status = LinkStatus.removed
+    forget_link_names(link)
     await record_audit(
         session,
         actor_type=ActorType.user,
         actor_id=str(current.user.id),
         action=AuditAction.link_remove,
-        family_id=link.a_family_id if admin_a else link.b_family_id,
+        family_id=family_id,
         resource=str(link.id),
     )
     await _clear_link_notification(session, link.id, link.b_family_id)
-    out = await _link_out(session, link)
-    conn = await session.get(UnitConnection, link.connection_id)
+    [out] = await _links_out(session, [link], family_id, is_admin=True, work_done=True)
     await session.commit()
-    if conn:
-        await _publish_links(redis, conn, notify=link.b_family_id)
+    await _publish_links(redis, conn, notify=link.b_family_id, trees=trees)
     return out
 
 
-@router.get("/connections/{connection_id}/links", response_model=list[MemberLinkOut])
-async def list_links(
-    connection_id: uuid.UUID,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-) -> list[MemberLinkOut]:
-    conn = await session.get(UnitConnection, connection_id)
-    if conn is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    member_of_either = await user_is_member(
-        session, current.user.id, conn.requester_family_id
-    ) or await user_is_member(session, current.user.id, conn.addressee_family_id)
-    if not member_of_either:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "not a member of either unit")
-    if conn.status != ConnectionStatus.accepted:
-        raise HTTPException(409, "connection is not accepted")
-    links = list(
-        (
-            await session.execute(
-                select(MemberLink).where(MemberLink.connection_id == connection_id)
-            )
-        ).scalars()
-    )
-    # Pre-load every referenced member in ONE query so each _link_out's up-to-3 session.get
-    # calls are identity-map hits, not round-trips per link (N+1 on a heavily-linked pair).
-    member_ids = set()
-    for link in links:
-        member_ids.add(link.a_member_id)
-        if link.b_member_id:
-            member_ids.add(link.b_member_id)
-        if link.suggested_b_member_id:
-            member_ids.add(link.suggested_b_member_id)
-    if member_ids:
-        await session.execute(select(FamilyMember).where(FamilyMember.id.in_(member_ids)))
-    return [await _link_out(session, link) for link in links]
-
-
 @router.get(
-    "/connections/{connection_id}/candidate-members",
-    response_model=list[LinkCandidateOut],
+    "/families/{family_id}/connections/{connection_id}/links",
+    response_model=list[MemberLinkOut],
 )
-async def list_candidate_members(
+async def list_links(
+    family_id: uuid.UUID,
     connection_id: uuid.UUID,
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
-) -> list[FamilyMember]:
-    """The *other* connected unit's members (Tier-0 only) so an owner/admin can pick who to
-    link. Owner/admin only — proposing and confirming a link need that role, so nobody else
-    needs the roster. Disclosed to users before a request is sent or accepted
-    (ConnectionScopeNotice)."""
-    conn = await _accepted_connection(session, connection_id)
-    admin_requester = await user_is_admin(session, current.user.id, conn.requester_family_id)
-    admin_addressee = await user_is_admin(session, current.user.id, conn.addressee_family_id)
-    if not (admin_requester or admin_addressee):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "requires owner/admin on your unit")
-    # The unit whose roster we expose is the other side, taken from the connection row
-    # — never from caller input.
-    other_family = conn.addressee_family_id if admin_requester else conn.requester_family_id
-    rows = await session.execute(
-        select(FamilyMember)
-        .where(FamilyMember.family_id == other_family)
-        .order_by(FamilyMember.is_self.desc(), FamilyMember.display_name.asc())
+    redis=Depends(get_redis),
+) -> list[MemberLinkOut]:
+    """The people linked over this connection, as this family may see them."""
+    await connection_admit(redis, purpose="links_read", user_id=current.user_id)
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.viewer
     )
-    return list(rows.scalars())
+    await _accepted_connection(session, connection_id)
+    # Held before the links are read: a device that folds one-way writes meanwhile would seal a
+    # name again and leave the copy read here without its key.
+    await acquire_family_crypto_read_lock(session, family_id)
+    links = list(
+        await session.scalars(select(MemberLink).where(MemberLink.connection_id == connection_id))
+    )
+    return await _links_out(
+        session,
+        links,
+        family_id,
+        is_admin=await user_is_admin(session, current.user.id, family_id),
+    )
 
 
 @router.get("/connections/{connection_id}/shared-routines", response_model=list[RoutineOut])

@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Button
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadLoading
@@ -37,11 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +78,10 @@ import com.dossiermd.data.IntakeProcedureAnswer
 import com.dossiermd.data.IntakeScreenerAnswer
 import com.dossiermd.data.IntakeSubmissionSummaryOut
 import com.dossiermd.data.QuestionnaireDefOut
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import kotlinx.coroutines.launch
 
 /**
@@ -227,7 +227,8 @@ private fun IntakeWizardBody(
     var leaving by remember { mutableStateOf(false) }
     val requestClose = {
         if (!submit.busy) {
-            if (submit.snapshot != null) leaving = true
+            if (submit.unconfirmed) leaving = true
+            else if (submit.snapshot != null) onDismiss() // Refused: the answers stay for the next open.
             else if (state.hasAnyAnswer()) confirmDiscard = true else onDismiss()
         }
     }
@@ -361,7 +362,7 @@ private fun ConditionsStep(group: IntakeGroup, state: IntakeState) {
     // Free-text "Other" conditions.
     var otherText by remember { mutableStateOf("") }
     Text("Anything else", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         OutlinedTextField(
             value = otherText,
             onValueChange = { otherText = it },
@@ -799,7 +800,7 @@ fun SendIntakeLinkDialog(
                     "Send $memberName a secure link to fill in their own health history. It opens in " +
                         "a browser; what they submit lands in your review queue to approve.",
                 )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { WriteError(it) }
                 OutlinedTextField(
                     value = expiryDays,
                     onValueChange = { expiryDays = it.filter(Char::isDigit).take(3) },

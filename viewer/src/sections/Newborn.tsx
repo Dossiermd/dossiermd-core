@@ -19,6 +19,7 @@ import {
   newbornEntryLine,
   type NewbornLogItem,
 } from "@/lib/newborn";
+import { dayEndMs } from "@/lib/timeRange";
 import { formatDate, formatTime } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Milk } from "lucide-react";
@@ -74,7 +75,7 @@ function DayCard({ day, who }: { day: Day; who: string | null }) {
   const summary = newbornDaySummary(day.entries);
   // The end of the logged day is the honest anchor for "how long since the last feed" in a
   // snapshot — never the reader's own clock.
-  const endOfDay = new Date(`${day.key}T23:59:59`);
+  const endOfDay = new Date(dayEndMs(day.key));
   const gap = lastFeedGap(day.entries, endOfDay);
   const id = `newborn-${day.key}`;
   return (

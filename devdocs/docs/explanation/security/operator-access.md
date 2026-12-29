@@ -191,8 +191,8 @@ offers; it does not hand the console the data.
 ## Audit logging
 
 Every decryption goes through one function, `open_family_cipher`, which writes a `key_unwrap`
-audit row naming the principal and the family, with a count when one request unwraps the key
-more than once. It does not store the caller's reason (see
+audit row naming the principal and the family, with a count when one transaction of a
+request unwraps the key more than once. It does not store the caller's reason (see
 [ADR-0008](/adr/0008-one-audited-plaintext-boundary)). Background work runs under named worker
 principals, such as `malware-scan` or `share-link`, so a decryption is always attributed to
 something specific. Security events, sign-ins, factor changes, shares and console actions are
@@ -251,8 +251,9 @@ Its design starts from the fact that a security tool is itself a store of sensit
   link, with no account, network or token identifier, so an attacker who later gains database
   access cannot unsend them.
 
-Securing an account revokes its sessions, tokens and passkeys, makes the password unusable, and ends
-links, invitations and grants the account created. The person is told by email and recovers through
+Securing an account revokes its sessions, tokens and passkeys, makes the password unusable, ends
+links, invitations and grants the account created, and cancels the emergency reports it asked for.
+The person is told by email and recovers through
 a password reset.
 
 ## Limits

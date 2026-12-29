@@ -84,7 +84,7 @@ class FeatureReadinessTest {
         v.write(me.id, "B", VaultDatasets.ME, gson.toJson(me.copy(units = listOf(a, a.copy(id = "B", is_personal = false)))))
         v.write(me.id, "B", VaultDatasets.MEMBERS, """[{"id":"B-self","display_name":"Saved B","is_self":true}]""")
         if (flags != null) v.write(me.id, "B", VaultDatasets.FEATURE_FLAGS, flags)
-        v.write(me.id, "B", VaultDatasets.RECORDS, "[]")
+        v.write(me.id, "B", VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
         v.queue(me.id).enqueueNow(OfflineQueue.PendingWrite("queued-flag-test", "measurement", "B", "measurements", "{}", 1L))
         return v
     }
@@ -224,6 +224,18 @@ class FeatureReadinessTest {
         assertTrue(saved.flag("genetics"))
         assertFalse(saved.featureFlagsLive)
         assertTrue(api.requests.isEmpty())
+    }
+
+    /** A copy without people can't say who the login is; one that names nobody can. */
+    @Test fun offlineSaysWhenTheOwnPersonIsNotKnown() = runSessionIo {
+        val v = vault()
+        assertFalse(requireNotNull(api.repository(v).loadSessionOffline()).selfUnknown)
+        v.write("user-1", "B", VaultDatasets.MEMBERS, "[]")
+        assertFalse(requireNotNull(api.repository(v).loadSessionOffline()).selfUnknown)
+        v.write("user-1", "B", VaultDatasets.MEMBERS, "null")
+        val unknown = requireNotNull(api.repository(v).loadSessionOffline())
+        assertNull(unknown.selfMemberId)
+        assertTrue(unknown.selfUnknown)
     }
 
     @Test fun offlineMissingFlagsIsUnavailable() = runSessionIo {

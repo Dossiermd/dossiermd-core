@@ -20,7 +20,7 @@ private struct PhasedView: View {
         OfflineState.shared.markOnline()
         fixture = VMFixture.make()
         try fixture.tokens.save(TokenPair(access_token: "access", refresh_token: "refresh"))
-        for path in ["/members", "/links", "/candidate-members"] { RecoveryURLProtocol.route(path, .init(body: "[]")) }
+        for path in ["/members", "/links"] { RecoveryURLProtocol.route(path, .init(body: "[]")) }
         RecoveryURLProtocol.route("/connection-code", .init(body: #"{"exists":false}"#))
     }
 
@@ -131,11 +131,11 @@ private struct PhasedView: View {
         XCTAssertEqual(posts.count, 1)
     }
 
-    func testAViewerNeitherEndsAConnectionNorReadsTheOtherFamilysPeople() async throws {
+    func testAViewerNeitherEndsAConnectionNorLinksPeople() async throws {
         let host = try open("accepted", role: "viewer")
         defer { host.close() }
         try await host.waitFor { self.has(host, "No people linked yet.") }
         XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Disconnect" })
-        XCTAssertEqual(RecoveryURLProtocol.count("/candidate-members"), 0)
+        XCTAssertFalse(has(host, "Manage links"))
     }
 }

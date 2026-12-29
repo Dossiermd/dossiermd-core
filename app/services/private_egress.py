@@ -180,7 +180,7 @@ def capability_egress_guard(
                     and schedule.family_id == family_id
                     and schedule.active
                     and schedule.created_by_user_id == creator_id
-                    and schedule.password_hash == link.password_hash
+                    and schedule.auth_verifier == link.auth_verifier
                 )
                 allowed = (
                     allowed
@@ -196,7 +196,14 @@ def capability_egress_guard(
                     link.revoked_at = link.revoked_at or _now()
                 # An already paused schedule keeps its own status: the erasure cut's
                 # "Paused: the person is being deleted." is never rewritten as a denial.
-                if schedule is not None and schedule.family_id == family_id and schedule.active:
+                # A password or recipient changed since the mint retires only this link: the
+                # schedule goes on under the new one, with the status that change gave it.
+                if (
+                    schedule is not None
+                    and schedule.family_id == family_id
+                    and schedule.active
+                    and not (link is not None and schedule.auth_verifier != link.auth_verifier)
+                ):
                     schedule.active = False
                     schedule.last_status = POLICY_DENIED
                 await session.commit()
@@ -816,7 +823,10 @@ async def lock_source_egress_families(
     sources: tuple[SourceRef, ...],
     additional_family_ids: frozenset[uuid.UUID] = frozenset(),
     source_family_ids: frozenset[uuid.UUID] = frozenset(),
+    shared: bool = False,
 ) -> tuple[uuid.UUID, ...]:
+    """Freeze the family and every family connected to it. ``shared``: for a read, see
+    ``lock_user_inbound_families``."""
     from app.models.connection import UnitConnection
     from app.models.share import SharedRecord
     from app.services.profile_sync import lock_profile_families
@@ -859,7 +869,7 @@ async def lock_source_egress_families(
     for _ in range(3):
         discovered = await discover()
         frozen = await lock_profile_families(
-            session, source_family_ids=discovered, acting_user_id=None
+            session, source_family_ids=discovered, acting_user_id=None, shared=shared
         )
         if await discover() <= set(frozen):
             return frozen

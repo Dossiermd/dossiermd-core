@@ -191,8 +191,13 @@ at a 56dp target. Status tags keep their tone and their size.
   supporting lines, never for a value.
 - **Empty states.** Name what would be here and what puts it there. Never apologise for an empty screen.
 - **Errors.** Say what failed, whether the data is safe, and what the one action is. A failed refresh
-  never wipes a list the user could still read; date it instead.
-- **Loading.** The layout with its text removed, not a spinner. Row heights match the real rows.
+  never wipes a list the user could still read; date it instead. A message for a whole form or action
+  is `design/WriteError.kt` (a tinted banner, spoken); a check on one field is that field's
+  `supportingText`.
+- **Fields.** `design/TextField.kt`: `DossierTextField`, or its `OutlinedTextField` for several lines,
+  supporting text or an icon. Never Material's own (`FieldRuleTest`).
+- **Loading.** The layout with its text removed, not a spinner (`design/ListReadStates.kt`
+  `SectionLoading` or `ListReadLoading`). Row heights match the real rows.
 - **Offline is not an error.** Reading works from the local copy; writing queues and says so. Queued
   entries stay in the feed in position.
 - **Copy.** Plain sentences, British spelling, no exclamation marks. An encrypted name never appears
@@ -336,7 +341,8 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   The same one-shot render also covers the persisted app-lock deadline. Instant locks and re-renders
   on background; foreground unlock clears the deadline and re-renders the retained cache.
   An unlock finishing in the background retains the original deadline.
-  Glance privacy state is written before update, and the live composition observes it. Widget taps and
+  Glance privacy state is written before update, and the live composition observes it. A new widget's
+  receiver extends `LiveWidgetReceiver`, so a move to the lock screen resolves the mode again. Widget taps and
   the notification Taken receiver check the same dual-clock deadline before writing. OS power policy can delay
   the worker's visual refresh; it cannot allow a headless tap past the deadline.
 
@@ -407,18 +413,14 @@ security properties are unit-testable without a device):
     rejected — the reading is real data, only its clock is wrong), ≥−6 h anti-replay, tolerant
     numeric coercion, never throws. Do NOT reuse LibreLinkUp's `FUTURE_GRACE_MS` here: that grace
     exists because LibreView is a *server* with its own clock, whereas a broadcasting app reads the
-    same `System.currentTimeMillis()` we do. Accepting a future stamp would let one hostile
-    broadcast push the **shared CGM watermark** ahead of real time and silently discard every
-    genuine reading until it caught up — including the LibreLinkUp path;
+    same `System.currentTimeMillis()` we do;
   - **session required.**
   `source_app` is provenance only, **never a trust decision** — the sender package is self-declared.
   Cap it to 120 chars AFTER `healthConnectAppLabel` returns (the helper's unmapped branch is
   `substringAfterLast('.')`, so a long *dotless* package comes back whole). **Why it matters is
   worse than a 422:** `/measurements/batch` validates **per row and skips**, returning 200
-  (`app/api/measurement.py:272-286`) — and `ingestGlucose` stamps the same `source_app` onto every
-  draft. So an over-long value makes the server drop **every** reading, answer success, and the
-  client then clears its buffer: total silent data loss. Nothing surfaces it. Do not relax the cap
-  on the belief that a rejection would be visible.
+  (`app/api/measurement.py`). An over-long value makes the server refuse **every** reading of that
+  sender, so none of them is ever stored. Do not relax the cap.
 
   **The receiver only fires if the sender targets us by package.** Since Android 8 a
   manifest-declared receiver gets no implicit broadcasts, so the user must add `com.dossiermd` to
@@ -427,15 +429,23 @@ security properties are unit-testable without a device):
   `getSentFromPackage()` (API 34+) for real provenance.
 
 **Local-first, batched writes.** `applyGlucoseReading(...)` patches the cached snapshot and pushes
-to Wear with **no network**, so the watch moves in seconds; the server POST is debounced.
+to Wear with **no network**, so the watch moves in seconds; the server POST is debounced and runs in
+`GlucoseFlushWorker` (`notify/Reminders.kt`), never in the receiver: the system ends a broadcast after
+seconds, and a slow link needs longer. The buffer holds 60 readings. One that falls out of it, or that
+the server refuses, is counted (`TokenStore.cgmBroadcastDropped`) and shown on the Integrations card.
+**The two paths share no watermark.** A pushed reading leaves the buffer once the server has it, and
+the LibreLinkUp pull remembers only what it sent itself, so the pull fills the gaps of the feed. The
+server tells writers apart by `source_app`, so `storedSourceApp(...)` leaves the label out when both
+paths file to the same person, or each shared minute would be stored twice.
 **`shouldFlush(...)` measures age from RECEIPT, not from the reading's own timestamp** — Libre 2 via
 GDH broadcasts every minute but only advances the value's timestamp every ~5 minutes, so an age test
 against `measuredAt` is true on arrival and collapses the batch straight back into a POST per
 reading. There is a regression test named for exactly this.
 
 **2. `notify/CgmLiveService.kt` — opt-in foreground live pull.** For users with no broadcasting app.
-Off by default; `specialUse` FGS + persistent notification. It cancels `CgmSyncWorker` while running,
-and **the app-start path must never leave zero pollers**: after process death `onDestroy` never runs,
+Off by default; `specialUse` FGS + persistent notification. A wake lock covers each check, not the
+wait between checks, so with the screen off a check can come later than the interval.
+`CgmSyncWorker` stands down while the service's heartbeat is fresh, and **the app-start path must never leave zero pollers**: after process death `onDestroy` never runs,
 so a naive `if (!cgmLiveEnabled())` guard on `scheduleDeviceSyncs()` would skip the worker *and* have
 no service — restart the service at app start and fall back to `scheduleCgmSync` on failure.
 
@@ -593,7 +603,9 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   durable same-login owner once, or persists the sign-in-required flag. It never applies automatic
   expiry/wipe. `beginReauthentication` uses checked `retainForReauthentication`: write `held.json`,
   remove `active.json`, then retire queue instances and clear auth. Marker failure preserves the
-  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. Existing
+  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. A
+  background write can make the scope active again before the old guard is retired, so it is held
+  once more after that. Existing
   same-user/different-user `/me` reconciliation and cancelled-sign-in rules still apply.
 - **Reserved cleanup:** vault IO runs outside the token monitor. Detach old publication guards
   under the owner fence, cancel them off-lock, and clear credentials only after scoped cleanup
@@ -677,6 +689,21 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   holds no keys right now (a worker on an app-locked phone), and the rows are held
   (`HealthSyncResult.heldForKeys`) and keep the cursor. `syncScreenTime` has no cursor and the
   phone's history is short, so when the keyed write is refused it sends finished days keyless and leaves today's out.
+  "Re-import" (`resyncHealthFromScratch`) sends every row that way: without
+  keys the server would miss readings from an archive and store them twice. It deletes nothing. If it is
+  cut short, the person asks again: a later sync that finished it would undo corrections.
+  The first sync after a sign-in sends the whole year with keys too, but with `keep_stored`, so that the server
+  leaves out what it has and the person's corrections stay. Only day totals replace there. It goes back from
+  today in slices of 14 local days (`importHealthWindow`), and each finished slice is kept. What is left is
+  `TokenStore.healthPending` (`PendingHealthDays`): the rest of the year, a slice with something the server or
+  Health Connect failed on (tried again last, so it never holds back older days), and late days. A sync that is
+  cut short or cancelled goes on from there.
+- **Records written late.** Health Connect's changes feed names the local days that were touched, whatever time
+  the records carry (`changesSince`). Of those days `syncHealth` sends only records written since the last look
+  (`lastModifiedTime`), and the totals of types that changed: the rest was sent before, and the person may have
+  corrected or deleted it. It goes up like the first import, so nothing stored is replaced but a day's total.
+  The feed's token and the pending days are saved in one edit. An expired or missing token leaves the three-day
+  window. A deletion in Health Connect deletes nothing here.
 - **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
   one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the
@@ -689,8 +716,10 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   wrong password throws `StrictModeProofException` before the change is sent. The card's copy
   lives in the same file and is the web card's (`StrictModeToggleTest` reads
   `web/src/components/SecurityCards.tsx`).
-- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed. The screen
-  and `repo.saveJournalEntry` bind the family and the entry id. A dictated note leaves as the
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
+  shared or not. Only `ui/JournalShare.kt` sends its words readable, after a yes on this phone. The screen
+  and `repo.saveJournalEntry` seal for the family and the person, which stand inside the seal; words from another journal keep their
+  seal until they change (`JournalDraft.sealed`) and are never shared. A dictated note leaves as the
   day's WHOLE sealed prose (`sealDictatedNotes`: a live read of the day, opened, the note added),
   because the server replaces sealed prose; with no key or an unreadable day it is refused.
 - **Tests sign in through `ui/OpaqueSignInFixture.kt`** (`FakeApi.onOpaqueSignIn`, a real OPAQUE
@@ -757,7 +786,17 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   per-login floor (`FLOOR_PREFS_NAME`, kept across sign-out). No
   newer bundle, or a re-send refused the same way, leaves DossierMD's 428 with its code and the
   message `VAULT_KEYS_CHANGED` (`keysChangedIfEpochMismatch`): never a session end, and the replay
-  drain still reads it as "awaits vault keys". One fetch per request, never a loop.
+  drain still reads it as "awaits vault keys". One fetch per request, never a loop; requests
+  refused together share it, and none is sent once the prompt shows that need.
+- **One family's key never blocks another's.** `unlockFromVaultKeys` opens each family's copy on
+  its own. One that doesn't open, and one an owner still has to share (`pending_family_keys`), is
+  kept as `VaultUnlockPrompt.blockOf`; `ui/FamilyKeyGate.kt` then replaces that family's pages and
+  no password is asked for it unless the person taps "Try again". The shell's own check raises the
+  banner only, because after a restart nothing says yet whether a copy opens.
+  `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
+  (the person is unknown), so sign-in still opens the app; the shell reads the session again once
+  the key is here. Until it has, `SelfPendingPage` stands in for the pages (`selfPending`): a page
+  would take the family's first person for the login's own.
 - **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
   `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
   answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive

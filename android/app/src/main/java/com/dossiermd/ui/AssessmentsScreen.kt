@@ -27,13 +27,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,12 +56,18 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.QuestionnaireCatalogOut
 import com.dossiermd.data.QuestionnaireDefOut
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.severityTone
 import com.dossiermd.ui.theme.toneColor
@@ -293,6 +295,8 @@ private fun ScopedAssessmentsScreen(
                             flagLabels = latest.flags.map { it.label to it.advice },
                             anyCrisis = latest.flags.any { it.crisis },
                             bandSeverity = latest.band_severity,
+                            category = def.category,
+                            advice = severeAdvice(def, latest.score),
                             crisis = crisis,
                         )
                     }
@@ -304,12 +308,14 @@ private fun ScopedAssessmentsScreen(
                     if (rows.size > 1) HomeSparkline(rows.reversed().map { it.score.toDouble() }, Tone.TEAL,
                         Modifier.fillMaxWidth().height(48.dp))
                     MutedText(if (def.higher_is_worse) "Lower scores indicate fewer symptoms" else "Higher scores indicate greater ability")
+                    // The band legend — the chart's tint is never the only way to read which band
+                    // a score is in.
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         def.bands.forEach { band -> StatusTag("${band.min}–${band.max} ${band.label}", Tone.MUTED) }
                     }
-                    ExpandSection("Score bands & question trends") {
+                    // Both draw a change between sittings, so one sitting has nothing to open.
+                    if (rows.size > 1) ExpandSection("Score chart & question trends") {
                         InstrumentChart(def, rows)
-                        if (rows.size < 2) def.bands.forEach { MutedText("${it.min}–${it.max} · ${it.label}") }
                         PerQuestionTrend(def, rows)
                     }
                     // History is collapsible, closed by default (mirrors web AssessmentsPage).
@@ -452,7 +458,8 @@ private fun ScopedAssessmentsScreen(
 
 @Composable
 private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>) {
-    val sorted = rows.sortedBy { it.taken_on }
+    // Reversed first (rows are newest-first), so two takes of one day stay in order too.
+    val sorted = rows.asReversed().sortedBy { it.taken_on }
     if (sorted.size < 2) return
     val pts = sorted.map { a ->
         MeasurementOut(
@@ -460,8 +467,8 @@ private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>)
             member_id = a.member_id,
             metric_type = "other",
             custom_metric = def.short_name,
-            unit = "score",
-            measured_at = "${a.taken_on}T12:00:00",
+            unit = null,
+            measured_at = civilNoonIso(a.taken_on),
             value = a.score.toDouble(),
             value2 = null,
             notes = a.interpretation,
@@ -484,10 +491,6 @@ private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>)
         },
         discrete = true,
     )
-    // The band legend — the tint is never the only way to read which band a score is in.
-    def.bands.forEach { b ->
-        MutedText("${b.min}–${b.max} · ${b.label}")
-    }
 }
 
 /** Map a scheduled assessment event's recurrence back to its cadence label. */
@@ -523,7 +526,7 @@ private fun AssessmentReminderDialog(
     val locked = saving || write?.editsLocked == true
     var picked by remember { mutableStateOf<QuestionnaireDefOut?>(null) }
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
@@ -540,13 +543,13 @@ private fun AssessmentReminderDialog(
                 // These reads decide a write, so retained display data cannot unlock a series.
                 // Twins: web/iOS AssessmentReminderDialog.
                 if (inFlight) {
-                    CenteredLoader()
+                    SectionLoading()
                 } else if (catalogState?.isFailure == true) {
                     ReadFactSection(catalogState.readFact(), "questionnaires", onRetry = onRetry) { }
                 } else if (eventsState?.isFailure == true) {
                     ReadFactSection(eventsState.readFact(), "this person's events", onRetry = onRetry) { }
                 } else if (catalogState == null || eventsState == null) {
-                    CenteredLoader()
+                    SectionLoading()
                 } else if (def == null) {
                     MutedText(
                         "Get a recurring reminder to take a questionnaire for $memberName, so you " +
@@ -650,7 +653,7 @@ private fun ScheduleRetakeDialog(
 ) {
     val locked = saving || write?.editsLocked == true
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
@@ -680,7 +683,7 @@ private fun ScheduleRetakeDialog(
 internal fun PerQuestionTrend(def: QuestionnaireDefOut, rows: List<AssessmentOut>) {
     if (rows.size < 2) return
     var expanded by remember { mutableStateOf(false) }
-    val oldestFirst = remember(rows) { rows.sortedBy { it.taken_on } }
+    val oldestFirst = remember(rows) { rows.asReversed().sortedBy { it.taken_on } }
     TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) "Hide per-question trend" else "Per-question trend")
     }
@@ -757,10 +760,11 @@ private fun TrendArrow(delta: Int, higherIsWorse: Boolean) {
 private fun AssessmentRow(a: AssessmentOut, onDelete: (() -> Unit)?) {
     RowItem(
         title = "${a.score}/${a.max_score}",
-        subtitle = listOfNotNull(fmtDate(a.taken_on), a.notes).joinToString(" · ") +
-            if (onDelete != null) " · tap to delete" else "",
-        onClick = onDelete,
-        trailing = { a.severity?.let { SeverityBadge(it, a.interpretation ?: "") } },
+        subtitle = listOfNotNull(fmtDate(a.taken_on), a.notes).joinToString(" · "),
+        trailing = {
+            a.severity?.let { SeverityBadge(it, a.interpretation ?: "") }
+            onDelete?.let { RowDeleteButton("Delete assessment of ${fmtDate(a.taken_on)}", onClick = it) }
+        },
     )
 }
 
@@ -864,13 +868,16 @@ fun AssessmentFlagCallout(
     flagLabels: List<Pair<String, String>>,
     anyCrisis: Boolean,
     bandSeverity: String?,
+    category: String?,
     crisis: CrisisResourcesOut?,
+    // The severe band's own advice (`severeAdvice`). A form shows it separately.
+    advice: String? = null,
 ) {
     // TWIN: web AssessmentRisk / iOS AssessmentRisk.CrisisResources. Help never locks with inputs.
     val context = androidx.compose.ui.platform.LocalContext.current
     val helpAction = remember { ExternalActivityAction("phone or browser app") }
-    val showCrisis = needsCrisisResources(anyCrisis, bandSeverity)
-    if (flagLabels.isEmpty() && !showCrisis) return
+    val showCrisis = needsCrisisResources(anyCrisis, bandSeverity, category)
+    if (flagLabels.isEmpty() && advice == null && !showCrisis) return
     Column(
         Modifier
             .fillMaxWidth()
@@ -883,6 +890,7 @@ fun AssessmentFlagCallout(
             // Body size, full contrast — this is the most important text on the screen.
             Text(advice, style = MaterialTheme.typography.bodyMedium)
         }
+        advice?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (showCrisis && crisis != null) {
             Text("Where to get help", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             crisis.lines.forEach { line ->
@@ -1086,25 +1094,29 @@ internal fun TakeAssessmentDialog(
                                 flagLabels = itemFlags.map { it.label to it.advice },
                                 anyCrisis = itemFlags.any { it.crisis },
                                 bandSeverity = null,
+                                category = def.category,
                                 crisis = crisis,
                             )
                         }
                     }
                 }
 
-                // A severe total still brings up where to get help, unless a crisis answer
-                // already shows it above.
-                if (fired.none { it.crisis } && needsCrisisResources(false, band?.severity)) {
+                // A severe total still brings up where to get help, where that fits, unless a
+                // crisis answer already shows it above.
+                if (fired.none { it.crisis } && needsCrisisResources(false, band?.severity, def.category)) {
                     Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         AssessmentFlagCallout(
                             flagLabels = emptyList(),
                             anyCrisis = false,
                             bandSeverity = band?.severity,
+                            category = def.category,
                             crisis = crisis,
                         )
                     }
                 }
-                if (complete) band?.advice?.let { MutedText(it) }
+                if (complete) band?.advice?.let {
+                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { MutedText(it) }
+                }
 
                 DateField("Date", takenOn, enabled = !locked) { takenOn = it }
                 OutlinedTextField(
@@ -1179,6 +1191,7 @@ fun AssessmentsPersonSection(
             MutedText("No assessments yet — record a PHQ-9, GAD-7, fall-risk check, and more.")
         } else {
             latest.forEach { a ->
+                val def = catalog.find { it.key == a.questionnaire_key }
                 RowItem(
                     title = "${shortName[a.questionnaire_key] ?: a.questionnaire_key}  ${a.score}/${a.max_score}",
                     subtitle = fmtDate(a.taken_on),
@@ -1190,6 +1203,8 @@ fun AssessmentsPersonSection(
                     flagLabels = a.flags.map { it.label to it.advice },
                     anyCrisis = a.flags.any { it.crisis },
                     bandSeverity = a.band_severity,
+                    category = def?.category,
+                    advice = severeAdvice(def, a.score),
                     crisis = crisis,
                 )
             }
@@ -1302,11 +1317,11 @@ private fun MoodCheckinCard(
         when {
             readings == null -> MutedText("Loading daily ratings…")
             readings?.isFailure == true -> {
-                Text("Daily ratings are unavailable. Try again.", color = MaterialTheme.colorScheme.error)
+                WriteError("Daily ratings are unavailable. Try again.")
                 TextButton(onClick = { version++ }, enabled = !busy) { Text("Retry daily ratings") }
             }
         }
-        checkinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        checkinError?.let { WriteError(it) }
         scales.forEach { scale ->
             val name = scale.name
             val label = scale.label

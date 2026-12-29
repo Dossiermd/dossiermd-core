@@ -126,7 +126,7 @@ function CreateKeyDialog() {
       const { body, typed } = submitted.current!;
       const result = await api.createApiToken({
         ...body,
-        ...await passkeyReauth.reauth("current_password", typed),
+        ...await passkeyReauth.reauth("current_password", typed, owner.take),
       });
       if (!result.token) throw new Error("The server did not return the new API key.");
       return result;
@@ -238,7 +238,6 @@ function CreateKeyDialog() {
                 return;
               }
               submitted.current = { typed: password, body: {
-                ...owner.take(),
                 name: name.trim(),
                 family_id: activeUnit.id,
                 scopes: access === "custom" ? [...customScopes] : [access],
@@ -585,7 +584,9 @@ function DeveloperContent({ identity }: { identity: string }) {
         </SectionCard>
 
         <SectionCard label="Your API keys">
-          <Button variant="outline" size="sm" className="mb-3" onClick={() => void refreshUsage()}>Refresh usage</Button>
+          {(active.length > 0 || revoked.length > 0 || tokens.isError) && (
+            <Button variant="outline" size="sm" className="mb-3" onClick={() => void refreshUsage()}>Refresh usage</Button>
+          )}
           {tokens.isError && <p role="alert" className="mb-3 text-sm">{tokens.data && !rejected ? "Couldn't refresh API keys. Showing the last successful list." : "Couldn't load API keys."}</p>}
           {rejected ? <p role="alert">Access to API keys was rejected.</p> : tokens.isLoading ? (
             <Spinner className="size-4" />

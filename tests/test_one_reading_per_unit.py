@@ -21,8 +21,10 @@ from app.models.measurement import Measurement, MeasurementChunk
 from app.security.principal import Principal
 from app.services.erasure.sweep import delete_rows
 from app.services.measurement import backfill_rollups
-from app.services.measurement_compaction import compact_family
+from app.services.profile_sync import leave_copies
+from tests.compaction_helpers import compact_family
 from tests.quota_cases import legacy_create_unit
+from tests.read_budget_cases import capture_sql
 from tests.recent_auth_cases import proof_headers
 from tests.test_device_precedence import ago, counted, iso, reading
 from tests.test_measurements import _auth
@@ -214,7 +216,7 @@ async def test_custom_series_are_matched_by_name(client):
     assert await _listed(client, token, b, b_self) == [2, 3]
 
 
-async def _packed_then_copied(client, email: str):
+async def _packed_then_copied(client, email: str, *, left: bool = False):
     """Unit B holds a packed day; unit A then sends the same moments with other values."""
     token, a, a_self, b = await _two_units(client, email)
     b_self = await _self_in(client, token, b)
@@ -229,18 +231,28 @@ async def _packed_then_copied(client, email: str):
             await session.delete(m)
         await session.commit()
         now = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=30)
-        await compact_family(session, uuid.UUID(b), mode="on", now=now)
+        await compact_family(session, uuid.UUID(b), now=now)
         await session.commit()
         assert await session.scalar(select(func.sum(MeasurementChunk.count))) == 30
     assert await _stored(b) == 0
     await _send(client, token, a, *(reading(a_self, value=90, measured_at=t) for t in at))
     await _send(client, token, a, reading(a_self, value=95, measured_at=iso(ago(1))))
     assert await _stored(b) == 31
+    if left:  # the originals are deleted by someone who may not edit unit B
+        async with db.SessionLocal() as session:
+            await leave_copies(
+                session,
+                await session.scalars(
+                    select(Measurement.id).where(Measurement.family_id == uuid.UUID(b))
+                ),
+            )
+            await session.commit()
     return token, b, b_self
 
 
-async def test_a_packed_reading_is_listed_instead_of_the_copy(client):
-    token, b, b_self = await _packed_then_copied(client, "packed@example.com")
+@pytest.mark.parametrize("left", [False, True])
+async def test_a_packed_reading_is_listed_instead_of_the_copy(client, left):
+    token, b, b_self = await _packed_then_copied(client, f"packed-{left}@example.com", left=left)
     assert await _listed(client, token, b, b_self) == [60] * 30 + [95]
     # Pages are as long as asked for, and never show a copy the unit has itself.
     for offset, page in ((0, [60] * 4 + [95]), (28, [60] * 3)):
@@ -252,10 +264,11 @@ async def test_a_packed_reading_is_listed_instead_of_the_copy(client):
         assert [m["value"] for m in r.json()] == page
 
 
-async def test_the_index_lists_the_packed_reading(client, monkeypatch):
+@pytest.mark.parametrize("left", [False, True])
+async def test_the_index_lists_the_packed_reading(client, monkeypatch, left):
     from app.services import measurement_index as index
 
-    token, b, b_self = await _packed_then_copied(client, "index@example.com")
+    token, b, b_self = await _packed_then_copied(client, f"index-{left}@example.com", left=left)
     for complete in (1000, 5):
         monkeypatch.setattr(index, "COMPLETE_READINGS", complete)
         async with db.SessionLocal() as session:
@@ -271,11 +284,11 @@ async def test_the_index_lists_the_packed_reading(client, monkeypatch):
         assert values == {60, 95} and len(found.readings) >= index.NEWEST
 
 
-@pytest.mark.parametrize("packed", [False, True])
-async def test_the_archive_holds_each_reading_once(client, packed):
-    email = f"archive-{packed}@example.com"
+@pytest.mark.parametrize(("packed", "left"), [(False, False), (True, False), (True, True)])
+async def test_the_archive_holds_each_reading_once(client, packed, left):
+    email = f"archive-{packed}-{left}@example.com"
     if packed:
-        token, b, _ = await _packed_then_copied(client, email)
+        token, b, _ = await _packed_then_copied(client, email, left=left)
         expected = [60] * 30 + [95]
     else:
         token, a, a_self, b = await _two_units(client, email)
@@ -290,3 +303,17 @@ async def test_the_archive_holds_each_reading_once(client, packed):
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         readings = json.loads(z.read("data/measurements.json"))
     assert sorted(m["value"] for m in readings) == expected
+
+
+async def test_replacing_a_reading_costs_one_statement(client):
+    """Permission and sealed copies are checked per unit and series. Only the lookup is per row."""
+    token, a, a_self, _ = await _two_units(client, "replace-cost@example.com")
+    sent = []
+    for count in (10, 40):
+        rows = [reading(a_self, value=60, measured_at=iso(ago(n + 1))) for n in range(count)]
+        await _send(client, token, a, *rows)
+        async with db.SessionLocal() as session:
+            with capture_sql(session) as statements:
+                await _send(client, token, a, *[r | {"value": 61, "overwrite": True} for r in rows])
+        sent.append(len(statements))
+    assert sent[1] - sent[0] <= 30

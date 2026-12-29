@@ -318,10 +318,8 @@ _ALL_ACTIONS: tuple[tuple[str, str, dict], ...] = (
     ("intake", "/capabilities/intake/catalog", {}),
     ("intake", "/capabilities/intake/submit", {"answers": {}}),
     ("report", "/capabilities/report/meta", {}),
-    ("report", "/capabilities/report/content", {}),
     ("report", "/capabilities/report/sealed", {}),
     ("document", "/capabilities/document/meta", {}),
-    ("document", "/capabilities/document/content", {}),
     ("document", "/capabilities/document/sealed", {}),
     ("support", "/capabilities/support/thread", {}),
     ("support", "/capabilities/support/messages", {"body": "hello"}),
@@ -444,8 +442,8 @@ async def test_authority_retired_after_open_reads_like_unknown_authority(
             body["family_id"] = unit
         headers = {**auth(owner), "X-Capability-Handle": handles[purpose]}
         shapes[path] = _shape(await client.post(path, json=body, headers=headers))
-    # intake ×3, report ×3 (meta, content, sealed), sender ×1, and gift ×2 when hosted
-    assert len(shapes) == (9 if gifts is not None else 7)
+    # intake ×3, report ×2 (meta, sealed), sender ×1, and gift ×2 when hosted
+    assert len(shapes) == (8 if gifts is not None else 6)
     assert set(shapes.values()) == {UNAVAILABLE_SHAPE}, {
         k: v for k, v in shapes.items() if v != UNAVAILABLE_SHAPE
     }

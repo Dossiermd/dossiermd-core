@@ -41,11 +41,12 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.db import RestoreGuardedSession, get_session, ordinary_session
+from app.db import RestoreGuardedSession, get_session
+from app.db import SessionLocal as _UNBOUND_SESSION_LOCAL
 from app.deps import get_dispatcher, get_redis
 from app.main import app
 from app.models import Base
-from app.tasks import InlineDispatcher, assert_followups_owned, commit_and_run_followups
+from app.tasks import InlineDispatcher, commit_and_run_followups
 from tests import parser_runtime_support
 from tests.auth_settings import token_settings  # noqa: F401 -- shared token-policy fixture
 from tests.capability_helpers import HandleStore
@@ -258,6 +259,7 @@ _TABLES = [
     "auth_security_notices",
     "password_reset_authorities",
     "account_rescue_links",
+    "email_outbox",
     "password_reset_holds",
     "sse_tickets",
     "person_creation_daily",
@@ -329,6 +331,11 @@ def _is_supply_stock(request) -> bool:
     return "/supplements/" in path and (path.endswith("/stock") or "/stock/" in path)
 
 
+def _is_journal_words(request) -> bool:
+    """A batch of journal words charges the closed per-family budget of its own."""
+    return request.url.path.endswith("/journal-words")
+
+
 def _is_report_work(request) -> bool:
     """A review preview, a reviewed mint and a template review charge the closed
     per-family report-work budget."""
@@ -338,8 +345,6 @@ def _is_report_work(request) -> bool:
         and path.endswith(
             (
                 "/report-preview",
-                "/report-links",
-                # ADR-0061: the sealed prepares assemble the same report.
                 "/report-links/prepare",
                 "/runs/prepare",
                 "/snapshot/prepare",
@@ -419,15 +424,8 @@ async def _override_session():
     and per pytest-xdist worker."""
     import app.db as _appdb
 
-    async with _appdb.SessionLocal() as session:
-        ordinary_session(session)
-        try:
-            yield session
-            assert_followups_owned(session)
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
+    async with _appdb.request_session() as session:
+        yield session
 
 
 def _inline_dispatcher() -> InlineDispatcher:
@@ -529,6 +527,7 @@ def _functional_invitation_store(request: Request):
         or _is_closed_family_read(request)
         or _is_report_work(request)
         or _is_supply_stock(request)
+        or _is_journal_words(request)
         or _is_graduation_invite(request)
         or _is_outward_admission(request)
     ):
@@ -599,6 +598,13 @@ async def _sqlite_client(monkeypatch=None, *, db_file=None) -> AsyncIterator[Asy
         # Nested overrides must unwind before this one; manual restoration lets
         # monkeypatch teardown resurrect the disposed in-memory database.
         monkeypatch.setattr(_appdb, "SessionLocal", sessionmaker)
+
+        # A send behind the response would share this database's one connection with the next
+        # request. ``mail.flush()`` sends what waits.
+        async def send_later(**_):
+            return 0
+
+        monkeypatch.setattr("app.services.password_reset_hold.send_due_emails", send_later)
         transport = _client_transport()
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
@@ -704,6 +710,7 @@ async def pg_client(configured_parser_client, memory_auth_policy):
             or _is_closed_family_read(request)
             or _is_report_work(request)
             or _is_supply_stock(request)
+            or _is_journal_words(request)
             or _is_graduation_invite(request)
             or _is_outward_admission(request)
             or request.url.path.endswith(("/claim-grants", "/claim-self"))
@@ -777,13 +784,17 @@ class MailCapture:
         self.sent.append({"to": to, "subject": subject, "text": text})
 
     async def flush(self) -> None:
+        import app.db as _appdb
         from app.services.email import drain_spawned_emails
+        from app.services.email_outbox import send_due_emails
 
         # The capture's send is instant, so this returns as soon as the spawned task has run. The
         # bound only matters on a starved event loop (a loaded CI runner took >5 s to schedule it):
         # asyncio.wait() returns silently on timeout, the capture stayed empty and callers fell
         # back to a code that cannot match ("code_invalid" in test_leave_family).
         await drain_spawned_emails(timeout=60)
+        if _appdb.SessionLocal is not _UNBOUND_SESSION_LOCAL:  # the test has a database
+            await send_due_emails()
 
     def to(self, addr: str) -> list[dict[str, str]]:
         return [m for m in self.sent if m["to"] == addr]
@@ -813,7 +824,6 @@ def mail(monkeypatch):
 
     cap = MailCapture()
     monkeypatch.setattr("app.services.email.get_email_sender", lambda: cap)
-    monkeypatch.setattr("app.services.units.email_delivery_configured", lambda: True)
     monkeypatch.setattr("app.api.units.email_delivery_configured", lambda: True)
     return cap
 
@@ -841,6 +851,16 @@ def no_process_wide_exec_hook(monkeypatch):
     from app.security import exec_guard
 
     monkeypatch.setattr(exec_guard, "install", lambda role: None)
+
+
+@pytest.fixture(autouse=True)
+def reads_share_the_family_lock(monkeypatch):
+    """Every GET of the whole suite is checked: see tests/read_locks.py."""
+    from tests.read_locks import watch_reads
+
+    with watch_reads(monkeypatch) as found:
+        yield
+    assert not found, "a GET took the family's exclusive lock:\n" + "\n".join(sorted(found))
 
 
 @pytest.fixture

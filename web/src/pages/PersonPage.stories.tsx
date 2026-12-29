@@ -30,7 +30,7 @@ const meta = {
       (qc) => {
         qc.setQueryData(["members", "fam_demo"], demoMembers);
         qc.setQueryData(["member", "fam_demo", "mem_self"], demoMembers[0]);
-        qc.setQueryData(["records", "fam_demo", "mem_self"], demoRecords);
+        qc.setQueryData(["records", "fam_demo", "complete", "mem_self"], { rows: demoRecords, privateLeftOut: false });
         qc.setQueryData(["documents", "fam_demo", "mem_self", { ungrouped: true }], []);
         qc.setQueryData(["collections", "fam_demo", "mem_self"], []);
         qc.setQueryData(["family-history", "fam_demo"], { entries: [] });

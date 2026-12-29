@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -33,8 +32,12 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Space
 
 /** Twin: web DecimalInput.tsx ↔ iOS UI/DecimalField.swift. Domain validators own bounds.
@@ -89,7 +92,6 @@ fun DecimalField(
         return
     }
     if (hero) {
-        val fontSize = if (LocalDensity.current.fontScale > 1.3f) 36.sp else 50.sp
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
             SectionLabel(label)
             BasicTextField(
@@ -99,13 +101,7 @@ fun DecimalField(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
                 keyboardActions = keyboardActions,
-                textStyle = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = com.dossiermd.ui.theme.HankenGrotesk,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
+                textStyle = heroStyle(),
                 modifier = Modifier.fillMaxWidth().then(describedField),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -142,6 +138,23 @@ fun DecimalField(
         }
         DecimalMessages(error, drawHint)
     }
+}
+
+@Composable
+private fun heroStyle() = MaterialTheme.typography.headlineLarge.copy(
+    fontSize = if (LocalDensity.current.fontScale > 1.3f) 36.sp else 50.sp,
+    fontWeight = FontWeight.SemiBold,
+    fontFamily = com.dossiermd.ui.theme.HankenGrotesk,
+    textAlign = TextAlign.Center,
+    color = MaterialTheme.colorScheme.onSurface,
+)
+
+/** A width for a hero field that just holds [value], so a unit can stand beside the number. Measured
+ *  here because the field's own intrinsic width can keep the size of an earlier value. */
+@Composable
+internal fun heroValueWidth(value: String): Dp {
+    val number = rememberTextMeasurer().measure(value, heroStyle(), maxLines = 1).size.width
+    return with(LocalDensity.current) { maxOf(96.sp.toDp(), number.toDp() + 8.dp) }
 }
 
 /** What is drawn under the field. The field's own semantics already speak both. */

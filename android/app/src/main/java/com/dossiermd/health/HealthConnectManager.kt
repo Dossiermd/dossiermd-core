@@ -5,6 +5,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BasalBodyTemperatureRecord
@@ -35,6 +36,7 @@ import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.dossiermd.DevLog
@@ -168,7 +170,12 @@ data class HcWorkout(
     val distanceM: Double?,
     val calories: Double?,
     val originLabel: String? = null,
+    /** Health Connect's own ID of the session. It stays when the source app edits the session. */
+    val id: String = "",
 )
+
+/** Where the changes feed stands now, and the local days it named since the last look. */
+data class HcChanges(val token: String, val days: Set<LocalDate>)
 
 /** One merged cycle-log day assembled from Health Connect's reproductive-health records.
  *  Each field maps 1:1 to our cycle-log payload; all optional (a day may have only one). */
@@ -254,6 +261,9 @@ class HealthConnectManager(private val context: Context) {
     var lastSources: Set<String> = emptySet()
         private set
 
+    /** A sync reads in several windows; [lastSources] is what all of them found. */
+    fun startSync() { lastSources = emptySet() }
+
     fun sdkStatus(): Int = HealthConnectClient.getSdkStatus(context)
 
     fun isAvailable(): Boolean = sdkStatus() == HealthConnectClient.SDK_AVAILABLE
@@ -306,11 +316,13 @@ class HealthConnectManager(private val context: Context) {
      *  hundreds of thousands of readings: held at once, they do not fit in the app's memory. Each
      *  record type is isolated so a single missing permission/type can't sink the whole sync; a
      *  failure of [emit] ends the read. False when a type was capped or failed: the caller keeps
-     *  the sync window open for a retry. */
+     *  the sync window open for a retry. With [changedSince], only records written after that, and
+     *  the totals of the days they are for. */
     suspend fun readSamples(
         since: Instant,
         until: Instant,
         grantedPermissions: Set<String>? = null,
+        changedSince: Instant? = null,
         emit: suspend (List<HcSample>) -> Unit,
     ): Boolean {
         val granted = grantedPermissions ?: getGrantedPermissions()
@@ -324,7 +336,7 @@ class HealthConnectManager(private val context: Context) {
         suspend fun flush() {
             if (out.isEmpty()) return
             total += out.size
-            lastSources = sources.toSet()
+            lastSources += sources
             emit(out.toList())
             out.clear()
         }
@@ -348,7 +360,7 @@ class HealthConnectManager(private val context: Context) {
                     flush()
                     return
                 }
-                page.records.forEach { rec ->
+                page.records.filter { it.writtenAfter(changedSince) }.forEach { rec ->
                     val origin = rec.metadata.dataOrigin.packageName
                     sources += origin
                     // Stamp this record's originating app onto every sample it produced (a
@@ -378,7 +390,7 @@ class HealthConnectManager(private val context: Context) {
         // (Google Fit, Samsung Health, the phone sensor) all write — reading the raw records
         // and summing them double/triple-counts. Health Connect's aggregation API
         // de-duplicates across data origins, so we emit one correct total per day instead.
-        if (!aggregateDailyTotals(since, until, out, granted)) complete = false
+        if (!aggregateDailyTotals(since, until, out, granted, changedSince)) complete = false
         flush()
 
         // --- vitals with first-class backend metric types ---
@@ -436,16 +448,112 @@ class HealthConnectManager(private val context: Context) {
             out += custom("vo2max", it.vo2MillilitersPerMinuteKilogram, "mL/kg/min", it.time)
         }
         // Sleep is not a reading: a night goes up once, as a sleep entry ([readSleepSessions]).
-        // Each session carries its GPS route, so few are read at a time.
-        read(ExerciseSessionRecord::class, WORKOUT_PAGE) {
-            val minutes = Duration.between(it.startTime, it.endTime).toMinutes().toDouble()
-            out += custom("exercise", minutes, "min", it.endTime)
+        // Each session carries its GPS route, so few are read at a time. A late one can be an edit of a
+        // workout already sent, so its minutes go up only with a new workout ([exerciseMinutes]).
+        if (changedSince == null) read(ExerciseSessionRecord::class, WORKOUT_PAGE) {
+            out += exerciseMinutes(it.startTime, it.endTime)
         }
         // distance / calories / floors / hydration are aggregated above (de-duplicated).
 
-        lastSources = sources
+        lastSources += sources
         DevLog.i(TAG) { "readSamples total = $total; sources = $sources" }
         return complete
+    }
+
+    /** Whether any granted type has a record between [since] and [until]. True when that can't be told. */
+    suspend fun hasRecords(since: Instant, until: Instant, granted: Set<String>): Boolean = granted(granted).any { type ->
+        try {
+            client.readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(since, until), pageSize = 1)).records.isNotEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e !is UnsupportedOperationException
+        }
+    }
+
+    /** The names of the granted types, which is what a changes token is for. */
+    fun changeTypes(granted: Set<String>): Set<String> = granted(granted).map { it.simpleName.orEmpty() }.toSet()
+
+    private fun granted(granted: Set<String>) = readableRecords.filter { HealthPermission.getReadPermission(it) in granted }
+
+    /** The local days on which apps wrote or changed records since [token], whatever time those records
+     *  carry. A token that is missing, expired or for other types ([sameTypes] false) is replaced by one
+     *  that starts now. Null when Health Connect did not answer: [token] still holds then.
+     *  Deleted records name no day: a reading deleted there stays on the record. */
+    suspend fun changesSince(token: String?, sameTypes: Boolean, granted: Set<String>): HcChanges? {
+        val types = granted(granted).toSet()
+        if (types.isEmpty()) return null
+        val days = mutableSetOf<LocalDate>()
+        return try {
+            // Before the old feed is read to its end, so that nothing falls between the two.
+            val fresh = if (token == null || !sameTypes) client.getChangesToken(ChangesTokenRequest(types)) else null
+            val next = token?.let { readChanges(it, sameTypes, days) }
+            HcChanges(fresh ?: next ?: client.getChangesToken(ChangesTokenRequest(types)), days)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DevLog.w(TAG) { "changes read failed: ${e.message}" }
+            null
+        }
+    }
+
+    /** Adds the days named after [token] to [days] and returns the token to go on from, or null when
+     *  [token] is of no use any more. */
+    private suspend fun readChanges(token: String, sameTypes: Boolean, days: MutableSet<LocalDate>): String? {
+        val zone = ZoneId.systemDefault()
+        var at = token
+        while (true) {
+            val page = try {
+                client.getChanges(at)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Any other error, such as a rate limit or a phone that just went to the background,
+                // says nothing about the token. With other types than before, access to one may be gone.
+                if (e !is IllegalArgumentException && (sameTypes || e !is SecurityException)) throw e
+                return null
+            }
+            if (page.changesTokenExpired) return null
+            page.changes.forEach { change ->
+                (change as? UpsertionChange)?.let { addDays(it.record, zone, days) }
+            }
+            at = page.nextChangesToken
+            if (!page.hasMore) return at
+        }
+    }
+
+    private fun Record.writtenAfter(instant: Instant?) = instant == null || metadata.lastModifiedTime >= instant
+
+    private fun addDays(rec: Record, zone: ZoneId, days: MutableSet<LocalDate>) {
+        val (start, end) = recordSpan(rec) ?: return
+        var day = start.atZone(zone).toLocalDate()
+        val last = minOf(end.atZone(zone).toLocalDate(), day.plusDays(MAX_RECORD_DAYS))
+        while (day <= last) { days += day; day = day.plusDays(1) }
+    }
+
+    private fun recordSpan(rec: Record): Pair<Instant, Instant>? = when (rec) {
+        is StepsRecord -> rec.startTime to rec.endTime
+        is HeartRateRecord -> rec.startTime to rec.endTime
+        is SleepSessionRecord -> rec.startTime to rec.endTime
+        is ExerciseSessionRecord -> rec.startTime to rec.endTime
+        is DistanceRecord -> rec.startTime to rec.endTime
+        is TotalCaloriesBurnedRecord -> rec.startTime to rec.endTime
+        is ActiveCaloriesBurnedRecord -> rec.startTime to rec.endTime
+        is FloorsClimbedRecord -> rec.startTime to rec.endTime
+        is HydrationRecord -> rec.startTime to rec.endTime
+        is RestingHeartRateRecord -> rec.time to rec.time
+        is HeartRateVariabilityRmssdRecord -> rec.time to rec.time
+        is WeightRecord -> rec.time to rec.time
+        is HeightRecord -> rec.time to rec.time
+        is BodyFatRecord -> rec.time to rec.time
+        is BasalMetabolicRateRecord -> rec.time to rec.time
+        is BloodPressureRecord -> rec.time to rec.time
+        is OxygenSaturationRecord -> rec.time to rec.time
+        is BodyTemperatureRecord -> rec.time to rec.time
+        is RespiratoryRateRecord -> rec.time to rec.time
+        is BloodGlucoseRecord -> rec.time to rec.time
+        is Vo2MaxRecord -> rec.time to rec.time
+        else -> null
     }
 
     private suspend fun <T : Record> readAllRecords(type: KClass<T>, range: TimeRangeFilter): List<T> {
@@ -460,11 +568,16 @@ class HealthConnectManager(private val context: Context) {
         error("${type.simpleName} read exceeded the page safety cap; window remains incomplete")
     }
 
+    fun exerciseMinutes(start: Instant, end: Instant) =
+        custom("exercise", Duration.between(start, end).toMinutes().toDouble(), "min", end)
+
     private fun custom(name: String, value: Double, unit: String, at: Instant) =
         HcSample(metricType = "other", value = value, unit = unit, measuredAt = at, customMetric = name)
 
     /** Health Connect exercise-type int → our activity_type vocabulary (twin of the web
      *  ACTIVITY_TYPES ids). Unmapped sport-ish types land on "other" (the Sport & other view). */
+    private val DISTANCE_ACTIVITIES = setOf("running", "cycling", "walking", "swimming", "rowing")
+
     private fun mapExerciseType(t: Int): String = when (t) {
         ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
         ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
@@ -504,6 +617,7 @@ class HealthConnectManager(private val context: Context) {
         since: Instant,
         until: Instant,
         grantedPermissions: Set<String>? = null,
+        changedSince: Instant? = null,
         emit: suspend (List<HcWorkout>) -> Unit,
     ) {
         val granted = grantedPermissions ?: getGrantedPermissions()
@@ -518,7 +632,7 @@ class HealthConnectManager(private val context: Context) {
                 DevLog.w(TAG, e) { "readExerciseSessions failed" }
                 return
             }
-            emit(workouts(page.records, granted))
+            emit(workouts(page.records.filter { it.writtenAfter(changedSince) }, granted))
             token = page.pageToken ?: return
         }
         error("ExerciseSessionRecord read exceeded the page safety cap; window remains incomplete")
@@ -534,7 +648,12 @@ class HealthConnectManager(private val context: Context) {
                 else -> emptyList()
             }
             val window = TimeRangeFilter.between(rec.startTime, rec.endTime)
-            val distance = if (HealthPermission.getReadPermission(DistanceRecord::class) !in granted) null else try {
+            val activityType = mapExerciseType(rec.exerciseType)
+            // Health Connect adds up every distance in the window, so a strength session would get the
+            // steps walked around the gym.
+            val distance = if (activityType !in DISTANCE_ACTIVITIES ||
+                HealthPermission.getReadPermission(DistanceRecord::class) !in granted
+            ) null else try {
                 client.aggregate(
                     androidx.health.connect.client.request.AggregateRequest(
                         setOf(DistanceRecord.DISTANCE_TOTAL), window,
@@ -557,23 +676,26 @@ class HealthConnectManager(private val context: Context) {
             HcWorkout(
                 start = rec.startTime,
                 end = rec.endTime,
-                activityType = mapExerciseType(rec.exerciseType),
+                activityType = activityType,
                 title = rec.title?.takeIf { it.isNotBlank() },
                 originApp = healthConnectOriginLabel(rec.metadata.dataOrigin.packageName),
                 originLabel = healthConnectAppLabel(rec.metadata.dataOrigin.packageName),
                 route = route,
                 distanceM = distance,
                 calories = calories,
+                id = rec.metadata.id,
             )
         }
 
     /** Sleep sessions with per-stage segments in [since, until], for the hypnogram. */
-    suspend fun readSleepSessions(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): List<HcSleepSession> {
+    suspend fun readSleepSessions(
+        since: Instant, until: Instant, grantedPermissions: Set<String>? = null, changedSince: Instant? = null,
+    ): List<HcSleepSession> {
         val granted = grantedPermissions ?: getGrantedPermissions()
         if (HealthPermission.getReadPermission(SleepSessionRecord::class) !in granted) return emptyList()
         val range = TimeRangeFilter.between(since, until)
         return try {
-            readAllRecords(SleepSessionRecord::class, range).map { rec ->
+            readAllRecords(SleepSessionRecord::class, range).filter { it.writtenAfter(changedSince) }.map { rec ->
                 lastSources += rec.metadata.dataOrigin.packageName
                 HcSleepSession(
                     start = rec.startTime,
@@ -689,7 +811,9 @@ class HealthConnectManager(private val context: Context) {
      *  aggregation API (which merges overlapping data from every source). One [HcSample] per
      *  day at [dayTotalStamp], and always the WHOLE day: a sync's window opens in the middle of a
      *  day, and the first bucket starts where the filter does, so the filter starts at midnight. */
-    private suspend fun aggregateDailyTotals(since: Instant, until: Instant, out: MutableList<HcSample>, granted: Set<String>): Boolean {
+    private suspend fun aggregateDailyTotals(
+        since: Instant, until: Instant, out: MutableList<HcSample>, granted: Set<String>, changedSince: Instant?,
+    ): Boolean {
         var complete = true
         val zone = ZoneId.systemDefault()
         val filter = TimeRangeFilter.between(
@@ -707,12 +831,21 @@ class HealthConnectManager(private val context: Context) {
         ) {
             if (HealthPermission.getReadPermission(type) !in granted) return
             try {
+                val changed = changedSince?.let {
+                    val written = mutableSetOf<LocalDate>()
+                    // A record can begin on the evening before.
+                    readAllRecords(type, TimeRangeFilter.between(since.minus(1, ChronoUnit.DAYS), until)).filter { it.writtenAfter(changedSince) }
+                        .forEach { rec -> addDays(rec, zone, written) }
+                    written
+                }
+                if (changed?.isEmpty() == true) return
                 client.aggregateGroupByPeriod(
                     AggregateGroupByPeriodRequest(setOf(metric), filter, Period.ofDays(1)),
                 ).forEach { bucket ->
                     val v = extract(bucket.result) ?: return@forEach
                     if (v <= 0.0) return@forEach
                     val day = bucket.startTime.toLocalDate()
+                    if (changed != null && day !in changed) return@forEach
                     out += HcSample(name, v, null, unit, dayTotalStamp(day, zone, until), custom, totalDay = day)
                 }
             } catch (e: CancellationException) {
@@ -751,5 +884,6 @@ class HealthConnectManager(private val context: Context) {
         const val MAX_READ_PAGES = 1000
         const val EMIT_SAMPLES = 2000
         const val WORKOUT_PAGE = 20
+        const val MAX_RECORD_DAYS = 31L
     }
 }

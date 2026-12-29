@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -28,11 +26,14 @@ import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -120,6 +121,7 @@ private fun DevicesAuthorizationOwner(
         if (standalone) {
             ScreenColumn(
                 "Devices",
+                eyebrow = "More · System",
                 intro = "Where you're signed in",
                 onBack = onBack,
             ) { errorContent() }
@@ -252,6 +254,7 @@ private fun DevicesContent(
         if (standalone) {
             ScreenColumn(
                 "Devices",
+                eyebrow = "More · System",
                 intro = "Where you're signed in",
                 onBack = onBack,
             ) { content() }
@@ -314,7 +317,7 @@ private fun DevicesContent(
                     if (hasLiveApiKey) Text("This doesn't revoke your API keys — you can revoke them in Settings.")
                     if (assistantsAvailable) Text(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE)
                     SignOutQueueNote(queuedOnSignOut)
-                    signOutAllError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    signOutAllError?.let { WriteError(it) }
                 }
             },
             confirmButton = {

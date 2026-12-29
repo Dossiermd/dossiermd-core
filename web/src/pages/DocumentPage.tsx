@@ -28,6 +28,7 @@ import { LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { WriteGate } from "@/components/WriteGate";
 import { Input } from "@/components/ui/input";
+import { allRecordsQuery } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { isFileServable, scanRefetchInterval } from "@/lib/fileScan";
 import * as pendingUploads from "@/lib/pendingUploads";
@@ -99,8 +100,7 @@ export function DocumentPage() {
     if (documentId && scanStatus && scanStatus !== "pending") pendingUploads.evict(documentId);
   }, [documentId, scanStatus]);
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId!, undefined, signal),
+    ...allRecordsQuery(familyId!),
     enabled: !!familyId,
   });
   const members = useQuery({
@@ -377,7 +377,7 @@ export function DocumentPage() {
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Delete this document?"
+        title={`Delete ${doc.data ? (doc.data.display_name ?? doc.data.filename) : "this document"}?`}
         description="This permanently removes the file. This can't be undone."
         confirmLabel="Delete"
         destructive

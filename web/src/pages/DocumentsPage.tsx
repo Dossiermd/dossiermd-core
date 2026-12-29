@@ -20,8 +20,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Disclosure } from "@/components/ui/disclosure";
-import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
+import { BlurredPreview, EmptyState, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
+import { pillFilter } from "@/components/ui/pillFilter";
+import { allRecordsQuery, personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
 import { useFeatureFlags } from "@/lib/featureFlags";
@@ -32,14 +34,6 @@ import { useMemberRoute } from "@/lib/memberRoute";
 import type { DocumentMeta, DocumentType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
-
-// A filter <select> styled as a rounded pill — teal-tinted while a non-default value is
-// active, matching the design's teal-tint filter chips.
-const pillFilter = (active: boolean) =>
-  cn(
-    "w-auto min-w-0 max-w-[12rem] rounded-full font-medium",
-    active && "border-transparent bg-accent font-semibold text-primary",
-  );
 
 export function DocumentsPage() {
   const navigate = useNavigate();
@@ -88,12 +82,12 @@ export function DocumentsPage() {
     enabled: !!familyId,
   });
   // Scoped to the addressed person, so chips never offer another person's conditions.
-  const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, { memberId: memberId || null }],
-    queryFn: ({ signal }) =>
-      api.listRecords(familyId!, { member_id: memberId || undefined }, signal),
-    enabled: !!familyId,
+  const personRecords = useFeatureQuery([], {
+    ...personRecordsQuery(familyId!, memberId), select: recordRows,
+    enabled: !!familyId && !!memberId,
   });
+  const familyRecords = useFeatureQuery([], { ...allRecordsQuery(familyId!), enabled: !!familyId && !memberId });
+  const records = memberId ? personRecords : familyRecords;
   const conditionOptions = useMemo(
     () => documentConditionOptions(records.data ?? [], members.data ?? [], memberId || null),
     [records.data, members.data, memberId],
@@ -312,12 +306,14 @@ export function DocumentsPage() {
           <UploadDocumentDialog
             familyId={activeUnit.id}
             members={members.data}
+            defaultMemberId={memberId || undefined}
             open={uploadDocOpen}
             onOpenChange={setUploadDocOpen}
           />
           <UploadCollectionDialog
             familyId={activeUnit.id}
             members={members.data}
+            defaultMemberId={memberId || undefined}
             open={uploadCollectionOpen}
             onOpenChange={setUploadCollectionOpen}
           />
@@ -459,6 +455,25 @@ export function DocumentsPage() {
         ) : (
           <div className="grid gap-3">{feed.map(renderItem)}</div>
         )
+      ) : (docYears.data?.length || collections.data?.length) && (type || year || conditionIds.size > 0) ? (
+        <EmptyState
+          icon={<FileText />}
+          title="No documents match these filters"
+          description="Try a different type, year or condition."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setType("");
+                setYear("");
+                setSelection({ familyId, ids: new Set() });
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        />
       ) : (
         <BlurredPreview
           icon={<FileText />}
@@ -468,7 +483,11 @@ export function DocumentsPage() {
           action={
             members.data ? (
               <WriteGate>
-                <UploadDocumentDialog familyId={activeUnit.id} members={members.data} />
+                <UploadDocumentDialog
+                  familyId={activeUnit.id}
+                  members={members.data}
+                  defaultMemberId={memberId || undefined}
+                />
               </WriteGate>
             ) : undefined
           }

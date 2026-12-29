@@ -11,12 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadError
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +26,12 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.HubOut
 import com.dossiermd.data.HubSummaryOut
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 
 /**
  * The per-person hub list: the person's hubs — template hubs the server matched to
@@ -74,7 +75,7 @@ fun HubsScreen(
             }
             if (offline) MutedText(HubCopy.OFFLINE)
         }
-        writes.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        writes.error?.let { WriteError(it) }
         val noHubsYet = hubEmptyListMessage(name, editable, builder)
         ListState(
             if (retryPending) null else hubs,
@@ -182,7 +183,7 @@ fun NewHubDialog(
     // TWIN: iOS NewHubDialog / web NewHubDialog only load options for an active form.
     val loadOptions = visible || writes.snapshot != null
     val templates by load(listOf(familyId, "hub-templates", templateRetry, loadOptions)) { if (loadOptions) repo.api.hubTemplates(familyId) else emptyList() }
-    val records by featureLoad(session, emptyList(), listOf(familyId, memberId, "hub-conditions", loadOptions)) { if (loadOptions) repo.api.records(familyId, memberId) else emptyList() }
+    val records by featureLoad(session, emptyList(), listOf(familyId, memberId, "hub-conditions", loadOptions)) { if (loadOptions) readRecordsOrSaved(repo.api, familyId, memberId).rows else emptyList() }
     // Read-safe: an optional link to a condition.
     val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" && it.ended_on == null }
     var title by memory.state("title") { "" }
@@ -310,7 +311,12 @@ fun ConditionHubRedirect(
     var retryPending by remember { mutableStateOf(false) }
     val recordsOwner = rememberFeatureReadOwner(session, emptyList(), recordId)
     val records by key(fid, recordId) { featureLoad(session, emptyList(), listOf(fid, recordId, retry)) {
-        if (OfflineState.offline) repo.api.records(fid) else readFamilyRecords(repo, fid, recordsOwner)
+        if (OfflineState.offline) {
+            // A saved copy that may lack this record is a failed read, never "wasn't found".
+            val saved = readRecordsOrSaved(repo.api, fid, null)
+            if (!saved.complete && saved.rows.none { it.id == recordId }) throw com.dossiermd.data.offline.IncompleteSavedCopyException()
+            saved.rows
+        } else readFamilyRecords(repo, fid, recordsOwner)
     } }
     val record = records?.getOrNull()?.firstOrNull { it.id == recordId }
     val hubs by key(fid, record?.member_id) { load(listOf(fid, record?.member_id, retry, "redirect-hubs")) {
@@ -321,7 +327,7 @@ fun ConditionHubRedirect(
     LaunchedEffect(target?.id) { target?.let { onResolved(it.id) } }
     ScreenColumn("Condition hub") {
         when {
-            retryPending || records == null -> CenteredLoader()
+            retryPending || records == null -> SectionLoading()
             records?.isFailure == true || hubs?.isFailure == true -> ListReadError(
                 title = "Couldn't load this hub",
                 description = "Nothing has been lost — try reading it again.",
@@ -330,9 +336,9 @@ fun ConditionHubRedirect(
                 onRetry = { if (!retryPending) { retryPending = true; retry++ } },
             )
             record == null -> MutedText("That record wasn't found.")
-            hubs == null -> CenteredLoader()
+            hubs == null -> SectionLoading()
             target == null -> MutedText("No hub is available for this condition yet.")
-            else -> CenteredLoader()
+            else -> SectionLoading()
         }
     }
 }

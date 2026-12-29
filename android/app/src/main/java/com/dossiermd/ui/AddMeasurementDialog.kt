@@ -35,6 +35,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -134,7 +139,8 @@ fun AddMeasurementDialog(
     var reviewed by remember(owner) { mutableStateOf(false) }
     val dismiss = {
         if (!displaySaving) {
-            if (creates && keyed.snapshot != null) leaving = true else onDismiss()
+            if (creates && (keyed.unconfirmed || keyed.phase == WritePhase.PARKED)) leaving = true
+            else { if (creates) keyed.invalidate(); onDismiss() }
         }
     }
     BackHandler(enabled = creates && (displaySaving || keyed.snapshot != null)) { dismiss() }
@@ -401,8 +407,7 @@ fun AddMeasurementDialog(
                 SegmentedControl(timeOptions.map { it.instantMs.toString() to "${fmtTime(it.time)} ${utcOffsetLabel(it.offsetMinutes)}" },
                     offsetAt?.toString().orEmpty(), onSelect = { if (!locked) offsetAt = it.toLong() })
             }
-            if (gapError != null) Text(gapError, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (gapError != null) WriteError(gapError)
             savedNote?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (creates) {
                 // Create-only: keeps the person, series and unit for the next reading.
@@ -458,6 +463,7 @@ fun AddMeasurementDialog(
             onMemberChange = if (locked) null else onMemberChange,
             saving = displaySaving,
             editsLocked = locked,
+            refused = creates && keyed.snapshot != null && !keyed.unconfirmed && keyed.phase != WritePhase.PARKED,
             error = draftError?.message ?: displayError,
             errorInFooter = creates && draftError == null,
             fieldError = draftError,
@@ -511,6 +517,8 @@ private fun ManualReadingPage(
     onMemberChange: ((String) -> Unit)?,
     saving: Boolean,
     editsLocked: Boolean,
+    /** DossierMD refused this reading: it was not stored, and closing drops it. */
+    refused: Boolean,
     error: String?,
     errorInFooter: Boolean,
     fieldError: MeasurementEntryError?,
@@ -563,8 +571,7 @@ private fun ManualReadingPage(
     val switchableMembers = memberOptions.filter { it.id != memberId }
     val takenProblem: @Composable () -> Unit = {
         takenError?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            WriteError(it)
         }
     }
 
@@ -572,6 +579,7 @@ private fun ManualReadingPage(
         title = { Text(title) },
         onDismiss = onDismiss,
         busy = saving,
+        dirty = refused,
         person = {
             Box {
                 val canSwitch = !editsLocked && switchableMembers.isNotEmpty() && onMemberChange != null
@@ -637,7 +645,7 @@ private fun ManualReadingPage(
                 metricExtras()
             }
         }
-        if (!errorInFooter) error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (!errorInFooter) error?.let { WriteError(it) }
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -706,19 +714,21 @@ private fun ManualReadingPage(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         ManualBpValue(
-                            prettyMetric(metric, customMetric),
+                            "Value",
                             value,
                             !editsLocked,
                             onValueChange,
-                            Modifier.weight(1f),
+                            // As wide as the number, so the unit stands beside it.
+                            Modifier.weight(1f, fill = false).width(heroValueWidth(value)),
                             valueFocus,
                             fieldError?.takeIf { it.field == "value" }?.message ?: error,
+                            name = prettyMetric(metric, customMetric),
                         )
-                        Text(
+                        if (unit.isNotBlank()) Text(
                             unit,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+                            modifier = Modifier.padding(start = 6.dp, bottom = 7.dp),
                         )
                     }
                     ManualBpStepper(
@@ -728,6 +738,7 @@ private fun ManualReadingPage(
                         onValueChange,
                         Modifier.fillMaxWidth(),
                         allowNegative = metric == "other",
+                        showLabel = false,
                     )
                     if (repo != null && familyId != null) {
                         // The draft's own value against the delivered policy of this
@@ -847,13 +858,15 @@ private fun ManualBpValue(
     modifier: Modifier = Modifier,
     focus: FocusRequester? = null,
     fieldError: String? = null,
+    /** What a screen reader calls the field, when the metric is already named above it. */
+    name: String = label,
 ) {
     DecimalField(value = value, label = label, enabled = enabled, modifier = modifier,
         placeholder = "Tap to enter",
         hero = true, showHint = false,
         onChange = { raw, _ -> onValueChange(raw) },
         fieldModifier = Modifier.then(if (focus == null) Modifier else Modifier.focusRequester(focus)).semantics {
-            contentDescription = "$label value"
+            contentDescription = "$name value"
             if (fieldError != null) error(fieldError) else stateDescription = DECIMAL_HINT
         })
 }
@@ -866,6 +879,8 @@ private fun ManualBpStepper(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     allowNegative: Boolean = false,
+    /** Off where one metric is being logged: its name is already above the value. */
+    showLabel: Boolean = true,
 ) {
     val canDecrease = enabled && (allowNegative || (parseNumber(value) ?: 0.0) > 0.0)
     Surface(
@@ -884,7 +899,7 @@ private fun ManualBpStepper(
                 onClick = { onValueChange(steppedValue(value, -1L, allowNegative)) },
                 modifier = Modifier.semantics { contentDescription = "Decrease $label" },
             ) { Text("−") }
-            Text(label.lowercase(), style = MaterialTheme.typography.labelMedium)
+            if (showLabel) Text(label.lowercase(), style = MaterialTheme.typography.labelMedium)
             IconButton(
                 enabled = enabled,
                 onClick = { onValueChange(steppedValue(value, 1L, allowNegative)) },

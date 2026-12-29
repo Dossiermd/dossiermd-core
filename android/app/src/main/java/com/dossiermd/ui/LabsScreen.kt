@@ -9,9 +9,9 @@ import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.ConfirmDialog
@@ -43,6 +40,7 @@ import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.StatusTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -81,6 +79,11 @@ import com.dossiermd.data.LabTrendPoint
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -209,7 +212,7 @@ fun LabsScreen(
         refreshing = panelsState.loading && panelsState.data != null,
     ) {
         if (editable) {
-            OutlinedButton(onClick = { mutationError = null; addOpen = true }, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { mutationError = null; addOpen = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Add lab panel")
             }
         }
@@ -235,10 +238,17 @@ fun LabsScreen(
                     empty = "No test results yet for this person.",
                 ) { list ->
             val observed = list.map { it.panel_type }.distinct()
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
+                if (observed.size > 1) {
+                    ChoiceMenu("Panel type", listOf("" to "All panel types") + observed.map { it to panelTypeLabel(it) }, panelType) {
+                        panelType = it
+                        selectedPanelId = null
+                    }
+                }
                 FilterChip(
                     selected = abnormalOnly,
                     onClick = {
@@ -248,28 +258,8 @@ fun LabsScreen(
                     label = { Text("Abnormal only") },
                 )
             }
-            if (observed.size > 1) {
-                ChipRow(
-                    listOf("" to "All panel types") + observed.map { it to panelTypeLabel(it) },
-                    panelType,
-                ) {
-                    panelType = it
-                    selectedPanelId = null
-                }
-            }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Per-analyte trend across the selected person's panels.
-                LabTrendSection(
-                    repo = repo,
-                    familyId = fid,
-                    memberId = memberId,
-                    panels = list,
-                    catalog = cat,
-                    refresh = refresh,
-                    onAuthorizationError = rejectIfUnauthorized,
-                    session = session,
-                )
                 val shown = list
                     .filter { panelType.isBlank() || it.panel_type == panelType }
                     .filter { p -> !abnormalOnly || p.results.any { isAbnormalFlag(it.flag) } }
@@ -284,6 +274,19 @@ fun LabsScreen(
                     })))
                 }
                 HistoryContinuation(panelHistory)
+                // Per-analyte trend across the selected person's panels.
+                if (list.any { it.results.isNotEmpty() }) SectionCard {
+                    LabTrendSection(
+                        repo = repo,
+                        familyId = fid,
+                        memberId = memberId,
+                        panels = list,
+                        catalog = cat,
+                        refresh = refresh,
+                        onAuthorizationError = rejectIfUnauthorized,
+                        session = session,
+                    )
+                }
                 MedicalDisclaimer(LAB_DISCLAIMER)
             }
         }
@@ -393,11 +396,17 @@ fun LabPanelRow(
 ) {
     val labelOf = analyteLabeler(catalog)
     val abnormal = panel.results.count { isAbnormalFlag(it.flag) }
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(panel.panel_name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            if (panel.fasting) MutedText("  · Fasting")
-            if (onEdit != null || onDelete != null) Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(panel.panel_name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                if (panel.fasting) MutedText("Fasting")
+            }
             if (onEdit != null) {
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit panel")
@@ -418,20 +427,51 @@ fun LabPanelRow(
             ).joinToString(" · "),
         )
         panel.results.forEach { res ->
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(labelOf(res.analyte), style = MaterialTheme.typography.bodyMedium)
-                // Render what the SERVER resolved. The clients do not re-derive a stored flag:
-                // the server holds the user-override channel (the report's own flag), so a
-                // second definition here could only ever disagree with it.
-                Text(
-                    labValue(res),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = flagColor(res.flag),
-                    fontWeight = if (res.flag == "normal") FontWeight.Normal else FontWeight.SemiBold,
-                )
+            // Render what the SERVER resolved. The clients do not re-derive a stored flag:
+            // the server holds the user-override channel (the report's own flag), so a
+            // second definition here could only ever disagree with it.
+            val valueText = labValueText(res)
+            val flagTone = labFlagTone(res.flag)
+            if (largeText) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(labelOf(res.analyte), style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            valueText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (res.flag == "normal") FontWeight.Normal else FontWeight.SemiBold,
+                        )
+                        if (flagTone != null) {
+                            StatusTag(flagLabel(res.flag), flagTone)
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        labelOf(res.analyte),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        valueText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (res.flag == "normal") FontWeight.Normal else FontWeight.SemiBold,
+                    )
+                    if (flagTone != null) {
+                        StatusTag(flagLabel(res.flag), flagTone)
+                    }
+                }
             }
         }
         UnderstandRecordAction(onUnderstand)
@@ -452,24 +492,17 @@ private fun analyteLabeler(catalog: LabCatalog?): (String) -> String {
     return { key -> byKey[key] ?: humanizeAnalyte(key) }
 }
 
-private fun labValue(res: LabResultOut): String {
+private fun labValueText(res: LabResultOut): String {
     val v = labResultNumber(res)
     val unit = res.unit?.let { " $it" } ?: ""
-    val flag = when (res.flag) {
-        "low" -> " ↓"
-        "high" -> " ↑"
-        "critical", "critical_low", "critical_high" -> " ‼"
-        "abnormal" -> " !"
-        else -> ""
-    }
-    return "$v$unit$flag"
+    return "$v$unit"
 }
 
-@Composable
-private fun flagColor(flag: String): Color = when (flag) {
-    "critical", "critical_low", "critical_high", "high", "low", "abnormal" ->
-        MaterialTheme.colorScheme.error
-    else -> MaterialTheme.colorScheme.onSurface
+/** The tag's tone, or null for a result that needs no tag. TWIN: iOS LabsScreen.swift `labFlagTone`. */
+private fun labFlagTone(flag: String): Tone? = when (flag) {
+    "critical", "critical_low", "critical_high" -> Tone.CLAY
+    "high", "low", "abnormal" -> Tone.OCHRE
+    else -> null
 }
 
 // -- Unit conversion (trend charts) ---------------------------------------------------------
@@ -760,6 +793,8 @@ fun LabTrendSection(
     if (present.isEmpty()) return
     var selected by remember(present) { mutableStateOf(present.first()) }
     val active = if (present.contains(selected)) selected else present.first()
+    // Lab tests are often months apart, so the trend starts on every result. TWIN: web, iOS.
+    var range by remember { mutableStateOf(TimeRangeSel("all")) }
     var retry by remember(memberId, active) { mutableStateOf(0) }
     val trendWindow by featureLoad(session, listOf("labs"), Triple(familyId, memberId to active, "$refresh-$retry")) {
         labsOwnedRequest(onAuthorizationError) { repo.api.analyteTrendHistory(familyId, memberId, active) }
@@ -772,18 +807,6 @@ fun LabTrendSection(
 
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MutedText("Trend")
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            present.forEach { key ->
-                FilterChip(
-                    selected = active == key,
-                    onClick = { selected = key },
-                    label = { Text(labelOf(key)) },
-                )
-            }
-        }
         // Adapt the analyte's points into the shape MeasurementChart renders (value over time).
         // A series may span units — a lab switching HbA1c from % (DCCT) to mmol/mol (IFCC) is the
         // common real case — so normalise into ONE canonical unit, name it on the axis, and
@@ -801,6 +824,10 @@ fun LabTrendSection(
         val points = chart.points
         val ranges = chart.ranges
         val chartShown = trend?.isSuccess == true && points.size >= 2
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceMenu("Result", present.map { it to labelOf(it) }, active) { selected = it }
+            if (chartShown) RangeMenu(range, onChange = { range = it })
+        }
         if (trend == null) {
             MutedText("Loading trend…")
         } else if (trend?.isFailure == true) {
@@ -811,6 +838,7 @@ fun LabTrendSection(
         } else {
             MeasurementChart(
                 points,
+                range = range,
                 trendCaption = true,
                 formatValue = { formatLabValue(active, it, plotUnit) },
                 refLow = ranges.band?.first,
@@ -830,7 +858,6 @@ fun LabTrendSection(
         }
         HistoryContinuation(trendHistory)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 // --- add lab panel (write) -------------------------------------------------

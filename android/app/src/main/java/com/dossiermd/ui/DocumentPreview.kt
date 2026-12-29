@@ -41,9 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +62,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.exifinterface.media.ExifInterface
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.ControlShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext

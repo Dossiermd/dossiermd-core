@@ -41,16 +41,11 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import com.dossiermd.ui.design.ListReadError
@@ -82,6 +77,12 @@ import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.MetricRangeUpsert
 import com.dossiermd.data.ResolvedRangeOut
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.toneColor
@@ -142,7 +143,7 @@ private fun MeasurementsContent(
 
     if (memberId == null) {
         ScreenColumn("Measurements", eyebrow = "Track · Measurements") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -848,7 +849,7 @@ private fun MeasurementsContent(
                         val request = com.dossiermd.data.MeasurementAnnotationCreate(
                             member_id = memberId, metric_type = activeMetric,
                             custom_metric = if (activeMetric == "other") activeCustom else null,
-                            at = "${noteDate}T12:00:00Z", note = noteText.trim())
+                            at = measuredAtIso(noteDate, readClock()), note = noteText.trim())
                         noteWrite.runKeyed(repo, fid, memberId, "measurement-annotations", request,
                             write = { frozen -> repo.api.createAnnotation(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { noteText = ""; refresh++ })
@@ -883,41 +884,32 @@ private fun MeasurementsContent(
                 val matches = seriesAnnotations
                     .filter { noteQuery.isBlank() || it.note.contains(noteQuery, ignoreCase = true) }
                     .sortedByDescending { measuredMillis(it.at) }
-                var noteToDelete by remember(activeKey) { mutableStateOf<com.dossiermd.data.MeasurementAnnotationOut?>(null) }
-                val noteDeleteWrite = rememberFormWrite(listOf(repo, fid, memberId, activeKey, "delete-note"))
                 matches.take(noteVisible).forEach { a ->
+                    val deletion = rememberFormWrite(listOf(repo, fid, memberId, a.id, "delete-note"))
+                    var confirmDelete by remember(a.id) { mutableStateOf(false) }
                     RowItem(
                         title = a.note,
                         subtitle = fmtDate(a.at),
-                        trailing = if (!editable) null else ({
-                            IconButton(
-                                enabled = !noteDeleteWrite.busy,
-                                onClick = { noteToDelete = a },
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = "Delete chart note ${a.note}",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }),
-                    )
-                }
-                noteToDelete?.let { a ->
-                    ConfirmDialog(
-                        title = "Delete chart note?",
-                        body = "${a.note} · ${fmtDate(a.at)}",
-                        confirmLabel = "Delete",
-                        destructive = true,
-                        busy = noteDeleteWrite.busy,
-                        error = noteDeleteWrite.error?.let { if (it == VIEW_ONLY_MESSAGE) it else "Could not delete chart note. Try again." },
-                        onDismiss = { if (!noteDeleteWrite.busy) { noteToDelete = null; noteDeleteWrite.clear() } },
-                        onConfirm = {
-                            noteDeleteWrite.run("Could not delete chart note. Try again.",
-                                write = { repo.api.deleteAnnotation(fid, a.id) },
-                                onSuccess = { noteToDelete = null; refresh++ })
+                        trailing = if (!editable) null else {
+                            { RowDeleteButton("Delete note of ${fmtDate(a.at)}") { confirmDelete = true } }
                         },
                     )
+                    if (confirmDelete) {
+                        ConfirmDialog(
+                            title = "Delete chart note?",
+                            body = "This removes the note from the chart. This can't be undone.",
+                            confirmLabel = "Delete",
+                            destructive = true,
+                            busy = deletion.busy,
+                            error = deletion.error?.let { if (it == VIEW_ONLY_MESSAGE) it else "Could not delete chart note. Try again." },
+                            onDismiss = { confirmDelete = false; deletion.clear() },
+                            onConfirm = {
+                                deletion.run("Could not delete chart note. Try again.",
+                                    write = { repo.api.deleteAnnotation(fid, a.id) },
+                                    onSuccess = { confirmDelete = false; refresh++ })
+                            },
+                        )
+                    }
                 }
                 if (matches.size > noteVisible) {
                     TextButton(onClick = { noteVisible += 50 }, modifier = Modifier.fillMaxWidth()) {
@@ -1152,10 +1144,7 @@ fun MeasurementSparklines(
                 // Cumulative metrics (steps/distance/calories) chart as DAILY TOTALS — the tile
                 // must match, else it shows the last partial reading (~0) vs the chart's total.
                 if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {
-                    val zone = displayZone()
-                    val dayOf = { m: MeasurementOut ->
-                        java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString()
-                    }
+                    val dayOf = { m: MeasurementOut -> accountDay(measuredMillis(m.measured_at)).toString() }
                     val byDay = LinkedHashMap<String, Double>()
                     countedInDayTotal(sorted, dayOf).forEach { m ->
                         val d = dayOf(m)
@@ -1200,7 +1189,9 @@ fun MeasurementSparklines(
                         tile.label,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // Two lines, always: "Resting heart rate" does not fit one, and tiles stay level.
+                        minLines = 2,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -1228,8 +1219,6 @@ fun MeasurementSparklines(
                     tile.headline,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
                 val vals = tile.vals.takeLast(24)
@@ -1244,7 +1233,7 @@ fun MeasurementSparklines(
                         singleReadingTileLine(tile.count, tile.latestAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = if (largeText) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.heightIn(min = 28.dp).wrapContentHeight(Alignment.CenterVertically),
                     )
@@ -1344,10 +1333,9 @@ internal fun chartReadingCount(n: Int?, current: Boolean, grain: Grain, promoted
     n?.takeIf { current && grain == Grain.RAW && !promoted && !cumulative }
 
 /** The END of the window the chart's notes may reach: the later of the chart domain's end and
- *  the UTC end of the window's last date. A note added here is stamped `<date>T12:00:00Z` — after
- *  "now" for a note dated today in most zones — while "now" covers a note another client stamped at a
- *  real instant in a UTC-minus evening. Twin: iOS `notesUntilMs`, web MeasurementsPage `notesUntil`. */
-internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domainEndMs, dateEndMillis(winEnd))
+ *  the end of the window's last date in the account's zone, so a note added today still draws after
+ *  "now" has moved on. Twin: iOS `notesUntilMs`, web MeasurementsPage `notesUntil`. */
+internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domainEndMs, dateEndMillis(winEnd, displayZone()))
 
 /** A recent reading's line under its value: its date AND time in the account's zone and format, so
  *  two same-day readings can be told apart (it was the bare UTC date), then its source.
@@ -1726,13 +1714,7 @@ fun EditRangeDialog(
         text = {
             val largeText = LocalDensity.current.fontScale > 1.3f
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                write.error?.let {
-                    Text(
-                        if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
+                write.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.") }
                 if (memberName.isNotBlank()) MutedText(memberName)
                 if (noteBand != null) {
                     MutedText(RangeCopy.suggestionNote(noteBand, u, noteSource))
@@ -1776,12 +1758,7 @@ fun EditRangeDialog(
                     DecimalGroupHint()
                     // Announced as it appears (web: role="alert").
                     bandError?.takeUnless { it == DECIMAL_HINT }?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                        WriteError(it)
                     }
                     DecimalField(value = target, label = "Target (optional)", enabled = !saving,
                             onChange = { raw, _ -> target = raw }, error = rangeFieldError(target), showHint = false,

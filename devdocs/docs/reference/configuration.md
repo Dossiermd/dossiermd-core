@@ -58,6 +58,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_DATABASE_URL` | string | `postgresql+asyncpg://dossiermd@localhost:5432/dossiermd` | SQLAlchemy URL of the PostgreSQL database (the default carries no password: set the whole URL when you run without Compose). Compose sets it to the `db` container, with the password from `DM_POSTGRES_PASSWORD` (a Compose-only setting; Compose refuses to start without it). Production refuses the development password. |
 | `DM_AUTO_CREATE_SCHEMA` | bool | `true` | Runs the migrations (core, then each extension) at startup. Development only; in production run migrations yourself. **Startup check:** must be `false`. |
 | `DM_DB_ROLE` | string | `api` | Labels the process (`api` or `worker`) for observability. Compose sets it per container. |
+| `DM_METRICS_TOKEN` | string, secret | empty | Turns on the Prometheus endpoint that the worker serves at `/metrics` on port 9464, and is its bearer token. Empty means off: nothing listens. See [Monitor your installation](../how-to/self-hosting/monitor-your-install.md#prometheus-metrics). **Startup check:** at least 32 characters when set, in every environment. |
 | `DM_DB_POOL_SIZE` | int | `10` | Connections kept in this process's pool. The API and worker each have their own pool, and one connection beside it for storing files; keep the total under PostgreSQL's `max_connections`. |
 | `DM_DB_MAX_OVERFLOW` | int | `10` | Extra connections allowed above the pool size. |
 | `DM_DB_POOL_TIMEOUT` | float | `30.0` | Seconds to wait for a free pooled connection. |
@@ -295,32 +296,28 @@ The global search builds a short-lived index of a family's decrypted searchable 
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_SEARCH_CACHE_TTL_SECONDS` | int | `90` | How long a family's index is kept. |
+| `DM_SEARCH_CACHE_TTL_SECONDS` | int | `90` | How long a family's index is kept. Most changes to the family's data drop it sooner, in every API process that can reach Redis. |
 | `DM_SEARCH_CACHE_MAX_FAMILIES` | int | `8` | Most families with an index held at once. |
 | `DM_SEARCH_CACHE_MAX_ROWS` | int | `20000` | Most rows in one family's index. |
 | `DM_SEARCH_CACHE_PER_TYPE_LIMIT` | int | `2500` | Most rows of one type in one index. |
 | `DM_SEARCH_CACHE_MAX_HAYSTACK_BYTES` | int | `4194304` (4 MiB) | Most text held for one family. |
 | `DM_SEARCH_FIELD_CAP` | int | `4096` | Most bytes of one field that are indexed. |
-| `DM_SEARCH_DOC_TEXT_CAP` | int | `4096` | Most bytes of a document's extracted text that are indexed. `0` keeps document text out of memory. |
-| `DM_SEARCH_CACHE_MAX_DOC_BODIES` | int | `300` | Most document texts decrypted for one index build. |
-| `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds at once. |
+| `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds at once in an API process, and also most searches that read document text at once. A search that finds no free slot answers without document text. |
+| `DM_SEARCH_DOC_SCAN_BYTES` | int | `33554432` (32 MiB) | Most document text read for one search, newest document first. `0` searches document names only. |
+| `DM_SEARCH_DOC_SCAN_SECONDS` | float | `2.0` | Longest time one search reads document text, and also the longest it waits to start. A newer search from the same sign-in stops an older one. |
 
-Beyond these bounds a family falls back to a slower, truncated per-query scan.
+When a search reaches one of these limits, the app says that some results are not shown.
 
 ## Measurements
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_MEASUREMENT_COMPACTION` | `off` \| `shadow` \| `on` | `off` | Nightly packing of old device and health-app readings into encrypted day chunks. `on` packs them and deletes the packed rows. `shadow` runs the whole pipeline but commits only audit entries. `on` packs during chart reads instead of at night. `.env.example` sets `on`. |
+| `DM_MEASUREMENT_COMPACTION` | `off` \| `on` | `off` | `on` packs old device and health-app readings into encrypted day chunks while a family's charts are read, and deletes the packed rows. `.env.example` sets `on`. |
 | `DM_MEASUREMENT_COMPACT_AFTER_DAYS` | int | `30` | Only readings older than this many days are packed. At least 7. |
-| `DM_MEASUREMENT_COMPACT_MAX_GROUPS` | int | `500` | Most series-days packed per family per run. |
 | `DM_MEASUREMENT_EXPLODE_CAP` | int | `500000` | Most readings expanded from chunks for one request. |
 | `DM_ROLLUP_DEFAULT_WINDOW_DAYS` | int | `1825` | Window of the daily and hourly rollup endpoint when no dates are given. |
 | `DM_ROLLUP_MAX_DAYS` | int | `3660` | Widest window one rollup request may ask for. |
 | `DM_ROLLUP_MAX_ROWS` | int | `20000` | Most rollup rows in one response. |
-| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Hourly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
-| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per run. |
-| `DM_ROLLUP_BACKFILL_PACE_MS` | int | `50` | Pause between rebuild windows. |
 | `DM_HUB_DECRYPT_BUDGET` | int | `200000` | Most rows one condition-hub request may decrypt. A tile that needs more asks for a shorter window. |
 
 See [How measurements are stored and charted](../explanation/design/measurements.md).
@@ -330,7 +327,7 @@ See [How measurements are stored and charted](../explanation/design/measurements
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DM_ARCHIVE_IMPORT_ENABLED` | bool | `false` | Allows importing a portable archive from the apps. The CLI `import-archive` works either way. |
-| `DM_MAX_ARCHIVE_MB` | int | `1024` | Largest file inside an imported archive. The uploaded archive, and everything it decompresses to, may be up to 12 times this. |
+| `DM_MAX_ARCHIVE_MB` | int | `1024` | Largest file inside an imported archive, except the list of readings (`data/measurements.json`), which may hold 10,000 readings for each MB. The uploaded archive, and everything it decompresses to, may be up to 12 times this. |
 | `DM_ARCHIVE_DICOM_PREVIEWS_MAX` | int | `2000` | Most DICOM slices pre-rendered for one archive's offline viewer. |
 | `DM_ERASURE_LEDGER_DIR` | string | `/var/lib/dossiermd/erasure-ledger` | Directory of the erasure ledger mirror when `DM_BLOB_BACKEND=db`. Mount it as its own volume and never roll it back with the database. |
 | `DM_RESTORE_RUNNER_IMAGE` | string | empty | The restore-runner image, as an immutable `repository@sha256:…` digest or a local `sha256:…` image id. Read by `python -m app.cli restore`, not by `Settings`. Tags are refused. |

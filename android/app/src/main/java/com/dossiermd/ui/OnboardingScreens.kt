@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,11 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,6 +60,8 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
@@ -173,8 +172,7 @@ private fun SetupPage(
             }
             Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 error?.let {
-                    Text(it, Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    WriteError(it, Modifier.padding(bottom = 8.dp))
                 }
                 actions()
             }
@@ -261,8 +259,9 @@ private fun SetupSignOut(vm: MainViewModel) {
     TextButton(onClick = { if (queued.needsSignOutConfirm) confirm = true else vm.logout() }) { Text("Sign out") }
 }
 
-/** Blank is fine; otherwise a whole year from 1850 to [thisYear]. */
-internal fun birthYearOk(text: String, thisYear: Int): Boolean = text.isBlank() || text.toIntOrNull() in 1850..thisYear
+/** Blank is fine; otherwise a whole year from 120 years ago (the server's limit for a living person) to
+ *  [thisYear]. Twins: web lib/lifeDates.ts `birthYearProblem`, iOS Screens/Onboarding.swift. */
+internal fun birthYearOk(text: String, thisYear: Int): Boolean = text.isBlank() || text.toIntOrNull() in thisYear - 120..thisYear
 
 @Composable
 private fun AboutYouPage(vm: MainViewModel, session: Session, self: MemberDto?, onBack: (() -> Unit)?, onDone: () -> Unit) {

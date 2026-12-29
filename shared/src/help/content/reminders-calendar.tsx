@@ -98,8 +98,8 @@ export const articles: HelpArticle[] = [
         <p>
           Once it's running, the reminder appears on your calendar and pops up in the bell when it's
           due. Logging the thing it's about — a reading, a supplement dose — never resolves or advances
-          the reminder itself: that day's reminder clears on its own once the day's reading (or all of
-          the day's doses) is logged, and the reminder moves on to its next due day by itself, so
+          the reminder itself: a reading clears that day's reminder, each dose clears that day's
+          earliest one, and the reminder moves on to its next due day by itself, so
           you rarely have to dismiss anything by hand. A custom reminder has nothing to log, so mark
           it done yourself.
         </p>
@@ -237,8 +237,8 @@ export const articles: HelpArticle[] = [
         </p>
         <p>
           Supplement and measurement reminders are different: logging a dose or reading never resolves
-          or advances them. Each one moves on to its next due day by itself, and a day's reminder
-          clears once that day's reading — or all of that day's doses — is logged. See{" "}
+          or advances them. Each one moves on to its next due day by itself. A reading clears that
+          day's reminder, and each dose clears that day's earliest one. See{" "}
           <HelpLink to="/help/notifications">notifications and the bell</HelpLink>.
         </p>
         <ActionRow>
@@ -276,9 +276,16 @@ export const articles: HelpArticle[] = [
           and whether each is <strong>due, overdue, booked, or up to date</strong> based on your
           own calendar history.
         </p>
+        <h2>What counts</h2>
+        <p>
+          Only an event with the type <strong>Screening</strong> and an answer to{" "}
+          <strong>Which screening?</strong> counts. Other appointments never do, whatever their
+          title. To record one you have already had, add it to the calendar with its date, choose
+          the screening, then mark it as attended.
+        </p>
         <h2>Schedule one</h2>
         <p>
-          <strong>Schedule</strong> creates an ordinary calendar event (with a 30-day reminder)
+          <strong>Schedule</strong> creates a calendar event marked as that screening (with a 30-day reminder)
           that repeats on the screening's usual recall interval — completing it rolls the series
           forward like any recurring event.
         </p>

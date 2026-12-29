@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -7,7 +8,6 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -78,12 +78,12 @@ export function LogIntimacyDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[log]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Log intimacy</DialogTitle>
           <DialogDescription>
-            Record sexual activity for a day. Saved in Intimacy, and never included in reports or
+            For {member.display_name}. Record sexual activity for a day. Saved in Intimacy, and never included in reports or
             shares.
           </DialogDescription>
         </DialogHeader>
@@ -119,6 +119,6 @@ export function LogIntimacyDialog({
       
 <FormWriteError id={logErrorId} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
 </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

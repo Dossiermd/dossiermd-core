@@ -32,7 +32,6 @@ import { useAuthRetry } from "@/lib/useAuthRetry";
 import { api, ApiError, sessionEpoch, sessionIdentity } from "@/lib/api";
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import { resealSchedule } from "@/lib/outwardFlows";
-import { useSealsOutward } from "@/lib/useOutwardRefresh";
 import { PASSWORD_ONCE, RESEAL_REQUIRED, sealedScheduleStatus } from "@/lib/outwardSharing";
 import { createOutcomeUnknown, dropsCreateKey, newIdempotencyKey } from "@/lib/idempotency";
 import { retainedAttempt, useFormWrite } from "@/lib/useFormWrite";
@@ -52,8 +51,6 @@ import {
   SCHEDULE_CREATE_RETRY_NOTE,
   SCHEDULE_CREATE_NOTE,
   SCHEDULE_PASSWORD_LEAVE,
-  SCHEDULE_PASSWORD_NOTE,
-  SCHEDULE_PASSWORD_REPLACE_FAILED,
   SCHEDULE_PASSWORD_REPLACE_TITLE,
   SCHEDULE_PASSWORD_REPLACE_NOTE,
   SCHEDULE_PASSWORD_REPLACE_LABEL,
@@ -90,7 +87,7 @@ type ScheduleCreateOperation = {
   id: symbol;
   recipient: string;
   recovering: boolean;
-  result: Promise<Schemas["ReportScheduleCreated"]>;
+  result: Promise<ReportSchedule>;
 };
 // ↔ Android ui/ReportsScreen.kt ReportScheduleWrites.CreateAttempt ↔ iOS Screens/ReportsScreen.swift ReportScheduleWrites.CreateDraft.
 type ScheduleAttempt = {
@@ -260,9 +257,6 @@ export function ReportsPage() {
   const scheduleFor = scheduleSelection?.scope === scope ? scheduleSelection : null;
   const [schedulePassword, setSchedulePassword] = useState<(SchedulePassword & { scope: string }) | null>(null);
   const visiblePassword = schedulePassword?.scope === scope ? schedulePassword : null;
-  const showPassword = (password: SchedulePassword) => {
-    if (currentScope.current === scope) setSchedulePassword({ ...password, scope });
-  };
   useEffect(() => setSchedulePassword(null), [scope]);
   const [creatingSchedule, setCreatingSchedule] = useState(false);
   useEffect(() => setCreatingSchedule(false), [scope]);
@@ -278,21 +272,23 @@ export function ReportsPage() {
     )
     : undefined;
   const replacingPassword = useRef(false);
-  // ADR-0061: a device-sealed family's schedule password is made on this device and only
-  // its derived keys are sent, wrapped under that schedule's own id.
-  const sealsOutward = useSealsOutward(familyId);
   // A busy security-check lane is a per-schedule wait; only an explicit tap retries.
   const passwordAdmission = useAuthRetry(`schedule-password|${familyId}`);
   const replacePassword = useMutation({
-    mutationFn: async ({ family, schedule }: { family: string; scope: string; schedule: ReportSchedule }) =>
-      schedule.sealed || sealsOutward
-        ? { password: await resealSchedule(family, schedule.id) }
-        : api.replaceReportSchedulePassword(family, schedule.id),
+    // ADR-0061: the password is made on this device and only its derived keys are sent,
+    // wrapped under that schedule's own id.
+    mutationFn: ({ family, schedule }: { family: string; scope: string; schedule: ReportSchedule; recoveredRecipient?: boolean }) =>
+      resealSchedule(family, schedule.id),
     gcTime: 0,
-    onSuccess: (result, attempt) => {
+    onSuccess: (password, attempt) => {
       passwordAdmission.clear(`password:${attempt.schedule.id}`);
       if (currentScope.current === attempt.scope) {
-        setSchedulePassword({ password: result.password, recipient: attempt.schedule.recipient_email, scope: attempt.scope });
+        setSchedulePassword({
+          password,
+          recipient: attempt.schedule.recipient_email,
+          recoveredRecipient: attempt.recoveredRecipient,
+          scope: attempt.scope,
+        });
       }
       void qc.invalidateQueries({ queryKey: ["report-schedules", attempt.family] });
       replacePassword.reset();
@@ -578,9 +574,11 @@ export function ReportsPage() {
               showPrint={false}
             />
           ) : preview.isError ? (
-            <p className="text-sm text-destructive">Couldn't assemble the report preview.</p>
+            <p role="alert" className="text-sm text-destructive">Couldn't assemble the report preview.</p>
           ) : (
-            <p className="text-sm text-muted-foreground">Assembling the report…</p>
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner className="size-4" /> Assembling the report…
+            </p>
           )}
         </div>
       </div>
@@ -638,7 +636,7 @@ export function ReportsPage() {
               <CopyRow label="Password" value={visiblePassword.password} mono />
             </>
           )}
-          <p className="text-sm text-muted-foreground">{sealsOutward ? PASSWORD_ONCE : SCHEDULE_PASSWORD_NOTE}</p>
+          <p className="text-sm text-muted-foreground">{PASSWORD_ONCE}</p>
           <Button onClick={() => setSchedulePassword(null)}>Done</Button>
         </DialogContent>
       </Dialog>
@@ -646,14 +644,12 @@ export function ReportsPage() {
         key={`${scope}:${scheduleFor?.id ?? "closed"}`}
         template={scheduleFor}
         attempt={scheduleAttempt}
-        onPassword={showPassword}
         onPendingChange={(pending) => { if (currentScope.current === scope) setCreatingSchedule(pending); }}
-        sealed={sealsOutward}
-        onSealedCreated={(created) => {
+        onCreated={(created, recoveredRecipient) => {
           // The new schedule is password-required until its keys, wrapped for ITS id, land.
           if (replacingPassword.current || currentScope.current !== scope) return;
           replacingPassword.current = true;
-          replacePassword.mutate({ family: familyId, scope, schedule: created });
+          replacePassword.mutate({ family: familyId, scope, schedule: created, recoveredRecipient });
         }}
         onOpenChange={(open) => { if (!open && currentScope.current === scope) setScheduleFor(null); }}
         familyId={familyId}
@@ -815,7 +811,7 @@ function ScheduleRow({
       {passwordWait && <p role="status" className="text-sm text-muted-foreground">{passwordWait}</p>}
       {passwordError && (
         <div role="alert" className="space-y-1 text-sm text-destructive">
-          <p>{outcomeUnknown(passwordError) ? UNCONFIRMED_WRITE_MESSAGE : policyDeniedMessage(passwordError.message) ?? (s.sealed ? RESEAL_REQUIRED : SCHEDULE_PASSWORD_REPLACE_FAILED)}</p>
+          <p>{outcomeUnknown(passwordError) ? UNCONFIRMED_WRITE_MESSAGE : policyDeniedMessage(passwordError.message) ?? RESEAL_REQUIRED}</p>
           {outcomeUnknown(passwordError) && <p>{SCHEDULE_PASSWORD_RETRY_NOTE}</p>}
         </div>
       )}
@@ -901,7 +897,8 @@ function SaveTemplateDialog({
     <>
     <Dialog open={open} onOpenChange={(o) => {
       if (!o && save.busy) return;
-      if (!o && save.snapshot && save.phase !== "confirmed") { setConfirmLeave(true); return; }
+      if (!o && save.unconfirmed) { setConfirmLeave(true); return; }
+      if (!o && save.snapshot) { save.clear(); setName(""); }
       onOpenChange(o);
     }}>
       <DialogContent>
@@ -950,20 +947,17 @@ function ScheduleDialog({
   attempt,
   onOpenChange,
   familyId,
-  onPassword,
   onPendingChange,
-  sealed = false,
-  onSealedCreated,
+  onCreated,
 }: {
   template: ReportTemplate | null;
   attempt?: ScheduleAttempt;
-  /** A device-sealed family: the create carries no keys; the page then sets the password on
-   *  this device, bound to the created schedule's id (ADR-0061). */
-  sealed?: boolean;
-  onSealedCreated?: (created: ReportSchedule) => void;
+  /** The create carries no keys: the page then sets the password on this device, bound to the
+   *  created schedule's id (ADR-0061). `recoveredRecipient`: a recovered create answered with
+   *  another recipient than this one asked for. */
+  onCreated: (created: ReportSchedule, recoveredRecipient: boolean) => void;
   onOpenChange: (open: boolean) => void;
   familyId: string;
-  onPassword: (password: SchedulePassword) => void;
   onPendingChange: (pending: boolean) => void;
 }) {
   const qc = useQueryClient();
@@ -993,7 +987,7 @@ function ScheduleDialog({
   // a definite 400/422 refusal of a recovered request reopens editing, a 404/409 drops the key.
   const { user } = useAuth();
   const errorId = useId();
-  const create = useFormWrite<Schemas["ReportScheduleCreate"], Schemas["ReportScheduleCreated"]>({
+  const create = useFormWrite<Schemas["ReportScheduleCreate"], ReportSchedule>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: template?.member_id ?? "", endpoint: `report-schedules/${template?.id ?? ""}` },
     send: async (snapshot) => {
       const operation = Symbol();
@@ -1067,7 +1061,6 @@ function ScheduleDialog({
       template_id: template!.id,
       recipient_email: email.trim(),
       cadence,
-      shows_password: true,
     };
     if (create.snapshot) {
       // A definite 422 or a declined sharing proof unlocked the fields: send what is on screen
@@ -1101,15 +1094,10 @@ function ScheduleDialog({
       setEmail("");
       onPendingChange(false);
       onOpenChange(false);
-      if (sealed || result.sealed) {
-        onSealedCreated?.(result as ReportSchedule);
-      } else if (result.password) {
-        onPassword({
-          password: result.password,
-          recipient: result.recipient_email,
-          recoveredRecipient: pendingCreate.recovering && comparableRecipient(result.recipient_email) !== comparableRecipient(pendingCreate.recipient),
-        });
-      }
+      onCreated(
+        result,
+        pendingCreate.recovering && comparableRecipient(result.recipient_email) !== comparableRecipient(pendingCreate.recipient),
+      );
     }, (error: unknown) => {
       if (!mounted || attempt!.operation !== pendingCreate.id) return;
       setPendingCreate(undefined);

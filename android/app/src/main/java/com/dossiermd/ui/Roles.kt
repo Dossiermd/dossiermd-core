@@ -21,6 +21,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.dossiermd.ui.design.WriteError
 
 /**
  * Role-based write gating — the Android twin of `web/src/lib/roles.ts` (keep in lockstep).
@@ -162,9 +163,9 @@ fun rememberRetryReady(refusal: ReportRefusal?): Boolean {
  *  (recovery/busy) refusal, enabled only once [retryReady]. Twin of web `ReportRefusal`. */
 @Composable
 fun ReportRefusalNotice(refusal: ReportRefusal, retryReady: Boolean, onRetry: (() -> Unit)?) {
-    Text(refusal.message, color = MaterialTheme.colorScheme.error)
+    WriteError(refusal.message)
     if (refusal.retryAfterSeconds != null && onRetry != null) {
-        androidx.compose.material3.TextButton(enabled = retryReady, onClick = onRetry) {
+        com.dossiermd.ui.design.TextButton(enabled = retryReady, onClick = onRetry) {
             Text(REPORT_RETRY_LABEL)
         }
     }
@@ -312,3 +313,16 @@ fun ViewOnlyBadge() {
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
+
+/** What a role may do, in one line. Twins: web/src/lib/roles.ts ↔ iOS UI/Roles.swift. */
+internal fun membershipAccessSummary(role: String): String = when (role) {
+    "owner" -> "Full access; manages this family"
+    "admin" -> "Manages users and family records"
+    "member" -> "Adds and changes family records"
+    "viewer" -> "Reads family records"
+    else -> "Family access"
+}
+
+/** Shown before inviting anyone. Twins: web/src/lib/roles.ts ↔ iOS UI/Roles.swift. */
+internal const val INVITE_ACCESS_NOTE =
+    "Everyone who joins can read all of this family's records, including ones marked private. A person's own journal stays private unless they share it."

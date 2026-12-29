@@ -6,7 +6,7 @@ import { ConnectionScopeNotice, connectionScopeText } from "./ConnectionScopeNot
 afterEach(cleanup);
 
 // The frozen consent copy. It must match what the server
-// actually does: the roster is owner/admin-only (links.py list_candidate_members) and the
+// actually does: a family is shown another's person only once they are offered (links.py) and the
 // connected tree trims transitive households to close blood relatives IN BOTH DIRECTIONS
 // (family_tree.py visible_logical_ids) — so the text is asserted verbatim.
 // Android ui/ConnectionScopeTest.kt and iOS ConnectionScopeTests.swift read the same fixture.
@@ -14,7 +14,7 @@ const CONNECT = fixture.connect;
 const link = (x: string) => fixture.link.replaceAll("{family}", x);
 
 describe("connectionScopeText", () => {
-  it("connect: states the roster exposure exactly", () => {
+  it("connect: states what connecting exposes exactly", () => {
     expect(connectionScopeText("connect")).toBe(CONNECT);
   });
 

@@ -139,7 +139,7 @@ in [`app/services/ratelimit.py`](gh:app/services/ratelimit.py), backed by Redis.
 
 If someone is guessing at an account, its delays would slow the owner as well. The owner can ask
 for a sign-in link or code by email (`POST /auth/signin-link/request`). It admits one password
-attempt without that delay; a wrong password still counts as a failure. It proves the inbox and
+attempt without that delay, at sign-in or on a form that asks for the current password; a wrong password still counts as a failure. It proves the inbox and
 nothing more: the password, and any second factor, are still required.
 
 ## Sessions, refresh and revocation
@@ -260,7 +260,7 @@ Actions that hand data or authority outside the session need a short-lived recei
 ([`app/services/recent_auth.py`](gh:app/services/recent_auth.py)). There are two purposes:
 
 - `bulk_egress`: downloading an archive, backup or export;
-- `sharing`: anything that hands authority outward: document, report and hub links, intake
+- `sharing`: anything that hands authority outward: document and report links, intake
   links, invitations, connection codes, connection requests and acceptances, sharing a record with
   a connected family, the automatic family-sharing policy, claim permissions, emergency-access
   grants, report schedules and AI-assistant connections. Revoking any of them needs no receipt.
@@ -270,14 +270,14 @@ sequenceDiagram
     participant C as Client
     participant A as API
     participant R as Redis
-    C->>A: POST .../members/{id}/report-links
+    C->>A: POST .../members/{id}/report-links/prepare
     A-->>C: 428 recent authentication required (purpose sharing)
     C->>A: POST /auth/step-up (password proof, or passkey assertion)
     A->>R: Store receipt hash (5 minutes, bound to purpose, family, session)
     A-->>C: Step-up token
     C->>A: Retry once with X-Step-Up-Token
     A->>R: Check receipt binding
-    A-->>C: 201 link created
+    A-->>C: 201 report to seal
 ```
 
 A receipt lasts five minutes and can be reused within that time, so several shares in a row prompt
@@ -333,7 +333,10 @@ from another of the person's signed-in devices, from the family's recovery phras
   finished reset applies at once: every session ends and passkeys are removed. Until then the
   hold is cancelled by the owner's notice link, by a signed-in cancel in Settings → Security
   (`/me` reports `reset_hold_kind` as `recovery`, or `recovery_ready` once released), and by any
-  change of password or sign-in email. Android and iOS do not offer it yet.
+  change of password or sign-in email. A cancel after the release still refuses the reset, but it
+  cannot take back the keys the new device has. From the release until the keys change, the Security
+  page and the apps tell every owner of the family so (`/me` `keys_released`), whatever becomes of
+  the reset. Android and iOS do not offer it yet.
   Each escrow copy names the owner's sign-in email at the time it was sealed, and the service
   opens a hold only for that address. A change of sign-in email therefore marks the owner's copies
   out of date (`recovery_escrow_stale` on `/auth/vault-keys`), and a recovery started meanwhile is
@@ -360,7 +363,8 @@ below work together ([ADR-0052](/adr/0052-account-takeover-defences)):
   one, removes passkeys, the authenticator app and recovery-phrase
   holds set up since the alert, cancels any held reset, restores the previous email address
   when it changed, and ends what the account shared since the alert (links, invitations,
-  connection codes and requests, report schedules, claim permissions, emergency grants). People
+  connection codes and requests, report schedules, claim permissions, emergency grants
+  and requests). People
   added and connections made since are counted for the owner to review, not undone. The server
   then mails a password-reset link to the
   restored address, and that reset keeps the hold rule above. A rescue link sent for a held

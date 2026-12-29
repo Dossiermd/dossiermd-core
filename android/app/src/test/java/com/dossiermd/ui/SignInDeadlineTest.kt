@@ -381,10 +381,12 @@ class SignInDeadlineTest {
     }
 
     @Test fun twofaThrottlesAndExpiredChallengesUseTheRightStepAndCopy() {
-        val throttle = "Too many attempts. Please wait a moment and try again."
+        // Two minutes, because the copy counts down: a stalled second turns "1 minute" into "59 seconds".
+        val throttle = """{"code":"rate_limited","message":"wait","retry_after_seconds":120}"""
         for ((status, detail) in listOf(429 to throttle, 401 to "challenge already used, sign in again",
             401 to "challenge expired, sign in again", 401 to "invalid challenge", 401 to "invalid code")) {
-            api.on("auth/2fa/verify", """{"detail":"$detail"}""", statusCode = status)
+            val body = if (status == 429) """{"detail":$detail}""" else """{"detail":"$detail"}"""
+            api.on("auth/2fa/verify", body, statusCode = status)
             compose.runOnIdle {
                 vm.cancelTwofa()
                 passwordStepLeft("fixture-challenge")
@@ -397,7 +399,7 @@ class SignInDeadlineTest {
                 assertEquals("This sign-in attempt is no longer valid. Sign in again.", vm.loginError)
             } else {
                 assertEquals("fixture-challenge", vm.twofaChallenge)
-                assertEquals(if (status == 429) "Too many attempts. Try again in 1 minute." else "Invalid code. Try again.", vm.loginError)
+                assertEquals(if (status == 429) "Too many attempts. Try again in 2 minutes." else "Invalid code. Try again.", vm.loginError)
             }
             assertEquals(AuthState.LoggedOut, vm.auth)
             assertFalse(runBlocking { vm.repo.hasSession() })

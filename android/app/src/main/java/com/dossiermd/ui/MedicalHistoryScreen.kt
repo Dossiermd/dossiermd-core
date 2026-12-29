@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +61,9 @@ import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint
@@ -328,10 +329,10 @@ private fun MedicalHistoryContent(
         refresh = refresh,
     ) {
         if (memberId == null) {
-            emptyList()
+            RecordsRead(emptyList(), complete = true)
         } else {
             medicalHistoryOwnedRequest(onAuthorizationError) {
-                repo.api.records(fid, memberId)
+                readRecordsOrSaved(repo.api, fid, memberId)
             }
         }
     }
@@ -400,7 +401,7 @@ private fun MedicalHistoryContent(
         medicalHistoryOwnedRequest(onAuthorizationError) { repo.api.episodeHistory(fid, memberId.orEmpty(), cursor = cursor) }
     }
 
-    val records = recordsState.data.orEmpty().filter { it.member_id == memberId }
+    val records = recordsState.data?.rows.orEmpty().filter { it.member_id == memberId }
     val episodes = episodeHistory.items.orEmpty().filter { it.member_id == memberId }
 
     // Assembled before the list so the body is a single top-level LazyColumn (a decades-long
@@ -498,7 +499,7 @@ private fun MedicalHistoryContent(
     // failed to load got the "Add a condition or diagnosis" wizard over the top of the failure,
     // and the wizard returns @LazyScreenColumn before the `summaryError` branch below could say
     // so. The first run is offered only when nothing in the timeline is in doubt.
-    val recEmpty = recordsState.data?.isEmpty() == true
+    val recEmpty = recordsState.data?.let { it.complete && it.rows.isEmpty() } == true
     val histFirstRun = memberId != null && recEmpty && summaryError == null &&
         onboardingActive(session, "records")
 
@@ -510,7 +511,7 @@ private fun MedicalHistoryContent(
             // ONE add control, pinned, so a diagnosis can be added without scrolling past a
             // lifetime of history first (it was a text link emitted after every summary card).
             footer = if (editable && memberId != null && !histFirstRun) ({
-                androidx.compose.material3.Button(
+                com.dossiermd.ui.design.Button(
                     onClick = ::openAddRecord,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -535,6 +536,7 @@ private fun MedicalHistoryContent(
                     )
                 }
             } else {
+                if (recordsState.data?.complete == false) item(key = "records-incomplete") { MutedText(EMERGENCY_INCOMPLETE) }
                 when {
                     summaryError != null -> {
                         item {
@@ -546,7 +548,7 @@ private fun MedicalHistoryContent(
                     }
                     (recordsState.data == null && recordsState.loading) ||
                         (episodesState.data == null && episodesState.loading) -> {
-                        item { CenteredLoader() }
+                        item { SectionLoading() }
                     }
                     summary.isNotEmpty() -> {
                         item(key = "history-summary") { RecordListBody(summary) }
@@ -571,7 +573,7 @@ private fun MedicalHistoryContent(
                 // Only resolved-off/hidden labs leave the required sources; pending/error stays incomplete.
                 // Twins: web PersonTimeline; iOS MedicalHistoryScreen.historySources.
                 val labsExcluded = session.flagResolution == FlagResolution.RESOLVED && !session.flag("labs")
-                val allSourcesLanded = recordsState.data != null && eventsState.data != null &&
+                val allSourcesLanded = recordsState.data?.complete == true && eventsState.data != null &&
                     (labsExcluded || labsState.data != null) && immsState.data != null && episodesState.data != null
                 if (timeline.isEmpty() && summary.isEmpty() && allSourcesLanded) {
                     item {
@@ -642,7 +644,7 @@ private fun MedicalHistoryContent(
                         // Edit sits beside the record it edits; delete
                         // lives inside that sheet behind its confirmation.
                         footer = if (editable) ({
-                            androidx.compose.material3.Button(
+                            com.dossiermd.ui.design.Button(
                                 onClick = { editRecord = selectedRecord },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),

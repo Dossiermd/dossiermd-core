@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import type { HubTile as HubTileConfig, TileKind } from "@/lib/hubTypes";
 import { hubWindowToSel } from "@/lib/hubEditor";
-import { inRange, rangeFetchBounds } from "@/lib/timeRange";
+import { rangeFetchBounds } from "@/lib/timeRange";
 import { accountDisplayUnit } from "@/lib/schedule";
 import { SCREENING_EVENTS_START, screeningPlan, SCREENINGS } from "@/lib/screening";
 import type { TimeRangeSel } from "@/lib/timeRange";
@@ -133,10 +133,11 @@ function AssessmentTile({ familyId, member, tile, range }: Ctx & { tile: HubTile
   });
   if (q.isLoading) return loading;
   if (q.isError) return <LoadError variant="inline" title="Couldn't load this tile" onRetry={() => void q.refetch()} />;
+  const bounds = rangeFetchBounds(range);
   const key = tile.kind === "assessment" ? tile.questionnaire_key : undefined;
   return (
     <>
-      <AssessmentsListView assessments={(q.data ?? []).filter((a) => inRange(Date.parse(`${a.taken_on}T12:00:00`), range))} questionnaireKey={key} />
+      <AssessmentsListView assessments={(q.data ?? []).filter((a) => a.taken_on >= bounds.start && a.taken_on <= (bounds.end ?? today()))} questionnaireKey={key} />
       {more(`/assessments/${member.id}`, "Open assessments")}
     </>
   );

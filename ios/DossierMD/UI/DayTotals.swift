@@ -30,6 +30,11 @@ func measuredDay(_ m: MeasurementOut, in zone: TimeZone) -> String {
     isoDate(Date(timeIntervalSince1970: Double(measuredMillis(m.measured_at)) / 1000.0), in: zone)
 }
 
+/// The day an instant falls on in the zone its time is shown in. Twins: web `accountDay` ↔ Android.
+func accountDay(_ iso: String) -> String {
+    isoDate(Date(timeIntervalSince1970: Double(measuredMillis(iso)) / 1000.0), in: displayZone())
+}
+
 /// The readings that make up each day's total, in their given order. Pass one series' readings,
 /// only those with a usable value; `dayOf` names the day.
 func countedInDayTotal(_ readings: [MeasurementOut], _ dayOf: (MeasurementOut) -> String) -> [MeasurementOut] {

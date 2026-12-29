@@ -565,7 +565,7 @@ enum VaultCustody {
             bundles[b.familyId.lowercased()] = b
         }
         lock.unlock()
-        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.clear(b.familyId) }
+        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.keyArrived(b.familyId) }
 
         if appLockEnabled {
             deleteHardwareBackgroundWrap()
@@ -674,7 +674,9 @@ enum VaultCustody {
             try verifyRecoveryKeyAgainstPin(pubRec, baseURL: baseURL)
             let address = try await email()
             for fk in stale {
-                guard let tier1 = getUnlockedTier1ForEscrow(fk.family_id) else { continue }
+                // An older key would make a recovery copy that opens nothing.
+                guard heldKeyEpoch(fk.family_id) == fk.key_epoch,
+                      let tier1 = getUnlockedTier1ForEscrow(fk.family_id) else { continue }
                 let sealed = try TnoCrypto.sealTier1ToRecovery(
                     pubRecovery: pubRec,
                     familyId: fk.family_id,
@@ -953,7 +955,9 @@ enum VaultCustody {
     static func encryptJournalText(
         authorUserId: String,
         entryDateIso: String,
-        plaintext: String
+        plaintext: String,
+        familyId: String,
+        memberId: String
     ) -> String? {
         guard !authorUserId.isEmpty, !plaintext.isEmpty else { return nil }
         guard let vk = lock.withLock({ journalKeys[authorUserId.lowercased()] }) else { return nil }
@@ -961,17 +965,20 @@ enum VaultCustody {
             vkJournal: vk,
             text: plaintext,
             authorUserId: authorUserId,
-            entryDateIso: entryDateIso
+            entryDateIso: entryDateIso,
+            familyId: familyId,
+            memberId: memberId
         )
     }
 
-    static func decryptJournalText(
+    /// `familyId` and `entryId` open an entry that an earlier version edited.
+    static func openJournalText(
         authorUserId: String,
         entryDateIso: String,
         encryptedTextB64: String,
         familyId: String? = nil,
         entryId: String? = nil
-    ) -> String? {
+    ) -> TnoCrypto.OpenedJournal? {
         guard !authorUserId.isEmpty, !encryptedTextB64.isEmpty else { return nil }
         guard let vk = lock.withLock({ journalKeys[authorUserId.lowercased()] }) else { return nil }
         return try? TnoCrypto.decryptJournalProse(
@@ -984,22 +991,32 @@ enum VaultCustody {
         )
     }
 
-    static func decryptJournalEntry(_ entry: JournalEntryOut, familyId: String? = nil) -> JournalEntryOut {
+    static func decryptJournalText(
+        authorUserId: String,
+        entryDateIso: String,
+        encryptedTextB64: String,
+        familyId: String? = nil,
+        entryId: String? = nil
+    ) -> String? {
+        openJournalText(
+            authorUserId: authorUserId, entryDateIso: entryDateIso, encryptedTextB64: encryptedTextB64, familyId: familyId, entryId: entryId
+        )?.text
+    }
+
+    /// The entry with its words, and whether they were sealed for this journal. `familyId` and
+    /// `memberId` are the ones the app asked for, never the row's own.
+    static func decryptJournalEntry(_ entry: JournalEntryOut, familyId: String, memberId: String) -> JournalEntryOut {
         guard entry.text.isEmpty,
               let enc = entry.encrypted_text, !enc.isEmpty,
               let uid = entry.author_user_id, !uid.isEmpty else {
             return entry
         }
-        let plain: String?
-        if let familyId, !familyId.isEmpty, !entry.id.isEmpty,
-           let v2 = decryptJournalText(authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc, familyId: familyId, entryId: entry.id) {
-            plain = v2
-        } else {
-            plain = decryptJournalText(authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc)
-        }
-        guard let plain else { return entry }
+        guard let opened = openJournalText(
+            authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc, familyId: familyId, entryId: entry.id
+        ) else { return entry }
         var copy = entry
-        copy.text = plain
+        copy.text = opened.text
+        copy.words_from_here = opened.writtenIn(familyId, memberId)
         return copy
     }
 
@@ -1135,6 +1152,82 @@ enum VaultCustody {
 
     // MARK: - OPAQUE v3 Unlock & Registration Helpers
 
+    /// One family's keys out of the copy sealed to this login: the signature over the context and the
+    /// wrap, the unwrap itself, then the public keys they must match. Throws on any of them.
+    /// TWIN: web `openFamilyKeyWrap` ↔ Android `openFamilyKeyWrap`.
+    private static func openFamilyKeyWrap(
+        _ fk: FamilyMemberKeyOut, userId: String, userKp: TnoCrypto.XWingKeyPair, ownEdPub: Data
+    ) throws -> TnoCrypto.VaultKeyBundle {
+        let aad = Data("fmk:v3:\(fk.family_id):\(userId):\(fk.key_epoch)".utf8)
+        let wrappedBytes = try TnoCrypto.b64uDecode(fk.wrapped_vk)
+        guard let sigB64 = fk.signature, !sigB64.isEmpty else {
+            throw TnoCryptoError.authenticationFailed
+        }
+        let sigBytes = try TnoCrypto.b64uDecode(sigB64)
+        guard sigBytes.count == 64 else {
+            throw TnoCryptoError.authenticationFailed
+        }
+        let isSelfSigned = (fk.signer_user_id ?? "").isEmpty ||
+            fk.signer_user_id?.lowercased() == userId.lowercased()
+        let signerPubBytes: Data
+        if isSelfSigned {
+            if let sp = fk.signer_pub_user_sign, !sp.isEmpty {
+                guard TnoCrypto.constantTimeEqual(try TnoCrypto.b64uDecode(sp), ownEdPub) else {
+                    throw TnoCryptoError.authenticationFailed
+                }
+            }
+            signerPubBytes = ownEdPub
+        } else {
+            guard let sp = fk.signer_pub_user_sign, !sp.isEmpty else {
+                throw TnoCryptoError.authenticationFailed
+            }
+            signerPubBytes = try TnoCrypto.b64uDecode(sp)
+        }
+        let sigMsg = Data("dm-fmk-sig-v3|".utf8) + aad + Data("|".utf8) + wrappedBytes
+        guard TnoCrypto.ed25519Verify(signerPubBytes, sigMsg, sigBytes) else {
+            throw TnoCryptoError.authenticationFailed
+        }
+        let raw = try TnoCrypto.unwrapKeyFromXwing(
+            recipientKeypair: userKp,
+            wrapped: wrappedBytes,
+            aad: aad
+        )
+        guard raw.count == 128 || raw.count == 64 else {
+            throw TnoCryptoError.invalidInput("Invalid unwrapped FamilyMemberKey length")
+        }
+        let privVaultSeed = Data(raw[32..<64])
+        if let pubVaultB64 = fk.pub_vault, !pubVaultB64.isEmpty {
+            let pvKp = try TnoCrypto.xwingKeygenDerand(privVaultSeed)
+            guard TnoCrypto.constantTimeEqual(pvKp.publicKey, try TnoCrypto.b64uDecode(pubVaultB64)) else {
+                throw TnoCryptoError.authenticationFailed
+            }
+        }
+        var privVaultPrivateSeed: Data?
+        if raw.count == 128 {
+            let seed = Data(raw[96..<128])
+            if let pubVaultPrivB64 = fk.pub_vault_private, !pubVaultPrivB64.isEmpty {
+                let pvpKp = try TnoCrypto.xwingKeygenDerand(seed)
+                guard TnoCrypto.constantTimeEqual(pvpKp.publicKey, try TnoCrypto.b64uDecode(pubVaultPrivB64)) else {
+                    throw TnoCryptoError.authenticationFailed
+                }
+            }
+            privVaultPrivateSeed = seed
+        }
+        return TnoCrypto.VaultKeyBundle(
+            familyId: fk.family_id,
+            keyEpoch: fk.key_epoch,
+            dkStandard: Data(raw[0..<32]),
+            dkPrivate: raw.count == 128 ? Data(raw[64..<96]) : nil,
+            privVaultSeed: privVaultSeed,
+            privVaultPrivateSeed: privVaultPrivateSeed
+        )
+    }
+
+    /// Opens what a `GET auth/vault-keys` answer seals to this login and returns how many families
+    /// were stored. One family whose copy does not open (or fails any check) never blocks the others:
+    /// nothing of it is stored, and its pages say so (`VaultUnlockPrompt.blockOf`) unless keys of that
+    /// epoch are already held. A failure of the login's OWN keys fails the whole unlock.
+    /// TWIN: web `unlockFromVaultKeys` ↔ Android `unlockFromVaultKeys`.
     @discardableResult
     static func unlockFromVaultKeys(
         _ vaultKeys: VaultKeysOut,
@@ -1149,7 +1242,9 @@ enum VaultCustody {
         // (fail closed): nothing is unwrapped or held before the server's epoch is pinned and
         // its signature verified (`storeBundles` checks again when the bundles land).
         guard epochIsPinnedAndSigned(epoch, baseURL: baseURL) else { throw ServerKeyUnverifiedError() }
+        VaultUnlockPrompt.shared.note(vaultKeys)
         var unlocked: [TnoCrypto.VaultKeyBundle] = []
+        var refused: [(family: String, epoch: Int)] = []
 
         // Unwrapped demo keys are taken only in a demo session (``acceptDemoBundles``), and never
         // for a family this answer also wraps to the login: a server must not swap a real
@@ -1194,75 +1289,10 @@ enum VaultCustody {
             }
             storeJournalKey(vaultKeys.user_id, vkJournal: vkJournal, persistWrap: false, appLockEnabled: appLockEnabled)
             for fk in vaultKeys.family_keys ?? [] where onlyFamily == nil || fk.family_id.lowercased() == onlyFamily {
-                let aad = Data("fmk:v3:\(fk.family_id):\(vaultKeys.user_id):\(fk.key_epoch)".utf8)
-                let wrappedBytes = try TnoCrypto.b64uDecode(fk.wrapped_vk)
-                guard let sigB64 = fk.signature, !sigB64.isEmpty else {
-                    throw TnoCryptoError.authenticationFailed
-                }
-                let sigBytes = try TnoCrypto.b64uDecode(sigB64)
-                guard sigBytes.count == 64 else {
-                    throw TnoCryptoError.authenticationFailed
-                }
-                let isSelfSigned = (fk.signer_user_id ?? "").isEmpty ||
-                    fk.signer_user_id?.lowercased() == vaultKeys.user_id.lowercased()
-                let signerPubBytes: Data
-                if isSelfSigned {
-                    if let sp = fk.signer_pub_user_sign, !sp.isEmpty {
-                        guard TnoCrypto.constantTimeEqual(try TnoCrypto.b64uDecode(sp), ownEdPub) else {
-                            throw TnoCryptoError.authenticationFailed
-                        }
-                    }
-                    signerPubBytes = ownEdPub
-                } else {
-                    guard let sp = fk.signer_pub_user_sign, !sp.isEmpty else {
-                        throw TnoCryptoError.authenticationFailed
-                    }
-                    signerPubBytes = try TnoCrypto.b64uDecode(sp)
-                }
-                let sigMsg = Data("dm-fmk-sig-v3|".utf8) + aad + Data("|".utf8) + wrappedBytes
-                guard TnoCrypto.ed25519Verify(signerPubBytes, sigMsg, sigBytes) else {
-                    throw TnoCryptoError.authenticationFailed
-                }
-                let raw = try TnoCrypto.unwrapKeyFromXwing(
-                    recipientKeypair: userKp,
-                    wrapped: wrappedBytes,
-                    aad: aad
-                )
-                guard raw.count == 128 || raw.count == 64 else {
-                    throw TnoCryptoError.invalidInput("Invalid unwrapped FamilyMemberKey length")
-                }
-                let privVaultSeed = Data(raw[32..<64])
-                if let pubVaultB64 = fk.pub_vault, !pubVaultB64.isEmpty {
-                    let pvKp = try TnoCrypto.xwingKeygenDerand(privVaultSeed)
-                    guard TnoCrypto.constantTimeEqual(pvKp.publicKey, try TnoCrypto.b64uDecode(pubVaultB64)) else {
-                        throw TnoCryptoError.authenticationFailed
-                    }
-                }
-                if raw.count == 128 {
-                    let privVaultPrivateSeed = Data(raw[96..<128])
-                    if let pubVaultPrivB64 = fk.pub_vault_private, !pubVaultPrivB64.isEmpty {
-                        let pvpKp = try TnoCrypto.xwingKeygenDerand(privVaultPrivateSeed)
-                        guard TnoCrypto.constantTimeEqual(pvpKp.publicKey, try TnoCrypto.b64uDecode(pubVaultPrivB64)) else {
-                            throw TnoCryptoError.authenticationFailed
-                        }
-                    }
-                    unlocked.append(TnoCrypto.VaultKeyBundle(
-                        familyId: fk.family_id,
-                        keyEpoch: fk.key_epoch,
-                        dkStandard: Data(raw[0..<32]),
-                        dkPrivate: Data(raw[64..<96]),
-                        privVaultSeed: privVaultSeed,
-                        privVaultPrivateSeed: privVaultPrivateSeed
-                    ))
-                } else {
-                    unlocked.append(TnoCrypto.VaultKeyBundle(
-                        familyId: fk.family_id,
-                        keyEpoch: fk.key_epoch,
-                        dkStandard: Data(raw[0..<32]),
-                        dkPrivate: nil,
-                        privVaultSeed: privVaultSeed,
-                        privVaultPrivateSeed: nil
-                    ))
+                do {
+                    unlocked.append(try openFamilyKeyWrap(fk, userId: vaultKeys.user_id, userKp: userKp, ownEdPub: ownEdPub))
+                } catch {
+                    refused.append((fk.family_id, fk.key_epoch))
                 }
             }
         }
@@ -1271,7 +1301,13 @@ enum VaultCustody {
         // login adopted for the family on this device (kept across sign-out).
         unlocked.removeAll { b in
             let floor = max(heldKeyEpoch(b.familyId) ?? 0, keyEpochFloor(vaultKeys.user_id, b.familyId) ?? 0)
-            return b.keyEpoch < floor
+            guard b.keyEpoch < floor else { return false }
+            if onlyFamily == nil { refused.append((b.familyId, b.keyEpoch)) }
+            return true
+        }
+        // Before the others are stored, while the sheet still answers for the family it asked about.
+        for (family, epoch) in refused where (heldKeyEpoch(family) ?? 0) < epoch {
+            VaultUnlockPrompt.shared.unreadable(family, epoch: epoch)
         }
         if !unlocked.isEmpty || muk != nil {
             try storeBundles(unlocked, epoch: epoch, appLockEnabled: appLockEnabled, baseURL: baseURL)

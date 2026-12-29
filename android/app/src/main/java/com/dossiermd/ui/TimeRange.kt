@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
 import java.time.Instant
@@ -378,6 +378,53 @@ internal fun rangeMenuLabel(sel: TimeRangeSel): String = when (sel.preset) {
     else -> sel.preset
 }
 
+/** One choice as a pill that names it and opens a menu to change it. */
+@Composable
+private fun MenuPill(
+    label: String,
+    description: String,
+    modifier: Modifier = Modifier,
+    items: @Composable (close: () -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(
+            onClick = { open = true },
+            shape = PillShape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .defaultMinSize(minHeight = Space.hitTarget)
+                .semantics { contentDescription = "$description, $label. Change" },
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { items { open = false } }
+    }
+}
+
+/** A [RangeMenu]-style pill over a list of `value to label` choices. */
+@Composable
+internal fun ChoiceMenu(name: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    MenuPill(options.firstOrNull { it.first == selected }?.second ?: name, name) { close ->
+        options.forEach { (value, label) ->
+            DropdownMenuItem(
+                text = { Text(label) },
+                onClick = { close(); onSelect(value) },
+                trailingIcon = {
+                    if (value == selected) Icon(Icons.Outlined.Check, contentDescription = "Selected")
+                },
+            )
+        }
+    }
+}
+
 /**
  * The time range as a pill INSIDE the card whose chart it changes (a control sits on the
  * thing it controls). It replaces the header row of 7D/14D/30D/90D/1Y/All/Custom chips on tracker screens.
@@ -390,46 +437,25 @@ fun RangeMenu(
     modifier: Modifier = Modifier,
     presets: List<RangePreset> = TIME_RANGE_PRESETS,
 ) {
-    var open by remember { mutableStateOf(false) }
     var customOpen by remember { mutableStateOf(false) }
-    val label = rangeMenuLabel(value)
-    Box(modifier) {
-        Surface(
-            onClick = { open = true },
-            shape = PillShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .defaultMinSize(minHeight = Space.hitTarget)
-                .semantics { contentDescription = "Time range, $label. Change" },
-        ) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(label, style = MaterialTheme.typography.labelLarge)
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            presets.forEach { preset ->
-                val sel = TimeRangeSel(preset.key)
-                DropdownMenuItem(
-                    text = { Text(rangeMenuLabel(sel)) },
-                    onClick = { open = false; onChange(sel) },
-                    trailingIcon = {
-                        if (value.preset == preset.key) Icon(Icons.Outlined.Check, contentDescription = "Selected")
-                    },
-                )
-            }
+    MenuPill(rangeMenuLabel(value), "Time range", modifier) { close ->
+        presets.forEach { preset ->
+            val sel = TimeRangeSel(preset.key)
             DropdownMenuItem(
-                text = { Text("Custom…") },
-                onClick = { open = false; customOpen = true },
+                text = { Text(rangeMenuLabel(sel)) },
+                onClick = { close(); onChange(sel) },
                 trailingIcon = {
-                    if (value.preset == "custom") Icon(Icons.Outlined.Check, contentDescription = "Selected")
+                    if (value.preset == preset.key) Icon(Icons.Outlined.Check, contentDescription = "Selected")
                 },
             )
         }
+        DropdownMenuItem(
+            text = { Text("Custom…") },
+            onClick = { close(); customOpen = true },
+            trailingIcon = {
+                if (value.preset == "custom") Icon(Icons.Outlined.Check, contentDescription = "Selected")
+            },
+        )
     }
     if (customOpen) {
         val today = todayDate()

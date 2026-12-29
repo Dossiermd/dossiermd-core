@@ -417,6 +417,32 @@ class NativeRefreshFlightTest {
         assertEquals(captureKey, requireNotNull(repo.offlineQueue()).snapshot().single().idempotencyKey)
     }
 
+    private fun installedPublication() =
+        org.robolectric.util.ReflectionHelpers.getField<VaultRefreshGuard>(repo, "vaultPublication")
+
+    @Test fun aBackgroundWriteDuringRetentionCannotRefuseReauthentication() = runBlocking {
+        tokens.markRefreshSuperseded(requireNotNull(tokens.refreshOwner()))
+        val publication = installedPublication()
+        val entered = CountDownLatch(1)
+        lateinit var late: Thread
+        vault.beforeRetentionActiveRemoval = {
+            vault.beforeRetentionActiveRemoval = {}
+            late = kotlin.concurrent.thread {
+                publication.publish { entered.countDown(); vault.setActiveScope("user-1", "family-1") }
+            }
+            // Past the guard, and waiting for the vault that the hold has locked.
+            check(entered.await(30, TimeUnit.SECONDS))
+        }
+        val retained = repo.beginReauthentication()
+        late.join(30_000)
+        assertFalse(late.isAlive)
+        assertTrue(retained)
+        assertNull(tokens.refreshOwner())
+        assertNull(vault.activeScope())
+        assertEquals("user-1", vault.heldUser())
+        assertTrue(installedPublication().active)
+    }
+
     @Test fun retentionScopeChangedDoesNothing() = runBlocking {
         val stamp = vault.scopeStamp()
         vault.setActiveScope("user-2", "family-2")

@@ -15,14 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,12 +41,16 @@ import com.dossiermd.data.ApiEnvironment
 import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.data.UnitUpdate
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.SegmentedControl
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.ThemeMode
 
 /** The coding systems the backend accepts for a unit, in the web settings page's order
@@ -109,7 +109,7 @@ fun SettingsScreen(
     }
     val selected = settingsSectionForArg(panel)
     if (selected == null) {
-        val unitName = session.me.units.find { it.id == session.activeFamilyId }?.name ?: "Your unit"
+        val unitName = session.me.units.find { it.id == session.activeFamilyId }?.name ?: "Your family"
         val host = Uri.parse(ApiEnvironment.baseUrl).host ?: "Connected server"
         ScreenColumn("Settings", intro = "$unitName · $host", titleVariant = ScreenTitleVariant.PROMINENT,
             footer = { TextButton(onClick = signOut, modifier = Modifier.fillMaxWidth()) {

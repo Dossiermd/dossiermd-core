@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -29,6 +30,8 @@ import com.dossiermd.data.MembershipOut
 import com.dossiermd.data.MembershipUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 
 /*
@@ -194,14 +197,14 @@ private fun FamilyAccessInventoryContent(
             }?.onFailure {
                 SectionReadError(INVITATIONS_READ_ERROR, onRetry = { invitationRetry++ }, heading = INVITATIONS_READ_HEADING)
             }
-            ExpandSection("Manage access", open = manageOpen, onOpenChange = { manageOpen = it }) {
+            ExpandSection("Manage access", open = manageOpen, onOpenChange = { manageOpen = it }, alignStart = true) {
                 // Read-safe: the inventory above shows the failure.
                 RecordListBody(listOf(RecordSection("Change access", memberships?.getOrNull().orEmpty().filter { !it.is_self && canManageMembership(session.role, it.role) }.map { member ->
                     RecordRow(member.display_name, roleLabel(member.role), RowTrail.Chevron, { actWrite.clear(); editing = member })
                 })))
             }
         }
-        TextButton(onClick = onOpenHelp) { Text("Learn more about members, logins & invites") }
+        TextButton(onClick = onOpenHelp, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("Learn more about members, logins & invites") }
     }
 
     resent?.let { invitation ->
@@ -210,7 +213,7 @@ private fun FamilyAccessInventoryContent(
             confirmButton = { TextButton(onClick = { actWrite.clear(); resent = null }) { Text("Done") } })
     }
     inviteActions?.takeIf { manager }?.let { invitation -> FormDialog(onDismissRequest = { if (!actWrite.busy) { actWrite.clear(); inviteActions = null } }, title = { Text(invitation.email) },
-        text = { Column { MutedText("${roleLabel(invitation.role)} · expires ${fmtDate(invitation.expires_at)}"); actWrite.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+        text = { Column { MutedText("${roleLabel(invitation.role)} · expires ${fmtDate(invitation.expires_at)}"); actWrite.error?.let { WriteError(it) } } },
         // Resend mints a FRESH link and returns it once — the one way to a link for an invite whose
         // create was answered by a replay (token null) — so it is kept, not thrown away.
         confirmButton = { TextButton(enabled = !actWrite.busy, onClick = {
@@ -282,7 +285,7 @@ private fun FamilyAccessInventoryContent(
                 TextButton(enabled = !actWrite.busy, onClick = { if (!actWrite.busy) { actWrite.clear(); cancelling = null } }) { Text("Keep") }
             },
             title = { Text("Cancel invitation?") },
-            text = { Column { Text("The invite to ${inv.email} will no longer be usable."); actWrite.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+            text = { Column { Text("The invite to ${inv.email} will no longer be usable."); actWrite.error?.let { WriteError(it) } } },
         )
     }
 }
@@ -310,7 +313,7 @@ private fun EditMembershipDialog(
         title = { Text(membership.display_name) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { WriteError(it) }
                 MutedText(membership.email)
                 if (pendingRoleNote(membership.pending_role) != null) {
                     pendingRoleNote(membership.pending_role)?.let { MutedText(it) }

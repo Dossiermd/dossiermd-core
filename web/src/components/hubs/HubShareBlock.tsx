@@ -8,7 +8,7 @@ import { DROP_REASON_COPY, HubCopy } from "@/lib/hubs";
 import type { HubShare, HubSharePreview } from "@/lib/hubTypes";
 import { formatDate, formatDateTime } from "@/lib/utils";
 
-/** "Left out of the shared view" — for the hub's OWNER only (a
+/** "Left out of the printout" — for the hub's OWNER only (a
  *  clinician is never told a private item exists). One line per dropped item, named by the
  *  dropped series, else the server's `tile_title`, else the owner's own tile heading. PURE. */
 export function LeftOutNote({

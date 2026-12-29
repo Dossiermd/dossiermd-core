@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
@@ -20,6 +21,35 @@ import { measurementForComputation } from "@/lib/units";
 import { today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
+
+const GROWTH_METRICS = ["weight", "height", "head_circumference", "bmi"];
+
+/** The readings the curves can use: from before age 20, and for BMI from age 2, so that a BMI logged
+ *  outside those ages does not stand in for the ones that weights and heights give.
+ *  TWIN: Android / iOS `growthReadings`. */
+function growthReadings(birth: string, readings: Measurement[]): Measurement[] {
+  const birthday = (age: number) => `${Number.parseInt(birth, 10) + age}${birth.slice(4, 10)}`;
+  const [two, twenty] = [birthday(2), birthday(20)];
+  return readings.filter((m) => {
+    const day = m.measured_at.slice(0, 10);
+    return day <= twenty && (m.metric_type !== "bmi" || day >= two);
+  });
+}
+
+/** Every curve ends at 20, so an adult with nothing from before then to plot would get empty
+ *  charts. A reading from before then whose unit needs review keeps them: the page says so.
+ *  Someone who died on an unknown day counts as an adult 20 years after their birth.
+ *  `readings` are those of `growthReadings`.
+ *  TWIN: Android / iOS `pastGrowthCurves`. */
+function pastGrowthCurves(person: LifeDates, readings: Measurement[]): boolean {
+  const birth = person.birth_date;
+  return (
+    !!birth &&
+    monthsBetween(birth, ageReferenceDay(person, today()) ?? today()) >= 240 &&
+    GROWTH_CHARTS.every((chart) => growthPoints(chart, readings, birth).length === 0) &&
+    readings.every((m) => measurementForComputation(m))
+  );
+}
 
 /** Compact age (e.g. "6y" / "8m") — the reference's identity-chip suffix. Measured at death for
  *  someone who has died (`lib/age.ts`), and absent when that day or the birth isn't known. */
@@ -79,11 +109,23 @@ export function GrowthPage() {
 
   const measurements = useQuery({
     queryKey: ["measurements", familyId, activeMember, "growth"],
-    queryFn: () => api.listMeasurements(familyId!, { member_id: activeMember, max_points: 1000 }),
+    // The curves need the whole history (without a start the server answers the last 90 days), and
+    // every reading of it: thinning can drop the weight that a height of the same day needs for BMI.
+    // One read per metric, because a sensor's history can pass the size a single read may have.
+    queryFn: async () =>
+      (await Promise.all(GROWTH_METRICS.map((metric_type) =>
+        api.listMeasurements(familyId!, { member_id: activeMember, metric_type, start: "1900-01-01" }),
+      ))).flat(),
     enabled: !!familyId && !!activeMember,
   });
 
-  const excluded = (measurements.data ?? []).filter((m) => ["weight", "height", "head_circumference", "bmi"].includes(m.metric_type) && !measurementForComputation(m)).length;
+  const birthDate = member?.birth_date;
+  const readings = useMemo(
+    () => (birthDate ? growthReadings(birthDate, measurements.data ?? []) : []),
+    [birthDate, measurements.data],
+  );
+  const excluded = readings.filter((m) => !measurementForComputation(m)).length;
+  const adultOnly = measurements.isSuccess && !!member && pastGrowthCurves(member, readings);
   if (!activeUnit) return <LoadingScreen />;
 
   return (
@@ -111,12 +153,17 @@ export function GrowthPage() {
       />
 
       {!member?.birth_date ? (
-        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-ochre">
+        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground">
           Add this person's <strong>date of birth</strong> (on their profile) to plot growth — the
           charts are by age, so an exact birth date is needed.
         </p>
       ) : measurements.isLoading ? (
         <PageSkeleton kind="cards" rows={4} />
+      ) : adultOnly ? (
+        <p className="text-sm text-muted-foreground">
+          Growth curves stop at age 20, and there are no readings from before then to plot. Later
+          readings are on the <Link className="font-semibold text-primary hover:underline" to={`/measurements/${activeMember}`}>Measurements page</Link>.
+        </p>
       ) : (
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
           {GROWTH_CHARTS.map((chart) => (
@@ -125,7 +172,7 @@ export function GrowthPage() {
               chart={chart}
               sex={activeSex}
               birthDate={member.birth_date!}
-              measurements={measurements.data ?? []}
+              measurements={readings}
             />
           ))}
         </div>
@@ -135,7 +182,7 @@ export function GrowthPage() {
       <p className="mt-6 text-xs text-muted-foreground">
         Percentiles are an approximate visualisation from a curated subset of the WHO (0–5y) and CDC
         (BMI 2–20y) growth standards — for tracking, not a clinical growth assessment. Discuss any
-        concern about growth with your pediatrician.
+        concern about growth with your paediatrician.
       </p>
     </div>
   );
@@ -180,6 +227,15 @@ function toPoints(
     .sort((a, b) => a.months - b.months);
 }
 
+/** The readings `chart` can plot: those from the ages its curves cover. */
+function growthPoints(chart: GrowthChartDef, measurements: Measurement[], birthDate: string): Pt[] {
+  const raw =
+    chart.metric === "bmi"
+      ? bmiPoints(measurements, birthDate)
+      : toPoints(measurements, chart.source, birthDate);
+  return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
+}
+
 function GrowthChartCard({
   chart,
   sex,
@@ -191,13 +247,7 @@ function GrowthChartCard({
   birthDate: string;
   measurements: Measurement[];
 }) {
-  const points = useMemo(() => {
-    const raw =
-      chart.metric === "bmi"
-        ? bmiPoints(measurements, birthDate)
-        : toPoints(measurements, chart.source, birthDate);
-    return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
-  }, [chart, measurements, birthDate]);
+  const points = useMemo(() => growthPoints(chart, measurements, birthDate), [chart, measurements, birthDate]);
 
   const sources = chart.metric === "bmi"
     ? measurements.some((m) => m.metric_type === "bmi") ? ["bmi"] : ["weight", "height"]

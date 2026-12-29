@@ -498,7 +498,7 @@ async def test_filtered_ready_archive_stays_filtered_after_promotion(client):
         )
         session.add(job)
         await session.flush()
-        await store_artifact(session, job, response.content)
+        await store_artifact(session, job, io.BytesIO(response.content))
         await session.commit()
         job_id = job.id
     await case.set_role("member")

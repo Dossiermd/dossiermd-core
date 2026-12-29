@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -35,8 +33,11 @@ import com.dossiermd.security.ResetBundleMismatchException
 import com.dossiermd.security.VaultCustody
 import com.dossiermd.security.recoverFamilyBundleFromPhrase
 import com.dossiermd.security.startOpaqueReset
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.SectionLoading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -311,7 +312,7 @@ private fun ResetPasswordContent(vm: MainViewModel, link: ResetLink, onClose: ()
                 if (held != null) MutedText(RESET_HELD_CANCEL)
             }
             // The session may still be opening: decide nothing about servers before it is known.
-            otherServer != null && vm.auth == AuthState.Loading && !vm.locked && vm.restoreError == null -> CenteredLoader()
+            otherServer != null && vm.auth == AuthState.Loading && !vm.locked && vm.restoreError == null -> SectionLoading()
             otherServer != null -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(resetOtherServer(otherServer.label, signedIn = !signedOut))
@@ -322,9 +323,9 @@ private fun ResetPasswordContent(vm: MainViewModel, link: ResetLink, onClose: ()
             current == null -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(RESET_SUBTITLE)
-                DossierTextField(link.email, label = "Email", onChange = { link.email = it }, enabled = !link.busy, keyboardType = KeyboardType.Email)
+                DossierTextField(link.email, label = "Email", onChange = { link.email = it }, enabled = !link.busy, keyboardType = KeyboardType.Email, contentType = androidx.compose.ui.autofill.ContentType.EmailAddress)
                 DossierTextField(link.password, label = "New password", onChange = { link.password = it; link.passwordError = null },
-                    enabled = !link.busy, isError = link.passwordError != null, password = true, keyboardType = KeyboardType.Password)
+                    enabled = !link.busy, isError = link.passwordError != null, password = true, keyboardType = KeyboardType.Password, contentType = androidx.compose.ui.autofill.ContentType.NewPassword)
                 WriteError(link.passwordError)
                 MutedText(RECOVERY_PASSWORD_NOT_SENT)
                 WriteError(retries.message("start", retryNow) ?: link.error)

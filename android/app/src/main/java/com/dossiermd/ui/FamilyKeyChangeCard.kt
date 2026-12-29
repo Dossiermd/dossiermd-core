@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -30,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FamilyKeyBlock
 import com.dossiermd.data.FamilyKeyChange
 import com.dossiermd.data.FamilyKeyChangeOut
 import com.dossiermd.data.Session
@@ -37,6 +36,8 @@ import com.dossiermd.data.VaultUnlockPrompt
 import com.dossiermd.security.OpaqueAccount
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.toneTint
@@ -93,8 +94,11 @@ private fun KeyBanner(text: String, action: String, tag: String, onClick: () -> 
  *  recovery phrase waits to be saved. TWIN: web `FamilyKeyChangeBanner` ↔ iOS `FamilyKeyBanners`. */
 @Composable
 internal fun FamilyKeyBanners(repo: DossierMDRepository, session: Session, onSecurity: Boolean, openSecurity: () -> Unit) {
-    if (VaultUnlockPrompt.familyId != null) {
-        KeyBanner(KeyChangeCopy.PROMPT_BANNER, KeyChangeCopy.PROMPT_BANNER_ACTION, "keys.prompt.banner", VaultUnlockPrompt::show)
+    VaultUnlockPrompt.familyId?.let { family ->
+        // A family that waits, or whose copy didn't open, has its own page (FamilyKeyGate.kt).
+        if (VaultUnlockPrompt.blockOf(family) == null) {
+            KeyBanner(KeyChangeCopy.PROMPT_BANNER, KeyChangeCopy.PROMPT_BANNER_ACTION, "keys.prompt.banner", VaultUnlockPrompt::show)
+        }
         if (VaultUnlockPrompt.open) VaultUnlockDialog(repo, session.me.email)
     }
     if (FamilyKeyChange.pending?.done == true && !onSecurity) {
@@ -122,7 +126,11 @@ internal fun VaultUnlockDialog(repo: DossierMDRepository, email: String) {
         scope.launch {
             try {
                 val opened = repo.unlockVaultInPlace(familyId, email, password, secretKey.trim().ifBlank { null })
-                if (!opened) error = KeyChangeCopy.PROMPT_NO_COPY
+                if (!opened) error = when (VaultUnlockPrompt.blockOf(familyId)) {
+                    FamilyKeyBlock.UNREADABLE -> FamilyKeyGateCopy.UNREADABLE_TITLE
+                    FamilyKeyBlock.WAITING -> FamilyKeyGateCopy.WAITING_STILL
+                    null -> KeyChangeCopy.PROMPT_NO_COPY
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {

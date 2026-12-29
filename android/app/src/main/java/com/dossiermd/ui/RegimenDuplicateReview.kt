@@ -7,17 +7,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.RegimenDuplicateReviewDetail
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.google.gson.JsonParser
 
 /** Opens one regimen: its kind, person and id. */
@@ -48,8 +47,7 @@ internal fun RegimenDuplicateReview(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(DuplicateReviewCopy.SUPPORT)
                 if (person != null) Text(DuplicateReviewCopy.person(person), style = MaterialTheme.typography.titleSmall)
-                else if (!personLoading) Text(DuplicateReviewCopy.PERSON_UNAVAILABLE, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                else if (!personLoading) WriteError(DuplicateReviewCopy.PERSON_UNAVAILABLE)
                 review.candidates.forEach { c ->
                     RowItem(
                         title = c.name,

@@ -204,7 +204,7 @@ data.
        async with SessionLocal() as session:
            a, b = (await session.scalars(select(MedicalRecord).limit(2))).all()
            keys = await _operator_tno_bundle(
-               session, a.family_id, os.environ["RECOVERY_PHRASE"], what="this check"
+               session, a.family_id, os.environ["RECOVERY_PHRASE"], to="run this check"
            )
            with with_vault_bundle(keys):
                async with open_family_cipher(
@@ -259,8 +259,7 @@ showed. An access token, a connector and most background jobs are given the stan
 while the family's own export still includes it, with its flag
 ([the rule every egress path follows](../explanation/security/data-tiers.md#the-rule-every-egress-path-follows)).
 
-On this stack you can check the second half. `python -m app.cli reindex` has no way to take a key,
-so it cannot open a family, and the worker indexes one only with a
+On this stack you can check the second half. The worker indexes a family only with a
 ticket that a document-parsing job leaves for it. The
 [security claims index](../reference/security-claims.md) names the tests that pin the indexing rule.
 
@@ -324,9 +323,9 @@ family, and the record does not keep the caller's reason
    such as `2 key unwraps`.
 
 Each worker passes its own reason when it opens a key: the export passes `user data export`, and your
-script passed `tutorial`. The log stores the fixed text `Action recorded.` instead. Within one web
-request, the openings of one family by one person fold into a single row that carries the count. A row
-says who opened which family's key and when. It does not say which records were read.
+script passed `tutorial`. The log stores the fixed text `Action recorded.` instead. Within one
+database transaction of a web request, the openings of one family by one person fold into a single
+row that carries the count. A row says who opened which family's key and when. It does not say which records were read.
 
 ## Check that link tokens are stored as hashes
 

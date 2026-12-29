@@ -120,7 +120,7 @@ final class OfflineResponsivenessTests: XCTestCase {
     // TWIN: Android OfflineVaultDomainReadTest.singleRecordUsesTheExistingScopedSnapshotWhileLinksRemainUnavailable.
     @MainActor func testSingleRecordRemainsReadableWhileAssociationsAreUnavailable() async throws {
         vault.write("user-1", "family-1", VaultDatasets.RECORDS,
-                    #"[{"id":"record-a","member_id":"member-1","record_type":"condition","title":"Saved asthma","body":"Saved record body"}]"#)
+                    #"{"complete":true,"rows":[{"id":"record-a","member_id":"member-1","record_type":"condition","title":"Saved asthma","body":"Saved record body"}]}"#)
         let row = try await api.record("family-1", "record-a")
         XCTAssertEqual(row.title, "Saved asthma")
         XCTAssertEqual(row.body, "Saved record body")
@@ -139,4 +139,82 @@ final class OfflineResponsivenessTests: XCTestCase {
             XCTFail("a missing row is no saved copy, never another record")
         } catch {}
     }
+
+    // TWIN: Android OfflineVaultDomainReadTest.theSavedCareTeamIsOnePageAndEveryChangeIsReadAgain.
+    @MainActor func testSavedCareTeamIsOnePageAndEveryChangeIsReadAgain() async throws {
+        func provider(_ id: String, _ member: String) -> String {
+            #"{"id":"\#(id)","member_id":"\#(member)","name":"Rosa Whitaker","roles":["emergency_contact"],"record_ids":[]}"#
+        }
+        vault.write("user-1", "family-1", VaultDatasets.CARE_PROVIDERS, "[\(provider("a", "member-1")),\(provider("b", "member-2"))]")
+        let page = try await api.careProviders("family-1", memberId: "member-1", limit: 500, cursor: nil)
+        XCTAssertEqual(page.items.map(\.id), ["a"])
+        XCTAssertNil(page.nextCursor)
+        do {
+            _ = try await api.careProviders("family-1", memberId: "member-1", limit: 500, cursor: "next")
+            XCTFail("a later page was answered from the saved copy")
+        } catch { XCTAssertTrue(OfflinePolicy.isUnreachable(error)) }
+
+        OfflineState.shared.markOnline()
+        let changed = ChangedDatasets()
+        api.setChanged { changed.add($0) }
+        let body = CareProviderCreate(name: "Rosa Whitaker")
+        MockURLProtocol.enqueue(provider("a", "member-1"))
+        _ = try await api.createCareProvider("family-1", body)
+        MockURLProtocol.enqueue(provider("a", "member-3"))
+        _ = try await api.updateCareProvider("family-1", "a", body)
+        func saved() throws -> [String?] {
+            let json = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.CARE_PROVIDERS)?.json)
+            return try JSONDecoder().decode([CareProviderOut].self, from: Data(json.utf8)).map(\.member_id)
+        }
+        XCTAssertEqual(try saved(), ["member-2", "member-3"], "the copy has the change before it is read again")
+        MockURLProtocol.enqueue("")
+        try await api.deleteCareProvider("family-1", "a")
+        XCTAssertEqual(try saved(), ["member-2"])
+        XCTAssertEqual(changed.all, Array(repeating: VaultDatasets.CARE_PROVIDERS, count: 3))
+
+        // The answer to a delete was lost, and the second try says the contact is already gone.
+        MockURLProtocol.enqueue(#"{"detail":"Not found"}"#, status: 404)
+        do {
+            try await api.deleteCareProvider("family-1", "b")
+            XCTFail("a delete that was refused must say so")
+        } catch {}
+        XCTAssertEqual(try saved(), [])
+    }
+
+    // TWIN: Android OfflineVaultDomainReadTest.recordAndMedicationChangesAreInTheSavedCopyAndReadAgain.
+    @MainActor func testRecordAndMedicationChangesAreInTheSavedCopyAndReadAgain() async throws {
+        func record(_ id: String, _ title: String) -> String { #"{"id":"\#(id)","member_id":"member-1","record_type":"allergy","title":"\#(title)"}"# }
+        func medication(_ id: String, _ name: String) -> String { #"{"id":"\#(id)","member_id":"member-1","kind":"medication","name":"\#(name)"}"# }
+        vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[\#(record("a", "Peanuts"))],"complete":true}"#)
+        vault.write("user-1", "family-1", VaultDatasets.SUPPLEMENTS, "[\(medication("s", "Metformin"))]")
+        OfflineState.shared.markOnline()
+        let changed = ChangedDatasets()
+        api.setChanged { changed.add($0) }
+        MockURLProtocol.enqueue(record("b", "Penicillin"))
+        _ = try await api.createRecord("family-1", bodyJson: "{}")
+        MockURLProtocol.enqueue(record("b", "Latex"))
+        _ = try await api.createRecord("family-1", bodyJson: "{}")
+        MockURLProtocol.enqueue("")
+        try await api.deleteRecord("family-1", "a")
+        let records = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.RECORDS)?.json)
+        let copy = try JSONDecoder().decode(RecordsSnapshot.self, from: Data(records.utf8))
+        XCTAssertEqual(copy.rows.map(\.title), ["Latex"])
+        XCTAssertTrue(copy.complete)
+        MockURLProtocol.enqueue(medication("t", "Ramipril"))
+        _ = try await api.addSupplement("family-1", bodyJson: "{}")
+        MockURLProtocol.enqueue(medication("t", "Ramipril 5 mg"))
+        _ = try await api.recordSupplyStock("family-1", "t", bodyJson: "{}")
+        MockURLProtocol.enqueue("")
+        try await api.deleteSupplement("family-1", "s")
+        let medications = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.SUPPLEMENTS)?.json)
+        XCTAssertEqual(try JSONDecoder().decode([SupplementOut].self, from: Data(medications.utf8)).map(\.name), ["Ramipril 5 mg"])
+        XCTAssertEqual(changed.all, Array(repeating: VaultDatasets.RECORDS, count: 3) + Array(repeating: VaultDatasets.SUPPLEMENTS, count: 3))
+    }
+}
+
+private final class ChangedDatasets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: [String] = []
+    func add(_ name: String) { lock.withLock { names.append(name) } }
+    var all: [String] { lock.withLock { names } }
 }

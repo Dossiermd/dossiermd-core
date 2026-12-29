@@ -42,8 +42,10 @@ func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String],
             do {
                 let resolved = try await api.hub(familyId, id)
                 if resolved.id != id { aliases[id] = resolved.id }
-            } catch let error as ApiError where error.status == 404 {
-                // The underlying condition or hub was removed.
+            } catch let error as ApiError where error.status == 404
+                || (error.status == 428 && errorDetailCode(error) == "vault_private_key_required") {
+                // The condition or hub was removed, or the hub is private and this device has no
+                // private key (one that holds it has already sent it): the star stays saved as it is.
             }
         }
     }
@@ -187,12 +189,22 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
     }
 }
 
+/// Why the star didn't work, and whether trying the read again can help.
+struct ShortcutProblem: Equatable {
+    let message: String
+    var retry: (() -> Void)? = nil
+    static func == (a: ShortcutProblem, b: ShortcutProblem) -> Bool { a.message == b.message }
+}
+
 struct FavoriteHubButton: View {
     let repo: DossierMDRepository
     let session: Session
     let recordId: String
     var legacyRecordId: String? = nil
     var memberId: String? = nil
+    /// Takes the message out of the button, for a page whose header has no room for a sentence.
+    /// TWIN: Android `onProblem`.
+    var onProblem: ((ShortcutProblem?) -> Void)? = nil
     @EnvironmentObject private var vm: MainViewModel
     @ObservedObject private var shortcuts = HubShortcutFavorites.shared
     @ObservedObject private var connection = OfflineState.shared
@@ -205,6 +217,12 @@ struct FavoriteHubButton: View {
 
     private var unresolvedLegacyPin: Bool {
         legacyRecordId.map { shortcuts.favorites(session).contains($0) && shortcuts.aliases(session)[$0] == nil } ?? false
+    }
+
+    private var problem: ShortcutProblem? {
+        if let error = shortcuts.error { return ShortcutProblem(message: error) }
+        return aliasRead.error != nil && unresolvedLegacyPin
+            ? ShortcutProblem(message: "Couldn't load this shortcut's hub.", retry: { retry += 1 }) : nil
     }
 
     var body: some View {
@@ -220,12 +238,12 @@ struct FavoriteHubButton: View {
             .disabled(shortcuts.busy || connection.offline || unresolvedLegacyPin)
             .accessibilityLabel(favorite ? "Remove from shortcuts" : "Add to shortcuts")
             .accessibilityAddTraits(favorite ? .isSelected : [])
-            if let error = shortcuts.error { MutedText(error) }
-            if aliasRead.error != nil && unresolvedLegacyPin {
-                MutedText("Couldn't load this shortcut's hub.")
-                Button("Try again") { retry += 1 }
+            if onProblem == nil, let problem {
+                MutedText(problem.message)
+                if let again = problem.retry { Button("Try again", action: again) }
             }
         }
+        .onChange(of: problem, initial: true) { _, now in onProblem?(now) }
         .loadTask(id: "\(session.me.id)|\(session.activeFamilyId)|\(legacyRecordId ?? "")|\(memberId ?? "")|\(shortcuts.favorites(session))|\(retry)|\(connection.offline)|hub-pin-alias", into: $aliasRead) {
             guard unresolvedLegacyPin, let memberId, let legacyRecordId else { return true }
             let epoch = HubLauncherShortcuts.sessionEpoch()

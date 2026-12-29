@@ -309,7 +309,6 @@ class ReportEgressCase:
                 "template_id": template.json()["id"],
                 "recipient_email": "egress-gp@example.com",
                 "cadence": "weekly",
-                "shows_password": True,
             },
             headers=self.headers,
         )

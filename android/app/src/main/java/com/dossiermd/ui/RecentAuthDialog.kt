@@ -22,9 +22,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.*
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.formDialogProperties
 import com.dossiermd.ui.design.formDialogWidth
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -54,7 +59,7 @@ internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,
                 Text(description)
                 OutlinedTextField(password,{password=it},label={Text("Current password")},enabled=!busy,visualTransformation=if(visible)VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={IconButton(onClick={visible=!visible},enabled=!busy){Icon(if(visible)Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,contentDescription=if(visible)"Hide password" else "Show password")}},modifier=Modifier.fillMaxWidth().focusRequester(focus).onGloballyPositioned{fieldAttached=true}.semantics{contentDescription="Current password"})
                 if(factorRequired){Text(RECENT_AUTH_FACTOR);OutlinedTextField(factor,{factor=it},label={Text("Authenticator or recovery code")},enabled=!busy,modifier=Modifier.fillMaxWidth().semantics{contentDescription="Authenticator or recovery code"})}
-                if(!error.isNullOrEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                if(!error.isNullOrEmpty())WriteError(error)
                 if(ownerShown)ownerCode()
                 Button(onClick={proofAttempt++;onPassword(password,factor.ifBlank{null})},enabled=!busy && passwordEnabled && password.isNotEmpty() && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().semantics{contentDescription="Confirm"}){Text("Confirm")}
                 if(passkeyOffered)OutlinedButton(onClick={proofAttempt++;onPasskey(factor.ifBlank{null})},enabled=!busy && passkeyEnabled && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().focusRequester(passkeyFocus).semantics{contentDescription="Use a passkey"}){Text("Use a passkey")}
@@ -118,6 +123,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
         busy=true;error=null
         try{
             val body=if(method=="password")StepUpRequest(captured.family_id,current_password=password,totp_code=code,purpose=purpose) else {
+                passkeys.requireSupported()
                 val begin=repo.api.stepUpPasskeyBegin(StepUpPasskeyBeginRequest(captured.family_id,purpose))
                 if(pending!==reply || getOwner()!=captured)return
                 val json=passkeys.assertion(begin.options.toString())

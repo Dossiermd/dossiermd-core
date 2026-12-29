@@ -72,15 +72,18 @@ class MeasurementAnnotationFavoriteRetryTest {
         val path = "$base/measurement-annotations/note-1"
         api.onMethod(path, "DELETE", "{}", 503)
         render(); notes(1)
-        compose.onNodeWithContentDescription("Delete chart note ${annotation.note}").performScrollTo().performClick()
+        // The row itself deletes nothing; its own control asks first.
+        compose.onNodeWithText(annotation.note).performScrollTo().assertHasNoClickAction()
+        compose.onNodeWithContentDescription("Delete note of", substring = true).performClick()
         compose.awaitText("Delete chart note?")
-        compose.onNodeWithText("Delete").performClick()
+        Assert.assertEquals(0, api.requests.count { it == "DELETE $path" })
+        compose.onNodeWithText("Delete", substring = false).performClick()
         compose.awaitText("Could not delete chart note. Try again.")
         compose.onNodeWithText(annotation.note).assertExists()
         compose.capture("measurement-note-delete-retry-error")
         api.onMethod(path, "DELETE", "{}", 200, 1200)
         api.on("$base/measurement-annotations", "[]")
-        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Delete", substring = false).performClick()
         compose.awaitText("Delete…")
         compose.onNodeWithText("Delete…").assertIsNotEnabled()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(annotation.note).fetchSemanticsNodes().isEmpty() }

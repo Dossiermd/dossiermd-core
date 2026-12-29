@@ -106,6 +106,7 @@ import com.dossiermd.ui.filterQuestionnaires
 import com.dossiermd.ui.firedFlags
 import com.dossiermd.ui.groupByCategory
 import com.dossiermd.ui.needsCrisisResources
+import com.dossiermd.ui.severeAdvice
 import com.dossiermd.ui.severityWithFlags
 import com.dossiermd.ui.HIDEABLE_FEATURES
 import com.dossiermd.ui.HOUR_MAX_DAYS
@@ -241,6 +242,7 @@ import com.dossiermd.ui.removeRangeDeletesRow
 import com.dossiermd.ui.hasRangeSuggestion
 import com.dossiermd.ui.hasStoredRange
 import com.dossiermd.ui.offersRangeChoice
+import com.dossiermd.ui.weightTargetRange
 import com.dossiermd.ui.suggestionBandText
 import com.dossiermd.ui.rangeUpsert
 import com.dossiermd.ui.softSaveLabel
@@ -401,6 +403,7 @@ import com.dossiermd.ui.scheduleZone
 import com.dossiermd.ui.scheduleZoneLine
 import com.dossiermd.ui.setPattern
 import com.dossiermd.ui.setRemind
+import com.dossiermd.ui.setZone
 import com.dossiermd.ui.setSlotLabel
 import com.dossiermd.ui.ScheduleTimingRefusal
 import com.dossiermd.ui.TIMING_KEEP_LABEL_TIME
@@ -979,7 +982,6 @@ class TwinLogicTest {
     @org.junit.Test
     fun share_passwords_leave_email() {
         org.junit.Assert.assertEquals("The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call.", com.dossiermd.ui.SHARE_PASSWORD_EMAIL_NOTE)
-        org.junit.Assert.assertEquals("Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them.", com.dossiermd.ui.SCHEDULE_PASSWORD_NOTE)
     }
 
     @Test fun `regimen class errors retain every existing 422 detail shape`() {
@@ -3728,23 +3730,20 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     @Test
     fun nutrition_chart_data_stamps_local_noon_so_far_east_zones_dont_read_a_day_late() {
-        // Regression for a bug where the chart point was stamped at UTC noon: PersonScreen's
-        // cumulative bucketing (and the trend chart's own x-axis) both bucket by
-        // `Instant.atZone(ZoneId.systemDefault()).toLocalDate()`, so a UTC-noon stamp resolves
-        // to the NEXT calendar day at UTC+12 and beyond (NZ, Fiji, Kamchatka, Kiritimati…).
-        // Twin: web `nutritionChartData` (naive local-noon stamp, no `Z`).
-        val originalDefault = java.util.TimeZone.getDefault()
+        // Regression for a bug where the chart point was stamped at UTC noon: the chart reads a
+        // point's day in the account's zone, so a UTC-noon stamp resolves to the NEXT calendar
+        // day at UTC+12 and beyond (NZ, Fiji, Kamchatka, Kiritimati…).
+        // Twin: web `nutritionChartData`.
+        val before = DateFormatPrefs.timeZone
         try {
-            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Kiritimati")) // UTC+14
+            DateFormatPrefs.timeZone = "Pacific/Kiritimati" // UTC+14
             // A logged day: nutritionChartData omits unlogged days, so an empty diary
             // here would leave nothing to stamp and check.
             val days = dailyTotals(listOf(foodEntryOn("2026-08-24", 500.0)), "2026-08-24", "2026-08-24")
             val out = nutritionChartData(days, "calories", "mem_1")
-            val zone = java.time.ZoneId.systemDefault()
-            val resolvedDay = java.time.Instant.parse(out[0].measured_at).atZone(zone).toLocalDate().toString()
-            assertEquals("2026-08-24", resolvedDay)
+            assertEquals("2026-08-24", com.dossiermd.ui.accountDay(java.time.Instant.parse(out[0].measured_at).toEpochMilli()).toString())
         } finally {
-            java.util.TimeZone.setDefault(originalDefault)
+            DateFormatPrefs.timeZone = before
         }
     }
 
@@ -3912,6 +3911,17 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         val selfHidden = sessionWith(hidden = listOf("genetics"))
         assertTrue(selfHidden.featureFlags["genetics"] ?: true)
         assertTrue("genetics" in selfHidden.me.hidden_features)
+    }
+
+    @Test
+    fun aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() {
+        assertTrue(sessionWith(flags = mapOf("assessments" to false)).knownOff("assessments"))
+        assertTrue(sessionWith().knownOff("assessments"))
+        assertFalse(sessionWith(flags = mapOf("assessments" to true)).knownOff("assessments"))
+        for (state in listOf(com.dossiermd.data.FlagResolution.PENDING, com.dossiermd.data.FlagResolution.ERROR)) {
+            assertFalse(sessionWith().copy(flagResolution = state).knownOff("assessments"))
+            assertTrue(sessionWith(hidden = listOf("assessments")).copy(flagResolution = state).knownOff("assessments"))
+        }
     }
 
     // --- journal visibility -------------------------------
@@ -5193,6 +5203,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         val hint = "That's a big change from your last reading. Did you mean 181 lb?"
         val prev = jumpReading("weight", 82.5, "kg", jumpT - jumpDay)
         assertEquals(swap, measurementSoftPrompt("blood_pressure", 80.0, 120.0, "mmHg", null, jumpT))
+        // A reversed normal pair is called swapped, not a low systolic.
+        assertEquals(swap, measurementSoftPrompt("blood_pressure", 72.0, 118.0, "mmHg", null, jumpT))
         assertNull(measurementSoftPrompt("blood_pressure", 120.0, 80.0, "mmHg", null, jumpT))
         assertEquals(hint, measurementSoftPrompt("weight", 181.0, null, "kg", prev, jumpT))
         // A blank unit field means the canonical unit.
@@ -5359,10 +5371,26 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     @Test
     fun crisisResourcesTriggerRule() {
-        assertTrue(needsCrisisResources(anyCrisisFlag = true, bandSeverity = "none"))
-        assertTrue(needsCrisisResources(anyCrisisFlag = false, bandSeverity = "severe"))
-        assertFalse(needsCrisisResources(anyCrisisFlag = false, bandSeverity = "high"))
-        assertFalse(needsCrisisResources(anyCrisisFlag = false, bandSeverity = null))
+        assertTrue(needsCrisisResources(true, "none", "respiratory"))
+        assertTrue(needsCrisisResources(false, "severe", "mental_health"))
+        assertTrue(needsCrisisResources(false, "severe", "substance_use"))
+        assertFalse(needsCrisisResources(false, "severe", "respiratory"))
+        assertTrue(needsCrisisResources(false, "severe", null))
+        assertFalse(needsCrisisResources(false, "high", "mental_health"))
+        assertFalse(needsCrisisResources(false, null, "mental_health"))
+    }
+
+    @Test
+    fun severeAdviceComesFromASevereBandOnly() {
+        val def = phq9Def().copy(
+            bands = listOf(
+                QuestionnaireBandOut(1, 4, "Grade 4", "high", "Not this"),
+                QuestionnaireBandOut(5, 5, "Grade 5", "severe", "See your doctor promptly."),
+            ),
+        )
+        assertEquals("See your doctor promptly.", severeAdvice(def, 5))
+        assertNull(severeAdvice(def, 4))
+        assertNull(severeAdvice(null, 5))
     }
 
     // --- assessments: picker grouping + filtering --------------------------------
@@ -5511,12 +5539,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun dayCell_anchors_at_noon_utc() {
-        assertEquals(
-            java.time.Instant.parse("2026-03-01T12:00:00Z").toEpochMilli(),
-            dayCell("2026-03-01"),
+    fun overlay_draws_a_medication_started_today_before_noon() {
+        val now = dayCell("2026-07-20") - 3 * 3_600_000
+        val lanes = buildRegimenLanes(
+            RegimenInput(supplements = listOf(lisinopril(startedOn = "2026-07-20", spans = listOf(SupplementSpanOut("2026-07-20", null))))),
+            RegimenWindow(dayCell("2026-06-20"), now),
+            BuildOptions(nowMs = now),
         )
-        // UTC has no DST — which is exactly why it is the key.
+        assertEquals(listOf(dayCell("2026-07-20")), lanes.single().days!!.map { it.day })
+        // A chart that ends on this morning's reading still draws the day.
+        val shown = com.dossiermd.ui.lanesInView(lanes, dayCell("2026-06-20"), now).single()
+        assertEquals(listOf(now, now, now), listOf(shown.days!!.single().day, shown.marks.first().at, shown.spans.single().start))
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        val dose = lanes.single().copy(marks = listOf(com.dossiermd.ui.LaneMark(now + 5 * 3_600_000, com.dossiermd.ui.LaneMarkType.DOSE, "insulin")))
+        assertEquals(dose.marks, com.dossiermd.ui.lanesInView(listOf(dose), dayCell("2026-06-20"), now).single().marks)
+        assertEquals(dayCell("2026-07-20"), com.dossiermd.ui.lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).single().days!!.single().day)
+    }
+
+    @Test
+    fun dayCell_round_trips_across_a_dst_boundary() {
         for (d in listOf("2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25")) {
             assertEquals(d, isoDay(dayCell(d)))
         }
@@ -6533,6 +6574,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Times are in Australia/Sydney", scheduleZoneLine(sydney, own = "Europe/London"))
         assertEquals("Uses your time zone: Australia/Sydney", scheduleZoneLine(sydney, own = "Australia/Sydney"))
         assertEquals("Uses your time zone: Europe/London", scheduleZoneLine(sydney.copy(tz = null), own = "Europe/London"))
+        // Moving it is the person's own tap: only the zone changes, and saving keeps it.
+        val moved = setZone(sydney, "Europe/London")
+        assertEquals(sydney.copy(tz = "Europe/London"), moved)
+        assertEquals(moved, normalizeForSave(moved, scheduleZone(moved, own = "Asia/Tokyo")))
     }
 
     // --- widget Meds slices (port twin: ios/DossierMD/Data/WidgetRefresh.swift medsSlices) ---
@@ -6678,6 +6723,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("New appointment", proposalKindLabel("new"))
         assertEquals("Changed appointment", proposalKindLabel("reschedule"))
         assertEquals("Cancelled appointment", proposalKindLabel("cancel"))
+        assertEquals("Cancelled repeating appointment", proposalKindLabel("cancel_series"))
         assertEquals("weird", proposalKindLabel("weird"))
         assertNull(homeInboxLine(0))
         assertEquals("1 forwarded email to file", homeInboxLine(1))
@@ -6754,11 +6800,13 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // (kind, matched) → actions, default
         val actions = listOf(
             Triple("new", false, listOf("add", "skip")),
-            Triple("new", true, listOf("add", "skip")),
+            Triple("new", true, listOf("add", "update", "skip")),
             Triple("reschedule", true, listOf("update", "add", "skip")),
             Triple("reschedule", false, listOf("add", "skip")),
             Triple("cancel", true, listOf("cancel", "skip")),
             Triple("cancel", false, listOf("skip")),
+            Triple("cancel_series", true, listOf("cancel_series", "cancel", "skip")),
+            Triple("cancel_series", false, listOf("skip")),
             Triple("weird", false, listOf("add", "skip")),
         )
         for ((kind, matched, expected) in actions) {
@@ -6770,6 +6818,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Add to calendar", proposalActionLabel("add", "reschedule", false))
         assertEquals("Update this event", proposalActionLabel("update", "reschedule", true))
         assertEquals("Cancel this event", proposalActionLabel("cancel", "cancel", true))
+        assertEquals("Cancel only this visit", proposalActionLabel("cancel", "cancel_series", true))
+        assertEquals("Cancel the whole series", proposalActionLabel("cancel_series", "cancel_series", true))
         assertEquals("Skip", proposalActionLabel("skip", "new", false))
         assertEquals("weird", proposalActionLabel("weird", "new", false))
     }
@@ -8244,7 +8294,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Move up", HubCopy.MOVE_UP)
         assertEquals("Move down", HubCopy.MOVE_DOWN)
         assertEquals("Size", HubCopy.SIZE)
-        assertEquals("Share", HubCopy.SHARE)
         assertEquals("Print", HubCopy.PRINT)
         assertEquals("New hub", HubCopy.NEW_HUB)
         assertEquals("Start from a template", HubCopy.START_FROM_TEMPLATE)
@@ -8255,13 +8304,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Someone else changed this hub", HubCopy.CONFLICT_TITLE)
         assertEquals("Load theirs", HubCopy.LOAD_THEIRS)
         assertEquals("Keep mine", HubCopy.KEEP_MINE)
-        assertEquals("Left out of the shared view", HubCopy.LEFT_OUT)
-        assertEquals("Journals are never shared", HubCopy.DROP_JOURNAL)
-        assertEquals("Marked private", HubCopy.DROP_PRIVATE)
-        assertEquals(
-            "This hub contains information from a private condition and cannot be shared.",
-            HubCopy.SHARE_BLOCKED,
-        )
         assertEquals("Editing needs a connection.", HubCopy.OFFLINE)
         assertEquals("Own window", HubCopy.OWN_WINDOW)
         assertEquals("Edit tile", HubCopy.EDIT_TILE)
@@ -8849,7 +8891,7 @@ class FileScanTwinTest {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         )
         assertTrue(
             text(*leftOut.map { it to 1 }.toTypedArray())
@@ -8886,5 +8928,18 @@ class FileScanTwinTest {
                 "Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
             changed("schedule_zones_dropped" to 2, "schedules_unreadable" to 2, "duplicate_reminders_off" to 2),
         )
+    }
+
+    // The same cases: ranges.test.ts and TwinLogicTests.swift.
+    @Test fun aSavedWeightGoalKeepsThePersonsOwnLowAndHigh() {
+        fun mine(low: Double?, high: Double?, unit: String?) =
+            com.dossiermd.data.MetricRangeOut(id = "r", member_id = "m", metric_type = "weight", unit = unit, low = low, high = high)
+        fun body(range: com.dossiermd.data.MetricRangeUpsert?) = range?.let { listOf(it.unit, it.low, it.high, it.target) }
+        assertEquals(listOf("lb", null, null, 150.0), body(weightTargetRange("m", null, 150.0, "lb")))
+        assertEquals(listOf("kg", 60.0, null, 70.0), body(weightTargetRange("m", mine(60.0, null, "kg"), 70.0, "kg")))
+        val kept = weightTargetRange("m", mine(60.0, 80.0, "kg"), 150.0, "lb")!!
+        assertEquals(listOf("kg", 60.0, 80.0), body(kept)!!.take(3))
+        assertEquals(68.0389, kept.target!!, 0.0001)
+        assertNull(weightTargetRange("m", mine(60.0, 80.0, null), 70.0, "kg"))
     }
 }

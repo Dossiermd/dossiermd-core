@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.dp
@@ -11,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 
 /** Twin: iOS UI/FormActionMessage.swift. Local proposal editing remains available offline. */
@@ -43,7 +43,9 @@ internal fun FormActionMessage(error: String?, blockedReason: String? = null, mo
         )
         if (onRetry != null) TextButton(onClick = onRetry, enabled = retryEnabled,
             modifier = Modifier.heightIn(min = 48.dp)) { Text(retryLabel) }
-        if (onStartNewAfterReview != null) TextButton(onClick = { reviewing = true },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text("Start a new entry") }
+        // A moved event saved nothing, so there is no history to check: the reset reads it again.
+        val moved = error == EVENT_MOVED
+        if (onStartNewAfterReview != null) TextButton(onClick = { if (moved) onStartNewAfterReview() else reviewing = true },
+            modifier = Modifier.heightIn(min = 48.dp)) { Text(if (moved) "Refresh" else "Start a new entry") }
     }
 }

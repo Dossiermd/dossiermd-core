@@ -49,6 +49,7 @@ import { SupplementsCard } from "@/components/SupplementsCard";
 import { GiveLoginAccessDialog } from "@/components/GiveLoginAccessDialog";
 import { GraduateDialog } from "@/components/GraduateDialog";
 import { PhoneShortLabel } from "@/components/PhoneShortLabel";
+import { useDialogOpen } from "@/components/useDialogOpen";
 import { UploadDocumentDialog } from "@/components/UploadDocumentDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +65,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState, LoadingScreen } from "@/components/ui/feedback";
 import { DividedList, Dot, SectionCard, type Tone } from "@/components/ui/section";
 import { ageInYears, formatAge, lifespan } from "@/lib/age";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
 import { useUnitCapabilities } from "@/lib/capabilities";
@@ -75,7 +77,7 @@ import { useUnitRole } from "@/lib/roles";
 import { intakeTimingLabel } from "@/lib/supplements";
 import { cn, formatDate, today } from "@/lib/utils";
 import type { MedicalRecord, Member, NutritionUnits } from "@/lib/types";
-import { useFeatureFlags } from "@/lib/featureFlags";
+import { useFeatureFlags, useOperatorFlagOff } from "@/lib/featureFlags";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -170,7 +172,9 @@ function RecordRow({ record, onOpen }: { record: MedicalRecord; onOpen: (r: Medi
   const coded = codedTermLabel(record.code_system, record.code, record.code_display);
   const status = recordStatus(record, today());
   const resolved = status === "Resolved" || status === "Ended";
-  const meta = [status, recordWhen(record), record.details?.prescriber, recordTypeLabel(record.record_type)]
+  const type = recordTypeLabel(record.record_type);
+  // A procedure's status is its type: say it once.
+  const meta = [status, recordWhen(record), record.details?.prescriber, type === status ? null : type]
     .filter(Boolean)
     .join(" · ");
   // Hereditary stands out (clay); a resolved/ended record is muted; an active one is sage.
@@ -453,6 +457,9 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const { activeUnit } = useUnit();
   const { user } = useAuth();
   const flag = useFeatureFlags();
+  // Hidden only when known to be off: a failed flag read must not hide a questionnaire's warning.
+  const assessmentsSwitchedOff = useOperatorFlagOff("assessments");
+  const showAssessments = !assessmentsSwitchedOff && !user?.hidden_features?.includes("assessments");
   // Person deletion + issuing login invites are admin-only server-side (require_family_admin).
   const { canManage, canEdit } = useUnitRole();
   const { soloUsers: soloLogins } = useUnitCapabilities();
@@ -462,6 +469,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const familyId = activeUnit?.id;
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [actionDialog, setActionDialog] = useState<"upload" | "edit" | "share" | "login" | "grant" | "claim" | null>(null);
+  const dialogOpen = useDialogOpen();
   const moreButton = useRef<HTMLButtonElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -518,12 +526,27 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const member = useQuery({
     queryKey: ["member", familyId, memberId],
     queryFn: () => api.getMember(familyId!, memberId!),
-    // Avoid refetching the departed profile while leave or its accepted result is open.
-    enabled: !!familyId && !!memberId && !leaveOpen,
+    // Held while a dialog is open: a live refresh could close it over typed input or a link that
+    // is shown only once, or find the person gone before their own removal has answered.
+    enabled: ({ state }) => !!familyId && !!memberId && !leaveOpen
+      && (state.data === undefined || !dialogOpen),
   });
+  // A read already under way when the dialog opened would do the same: read again once it closes.
+  // (The claim dialog reads the person itself.)
+  const holdMember = dialogOpen && member.data !== undefined && actionDialog !== "claim";
+  useEffect(() => {
+    if (!holdMember) return;
+    const queryKey = ["member", familyId, memberId];
+    if (!qc.isFetching({ queryKey })) return;
+    void qc.cancelQueries({ queryKey }).then(() => qc.invalidateQueries({ queryKey, refetchType: "none" }));
+  }, [holdMember, qc, familyId, memberId]);
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, memberId],
-    queryFn: ({ signal }) => api.listRecords(familyId!, { member_id: memberId! }, signal),
+    ...personRecordsQuery(familyId!, memberId!), select: recordRows,
+    enabled: !!familyId && !!memberId,
+  });
+  // The same read: whether its rows are all there.
+  const recordsWhole = useFeatureQuery([], {
+    ...personRecordsQuery(familyId!, memberId!), select: (read) => !read.privateLeftOut,
     enabled: !!familyId && !!memberId,
   });
   // Allergy/intolerance records have a canonical card on this page. Legacy MedicalRecord
@@ -683,7 +706,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     items.push({ id: "supplements", label: "Supplements" });
     items.push({ id: "doses", label: "Doses" });
     if (flag("treatments")) items.push({ id: "treatments", label: "Treatment cycles" });
-    items.push({ id: "assessments", label: "Assessments" });
+    if (showAssessments) items.push({ id: "assessments", label: "Assessments" });
     items.push({ id: "sleep", label: "Sleep" });
     items.push({ id: "cycle", label: "Cycle" });
     items.push({ id: "nutrition", label: "Nutrition" });
@@ -901,10 +924,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
 
       <WriteGate>
         <EditDetailsDialog familyId={activeUnit.id} member={m} open={actionDialog === "edit"} onOpenChange={changeActionDialog} />
-        {!linked && (
+        {(!linked || actionDialog === "claim") && (
           <>
             {canManage && !m.user_id && <ClaimGrantDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "grant"} onOpenChange={changeActionDialog} />}
-            {canClaim && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
+            {/* Reads the person itself, so it stays until it closes: a refresh can show the new login before the claim is answered. */}
+            {(canClaim || actionDialog === "claim") && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
             <UploadDocumentDialog familyId={activeUnit.id} members={[m]} open={actionDialog === "upload"} onOpenChange={changeActionDialog} />
             {flag("reports") && (
               <ReportShareDialog familyId={activeUnit.id} member={m} open={actionDialog === "share"} onOpenChange={changeActionDialog} />
@@ -1042,7 +1066,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
         {!linked && (
           <>
             <CollapsedSection id="records" title="Records" defaultOpen anchored={isAnchored("records")}>
-              <SectionCard label="Records">
+              <SectionCard>
                 {recordsRead.state === "pending" ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     Checking this person&apos;s records…
@@ -1165,6 +1189,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
                   documents={documents.data ?? []}
                   collections={collections.data ?? []}
                   records={records.data ?? []}
+                  recordsWhole={recordsWhole.data === true}
                 />
               )}
             </CollapsedSection>
@@ -1242,15 +1267,12 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
               </ProfileSection>
             )}
 
-            <CollapsedSection
-              id="assessments"
-              title="Assessments"
-              summary="Standardised questionnaires & score trends"
-              anchored={isAnchored("assessments")}
-              className="lg:col-span-2"
-            >
-              <AssessmentsCard familyId={activeUnit.id} member={m} />
-            </CollapsedSection>
+            {/* Open, so a questionnaire's warning is never behind a closed section. */}
+            {showAssessments && (
+              <CollapsedSection id="assessments" title="Assessments" defaultOpen anchored={isAnchored("assessments")} className="lg:col-span-2">
+                <AssessmentsCard familyId={activeUnit.id} member={m} />
+              </CollapsedSection>
+            )}
 
             <CollapsedSection
               id="sleep"

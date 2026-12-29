@@ -65,11 +65,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     private func cached<T>(
         _ familyId: String?,
         _ dataset: String,
+        memberId: String?,
         decode: (String) throws -> T?
     ) throws -> (value: T, syncedAt: Int64, json: String)? {
         if tokens.lockedInPlace { throw KnownOfflineError(appLocked: true) }
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
+        let refused = try vault.refusedPeople.of(scope.user, scope.family)
+        if let memberId, let status = refused[memberId] { throw refusal(status) }
         let observation = ReadObservation.current
         // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
         let (saved, lacksPrivate) = vault.exclusively {
@@ -80,14 +83,21 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             if vault.hasSnapshot(scope.user, familyId ?? scope.family, dataset) { throw SavedCopyUnreadableError() }
             return nil
         }
+        let json: String
+        if refused.isEmpty { json = stored.json } else {
+            do {
+                guard let kept = try withoutPeople(stored.json, Set(refused.keys), dataset) else { return nil }
+                json = kept
+            } catch { throw SavedCopyUnreadableError() }
+        }
         let decoded: T?
-        do { decoded = try decode(stored.json) } catch let error as IncompleteSavedCopyError { throw error }
+        do { decoded = try decode(json) } catch let error as IncompleteSavedCopyError { throw error }
         catch { throw SavedCopyUnreadableError() }
         guard let value = decoded else {
             return nil
         }
         if lacksPrivate { observation?.recordPrivateLeftOut() }
-        return (value, stored.syncedAt, stored.json)
+        return (value, stored.syncedAt, json)
     }
 
     /// Network first while connected; once known offline, read the vault without touching URLSession.
@@ -97,12 +107,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         filter: (T) throws -> T = { $0 },
         onCached: ((Int64, String) -> Void)? = nil,
         allowCached: Bool = true,
+        // The one person this read is about, if it is: a refused one is refused again, never "nothing recorded".
+        memberId: String? = nil,
         _ call: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         try await fallback(familyId, dataset, decode: { json in
             let data = try dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(json) : Data(json.utf8)
             return try filter(try self.offlineDecoder.decode(T.self, from: data))
-        }, onCached: onCached, allowCached: allowCached, call)
+        }, onCached: onCached, allowCached: allowCached, memberId: memberId, call)
     }
 
     /// `decode` answers nil when the stored copy does not cover this read, and throws when it can't
@@ -113,6 +125,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         decode: (String) throws -> T?,
         onCached: ((Int64, String) -> Void)? = nil,
         allowCached: Bool = true,
+        memberId: String? = nil,
         _ call: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         // `shortCircuit` is `offline` MINUS a retry the user asked for: on a retry, take the
@@ -120,7 +133,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         // reaches the network and can only repeat the answer it was tapped on.
         let shortCircuit = await MainActor.run { OfflineState.shared.shortCircuit }
         if allowCached && shortCircuit {
-            guard let saved = try cached(familyId, dataset, decode: decode) else {
+            guard let saved = try cached(familyId, dataset, memberId: memberId, decode: decode) else {
                 throw URLError(.notConnectedToInternet)
             }
             await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
@@ -166,14 +179,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         try Task.checkCancellation()
         guard allowCached else { throw failure }
         let copy: (value: T, syncedAt: Int64, json: String)?
-        do { copy = try cached(familyId, dataset, decode: decode) } catch {
+        do { copy = try cached(familyId, dataset, memberId: memberId, decode: decode) } catch {
             // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
             if error is IncompleteSavedCopyError {
                 // Known offline now, so a read that can use this copy gets it without waiting again.
                 await MainActor.run { OfflineState.shared.markOffline(nil) }
                 throw error
             }
-            throw readFailure(failure).kind == .server ? failure : error
+            throw readFailure(failure).kind == .server && error is SavedCopyUnreadableError ? failure : error
         }
         guard let saved = copy else { throw failure }
         await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
@@ -199,7 +212,42 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     }
 
     override func members(_ familyId: String) async throws -> [MemberDto] {
-        try await fallback(familyId, VaultDatasets.MEMBERS) { try await super.members(familyId) }
+        try await fallback(familyId, VaultDatasets.MEMBERS) {
+            try await self.asked(familyId, nil) { try await super.members(familyId) }
+        }
+    }
+
+    /// A live read of people, or of `memberId`: whom DossierMD answers for may be shown from a saved
+    /// copy again, and one it refuses may not (`RefusedPeople`).
+    private func asked(_ familyId: String, _ memberId: String?, _ read: () async throws -> [MemberDto]) async throws -> [MemberDto] {
+        guard let owner = vault.activeScope(), owner.family == familyId else { return try await read() }
+        let epoch = vault.refusedPeople.epoch
+        let publication = hubPublication()
+        func note(_ change: () -> Void) { if let publication { publication.publish(change) } else { change() } }
+        do {
+            let people = try await read()
+            note { vault.refusedPeople.answered(owner.user, familyId, people.map(\.id), asked: epoch) }
+            return people
+        } catch {
+            if let memberId, OfflinePolicy.isPersonRefusal(error), let api = error as? ApiError {
+                note { vault.refusedPeople.refuse(owner.user, familyId, memberId, api.status) }
+            }
+            throw error
+        }
+    }
+
+    /// Live only: the saved roster is not an answer about one person. What DossierMD last said about
+    /// them still stands without a connection.
+    override func member(_ familyId: String, _ memberId: String) async throws -> MemberDto {
+        do {
+            return try await asked(familyId, memberId) { [try await super.member(familyId, memberId)] }[0]
+        } catch {
+            if OfflinePolicy.isUnreachable(error), !isAppLocked(error), let scope = vault.activeScope(), scope.family == familyId,
+               let refused = try? vault.refusedPeople.of(scope.user, familyId), let status = refused[memberId] {
+                throw refusal(status)
+            }
+            throw error
+        }
     }
 
     // The single-record read projects the SAME scoped records snapshot; a missing row
@@ -207,7 +255,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     override func record(_ familyId: String, _ recordId: String) async throws -> RecordOut {
         let rows = try await fallback(
             familyId, VaultDatasets.RECORDS,
-            filter: { (rows: [RecordOut]) in rows.filter { $0.id == recordId } }
+            decode: { try self.savedRecords($0).rows.filter { $0.id == recordId } }
         ) { [try await super.record(familyId, recordId)] }
         guard let row = rows.first else { throw URLError(.notConnectedToInternet) }
         return row
@@ -221,15 +269,156 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     ) async throws -> [RecordOut] {
         try await fallback(
             familyId, VaultDatasets.RECORDS,
-            filter: { list in
-                // The copy was saved with one request, so at the server's cap it may have lost its oldest
-                // rows. A later page is never answered from it: that would splice old rows into live ones.
-                if (offset ?? 0) > 0 || (limit == ALL_RECORDS_PAGE && list.count >= ALL_RECORDS_PAGE) {
-                    throw IncompleteSavedCopyError()
-                }
-                return list.filter { memberId == nil || $0.member_id == memberId }
-            }
+            decode: { try self.savedRecords($0).rows.filter { memberId == nil || $0.member_id == memberId } },
+            // A later page never comes from the copy: that would splice old rows into live ones.
+            allowCached: (offset ?? 0) == 0,
+            memberId: memberId
         ) { try await super.records(familyId, memberId: memberId, limit: limit, offset: offset) }
+    }
+
+    private func savedRecords(_ json: String) throws -> RecordsSnapshot {
+        try offlineDecoder.decode(RecordsSnapshot.self, from: Data(json.utf8))
+    }
+
+    /// Every page live, or a saved copy that holds them all. One attempt covers every page: when a
+    /// later one is late or lost, the whole copy answers inside the screen's own deadline.
+    override func allRecords(_ familyId: String, memberId: String? = nil) async throws -> [RecordOut] {
+        try await fallback(
+            familyId, VaultDatasets.RECORDS,
+            decode: { json in
+                let copy = try self.savedRecords(json)
+                guard copy.complete, memberId != nil || copy.people_left_out != true else { throw IncompleteSavedCopyError() }
+                return copy.rows.filter { memberId == nil || $0.member_id == memberId }
+            },
+            memberId: memberId
+        ) {
+            try await collectAllRecords(leftOutAnswers: { PrivateOmitted.shared.answers("records", memberId) }, readPage: { limit, offset in
+                try await super.records(familyId, memberId: memberId, limit: limit, offset: offset)
+            })
+        }
+    }
+
+    override func careProviders(_ familyId: String, memberId: String?, limit: Int, cursor: String?) async throws -> HistoryPage<CareProviderOut> {
+        try await fallback(
+            familyId, VaultDatasets.CARE_PROVIDERS,
+            decode: { json in
+                HistoryPage(items: try self.offlineDecoder.decode([CareProviderOut].self, from: Data(json.utf8))
+                    .filter { memberId == nil || $0.member_id == memberId })
+            },
+            allowCached: cursor == nil,
+            memberId: memberId
+        ) { try await super.careProviders(familyId, memberId: memberId, limit: limit, cursor: cursor) }
+    }
+
+    override func createCareProvider(_ familyId: String, idempotencyKey: String? = nil, _ body: CareProviderCreate) async throws -> CareProviderOut {
+        let saved = try await super.createCareProvider(familyId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, saved.id, saved)
+        return saved
+    }
+
+    override func createCareProvider(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> CareProviderOut {
+        let saved = try await super.createCareProvider(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, saved.id, saved)
+        return saved
+    }
+
+    override func updateCareProvider(_ familyId: String, _ providerId: String, _ body: CareProviderCreate) async throws -> CareProviderOut {
+        let saved = try await super.updateCareProvider(familyId, providerId, body)
+        rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, providerId, saved)
+        return saved
+    }
+
+    override func deleteCareProvider(_ familyId: String, _ providerId: String) async throws {
+        try await rowDeleted(familyId, VaultDatasets.CARE_PROVIDERS, providerId) { try await super.deleteCareProvider(familyId, providerId) }
+    }
+
+    /// An old phone number, allergy or dose is worse than none: the saved copy takes a confirmed change at
+    /// once, then is read again. The change stands whatever happens here.
+    private func rowChanged<Row: Encodable>(_ familyId: String, _ dataset: String, _ id: String, _ row: Row?) {
+        if let scope = vault.activeScope(), scope.family == familyId {
+            let write = { self.vault.editRows(scope.user, familyId, dataset, id, row) }
+            if let publication = hubPublication() { publication.publish(write) } else { write() }
+        }
+        // A condition sets the condition target.
+        if dataset == VaultDatasets.RECORDS { retireSummaries(familyId) }
+        changed(dataset)
+    }
+
+    private func rowDeleted(_ familyId: String, _ dataset: String, _ id: String, _ delete: () async throws -> Void) async throws {
+        do {
+            try await delete()
+        } catch {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if OfflinePolicy.isApiRejection(error, statusCodes: [404]) { rowChanged(familyId, dataset, id, String?.none) }
+            throw error
+        }
+        rowChanged(familyId, dataset, id, String?.none)
+    }
+
+    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, _ body: RecordCreate) async throws -> RecordOut {
+        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.RECORDS, saved.id, saved)
+        return saved
+    }
+
+    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RecordOut {
+        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.RECORDS, saved.id, saved)
+        return saved
+    }
+
+    override func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
+        let saved = try await super.updateRecord(familyId, recordId, body)
+        rowChanged(familyId, VaultDatasets.RECORDS, recordId, saved)
+        return saved
+    }
+
+    override func deleteRecord(_ familyId: String, _ recordId: String) async throws {
+        try await rowDeleted(familyId, VaultDatasets.RECORDS, recordId) { try await super.deleteRecord(familyId, recordId) }
+    }
+
+    override func addSupplement(_ familyId: String, idempotencyKey: String? = nil, _ body: SupplementCreate) async throws -> SupplementOut {
+        let saved = try await super.addSupplement(familyId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, saved.id, saved)
+        return saved
+    }
+
+    override func addSupplement(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> SupplementOut {
+        let saved = try await super.addSupplement(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, saved.id, saved)
+        return saved
+    }
+
+    override func updateSupplement(_ familyId: String, _ supplementId: String, idempotencyKey: String? = nil, _ body: SupplementUpdate) async throws -> SupplementOut {
+        let saved = try await super.updateSupplement(familyId, supplementId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, saved)
+        return saved
+    }
+
+    override func deleteSupplement(_ familyId: String, _ supplementId: String) async throws {
+        try await rowDeleted(familyId, VaultDatasets.SUPPLEMENTS, supplementId) { try await super.deleteSupplement(familyId, supplementId) }
+    }
+
+    override func recordSupplyStock(_ familyId: String, _ supplementId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> SupplementOut {
+        let saved = try await super.recordSupplyStock(familyId, supplementId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, saved)
+        return saved
+    }
+
+    override func deleteSupplyStock(_ familyId: String, _ supplementId: String, _ eventId: String) async throws -> SupplementOut {
+        let saved = try await super.deleteSupplyStock(familyId, supplementId, eventId)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, saved)
+        return saved
+    }
+
+    /// An email can be filed with new or changed medications. The answer names them but does not hold them.
+    override func fileInboxItem(_ familyId: String, _ itemId: String, _ body: InboxFileRequest) async throws -> InboxFileResult {
+        let filed = try await super.fileInboxItem(familyId, itemId, body)
+        if filed.supplement_ids?.isEmpty == false {
+            vault.noteEdit(VaultDatasets.SUPPLEMENTS)
+            changed(VaultDatasets.SUPPLEMENTS)
+        }
+        return filed
     }
 
     override func supplements(
@@ -246,7 +435,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                         (kind == nil || $0.kind == kind) &&
                         (includeInactive || $0.active)
                 }
-            }
+            },
+            memberId: memberId
         ) { try await super.supplements(familyId, memberId: memberId, includeInactive: includeInactive, kind: kind) }
     }
 
@@ -272,7 +462,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     func supplementIntakesCovered(_ familyId: String, supplementId: String? = nil, memberId: String? = nil,
         start: String? = nil, end: String? = nil, limit: Int? = nil,
         dayTimezone: String? = nil) async throws -> IntakeHistoryRead {
-        let day = LocalDate.now(in: .current)
+        let day = LocalDate.now()
         let fetchStart = start ?? day.minusDays(366).description
         let fetchEnd = end ?? day.description
         var coverage: IntakeCoverage? = liveIntakeCoverage(fetchStart, fetchEnd, limit: limit, dayTimezone: dayTimezone)
@@ -290,7 +480,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             onCached: { stamp, json in
                 let saved = savedIntakeCoverage(json, stamp)
                 coverage = dayTimezone == nil || saved.certifies(dayTimezone) ? saved : nil
-            }
+            },
+            memberId: memberId
         ) {
             try await super.supplementIntakes(
                 familyId, supplementId: supplementId, memberId: memberId, start: fetchStart, end: fetchEnd,
@@ -322,7 +513,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                         (customMetric == nil || $0.custom_metric == customMetric) &&
                         inMeasurementWindow($0.measured_at, window.start, window.end)
                 }
-            }
+            },
+            memberId: memberId
         ) {
             try await super.measurements(
                 familyId, memberId: memberId, metricType: metricType, customMetric: customMetric,
@@ -346,7 +538,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     override func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
         try await fallback(familyId, VaultDatasets.MEASUREMENTS, filter: { saved in
             SavedIndex(MeasurementIndexOut(complete: true, readings: saved.index.readings.filter { $0.member_id == memberId }))
-        }) {
+        }, memberId: memberId) {
             do {
                 return SavedIndex(try await super.measurementIndex(familyId, memberId: memberId))
             } catch let error as ApiError {
@@ -376,7 +568,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                     (memberId == nil || $0.member_id == memberId) &&
                         self.inWindow($0.scheduled_for, start, end)
                 }
-            }
+            },
+            memberId: memberId
         ) { try await super.events(familyId, memberId: memberId, start: start, end: end, limit: limit) }
     }
 
@@ -396,7 +589,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                         (kind == nil || $0.kind == kind) &&
                         self.inWindow($0.taken_at, start, end)
                 }
-            }
+            },
+            memberId: memberId
         ) { try await super.doses(familyId, memberId: memberId, kind: kind, start: start, end: end, limit: limit) }
     }
 
@@ -414,7 +608,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                     (memberId == nil || $0.member_id == memberId) &&
                         self.inWindow($0.night_of, start, end)
                 }
-            }
+            },
+            memberId: memberId
         ) { try await super.sleepEntries(familyId, memberId: memberId, start: start, end: end, limit: limit) }
     }
 
@@ -453,7 +648,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                     })
                 }
             },
-            allowCached: cursor == nil
+            allowCached: cursor == nil,
+            memberId: memberId
         ) { try await super.foodEntries(familyId, memberId: memberId, start: start, end: end, limit: limit, cursor: cursor) }
     }
 
@@ -481,7 +677,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                         edits: (copy.edits ?? []).map { FoodEdit(at: $0.at, removed: $0.removed, added: mine($0.added)) }))
                 }
             },
-            onCached: { stamp, _ in savedAt = stamp }
+            onCached: { stamp, _ in savedAt = stamp },
+            memberId: memberId
         ) {
             .live(try await super.foodEntries(familyId, memberId: memberId, start: start, end: end,
                                               limit: historyPageLimit, cursor: nil))
@@ -585,7 +782,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     override func memberHubs(_ familyId: String, _ memberId: String) async throws -> [HubSummaryOut] {
         let stamp = vault.scopeStamp()
         let epoch = hubPublication()
-        return try await fallback(familyId, VaultDatasets.hubList(memberId)) {
+        return try await fallback(familyId, VaultDatasets.hubList(memberId), memberId: memberId) {
             let answers = PrivateOmitted.shared.answers("hubs")
             let fresh = try await super.memberHubs(familyId, memberId)
             self.rememberSnapshot(stamp, epoch, familyId, VaultDatasets.hubList(memberId), fresh,
@@ -622,6 +819,11 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         return state
     }
 
+    /// What DossierMD said about a person, said again while it can't be reached.
+    private func refusal(_ status: Int) -> ApiError {
+        .http(status: status, body: #"{"detail":"This person isn't available."}"#, contentType: "application/json")
+    }
+
     private func hubDenial(_ status: Int) -> ApiError {
         .http(status: status, body: #"{"detail":"You don't have access to this."}"#, contentType: "application/json")
     }
@@ -648,33 +850,10 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         retireSummaries(familyId)
     }
 
-    // A confirmed record (a condition sets the condition target) or roster change also retires
-    // the family's saved summaries, after the server accepted it and before any refetch.
+    // A confirmed roster change also retires the family's saved summaries, as a record does
+    // (`rowChanged`), after the server accepted it and before any refetch.
     // TWIN: Android VaultSync.refreshDataset for RECORDS/MEMBERS (the single-dataset top-up the
     // Android write paths call after these same writes).
-    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, _ body: RecordCreate) async throws -> RecordOut {
-        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, body)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RecordOut {
-        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
-        let saved = try await super.updateRecord(familyId, recordId, body)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func deleteRecord(_ familyId: String, _ recordId: String) async throws {
-        try await super.deleteRecord(familyId, recordId)
-        retireSummaries(familyId)
-    }
-
     override func createMember(_ familyId: String, idempotencyKey: String? = nil, _ body: FamilyMemberCreate) async throws -> MemberDto {
         let saved = try await super.createMember(familyId, idempotencyKey: idempotencyKey, body)
         retireSummaries(familyId)
@@ -725,6 +904,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let epoch = vault.summaryEpoch(user, familyId)
         func saved(_ failure: Error) async throws -> [SeriesSummaryOut] {
             if tokens.lockedInPlace { throw KnownOfflineError(appLocked: true) }
+            if let status = try vault.refusedPeople.of(user, familyId)[scope.memberId] { throw refusal(status) }
             guard vault.scopeStamp() == stamp,
                   let hit = MeasurementSummaryVault.read(vault, user, familyId, scope) else {
                 throw MeasurementSummaryOffline()
@@ -783,7 +963,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             let result: HubDataOut
             if let dataset {
                 result = try await fallback(
-                    familyId, dataset, onCached: { _, _ in fresh = false },
+                    familyId, dataset,
+                    // Asked when the copy is about to be shown. Unlike a refused hub, a refused person is not
+                    // remembered here (`RefusedPeople`), so there is no saved copy rather than a refusal.
+                    decode: { json in
+                        guard try self.vault.refusedPeople.of(user, familyId)[memberId] == nil else { return nil }
+                        return try self.offlineDecoder.decode(HubDataOut.self, from: Data(json.utf8))
+                    },
+                    onCached: { _, _ in fresh = false },
                     allowCached: start == nil || (start?.denied == nil && start?.authorized.contains(dataset) == true)
                 ) { try await super.hubData(familyId, memberId, body) }
             } else {

@@ -47,6 +47,19 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
+        ("app.api.opaque_auth.release_recovery_escrow",),
+        ("multi_family", "row_lock"),
+        "the sorted crypto locks of every family the login may recover are taken before the "
+        "recovery-service call, dropped for it, and taken again before the account and hold row "
+        "locks; the hold's bindings, the eligible families and each family's key epoch are "
+        "rechecked under them, and the release is recorded in the same commit",
+        (
+            "tests/test_tno_escrow_release.py::test_release_rechecks_the_owner_still_may_recover",
+            "tests/test_tno_escrow_release.py::test_keys_changed_during_the_release_are_not_reported",
+            "tests/test_tno_escrow_release.py::test_a_release_during_or_right_after_a_key_change_gives_nothing",
+        ),
+    ),
+    OrchestrationCase(
         ("app.services.event_privacy.preserve_linked_event_privacy",),
         ("row_lock",),
         "caller holds the family freeze; every deletion candidate is row-locked before marking; "
@@ -95,7 +108,11 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
-        ("app.services.file_scan._load", "app.services.file_scan.scan_stored_file"),
+        (
+            "app.services.file_scan._load",
+            "app.services.file_scan.scan_stored_file",
+            "app.tasks.HeldKeysDispatcher._scan",
+        ),
         ("row_lock", "scanner", "decompression", "dispatcher"),
         "commit coherent read/audit; scan unlocked; family-first full-revision apply",
         (
@@ -296,7 +313,7 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.services.measurement_compaction.compact_family",
+            "app.services.measurement_compaction.pack_on_read",
             "app.services.measurement.backfill_rollups",
         ),
         ("batch_commit",),
@@ -425,7 +442,6 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.worker.main.parse_document_job",
             "app.worker.main.scan_file_job",
             "app.services.ai_queue.process_next_ai_job",
             "app.services.ai_queue.run_ai_job",
@@ -436,8 +452,8 @@ ORCHESTRATION_CASES = (
             "tests/test_ai_queue.py::test_process_next_parses_document",
             "tests/test_ai_queue.py::test_process_next_retries_then_fails",
             "tests/test_file_scan.py::test_worker_job_retries_while_the_scanner_is_unreachable",
-            "tests/test_file_crypto_phase_fixtures.py::test_legacy_parse_job_runs_committed_unlocked_preparation",
-            "tests/test_file_crypto_phases_pg.py::test_legacy_parse_job_releases_crypto_and_target_rows",
+            "tests/test_file_crypto_phase_fixtures.py::test_queued_parse_job_runs_committed_unlocked_preparation",
+            "tests/test_file_crypto_phases_pg.py::test_queued_parse_job_releases_crypto_and_target_rows",
         ),
     ),
     OrchestrationCase(
@@ -642,6 +658,8 @@ ORCHESTRATION_CASES += (
     OrchestrationCase(
         (
             "app.services.connection_authority.lock_connection_sides",
+            "app.api.links.propose_link",
+            "app.api.links._lock_link",
             "app.api.links.confirm_link",
             "app.api.links.remove_link",
         ),

@@ -51,6 +51,14 @@ final class ReadFailureTests: XCTestCase {
         XCTAssertEqual(readFailure(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "PRIVATE"))), ReadFailure(kind: .unavailable))
     }
 
+    /// Only the server's own key-epoch refusal says the keys changed.
+    func testChangedKeysHaveTheirOwnSentence() {
+        let changed = readFailure(VaultKeysChangedError())
+        XCTAssertEqual(changed.kind, .keysChanged)
+        XCTAssertEqual(readFailureMessage(changed), VAULT_KEYS_CHANGED)
+        XCTAssertEqual(readFailure(ApiError.http(status: 428, body: "{}", contentType: "application/json", requestId: id, retryAfterSeconds: nil)).kind, .unavailable)
+    }
+
     /// A saved copy that does not open is said to be unreadable, never "nothing saved" and never an
     /// empty list, after a failed attempt and while known offline alike. TWIN: Android ReadFailureTest.
     func testASavedCopyThatCannotBeOpenedIsReportedAsUnreadable() async throws {
@@ -188,37 +196,39 @@ final class ReadFailureTests: XCTestCase {
         let api: ApiService = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
         RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}") }
         for omitted in [true, false] {
-            XCTAssertTrue(VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, "[]", omitted: omitted))
+            XCTAssertTrue(VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, #"{"rows":[],"complete":true}"#, omitted: omitted))
             let read = try await readRecordsOrSaved(api, "f", memberId: "m1")
             XCTAssertEqual(read.observation.privateLeftOut, omitted)
         }
     }
 
-    /// The copy is saved with one request, so at the server's cap it may have lost its oldest rows.
     /// TWIN: Android `OfflineVaultDomainReadTest`.
-    func testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord() async throws {
+    func testASavedCopyThatStopsAtItsLimitNeverAnswersAReadThatNeedsEveryRecord() async throws {
         let api: ApiService = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
-        func save(_ count: Int) {
+        let count = 2 * ALL_RECORDS_PAGE
+        func save(complete: Bool) {
             let rows = (0..<count).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"allergy","title":"Peanuts"}"# }
-            vault.write("u", "f", VaultDatasets.RECORDS, "[\(rows.joined(separator: ","))]")
+            vault.write("u", "f", VaultDatasets.RECORDS, #"{"complete":\#(complete),"rows":[\#(rows.joined(separator: ","))]}"#)
         }
         RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}") }
-        save(ALL_RECORDS_PAGE)
+        save(complete: false)
         for _ in 0..<2 { // the first read fails over from the network; the second is known to be offline
             do {
                 _ = try await api.allRecords("f", memberId: "m1")
                 XCTFail("a copy that may be incomplete answered a read that needs every record")
             } catch { XCTAssertTrue(error is IncompleteSavedCopyError) }
             let plain = try await api.records("f", memberId: "m1")
-            XCTAssertEqual(plain.count, ALL_RECORDS_PAGE)
+            XCTAssertEqual(plain.count, count)
         }
-        save(3)
+        save(complete: true)
         let whole = try await api.allRecords("f", memberId: "m1")
-        XCTAssertEqual(whole.count, 3)
+        XCTAssertEqual(whole.count, count)
+        let family = try await api.allRecords("f")
+        XCTAssertEqual(family.count, count)
         do {
             _ = try await api.records("f", memberId: "m1", limit: 500, offset: 500)
             XCTFail("a later page was answered from the saved copy")
-        } catch { XCTAssertTrue(error is IncompleteSavedCopyError) }
+        } catch { XCTAssertTrue(OfflinePolicy.isUnreachable(error)) }
     }
 
     func testOverlappingEndpointFallbackReferencesStaySeparate() async throws {

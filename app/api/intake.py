@@ -53,10 +53,11 @@ from app.schemas.intake_admission import (
 from app.schemas.read_budgets import HISTORY_RESPONSES
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.services import intake_catalog
 from app.services.cost_admission import admit_intake_detail
 from app.services.email import EMAIL_WAIT_S, intake_link, send_link_email, web_base_url
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.history_pages import (
     history_scope,
@@ -89,7 +90,7 @@ from app.services.supplement import RegimenDoseInvalid, RegimenDuplicateReviewRe
 router = APIRouter(prefix="/families/{family_id}", tags=["intake"])
 
 # Resources apply_intake can touch — published so other devices/reviews refresh live.
-_APPLY_RESOURCES = ("members", "tree", "records", "supplements", "assessments")
+_APPLY_RESOURCES = ("members", "records", "supplements", "assessments")
 
 _REGIMEN_RESPONSES: dict[int | str, dict[str, Any]] = {
     409: {
@@ -261,9 +262,11 @@ async def create_local_submission(
         raise _medication_review(member_id, exc.detail["code"]) from None
     if reservation is not None:
         reservation.resource_id = sub.id
+    trees = await tree_families(session, family_id)
     await session.commit()
     for resource in _APPLY_RESOURCES:
         await publish_change(redis, family_id, resource)
+    await publish_each(redis, trees, *KINSHIP)
     return _submission_out(sub, answers)
 
 
@@ -282,7 +285,7 @@ async def _require_answer_reader(
     if not await user_is_member(session, current.user_id, family_id):
         await note_foreign_refusal(session, current.user_id, family_id)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "feature not available")
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    await acquire_family_crypto_read_lock(session, family_id)
     await refresh_current_user(session, current)
     try:
         await require_target_policy(
@@ -384,7 +387,11 @@ async def _answers_or_refuse(
 ) -> dict[str, Any]:
     await _load_answers(session, sub)
     async with open_family_cipher(
-        session, sub.family_id, current.principal, reason="review intake submissions"
+        session,
+        sub.family_id,
+        current.principal,
+        reason="review intake submissions",
+        for_write=False,
     ) as cipher:
         return decrypt_answers(cipher, sub)
 
@@ -475,9 +482,11 @@ async def apply_pending_submission(
         session, family_id, current.principal, reason="review intake submissions"
     ) as cipher:
         answers = decrypt_answers(cipher, sub)
+    trees = await tree_families(session, family_id)
     await session.commit()
     for resource in _APPLY_RESOURCES:
         await publish_change(redis, family_id, resource)
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "intake")
     return _submission_out(sub, answers)
 

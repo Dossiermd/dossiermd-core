@@ -61,6 +61,7 @@ from app.schemas.sessions import SessionErrorOut as SessionErrorOut
 from app.schemas.sessions import SessionOut as SessionOut
 from app.schemas.sessions import TwofaChallengeOut as TwofaChallengeOut
 from app.services.clinical_text import PROTOCOL_TEXT_MAX, ClinicalText
+from app.services.hubs.screening import SCREENINGS
 from parser_runner.clinical_types import RoutePoint as RoutePoint
 
 
@@ -85,6 +86,10 @@ def _require_http_url(v: str) -> str:
 
 # A user-supplied URL constrained to http/https (for fields rendered as links).
 SafeHttpUrl = Annotated[str, AfterValidator(_require_http_url)]
+
+# A decimal in a REQUEST: a JSON number, whole or not, never text ("6.2") or true/false, so a
+# client that sends what was typed is refused instead of stored. Response models keep ``float``.
+RequestNumber = Annotated[float, Field(strict=True)]
 
 from app.localization import is_valid_country, is_valid_timezone
 from app.models.admin_user import AdminRole
@@ -360,6 +365,21 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
         return self
 
 
+class KeysReleasedOut(BaseModel):
+    family_id: uuid.UUID
+    released_at: datetime.datetime
+    # This login can open all of the family's keys, as the key change needs. One that came back
+    # through a 72-hour recovery has no private keys.
+    can_change: bool
+
+
+class ResetHoldCancelOut(BaseModel):
+    """``keys_released``: a 72-hour recovery had already given its device the family keys, so
+    this cancel stopped only the reset they were for."""
+
+    keys_released: bool
+
+
 class ResetHoldCancelRequest(OwnerProofRequest):
     """Cancelling a held reset needs a proof older than the hold: the
     current password, or a passkey added before the reset was requested."""
@@ -563,6 +583,7 @@ class RescueSharesEndedOut(BaseModel):
     invitations: int = 0
     schedules_paused: int = 0
     emergency_grants: int = 0
+    emergency_requests: int = 0
     # Left in place for the owner to review (a real relative may have joined): logins that joined
     # through invitations this login sent since the alert, and connections it requested or
     # accepted since then that are now accepted.
@@ -573,8 +594,9 @@ class RescueSharesEndedOut(BaseModel):
 
 
 class AccountRescueOut(BaseModel):
-    outcome: Literal["email_restored", "account_secured", "reset_cancelled"]
-    # Absent for ``reset_cancelled``: that link only cancels a waiting reset.
+    outcome: Literal["email_restored", "account_secured", "reset_cancelled", "keys_released"]
+    # ``keys_released``: a reset was cancelled, but its recovery had already released the keys.
+    # Absent for these two: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
 
 
@@ -1020,6 +1042,9 @@ class MeResponse(BaseModel):
     # Families the caller owns whose recovery phrase nobody holds: until an owner makes a new one
     # (``POST /units/{id}/recovery-phrase``) no phrase can reset a forgotten password there.
     recovery_phrase_needed: list[uuid.UUID] = []
+    # Families the caller owns whose current keys a 72-hour recovery gave to a device: until an
+    # owner changes the keys (``POST /families/{id}/key-change``) that device can keep a copy.
+    keys_released: list[KeysReleasedOut] = []
     # Whether this instance really sends email (SMTP configured) rather than printing it to the
     # console. Lets a client say "we'll email" only where that is true, instead of hedging.
     email_configured: bool = True
@@ -1580,10 +1605,10 @@ class VoiceFoodItemIn(BaseModel):
     """A confirmed food line — re-validated through ``FoodEntryItem`` on apply."""
 
     name: str = Field(min_length=1, max_length=160)
-    quantity: float = Field(default=1.0, gt=0, le=10000)
+    quantity: RequestNumber = Field(default=1.0, gt=0, le=10000)
     serving_unit: str | None = Field(default=None, max_length=40)
-    nutrients: dict[str, float | None]
-    confidence: float | None = Field(default=None, ge=0, le=1)
+    nutrients: dict[str, RequestNumber | None]
+    confidence: RequestNumber | None = Field(default=None, ge=0, le=1)
 
 
 class VoiceApplyRequest(BaseModel):
@@ -1606,15 +1631,15 @@ class VoiceApplyRequest(BaseModel):
     intake_dose: str | None = Field(default=None, max_length=120)  # supplement only
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
-    value: float | None = None
-    value2: float | None = None
+    value: RequestNumber | None = None
+    value2: RequestNumber | None = None
     unit: str | None = Field(default=None, max_length=20)
     duration_min: int | None = Field(default=None, ge=0, le=24 * 60)
     night_of: datetime.date | None = None
     dose_kind: str | None = Field(default=None, max_length=20)
     dose_name: str | None = Field(default=None, max_length=120)
     # The same rule as ``DoseLogCreate.amount``.
-    dose_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    dose_amount: RequestNumber | None = Field(default=None, gt=0, allow_inf_nan=False)
     dose_unit: str | None = Field(default=None, max_length=20)
     taken_on: datetime.date | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -1639,7 +1664,7 @@ class VoiceApplyRequest(BaseModel):
     meal: Literal["breakfast", "lunch", "dinner", "snack"] | None = None
     food_items: list[VoiceFoodItemIn] = Field(default_factory=list, max_length=20)
     activity_type: str | None = Field(default=None, max_length=32)
-    distance_m: float | None = Field(default=None, ge=0, le=1_000_000)
+    distance_m: RequestNumber | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class VoiceApplyOut(BaseModel):
@@ -1840,11 +1865,6 @@ class CapabilityEmptyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class CapabilityDocumentContentRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    download: bool = False
-
-
 class CapabilitySealedDocumentRequest(BaseModel):
     """Which file of a sealed collection (0 for a single document)."""
 
@@ -1969,11 +1989,6 @@ class MemberLinkPropose(BaseModel):
     member_id: uuid.UUID = Field(
         description="One of YOUR unit's members, to be linked to a person in the connected unit."
     )
-    suggested_member_id: uuid.UUID | None = Field(
-        default=None,
-        description="Optional: the likely matching person in the OTHER unit, pre-filling "
-        "the confirmer's choice. They still confirm (or change it).",
-    )
 
 
 class MemberLinkConfirm(BaseModel):
@@ -1989,27 +2004,18 @@ class MemberLinkOut(BaseModel):
     status: LinkStatus
     a_family_id: uuid.UUID
     a_member_id: uuid.UUID
-    a_member_name: str = ""  # resolved display name (Tier-0)
+    # Null when the reading family can't read the name: show a stand-in, never a blank. A pending
+    # link names the other family's person to owners and admins only.
+    a_member_name: str | None = None
+    # Beside the name while the link is pending, so two people of one name can be told apart.
+    a_member_birth_year: int | None = None
     b_family_id: uuid.UUID
     b_member_id: uuid.UUID | None
     b_member_name: str | None = None
-    # Proposer's suggested counterpart in the other unit (pre-fills confirm).
+    # Set when a move-out offered the link: which of the confirmer's people it is about. Only
+    # the confirming family sees it.
     suggested_member_id: uuid.UUID | None = None
     suggested_member_name: str | None = None
-
-
-class LinkCandidateOut(BaseModel):
-    """A member of the *other* connected unit, offered (Tier-0 only) so the
-    proposer can pick / suggest who to link to. Deliberately leaner than
-    FamilyMemberOut — no cross-tenant login/photo leakage."""
-
-    model_config = ConfigDict(from_attributes=True)
-    id: uuid.UUID
-    display_name: str
-    sex: BiologicalSex | None
-    birth_year: int | None
-    is_deceased: bool
-    is_self: bool
 
 
 class NewMemberRelationship(BaseModel):
@@ -2235,7 +2241,9 @@ class TreeRepresentation(BaseModel):
 
 class ConnectedTreeNode(BaseModel):
     logical_id: uuid.UUID
-    display_name: str
+    # Null for another family's person whose name only that family can read: clients say which
+    # family they belong to instead.
+    display_name: str | None
     sex: BiologicalSex | None
     birth_year: int | None
     is_deceased: bool
@@ -2725,26 +2733,10 @@ class EmergencyReleaseOut(BaseModel):
     snapshot: EmergencySnapshotLink | None = None
 
 
-class ShareLinkCreate(BaseModel):
-    expires_in_days: int = Field(default=14, ge=1, le=365)
-    # A password is generated and required at the viewer by default (double protection).
-    password_protect: bool = True
-    # If set, the link (and password, when protected) is emailed to this address.
-    recipient_email: NormalizedEmail | None = None
-
-
 class ShareLinkOut(BaseModel):
     id: uuid.UUID
-    # token/url are only present at creation — we store a hash, so listed links
-    # can't reproduce the URL (copy it when you create the link).
-    token: str | None = None
-    url: str | None = None
-    # The generated password, returned ONCE at creation (only its hash is stored).
-    password: str | None = None
-    # Whether this link requires a password at the viewer (true for listed protected links).
+    # Whether this link requires a password at the viewer.
     password_protected: bool = False
-    # Whether the link was emailed to a recipient on creation.
-    emailed: bool = False
     expires_at: datetime.datetime
     created_at: datetime.datetime
     last_accessed_at: datetime.datetime | None
@@ -2755,21 +2747,17 @@ class ShareLinkOut(BaseModel):
 
 class ShareLinkMeta(BaseModel):
     """Public, no-PHI metadata for a share link — lets the viewer page show a gate
-    before pulling the file. The filename is shown (the holder already has the link)."""
+    before pulling the file. The file's name rides inside the sealed copy."""
 
     kind: str  # "document" | "collection"
-    filename: str | None = None
-    display_name: str | None = None
-    content_type: str | None = None
     requires_password: bool = False
     expires_at: datetime.datetime
-    # A device-sealed link (ADR-0061): its bytes come from POST /capabilities/document/sealed
-    # and open only with the link key in the URL fragment (and the password when protected).
-    sealed: bool = False
+    # The bytes (ADR-0061) come from POST /capabilities/document/sealed and open only with the
+    # link key in the URL fragment (and the password when protected).
     as_of: datetime.datetime | None = None
     kdf: OutwardKdfOut | None = None
     needs_link_key: bool = False
-    # A sealed collection: how many files (index 0..files-1 on the sealed route).
+    # A collection: how many files (index 0..files-1 on the sealed route).
     files: int | None = None
 
 
@@ -2965,31 +2953,10 @@ def _link_label(value: str | None) -> str | None:
     return label
 
 
-class ReportShareCreate(ReportPreviewRequest):
-    # A password is generated and required at the viewer by default (double protection).
-    password_protect: bool = True
-    # If set, the link (and password, when protected) is emailed to this address.
-    recipient_email: NormalizedEmail | None = None
-    # The receipt from POST …/report-preview for exactly this scope. Without a
-    # current one the mint answers 409 report_review_required; a changed report, 409
-    # report_changed. Never put it in a URL.
-    review_token: str | None = Field(default=None, min_length=1, max_length=REPORT_REVIEW_TOKEN_MAX)
-    # Optional owner label, shown only in management lists.
-    label: str | None = Field(default=None, max_length=200)
-
-    _label = field_validator("label")(_link_label)
-
-
 class ReportShareLinkOut(BaseModel):
     hub_ref: str | None = None
     id: uuid.UUID
-    # token/url only present at creation (the token is stored hashed).
-    token: str | None = None
-    url: str | None = None
-    # The generated password, returned ONCE at creation (only its hash is stored).
-    password: str | None = None
     password_protected: bool = False
-    emailed: bool = False
     sections: list[str]
     member_id: uuid.UUID
     expires_at: datetime.datetime
@@ -3011,9 +2978,8 @@ class ReportShareMeta(BaseModel):
 
     requires_password: bool = False
     expires_at: datetime.datetime
-    # A device-sealed copy (ADR-0061): fetched from POST /capabilities/report/sealed, opened
-    # in the browser with the fragment key and/or the password (KDF parameters here).
-    sealed: bool = False
+    # The sealed copy (ADR-0061) is fetched from POST /capabilities/report/sealed and opened in
+    # the browser with the fragment key and/or the password (KDF parameters here).
     as_of: datetime.datetime | None = None
     kdf: OutwardKdfOut | None = None
     needs_link_key: bool = False
@@ -3127,8 +3093,6 @@ class ReportScheduleCreate(BaseModel):
     # itself never rides the email.
     recipient_email: NormalizedEmail
     cadence: Literal["weekly", "fortnightly", "monthly"]
-    # Older clients discard the create response; pause rather than lose the password.
-    shows_password: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -3166,18 +3130,8 @@ class ReportScheduleOut(BaseModel):
     last_run_at: datetime.datetime | None = None
     last_status: str = ""
     created_at: datetime.datetime
-    # A device-sealed schedule, and the "as of" time of its prepared run (if any).
-    sealed: bool = False
+    # The "as of" time of its prepared run (if any).
     prepared_as_of: datetime.datetime | None = None
-
-
-class ReportScheduleCreated(ReportScheduleOut):
-    # Returned only at creation/retry; null when created paused by an older client.
-    password: str | None
-
-
-class ReportSchedulePasswordOut(BaseModel):
-    password: str
 
 
 class ReportRecordItem(BaseModel):
@@ -3601,6 +3555,20 @@ _EVENT_TIMEZONE_NOTE = (
 )
 
 
+_EVENT_SCREENING_KEY_NOTE = (
+    "For event_type 'screening': which screening of the catalog it is. Only an event with this "
+    "set counts on the Screening page. Ignored for other types."
+)
+
+
+def _known_screening(value: str | None) -> str | None:
+    if value is not None and value not in SCREENINGS:
+        raise ValueError("unknown screening")
+    return value
+
+
+ScreeningKey = Annotated[str | None, AfterValidator(_known_screening)]
+
 _EVENT_IS_REMINDER_NOTE = (
     "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
 )
@@ -3640,6 +3608,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
@@ -3666,6 +3635,7 @@ class EventUpdate(BaseModel):
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @field_validator(
@@ -3723,6 +3693,7 @@ class EventOut(BaseModel):
     metric_type: MetricType | None
     custom_metric: str | None = None
     questionnaire_key: str | None = None
+    screening_key: str | None = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     # Email-in document link and opaque ICS UID hash (Tier-0).
     document_id: uuid.UUID | None = None
     external_uid_hash: str | None = None
@@ -3871,9 +3842,9 @@ class InsurancePolicyCreate(BaseModel):
     plan_name: str | None = Field(default=None, max_length=200)
     group_number: str | None = Field(default=None, max_length=100)
     coverage_type: str | None = Field(default=None, max_length=30)  # medical/dental/vision/…
-    premium: float | None = None
-    deductible: float | None = None
-    out_of_pocket_max: float | None = None
+    premium: RequestNumber | None = None
+    deductible: RequestNumber | None = None
+    out_of_pocket_max: RequestNumber | None = None
     currency: str | None = Field(default=None, max_length=8)
 
     _norm_nullable = field_validator("member_id", "renewal_date", mode="before")(
@@ -3891,9 +3862,9 @@ class InsurancePolicyUpdate(BaseModel):
     plan_name: str | None = Field(default=None, max_length=200)
     group_number: str | None = Field(default=None, max_length=100)
     coverage_type: str | None = Field(default=None, max_length=30)
-    premium: float | None = None
-    deductible: float | None = None
-    out_of_pocket_max: float | None = None
+    premium: RequestNumber | None = None
+    deductible: RequestNumber | None = None
+    out_of_pocket_max: RequestNumber | None = None
     currency: str | None = Field(default=None, max_length=8)
 
     _norm_nullable = field_validator("member_id", "renewal_date", mode="before")(
@@ -3934,10 +3905,10 @@ class InsuranceClaimCreate(BaseModel):
     provider: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     claim_number: str | None = Field(default=None, max_length=100)
-    billed_amount: float | None = None
-    allowed_amount: float | None = None
-    insurer_paid: float | None = None
-    patient_owes: float | None = None
+    billed_amount: RequestNumber | None = None
+    allowed_amount: RequestNumber | None = None
+    insurer_paid: RequestNumber | None = None
+    patient_owes: RequestNumber | None = None
     currency: str | None = Field(default=None, max_length=8)
     notes: str | None = Field(default=None, max_length=4000)
 
@@ -3955,10 +3926,10 @@ class InsuranceClaimUpdate(BaseModel):
     provider: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     claim_number: str | None = Field(default=None, max_length=100)
-    billed_amount: float | None = None
-    allowed_amount: float | None = None
-    insurer_paid: float | None = None
-    patient_owes: float | None = None
+    billed_amount: RequestNumber | None = None
+    allowed_amount: RequestNumber | None = None
+    insurer_paid: RequestNumber | None = None
+    patient_owes: RequestNumber | None = None
     currency: str | None = Field(default=None, max_length=8)
     notes: str | None = Field(default=None, max_length=4000)
 
@@ -4000,12 +3971,12 @@ class MedicalExpenseCreate(BaseModel):
     expense_date: datetime.date
     category: str = Field(default="other", max_length=30)
     reimbursable: bool = False
-    amount: float = Field(ge=0)
+    amount: RequestNumber = Field(ge=0)
     currency: str | None = Field(default=None, max_length=8)
     paid_to: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     notes: str | None = Field(default=None, max_length=4000)
-    reimbursed_amount: float | None = None
+    reimbursed_amount: RequestNumber | None = None
 
     _norm_nullable = field_validator(
         "member_id", "policy_id", "claim_id", "document_id", mode="before"
@@ -4020,12 +3991,12 @@ class MedicalExpenseUpdate(BaseModel):
     expense_date: datetime.date | None = None
     category: str | None = Field(default=None, max_length=30)
     reimbursable: bool | None = None
-    amount: float | None = Field(default=None, ge=0)
+    amount: RequestNumber | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, max_length=8)
     paid_to: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     notes: str | None = Field(default=None, max_length=4000)
-    reimbursed_amount: float | None = None
+    reimbursed_amount: RequestNumber | None = None
 
     _norm_nullable = field_validator(
         "member_id", "policy_id", "claim_id", "document_id", mode="before"
@@ -4059,7 +4030,7 @@ class NewbornLogCreate(BaseModel):
     started_at: datetime.datetime
     ended_at: datetime.datetime | None = None  # NULL = ongoing (a running nursing timer)
     side: str | None = Field(default=None, max_length=10)  # left | right | both
-    volume_ml: float | None = Field(default=None, ge=0, le=2000)
+    volume_ml: RequestNumber | None = Field(default=None, ge=0, le=2000)
     diaper: str | None = Field(default=None, max_length=10)  # wet | dirty | both
     notes: str | None = Field(default=None, max_length=2000)
 
@@ -4070,7 +4041,7 @@ class NewbornLogUpdate(BaseModel):
     started_at: datetime.datetime | None = None
     ended_at: datetime.datetime | None = None
     side: str | None = Field(default=None, max_length=10)
-    volume_ml: float | None = Field(default=None, ge=0, le=2000)
+    volume_ml: RequestNumber | None = Field(default=None, ge=0, le=2000)
     diaper: str | None = Field(default=None, max_length=10)
     notes: str | None = Field(default=None, max_length=2000)
 
@@ -4167,11 +4138,8 @@ class BreakGlassRequestOut(BaseModel):
     veto_deadline: datetime.datetime
     released_at: datetime.datetime | None = None
     created_at: datetime.datetime
-    # The emergency report link — only returned to the GRANTEE on their own resolve, once
-    # released. The raw token is never stored; this URL carries it once.
-    url: str | None = None
-    # A device-held family's release (ADR-0061): the wrapped shares and the sealed copy's
-    # token, returned to the grantee on the resolve that releases (or reissues) it.
+    # The release (ADR-0061): the wrapped shares and the sealed copy's token, returned to the
+    # grantee once, on the resolve that releases (or reissues) it.
     emergency: EmergencyReleaseOut | None = None
 
 
@@ -4354,8 +4322,8 @@ class MeasurementCreate(BaseModel):
     )
     unit: str | None = Field(default=None, max_length=20)
     measured_at: datetime.datetime | None = None  # optional — defaults to now
-    value: float
-    value2: float | None = None  # e.g. diastolic for blood_pressure
+    value: RequestNumber
+    value2: RequestNumber | None = None  # e.g. diastolic for blood_pressure
     notes: ClinicalText | None = None
     source: ClientObservationSource = ObservationSource.manual
     # Per-reading originating app under the integration (Health Connect writer, etc.), as a
@@ -4450,8 +4418,8 @@ class MeasurementUpdate(BaseModel):
     so the endpoint re-checks against the stored row's metric (see ``update_measurement``).
     """
 
-    value: float | None = None
-    value2: float | None = None
+    value: RequestNumber | None = None
+    value2: RequestNumber | None = None
     # Same cap as MeasurementCreate: the column is String(20), and an over-long edit was a
     # Postgres truncation 500 rather than a 422.
     unit: str | None = Field(default=None, max_length=20)
@@ -4572,13 +4540,13 @@ class MetricRangeUpsert(BaseModel):
     metric_type: MetricType
     custom_metric: str | None = Field(default=None, max_length=60)
     unit: str | None = Field(default=None, max_length=20)
-    low: float | None = None
-    high: float | None = None
-    target: float | None = None
+    low: RequestNumber | None = None
+    high: RequestNumber | None = None
+    target: RequestNumber | None = None
     # The band for a paired metric's SECOND value (blood-pressure diastolic) — see
     # MetricRange.value2_low.
-    value2_low: float | None = None
-    value2_high: float | None = None
+    value2_low: RequestNumber | None = None
+    value2_high: RequestNumber | None = None
 
     @model_validator(mode="after")
     def _at_least_one(self) -> MetricRangeUpsert:
@@ -4631,7 +4599,7 @@ class DoseLogCreate(BaseModel):
     member_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
     # Blank means the usual dose, never zero.
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: RequestNumber | None = Field(default=None, gt=0, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=20)
     kind: str = Field(default="other", max_length=20)  # insulin | medication | other
     notes: str | None = Field(default=None, max_length=1000)
@@ -4744,6 +4712,21 @@ class AssessmentCreate(BaseModel):
     taken_on: datetime.date
     answers: dict[str, int]  # {question_id: chosen option value}
     notes: str | None = Field(default=None, max_length=2000)
+    recorded_at: AwareDatetime | None = Field(
+        default=None,
+        description=(
+            "Only when putting a deleted assessment back: its original `created_at`, so it keeps "
+            "its place among the results of its day. Leave it out for a new one. A time in the "
+            "future counts as now."
+        ),
+    )
+
+    @field_validator("recorded_at")
+    @classmethod
+    def _plausible_recorded_at(cls, value: datetime.datetime | None) -> datetime.datetime | None:
+        if value is not None and not 1900 <= value.year < 9999:
+            raise ValueError("recorded_at is out of range")
+        return value
 
 
 class AssessmentUpdate(BaseModel):
@@ -4876,21 +4859,38 @@ class DocumentLabExtractOut(BaseModel):
     )
 
 
+def _refuse_text_reading(row: dict[str, Any]) -> dict[str, Any]:
+    for name in ("value", "value2"):
+        if isinstance(row.get(name), str | bool):
+            raise PydanticCustomError("float_type", f"{name} must be a number")
+    return row
+
+
 class MeasurementBatch(BaseModel):
     """Bulk ingest — the seam for device/wearable/health-platform sync.
 
     ``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the
     endpoint can validate each reading individually and **skip** the bad ones rather than
     rejecting the entire sync with a 422 — a single odd reading (e.g. a future timestamp
-    from device clock skew) must never block a whole device sync. See the batch endpoint."""
+    from device clock skew) must never block a whole device sync. See the batch endpoint.
+
+    A value sent as text is the exception: it is a fault in the sender, not one odd reading, and
+    a skipped row is easy to miss, so it refuses the batch before anything is stored."""
 
     source: ClientObservationSource = ObservationSource.device
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
+    keep_stored: bool = Field(
+        default=False,
+        description="Leave out readings without `overwrite` that are already stored, whoever sent "
+        "them, instead of adding them again. Needs the family's keys.",
+    )
     # Empty only with a source: a sync that brought no readings (a phone that shares only
     # sleep) still records itself against it.
-    measurements: list[dict[str, Any]] = Field(max_length=2000)
+    measurements: list[Annotated[dict[str, Any], AfterValidator(_refuse_text_reading)]] = Field(
+        max_length=2000
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -4916,8 +4916,8 @@ class MeasurementBatchOut(BaseModel):
     skipped_stored: int = Field(
         default=0,
         ge=0,
-        description="Overwrite rows left out because the reading is already stored and the "
-        "request carried no family keys to replace it with.",
+        description="Rows left out because the reading is already stored, and either the batch "
+        "asked to keep stored readings or an overwrite carried no family keys to replace it with.",
     )
     rejected: list[MeasurementBatchRejectionOut] = Field(default_factory=list)
 
@@ -4948,14 +4948,18 @@ class SocialHistoryUpdate(BaseModel):
 
     smoking_status: Literal["never", "former", "current"] | None = None
     smoking_quit_date: datetime.date | None = None
-    cigarettes_per_day: float | None = Field(default=None, ge=0, le=200)
-    smoking_years: float | None = Field(default=None, ge=0, le=100)
-    alcohol_units_per_week: float | None = Field(default=None, ge=0, le=500)
+    cigarettes_per_day: RequestNumber | None = Field(default=None, ge=0, le=200)
+    smoking_years: RequestNumber | None = Field(default=None, ge=0, le=100)
+    alcohol_units_per_week: RequestNumber | None = Field(default=None, ge=0, le=500)
     alcohol_notes: str | None = Field(default=None, max_length=1000)
     drug_use_notes: str | None = Field(default=None, max_length=4000)
 
 
 class SocialHistoryOut(SocialHistoryUpdate):
+    # Read back as stored: only requests refuse text.
+    cigarettes_per_day: float | None = Field(default=None, ge=0, le=200)
+    smoking_years: float | None = Field(default=None, ge=0, le=100)
+    alcohol_units_per_week: float | None = Field(default=None, ge=0, le=500)
     member_id: uuid.UUID
     updated_at: datetime.datetime | None = None
 
@@ -4964,15 +4968,18 @@ class WeightGoalUpdate(BaseModel):
     """A body-weight goal (adults only — children get growth percentiles). The chart's
     target line stays MetricRange.target; clients keep the two in sync on save."""
 
-    target_value: float = Field(gt=0, le=1100)
+    target_value: RequestNumber = Field(gt=0, le=1100)
     unit: Literal["kg", "lb"] = "kg"
-    start_value: float | None = Field(default=None, gt=0, le=1100)
+    start_value: RequestNumber | None = Field(default=None, gt=0, le=1100)
     start_date: datetime.date | None = None
     target_date: datetime.date | None = None
     active: bool = True
 
 
 class WeightGoalOut(WeightGoalUpdate):
+    # Read back as stored: only requests refuse text.
+    target_value: float = Field(gt=0, le=1100)
+    start_value: float | None = Field(default=None, gt=0, le=1100)
     member_id: uuid.UUID
     updated_at: datetime.datetime | None = None
 
@@ -5035,6 +5042,34 @@ class JournalVisibilityOut(BaseModel):
     journal_visibility: JournalVisibility
 
 
+class JournalWordsItem(BaseModel):
+    """One entry's words in their other form: exactly one of the two fields."""
+
+    id: uuid.UUID
+    expected_updated_at: datetime.datetime
+    # A sealed entry can hold up to 16 KiB, which the server could not see when it was saved.
+    text: ClinicalText | None = Field(default=None, min_length=1)
+    encrypted_text: str | None = Field(default=None, min_length=1, max_length=24_000)
+
+    @model_validator(mode="after")
+    def _one_form(self) -> JournalWordsItem:
+        if (self.text is None) == (self.encrypted_text is None):
+            raise ValueError("send either text or encrypted_text")
+        return self
+
+
+class JournalWordsUpdate(BaseModel):
+    """The author's device saves the words of its own entries again: plain while the journal is
+    shared with the family, sealed while it is private."""
+
+    entries: list[JournalWordsItem] = Field(min_length=1, max_length=25)
+
+
+class JournalWordsOut(BaseModel):
+    # Entries left as they were: changed since they were read, or already in that form.
+    skipped_ids: list[uuid.UUID]
+
+
 class SleepDataUnreadableOut(BaseModel):
     code: Literal["sleep_data_unreadable"]
 
@@ -5060,12 +5095,12 @@ class SleepEntryCreate(BaseModel):
     synced_night_of: datetime.date | None = None
     sleep_start: datetime.datetime | None = None
     sleep_end: datetime.datetime | None = None
-    duration_min: float | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
+    duration_min: RequestNumber | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
     duration_basis: SleepDurationBasis | None = None
     quality: int | None = Field(default=None, ge=1, le=5)  # perceived, 1 poor – 5 great
     awakenings: int | None = Field(default=None, ge=0, le=100)
     nocturia: int | None = Field(default=None, ge=0, le=100)  # times up to urinate
-    latency_min: float | None = Field(default=None, ge=0, le=1440)  # time to fall asleep
+    latency_min: RequestNumber | None = Field(default=None, ge=0, le=1440)  # time to fall asleep
     # Bounded like JournalEntryUpsert.text: this blob is decrypted on EVERY list call
     # inside the default 366-night window, so an unbounded journal is a read-path cost.
     journal: ClinicalText | None = Field(default=None, max_length=10_000)
@@ -5089,12 +5124,12 @@ class SleepEntryUpdate(BaseModel):
     night_of: datetime.date | None = None
     sleep_start: datetime.datetime | None = None
     sleep_end: datetime.datetime | None = None
-    duration_min: float | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
+    duration_min: RequestNumber | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
     duration_basis: SleepDurationBasis | None = None
     quality: int | None = Field(default=None, ge=1, le=5)
     awakenings: int | None = Field(default=None, ge=0, le=100)
     nocturia: int | None = Field(default=None, ge=0, le=100)
-    latency_min: float | None = Field(default=None, ge=0, le=1440)
+    latency_min: RequestNumber | None = Field(default=None, ge=0, le=1440)
     journal: ClinicalText | None = Field(default=None, max_length=10_000)
     tz_offset_min: int | None = Field(default=None, ge=-720, le=840)
     stages: list[SleepStageIn] | None = Field(default=None, max_length=2_000)
@@ -5156,7 +5191,7 @@ class CycleLogCreate(BaseModel):
     notes: ClinicalText | None = None
     # Basal body temperature for the morning (the unit is the client's body-temp preference;
     # bounded to a sane oral-BBT range so a stray °F entry is rejected).
-    bbt: float | None = Field(default=None, ge=33.0, le=39.0)
+    bbt: RequestNumber | None = Field(default=None, ge=33.0, le=39.0)
     lh_test: LHTest | None = None
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
@@ -5190,7 +5225,7 @@ class CycleLogPatch(BaseModel):
     symptoms: list[Annotated[str, Field(max_length=60)]] | None = Field(default=None, max_length=40)
     mood: str | None = Field(default=None, max_length=40)
     notes: ClinicalText | None = None
-    bbt: float | None = Field(default=None, ge=33.0, le=39.0)
+    bbt: RequestNumber | None = Field(default=None, ge=33.0, le=39.0)
     lh_test: LHTest | None = None
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
@@ -5486,6 +5521,18 @@ class Nutrients(BaseModel):
     zinc_mg: float = 0
 
 
+def _refuse_text_nutrients(value: object) -> object:
+    if isinstance(value, dict) and any(
+        isinstance(value.get(name), str | bool) for name in Nutrients.model_fields
+    ):
+        raise PydanticCustomError("float_type", "Nutrient amounts must be numbers")
+    return value
+
+
+# ``Nutrients`` in a request. The model itself also reads back what is stored.
+RequestNutrients = Annotated[Nutrients, BeforeValidator(_refuse_text_nutrients)]
+
+
 class FoodCatalogItemOut(Nutrients):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -5503,8 +5550,13 @@ class FoodCatalogItemOut(Nutrients):
 class FoodCatalogCreate(Nutrients):
     name: str = Field(min_length=1, max_length=160)
     brand: str | None = Field(default=None, max_length=120)
-    serving_qty: float = Field(default=1, gt=0)
+    serving_qty: RequestNumber = Field(default=1, gt=0)
     serving_unit: str = Field(default="serving", max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _nutrients_are_numbers(cls, value: object) -> object:
+        return _refuse_text_nutrients(value)
 
 
 class FoodEntryCreate(BaseModel):
@@ -5515,15 +5567,15 @@ class FoodEntryCreate(BaseModel):
     )  # breakfast | lunch | dinner | snack
     name: str = Field(min_length=1, max_length=160)
     brand: str | None = Field(default=None, max_length=120)
-    quantity: float = Field(default=1, gt=0)  # number of servings
+    quantity: RequestNumber = Field(default=1, gt=0)  # number of servings
     serving_unit: str = Field(default="serving", max_length=40)
     # Nutrients for the eaten amount (already × quantity).
-    nutrients: Nutrients
+    nutrients: RequestNutrients
     # How these numbers were arrived at. The SERVER cannot infer this — catalog picks,
     # barcode scans, re-logs and custom entries all post an identical body — so the client
     # sends it and the server only re-validates enum membership + the confidence rule.
     source: FoodEntrySource = FoodEntrySource.manual
-    confidence: float | None = Field(default=None, ge=0, le=1)
+    confidence: RequestNumber | None = Field(default=None, ge=0, le=1)
     meal_photo_id: uuid.UUID | None = None
 
 
@@ -5551,11 +5603,11 @@ class FoodEntryItem(BaseModel):
 
     name: str = Field(min_length=1, max_length=160)
     brand: str | None = Field(default=None, max_length=120)
-    quantity: float = Field(default=1, gt=0)
+    quantity: RequestNumber = Field(default=1, gt=0)
     serving_unit: str = Field(default="serving", max_length=40)
-    nutrients: Nutrients
+    nutrients: RequestNutrients
     source: FoodEntrySource = FoodEntrySource.manual
-    confidence: float | None = Field(default=None, ge=0, le=1)
+    confidence: RequestNumber | None = Field(default=None, ge=0, le=1)
 
 
 class FoodEntryBatch(BaseModel):
@@ -5635,7 +5687,7 @@ class MealPresetCreate(BaseModel):
     )  # default meal slot when logged
     items: str | None = Field(default=None, max_length=500)  # what's in it (memory aid)
     member_id: uuid.UUID | None = None  # who created it (optional)
-    nutrients: Nutrients
+    nutrients: RequestNutrients
 
 
 class MealPresetOut(BaseModel):
@@ -5677,7 +5729,7 @@ class NutritionGoalUpdate(BaseModel):
     water_target_ml: int = Field(default=2000, ge=0, le=20000)
     # DRI preset id ("" = derive from country) + per-nutrient overrides.
     dri_preset: str = Field(default="", max_length=20)
-    nutrient_targets: dict[str, float] = Field(default_factory=dict)
+    nutrient_targets: dict[str, RequestNumber] = Field(default_factory=dict)
     # Custom meal slots. Omit to leave unchanged; [] resets to the default meals.
     meals: list[ClinicalText] | None = None
 
@@ -5717,7 +5769,7 @@ class ExerciseCatalogCreate(BaseModel):
     measurement_type: str = Field(default="weight_reps", max_length=PROTOCOL_TEXT_MAX)
     category: str = Field(default="strength", max_length=40)
     equipment: str | None = Field(default=None, max_length=32)
-    met: float = Field(default=3.5, ge=0, le=30)
+    met: RequestNumber = Field(default=3.5, ge=0, le=30)
     default_unit: str | None = Field(default=None, max_length=12)
     is_distance_based: bool = False
     primary_muscles: list[ClinicalText] = Field(default_factory=list)
@@ -5728,16 +5780,20 @@ class WorkoutSetIn(BaseModel):
         default="working", max_length=PROTOCOL_TEXT_MAX
     )  # warmup | working | drop | failure | amrap
     completed: bool = True
-    weight: float | None = Field(default=None, ge=0, le=10000)
+    weight: RequestNumber | None = Field(default=None, ge=0, le=10000)
     reps: int | None = Field(default=None, ge=0, le=10000)
-    distance_m: float | None = Field(default=None, ge=0)
+    distance_m: RequestNumber | None = Field(default=None, ge=0)
     duration_seconds: int | None = Field(default=None, ge=0)
-    rpe: float | None = Field(default=None, ge=0, le=10)
+    rpe: RequestNumber | None = Field(default=None, ge=0, le=10)
     rir: int | None = Field(default=None, ge=0, le=20)
     note: str | None = Field(default=None, max_length=300)
 
 
 class WorkoutSetOut(WorkoutSetIn):
+    # Read back as stored: only requests refuse text.
+    weight: float | None = Field(default=None, ge=0, le=10000)
+    distance_m: float | None = Field(default=None, ge=0)
+    rpe: float | None = Field(default=None, ge=0, le=10)
     id: uuid.UUID
 
 
@@ -5770,7 +5826,7 @@ class WorkoutRouteOut(BaseModel):
     points: list[RoutePoint] = Field(default_factory=list)
 
 
-class WorkoutSessionCreate(BaseModel):
+class WorkoutSessionUpdate(BaseModel):
     member_id: uuid.UUID
     performed_on: datetime.date
     activity_type: str = Field(default="strength_training", max_length=PROTOCOL_TEXT_MAX)
@@ -5787,12 +5843,27 @@ class WorkoutSessionCreate(BaseModel):
     instructor: str | None = Field(default=None, max_length=160)
     # Retrospective session duration in minutes (Tier-1 payload). Live sessions carry
     # started_at/ended_at instead — the clients' duration twin prefers those.
-    duration_min: float | None = Field(default=None, ge=0, le=1440)
+    duration_min: RequestNumber | None = Field(default=None, ge=0, le=1440)
     # Capped for the same reason as WorkoutSetIn.sets — one encrypt + INSERT per exercise.
     exercises: list[WorkoutExerciseIn] = Field(default_factory=list, max_length=100)
     # Optional GPS track (running/cycling/walking). The server computes the Tier-0 summary
     # (distance/elevation/moving-time/breaks) and stores the points Tier-1 encrypted.
     route: list[RoutePoint] | None = Field(default=None, max_length=100000)
+
+
+class WorkoutSessionCreate(WorkoutSessionUpdate):
+    # What a phone's health store says about the workout as a whole, and its ID there. Create
+    # only: an edit does not send them, and keeps what is stored.
+    distance_m: RequestNumber | None = Field(default=None, ge=0, le=1_000_000)
+    calories: RequestNumber | None = Field(default=None, ge=0, le=100_000)
+    external_id: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def _health_store_only(self) -> WorkoutSessionCreate:
+        given = (self.distance_m, self.calories, self.external_id)
+        if self.source != "health_app" and any(v is not None for v in given):
+            raise ValueError("distance_m, calories and external_id need source health_app")
+        return self
 
 
 class WorkoutSessionOut(BaseModel):
@@ -5832,9 +5903,9 @@ class RoutineSet(BaseModel):
     """A planned set in a routine — the numbers are *targets* (no completion)."""
 
     set_type: str = Field(default="working", max_length=PROTOCOL_TEXT_MAX)
-    weight: float | None = Field(default=None, ge=0, le=10000)
+    weight: RequestNumber | None = Field(default=None, ge=0, le=10000)
     reps: int | None = Field(default=None, ge=0, le=10000)
-    distance_m: float | None = Field(default=None, ge=0)
+    distance_m: RequestNumber | None = Field(default=None, ge=0)
     duration_seconds: int | None = Field(default=None, ge=0)
 
 
@@ -5845,6 +5916,16 @@ class RoutineExercise(BaseModel):
     superset_group: int | None = None
     rest_seconds: int | None = Field(default=None, ge=0, le=3600)
     sets: list[RoutineSet] = Field(default_factory=list)
+
+
+class RoutineSetOut(RoutineSet):
+    # Read back as stored: only requests refuse text.
+    weight: float | None = None
+    distance_m: float | None = None
+
+
+class RoutineExerciseOut(RoutineExercise):
+    sets: list[RoutineSetOut] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class RoutineCreate(BaseModel):
@@ -5875,7 +5956,7 @@ class RoutineOut(BaseModel):
     activity_type: str = "strength_training"
     member_id: uuid.UUID | None = None
     notes: str | None = None
-    exercises: list[RoutineExercise] = Field(default_factory=list)
+    exercises: list[RoutineExerciseOut] = Field(default_factory=list)
     shared: bool = False
 
 
@@ -6193,11 +6274,11 @@ class SupplyIn(BaseModel):
     only when the person changed the number. An omitted ``warn_left`` is 5 × ``per_dose``."""
 
     unit: SupplyUnit
-    per_dose: float = Field(gt=0, le=1000, allow_inf_nan=False)
-    pack_size: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
+    per_dose: RequestNumber = Field(gt=0, le=1000, allow_inf_nan=False)
+    pack_size: RequestNumber | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
     warn_days: int = Field(default=7, ge=0, le=90)
-    warn_left: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
-    on_hand: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
+    warn_left: RequestNumber | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
+    on_hand: RequestNumber | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
     @field_validator("per_dose", "pack_size")
     @classmethod
@@ -6231,7 +6312,7 @@ class SupplyOut(BaseModel):
 
 class StockEventIn(BaseModel):
     kind: Literal["refill", "count"]
-    quantity: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    quantity: RequestNumber = Field(ge=0, le=100000, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _refill_adds_something(self) -> StockEventIn:
@@ -6273,7 +6354,7 @@ class SupplementCreate(BaseModel):
     kind: str = Field(default="supplement", max_length=20)  # supplement | medication
     name: str = Field(min_length=1, max_length=160)
     brand: str | None = Field(default=None, max_length=120)
-    dose: float | None = None
+    dose: RequestNumber | None = None
     dose_unit: str | None = Field(default=None, max_length=20)  # IU, mg, mcg, capsule…
     form: str | None = Field(default=None, max_length=30)
     timing: str | None = Field(default=None, max_length=30)  # when: morning/noon/evening/night…
@@ -6289,7 +6370,7 @@ class SupplementCreate(BaseModel):
     storage: str | None = Field(default=None, max_length=200)
     # Optional nutrient contributions per dose-day (nutrient key -> amount), so a
     # multivitamin/Vit-D/etc. feeds the unified nutrient totals. Default empty.
-    nutrients: dict[str, float] = Field(default_factory=dict)
+    nutrients: dict[str, RequestNumber] = Field(default_factory=dict)
     # --- Structured identity (optional; free text always works) ---
     # Kind-specific class. Supplements derive from the name; medications default to other.
     supplement_class: str | None = Field(default=None, max_length=30)
@@ -6330,7 +6411,7 @@ class SupplementUpdate(BaseModel):
     review_version: str | None = Field(default=None, max_length=4096)
     name: str | None = Field(default=None, min_length=1, max_length=160)
     brand: str | None = Field(default=None, max_length=120)
-    dose: float | None = None
+    dose: RequestNumber | None = None
     dose_unit: str | None = Field(default=None, max_length=20)
     form: str | None = Field(default=None, max_length=30)
     timing: str | None = Field(default=None, max_length=30)
@@ -6340,7 +6421,7 @@ class SupplementUpdate(BaseModel):
     source_url: SafeHttpUrl | None = Field(default=None, max_length=500)
     notes: str | None = Field(default=None, max_length=1000)
     storage: str | None = Field(default=None, max_length=200)
-    nutrients: dict[str, float] | None = None
+    nutrients: dict[str, RequestNumber] | None = None
     supplement_class: str | None = Field(default=None, max_length=30)
     unii_code: str | None = Field(default=None, max_length=20)
     unii_display: str | None = Field(default=None, max_length=160)
@@ -6462,6 +6543,12 @@ class SupplementOut(SupplementOutBase):
     # The first day the current schedule set the doses; null = since the start. Adherence leaves
     # earlier days out, because an older schedule set their doses.
     schedule_from: datetime.date | None = None
+    # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
+    answered_times: list[str] = Field(default_factory=list)
+    # From yesterday to six days ahead, the days whose reminders are not at ``reminder_times``: a
+    # day without any, or a cycle's on-day whose reminder was moved. Other days use
+    # ``reminder_times``.
+    reminder_times_by_day: dict[datetime.date, list[str]] = Field(default_factory=dict)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6494,6 +6581,11 @@ class SupplementIntakeCreate(BaseModel):
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
     taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
+    # The reminder this dose answers: its clock time ("HH:MM") and its day, by default the day the
+    # dose is filed on. That reminder then stops, instead of the day's earliest. One that doesn't
+    # exist, or is for another day than the dose, is ignored.
+    reminder_time: str | None = Field(default=None, max_length=PROTOCOL_TEXT_MAX)
+    reminder_on: datetime.date | None = None
 
 
 class SupplementCatalogItemOut(BaseModel):
@@ -6513,7 +6605,7 @@ class SupplementCatalogItemOut(BaseModel):
 class SupplementCatalogCreate(BaseModel):
     kind: str = Field(default="supplement", max_length=20)
     name: str = Field(min_length=1, max_length=160)
-    default_dose: float | None = Field(default=None, ge=0)
+    default_dose: RequestNumber | None = Field(default=None, ge=0, allow_inf_nan=False)
     default_unit: str | None = Field(default=None, max_length=20)
     form: str | None = Field(default=None, max_length=30)
     category: str | None = Field(default=None, max_length=30)
@@ -6755,11 +6847,11 @@ class LabResultIn(BaseModel):
         pattern=r"^[a-z0-9_]+$",
         description="Catalog key (e.g. 'hba1c') or a custom slug.",
     )
-    value: float | None = None
+    value: RequestNumber | None = None
     value_text: str | None = Field(default=None, max_length=200)  # qualitative, e.g. "Negative"
     unit: str | None = Field(default=None, max_length=30)
-    ref_low: float | None = None
-    ref_high: float | None = None
+    ref_low: RequestNumber | None = None
+    ref_high: RequestNumber | None = None
     ref_text: str | None = Field(default=None, max_length=200)  # free-text reference
     # Stored only while the row carries a range (ref_low, ref_high or a non-blank ref_text).
     ref_source: LabRefSource | None = None
@@ -7246,7 +7338,7 @@ class IntakeConditionAnswer(BaseModel):
 
 class IntakeMedicationAnswer(BaseModel):
     name: str = Field(min_length=1, max_length=160)
-    dose: float | None = Field(default=None, ge=0)
+    dose: RequestNumber | None = Field(default=None, ge=0)
     dose_unit: str | None = Field(default=None, max_length=20)
     frequency: str | None = Field(default=None, max_length=20)
     route: str | None = Field(default=None, max_length=40)

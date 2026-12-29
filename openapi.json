@@ -278,7 +278,8 @@
             "enum": [
               "email_restored",
               "account_secured",
-              "reset_cancelled"
+              "reset_cancelled",
+              "keys_released"
             ],
             "title": "Outcome",
             "type": "string"
@@ -2000,6 +2001,19 @@
             "title": "Questionnaire Key",
             "type": "string"
           },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when putting a deleted assessment back: its original `created_at`, so it keeps its place among the results of its day. Leave it out for a new one. A time in the future counts as now.",
+            "title": "Recorded At"
+          },
           "taken_on": {
             "format": "date",
             "title": "Taken On",
@@ -3498,17 +3512,6 @@
             "title": "Status",
             "type": "string"
           },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
           "veto_deadline": {
             "format": "date-time",
             "title": "Veto Deadline",
@@ -3896,18 +3899,6 @@
           "status"
         ],
         "title": "CacheStatusOut",
-        "type": "object"
-      },
-      "CapabilityDocumentContentRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "download": {
-            "default": false,
-            "title": "Download",
-            "type": "boolean"
-          }
-        },
-        "title": "CapabilityDocumentContentRequest",
         "type": "object"
       },
       "CapabilityEmptyRequest": {
@@ -6544,8 +6535,15 @@
             "title": "Degree"
           },
           "display_name": {
-            "title": "Display Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
           },
           "generation": {
             "anyOf": [
@@ -10023,6 +10021,18 @@
             ],
             "title": "Scheduled Time"
           },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
+          },
           "timezone": {
             "anyOf": [
               {
@@ -10289,6 +10299,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
@@ -10586,6 +10608,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "anyOf": [
@@ -17667,6 +17701,7 @@
               "add",
               "update",
               "cancel",
+              "cancel_series",
               "skip"
             ],
             "title": "Action",
@@ -18515,7 +18550,8 @@
             "enum": [
               "new",
               "reschedule",
-              "cancel"
+              "cancel",
+              "cancel_series"
             ],
             "title": "Kind",
             "type": "string"
@@ -21378,6 +21414,14 @@
             "title": "Failed By Name",
             "type": "object"
           },
+          "locked_by_kind": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Locked By Kind",
+            "type": "object"
+          },
           "total": {
             "default": 0,
             "title": "Total",
@@ -21623,6 +21667,89 @@
         "title": "JournalVisibilityUpdate",
         "type": "object"
       },
+      "JournalWordsItem": {
+        "description": "One entry's words in their other form: exactly one of the two fields.",
+        "properties": {
+          "encrypted_text": {
+            "anyOf": [
+              {
+                "maxLength": 24000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encrypted Text"
+          },
+          "expected_updated_at": {
+            "format": "date-time",
+            "title": "Expected Updated At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 16384
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "expected_updated_at"
+        ],
+        "title": "JournalWordsItem",
+        "type": "object"
+      },
+      "JournalWordsOut": {
+        "properties": {
+          "skipped_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Skipped Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "skipped_ids"
+        ],
+        "title": "JournalWordsOut",
+        "type": "object"
+      },
+      "JournalWordsUpdate": {
+        "description": "The author's device saves the words of its own entries again: plain while the journal is\nshared with the family, sealed while it is private.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/JournalWordsItem"
+            },
+            "maxItems": 25,
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "JournalWordsUpdate",
+        "type": "object"
+      },
       "KeyChangeMemberCopy": {
         "properties": {
           "sealed_to": {
@@ -21654,6 +21781,31 @@
           "signature"
         ],
         "title": "KeyChangeMemberCopy",
+        "type": "object"
+      },
+      "KeysReleasedOut": {
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "released_at": {
+            "format": "date-time",
+            "title": "Released At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "released_at",
+          "can_change"
+        ],
+        "title": "KeysReleasedOut",
         "type": "object"
       },
       "LabPanelCreate": {
@@ -22669,59 +22821,6 @@
         "title": "LegacySessionValidationOut",
         "type": "object"
       },
-      "LinkCandidateOut": {
-        "description": "A member of the *other* connected unit, offered (Tier-0 only) so the\nproposer can pick / suggest who to link to. Deliberately leaner than\nFamilyMemberOut \u2014 no cross-tenant login/photo leakage.",
-        "properties": {
-          "birth_year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Birth Year"
-          },
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_deceased": {
-            "title": "Is Deceased",
-            "type": "boolean"
-          },
-          "is_self": {
-            "title": "Is Self",
-            "type": "boolean"
-          },
-          "sex": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BiologicalSex"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "display_name",
-          "sex",
-          "birth_year",
-          "is_deceased",
-          "is_self"
-        ],
-        "title": "LinkCandidateOut",
-        "type": "object"
-      },
       "LinkStatus": {
         "enum": [
           "pending",
@@ -23292,6 +23391,14 @@
             "title": "Is Superuser",
             "type": "boolean"
           },
+          "keys_released": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeysReleasedOut"
+            },
+            "title": "Keys Released",
+            "type": "array"
+          },
           "location_cell": {
             "anyOf": [
               {
@@ -23706,8 +23813,14 @@
         "type": "object"
       },
       "MeasurementBatch": {
-        "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
+        "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.\n\nA value sent as text is the exception: it is a fault in the sender, not one odd reading, and\na skipped row is easy to miss, so it refuses the batch before anything is stored.",
         "properties": {
+          "keep_stored": {
+            "default": false,
+            "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+            "title": "Keep Stored",
+            "type": "boolean"
+          },
           "measurements": {
             "items": {
               "additionalProperties": true,
@@ -23771,7 +23884,7 @@
           },
           "skipped_stored": {
             "default": 0,
-            "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+            "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
             "minimum": 0.0,
             "title": "Skipped Stored",
             "type": "integer"
@@ -25999,15 +26112,32 @@
             "title": "A Family Id",
             "type": "string"
           },
+          "a_member_birth_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A Member Birth Year"
+          },
           "a_member_id": {
             "format": "uuid",
             "title": "A Member Id",
             "type": "string"
           },
           "a_member_name": {
-            "default": "",
-            "title": "A Member Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A Member Name"
           },
           "b_family_id": {
             "format": "uuid",
@@ -26093,19 +26223,6 @@
             "format": "uuid",
             "title": "Member Id",
             "type": "string"
-          },
-          "suggested_member_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional: the likely matching person in the OTHER unit, pre-filling the confirmer's choice. They still confirm (or change it).",
-            "title": "Suggested Member Id"
           }
         },
         "required": [
@@ -28438,6 +28555,19 @@
       "OpaqueChangePasswordStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "blinded_element": {
             "maxLength": 128,
             "title": "Blinded Element",
@@ -28447,6 +28577,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -28773,6 +28916,19 @@
       "OpaqueProofStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "blinded_element": {
             "anyOf": [
               {
@@ -28789,6 +28945,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -34877,11 +35046,6 @@
             "title": "Recipient Email",
             "type": "string"
           },
-          "shows_password": {
-            "default": false,
-            "title": "Shows Password",
-            "type": "boolean"
-          },
           "template_id": {
             "format": "uuid",
             "title": "Template Id",
@@ -34894,115 +35058,6 @@
           "cadence"
         ],
         "title": "ReportScheduleCreate",
-        "type": "object"
-      },
-      "ReportScheduleCreated": {
-        "properties": {
-          "active": {
-            "title": "Active",
-            "type": "boolean"
-          },
-          "cadence": {
-            "title": "Cadence",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "last_run_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Run At"
-          },
-          "last_status": {
-            "default": "",
-            "title": "Last Status",
-            "type": "string"
-          },
-          "member_id": {
-            "format": "uuid",
-            "title": "Member Id",
-            "type": "string"
-          },
-          "next_run_at": {
-            "format": "date-time",
-            "title": "Next Run At",
-            "type": "string"
-          },
-          "password": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          },
-          "password_set": {
-            "title": "Password Set",
-            "type": "boolean"
-          },
-          "prepared_as_of": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prepared As Of"
-          },
-          "recipient_email": {
-            "title": "Recipient Email",
-            "type": "string"
-          },
-          "sealed": {
-            "default": false,
-            "title": "Sealed",
-            "type": "boolean"
-          },
-          "template_id": {
-            "format": "uuid",
-            "title": "Template Id",
-            "type": "string"
-          },
-          "template_name": {
-            "title": "Template Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "template_id",
-          "member_id",
-          "template_name",
-          "recipient_email",
-          "cadence",
-          "active",
-          "password_set",
-          "next_run_at",
-          "created_at",
-          "password"
-        ],
-        "title": "ReportScheduleCreated",
         "type": "object"
       },
       "ReportScheduleOut": {
@@ -35071,11 +35126,6 @@
           "recipient_email": {
             "title": "Recipient Email",
             "type": "string"
-          },
-          "sealed": {
-            "default": false,
-            "title": "Sealed",
-            "type": "boolean"
           },
           "template_id": {
             "format": "uuid",
@@ -35176,19 +35226,6 @@
         "title": "ReportScheduleOverviewItem",
         "type": "object"
       },
-      "ReportSchedulePasswordOut": {
-        "properties": {
-          "password": {
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "password"
-        ],
-        "title": "ReportSchedulePasswordOut",
-        "type": "object"
-      },
       "ReportScheduleUpdate": {
         "properties": {
           "active": {
@@ -35281,103 +35318,6 @@
         "title": "ReportSelectionErrorResponse",
         "type": "object"
       },
-      "ReportShareCreate": {
-        "properties": {
-          "condition_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Condition Ids",
-            "type": "array"
-          },
-          "expires_in_days": {
-            "default": 14,
-            "maximum": 365.0,
-            "minimum": 1.0,
-            "title": "Expires In Days",
-            "type": "integer"
-          },
-          "hub_ref": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hub Ref"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "password_protect": {
-            "default": true,
-            "title": "Password Protect",
-            "type": "boolean"
-          },
-          "recipient_email": {
-            "anyOf": [
-              {
-                "format": "email",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recipient Email"
-          },
-          "review_token": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Review Token"
-          },
-          "sections": {
-            "description": "Omit for the safe default sections. Never empty; hub links send none.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Sections",
-            "type": "array"
-          },
-          "window_days": {
-            "anyOf": [
-              {
-                "maximum": 365.0,
-                "minimum": 7.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Window Days"
-          }
-        },
-        "title": "ReportShareCreate",
-        "type": "object"
-      },
       "ReportShareLinkOut": {
         "properties": {
           "access_count": {
@@ -35393,11 +35333,6 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
-          },
-          "emailed": {
-            "default": false,
-            "title": "Emailed",
-            "type": "boolean"
           },
           "expires_at": {
             "format": "date-time",
@@ -35448,17 +35383,6 @@
             "title": "Member Id",
             "type": "string"
           },
-          "password": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          },
           "password_protected": {
             "default": false,
             "title": "Password Protected",
@@ -35498,28 +35422,6 @@
               }
             ],
             "title": "Selection Policy Version"
-          },
-          "token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
           }
         },
         "required": [
@@ -35571,11 +35473,6 @@
           "requires_password": {
             "default": false,
             "title": "Requires Password",
-            "type": "boolean"
-          },
-          "sealed": {
-            "default": false,
-            "title": "Sealed",
             "type": "boolean"
           }
         },
@@ -36396,6 +36293,11 @@
             "title": "Emergency Grants",
             "type": "integer"
           },
+          "emergency_requests": {
+            "default": 0,
+            "title": "Emergency Requests",
+            "type": "integer"
+          },
           "incomplete": {
             "default": false,
             "title": "Incomplete",
@@ -36561,6 +36463,20 @@
           "sole_key_holder"
         ],
         "title": "ResetFamilyOut",
+        "type": "object"
+      },
+      "ResetHoldCancelOut": {
+        "description": "``keys_released``: a 72-hour recovery had already given its device the family keys, so\nthis cancel stopped only the reset they were for.",
+        "properties": {
+          "keys_released": {
+            "title": "Keys Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys_released"
+        ],
+        "title": "ResetHoldCancelOut",
         "type": "object"
       },
       "ResetHoldCancelRequest": {
@@ -37157,6 +37073,70 @@
         "title": "RoutineExercise",
         "type": "object"
       },
+      "RoutineExerciseOut": {
+        "properties": {
+          "catalog_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Item Id"
+          },
+          "measurement_type": {
+            "default": "weight_reps",
+            "maxLength": 4096,
+            "title": "Measurement Type",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "rest_seconds": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rest Seconds"
+          },
+          "sets": {
+            "items": {
+              "$ref": "#/components/schemas/RoutineSetOut"
+            },
+            "title": "Sets",
+            "type": "array"
+          },
+          "superset_group": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superset Group"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RoutineExerciseOut",
+        "type": "object"
+      },
       "RoutineOut": {
         "properties": {
           "activity_type": {
@@ -37166,7 +37146,7 @@
           },
           "exercises": {
             "items": {
-              "$ref": "#/components/schemas/RoutineExercise"
+              "$ref": "#/components/schemas/RoutineExerciseOut"
             },
             "title": "Exercises",
             "type": "array"
@@ -37277,6 +37257,65 @@
           }
         },
         "title": "RoutineSet",
+        "type": "object"
+      },
+      "RoutineSetOut": {
+        "properties": {
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "reps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reps"
+          },
+          "set_type": {
+            "default": "working",
+            "maxLength": 4096,
+            "title": "Set Type",
+            "type": "string"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "title": "RoutineSetOut",
         "type": "object"
       },
       "RoutineUpdate": {
@@ -39573,6 +39612,10 @@
             "title": "Emergency Grants",
             "type": "integer"
           },
+          "emergency_requests": {
+            "title": "Emergency Requests",
+            "type": "integer"
+          },
           "failed": {
             "title": "Failed",
             "type": "boolean"
@@ -39603,6 +39646,7 @@
           "invitations",
           "schedules_paused",
           "emergency_grants",
+          "emergency_requests",
           "failed"
         ],
         "title": "SecopsPlantedEndedOut",
@@ -41294,38 +41338,8 @@
         "title": "SessionValidationItem",
         "type": "object"
       },
-      "ShareLinkCreate": {
-        "properties": {
-          "expires_in_days": {
-            "default": 14,
-            "maximum": 365.0,
-            "minimum": 1.0,
-            "title": "Expires In Days",
-            "type": "integer"
-          },
-          "password_protect": {
-            "default": true,
-            "title": "Password Protect",
-            "type": "boolean"
-          },
-          "recipient_email": {
-            "anyOf": [
-              {
-                "format": "email",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recipient Email"
-          }
-        },
-        "title": "ShareLinkCreate",
-        "type": "object"
-      },
       "ShareLinkMeta": {
-        "description": "Public, no-PHI metadata for a share link \u2014 lets the viewer page show a gate\nbefore pulling the file. The filename is shown (the holder already has the link).",
+        "description": "Public, no-PHI metadata for a share link \u2014 lets the viewer page show a gate\nbefore pulling the file. The file's name rides inside the sealed copy.",
         "properties": {
           "as_of": {
             "anyOf": [
@@ -41339,43 +41353,10 @@
             ],
             "title": "As Of"
           },
-          "content_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content Type"
-          },
-          "display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
-          },
-          "filename": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Filename"
           },
           "files": {
             "anyOf": [
@@ -41411,11 +41392,6 @@
             "default": false,
             "title": "Requires Password",
             "type": "boolean"
-          },
-          "sealed": {
-            "default": false,
-            "title": "Sealed",
-            "type": "boolean"
           }
         },
         "required": [
@@ -41441,11 +41417,6 @@
             "title": "Created At",
             "type": "string"
           },
-          "emailed": {
-            "default": false,
-            "title": "Emailed",
-            "type": "boolean"
-          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -41468,43 +41439,10 @@
             ],
             "title": "Last Accessed At"
           },
-          "password": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          },
           "password_protected": {
             "default": false,
             "title": "Password Protected",
             "type": "boolean"
-          },
-          "token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
           }
         },
         "required": [
@@ -44723,6 +44661,30 @@
             ],
             "title": "Dose"
           },
+          "reminder_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder On"
+          },
+          "reminder_time": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Time"
+          },
           "source": {
             "default": "manual",
             "maxLength": 4096,
@@ -44843,6 +44805,13 @@
                 "type": "null"
               }
             ]
+          },
+          "answered_times": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered Times",
+            "type": "array"
           },
           "brand": {
             "anyOf": [
@@ -45028,6 +44997,19 @@
             },
             "title": "Reminder Times",
             "type": "array"
+          },
+          "reminder_times_by_day": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Reminder Times By Day",
+            "type": "object"
           },
           "route": {
             "anyOf": [
@@ -50810,6 +50792,19 @@
             "title": "Activity Type",
             "type": "string"
           },
+          "calories": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calories"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -50821,6 +50816,19 @@
               }
             ],
             "title": "Class Name"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
           },
           "duration_min": {
             "anyOf": [
@@ -50854,6 +50862,19 @@
             "maxItems": 100,
             "title": "Exercises",
             "type": "array"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
           },
           "instructor": {
             "anyOf": [
@@ -51251,6 +51272,176 @@
           "status"
         ],
         "title": "WorkoutSessionOut",
+        "type": "object"
+      },
+      "WorkoutSessionUpdate": {
+        "properties": {
+          "activity_type": {
+            "default": "strength_training",
+            "maxLength": 4096,
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutExerciseIn"
+            },
+            "maxItems": 100,
+            "title": "Exercises",
+            "type": "array"
+          },
+          "instructor": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructor"
+          },
+          "member_id": {
+            "format": "uuid",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "performed_on": {
+            "format": "date",
+            "title": "Performed On",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "maxItems": 100000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "source": {
+            "default": "manual",
+            "maxLength": 4096,
+            "title": "Source",
+            "type": "string"
+          },
+          "source_app": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source App"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "completed",
+            "maxLength": 4096,
+            "title": "Status",
+            "type": "string"
+          },
+          "studio": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "member_id",
+          "performed_on"
+        ],
+        "title": "WorkoutSessionUpdate",
         "type": "object"
       },
       "WorkoutSetIn": {
@@ -63082,8 +63273,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No password reset is waiting."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetHoldCancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
           "400": {
             "description": "The credential or ceremony could not be verified."
@@ -63708,116 +63906,9 @@
         ]
       }
     },
-    "/capabilities/document/content": {
-      "post": {
-        "description": "Bytes for a revocable blob URL; never a token-bearing src/href.",
-        "operationId": "document_content_capabilities_document_content_post",
-        "parameters": [
-          {
-            "description": "The handle from POST /capabilities/open; memory-only on the client.",
-            "in": "header",
-            "name": "X-Capability-Handle",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The handle from POST /capabilities/open; memory-only on the client.",
-              "title": "X-Capability-Handle"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Share-Password",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Share-Password"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CapabilityDocumentContentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/octet-stream": {}
-            },
-            "description": "The file bytes (safe inline types) or a collection ZIP."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapabilityUnavailableOut"
-                }
-              }
-            },
-            "description": "Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "description": "The request could not be accepted."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Document Content",
-        "tags": [
-          "capabilities"
-        ]
-      }
-    },
     "/capabilities/document/meta": {
       "post": {
-        "description": "Protected names stay hidden until the password is presented.",
+        "description": "Never a file name: that rides inside the sealed copy.",
         "operationId": "document_meta_capabilities_document_meta_post",
         "parameters": [
           {
@@ -63836,22 +63927,6 @@
               ],
               "description": "The handle from POST /capabilities/open; memory-only on the client.",
               "title": "X-Capability-Handle"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Share-Password",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Share-Password"
             }
           }
         ],
@@ -64647,116 +64722,6 @@
           }
         },
         "summary": "Open Capability",
-        "tags": [
-          "capabilities"
-        ]
-      }
-    },
-    "/capabilities/report/content": {
-      "post": {
-        "operationId": "report_content_capabilities_report_content_post",
-        "parameters": [
-          {
-            "description": "The handle from POST /capabilities/open; memory-only on the client.",
-            "in": "header",
-            "name": "X-Capability-Handle",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The handle from POST /capabilities/open; memory-only on the client.",
-              "title": "X-Capability-Handle"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Share-Password",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Share-Password"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CapabilityEmptyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapabilityUnavailableOut"
-                }
-              }
-            },
-            "description": "Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "description": "The request could not be accepted."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Report Content",
         "tags": [
           "capabilities"
         ]
@@ -65636,64 +65601,6 @@
         ]
       }
     },
-    "/connections/{connection_id}/candidate-members": {
-      "get": {
-        "description": "The *other* connected unit's members (Tier-0 only) so an owner/admin can pick who to\nlink. Owner/admin only \u2014 proposing and confirming a link need that role, so nobody else\nneeds the roster. Disclosed to users before a request is sent or accepted\n(ConnectionScopeNotice).",
-        "operationId": "list_candidate_members_connections__connection_id__candidate_members_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Connection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/LinkCandidateOut"
-                  },
-                  "title": "Response List Candidate Members Connections  Connection Id  Candidate Members Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Candidate Members",
-        "tags": [
-          "links"
-        ]
-      }
-    },
     "/connections/{connection_id}/copy-routine": {
       "post": {
         "description": "Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy).",
@@ -65783,124 +65690,6 @@
           }
         },
         "summary": "Copy Shared Routine",
-        "tags": [
-          "links"
-        ]
-      }
-    },
-    "/connections/{connection_id}/links": {
-      "get": {
-        "operationId": "list_links_connections__connection_id__links_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Connection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MemberLinkOut"
-                  },
-                  "title": "Response List Links Connections  Connection Id  Links Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Links",
-        "tags": [
-          "links"
-        ]
-      },
-      "post": {
-        "operationId": "propose_link_connections__connection_id__links_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Connection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberLinkPropose"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Propose Link",
         "tags": [
           "links"
         ]
@@ -66268,6 +66057,24 @@
               ],
               "description": "One-use 43-character base64url ticket from POST /events/ticket.",
               "title": "Ticket"
+            }
+          },
+          {
+            "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+              "title": "Origin"
             }
           }
         ],
@@ -67536,7 +67343,7 @@
             }
           },
           {
-            "description": "Filter by actor: 'people' (co-members) or 'system'.",
+            "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
             "in": "query",
             "name": "actor",
             "required": false,
@@ -67549,7 +67356,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by actor: 'people' (co-members) or 'system'.",
+              "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
               "title": "Actor"
             }
           },
@@ -69395,101 +69202,6 @@
         "tags": [
           "documents"
         ]
-      },
-      "post": {
-        "description": "Temporary public link to view a whole collection (served as a .zip).",
-        "operationId": "create_collection_share_link_families__family_id__collections__collection_id__share_links_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "collection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Collection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShareLinkCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShareLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "409": {
-            "description": "Private source or current sharing policy refusal; private_source includes a fixed message."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "428": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecentAuthRequiredResponse"
-                }
-              }
-            },
-            "description": "A fresh sharing proof is required; repeat with X-Step-Up-Token."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForegroundErrorOut"
-                }
-              }
-            },
-            "description": "The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created."
-          }
-        },
-        "summary": "Create Collection Share Link",
-        "tags": [
-          "documents"
-        ]
       }
     },
     "/families/{family_id}/collections/{collection_id}/share-links/prepare": {
@@ -69572,7 +69284,7 @@
             "description": "Validation Error"
           },
           "428": {
-            "description": "vault_locked: the request carries no family key grant."
+            "description": "A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant."
           },
           "429": {
             "description": "Too many prepares; see Retry-After."
@@ -69723,6 +69435,146 @@
         "summary": "Condition Pack Catalog",
         "tags": [
           "triggers"
+        ]
+      }
+    },
+    "/families/{family_id}/connections/{connection_id}/links": {
+      "get": {
+        "description": "The people linked over this connection, as this family may see them.",
+        "operationId": "list_links_families__family_id__connections__connection_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemberLinkOut"
+                  },
+                  "title": "Response List Links Families  Family Id  Connections  Connection Id  Links Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Links",
+        "tags": [
+          "links"
+        ]
+      },
+      "post": {
+        "description": "Offer one of this family's people to the connected family, which says who that is among\nits own. The person's name is sealed for the other family, whose apps show it.",
+        "operationId": "propose_link_families__family_id__connections__connection_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberLinkPropose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Link",
+        "tags": [
+          "links"
         ]
       }
     },
@@ -71706,101 +71558,6 @@
         "tags": [
           "documents"
         ]
-      },
-      "post": {
-        "description": "Create a temporary public link to view this document (e.g. for a physician).\nAnyone with the link can view it until it expires; revoke anytime.",
-        "operationId": "create_share_link_families__family_id__documents__document_id__share_links_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "document_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Document Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShareLinkCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShareLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "409": {
-            "description": "Private source or current sharing policy refusal; private_source includes a fixed message."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "428": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecentAuthRequiredResponse"
-                }
-              }
-            },
-            "description": "A fresh sharing proof is required; repeat with X-Step-Up-Token."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForegroundErrorOut"
-                }
-              }
-            },
-            "description": "The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created."
-          }
-        },
-        "summary": "Create Share Link",
-        "tags": [
-          "documents"
-        ]
       }
     },
     "/families/{family_id}/documents/{document_id}/share-links/prepare": {
@@ -71883,7 +71640,7 @@
             "description": "Validation Error"
           },
           "428": {
-            "description": "vault_locked: the request carries no family key grant."
+            "description": "A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant."
           },
           "429": {
             "description": "Too many prepares; see Retry-After."
@@ -79363,6 +79120,144 @@
         ]
       }
     },
+    "/families/{family_id}/links/{link_id}/confirm": {
+      "post": {
+        "description": "Say which of this family's people the other family offered. Refused when the offered\nperson's name can't be read: nobody should confirm someone they can't name.",
+        "operationId": "confirm_link_families__family_id__links__link_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberLinkConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Link",
+        "tags": [
+          "links"
+        ]
+      }
+    },
+    "/families/{family_id}/links/{link_id}/remove": {
+      "post": {
+        "description": "Either side's admin may sever the identity link.",
+        "operationId": "remove_link_families__family_id__links__link_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Link",
+        "tags": [
+          "links"
+        ]
+      }
+    },
     "/families/{family_id}/meal-photos": {
       "post": {
         "operationId": "upload_meal_photo_families__family_id__meal_photos_post",
@@ -83891,6 +83786,80 @@
         ]
       }
     },
+    "/families/{family_id}/members/{member_id}/journal-words": {
+      "post": {
+        "description": "Save the words of the caller's own entries again after the journal was shared with the\nfamily, or made private again. **Author only.**\n\nThe only way plain words of a sealed journal reach the server: every ordinary save stays\nsealed. The words must fit who may read the journal now, else 409\n``journal_visibility_changed`` and nothing is stored.",
+        "operationId": "save_journal_words_families__family_id__members__member_id__journal_words_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JournalWordsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalWordsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Journal Words",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
     "/families/{family_id}/members/{member_id}/move-out": {
       "post": {
         "description": "Move a grown/claimed login member out into their own new family, with their\ndata. Builds a per-person archive, stands up a fresh personal family for their\nlogin, re-imports the slice there, and detaches their login from this family\n(their person stays here \u2014 history retained, or reduced to a placeholder per\n``retention``). A login-owned person must perform their own departure.\n\nReturns the new family id + its one-time recovery phrase (shown ONCE) and \u2014 when\n``create_connection`` is set \u2014 a pending connection request. The purge is asynchronous;\n``purged_counts`` is empty and the erasure request records the completed counts.",
@@ -84455,114 +84424,6 @@
         "tags": [
           "members"
         ]
-      },
-      "post": {
-        "description": "The older way to share a report. A share is a copy sealed on the device now, so this\nrefuses and names the way (\u2026/report-links/prepare).",
-        "operationId": "create_member_report_link_families__family_id__members__member_id__report_links_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "member_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Member Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReportShareCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportShareLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "description": "Feature not available, or the person's report is unavailable (fixed copy; never an identity or erasure explanation)."
-          },
-          "409": {
-            "description": "Private source or current sharing policy refusal (private_source includes a fixed message), or a review refusal: detail.code report_review_required (no current receipt) or report_changed (the report differs from the review). Nothing is created, hashed or sent."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/HTTPValidationError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ReportSelectionErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Invalid request, or a report selection refusal: the machine code is report_sections_empty, report_section_unknown, report_sections_null or report_sections_hub_only."
-          },
-          "428": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecentAuthRequiredResponse"
-                }
-              }
-            },
-            "description": "A fresh sharing proof is required; repeat with X-Step-Up-Token."
-          },
-          "429": {
-            "description": "The family's report-work budget is spent; see Retry-After."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForegroundErrorOut"
-                }
-              }
-            },
-            "description": "The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created."
-          }
-        },
-        "summary": "Create Member Report Link",
-        "tags": [
-          "members"
-        ]
       }
     },
     "/families/{family_id}/members/{member_id}/report-links/prepare": {
@@ -84645,7 +84506,7 @@
             "description": "Validation Error"
           },
           "428": {
-            "description": "vault_locked: the request carries no family key grant."
+            "description": "A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant."
           },
           "429": {
             "description": "Too many prepares; see Retry-After."
@@ -88993,7 +88854,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReportScheduleCreated"
+                  "$ref": "#/components/schemas/ReportScheduleOut"
                 }
               }
             },
@@ -89018,16 +88879,6 @@
               }
             },
             "description": "A fresh sharing proof is required; repeat with X-Step-Up-Token."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForegroundErrorOut"
-                }
-              }
-            },
-            "description": "The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created."
           }
         },
         "summary": "Create Report Schedule",
@@ -89171,80 +89022,6 @@
           }
         },
         "summary": "Update Report Schedule",
-        "tags": [
-          "reports"
-        ]
-      }
-    },
-    "/families/{family_id}/report-schedules/{schedule_id}/password": {
-      "post": {
-        "description": "Replace the password for future sends, returning it only in this response. A\ndevice-held family sets a new password on a device instead (PATCH ``sealed_keys``).",
-        "operationId": "replace_report_schedule_password_families__family_id__report_schedules__schedule_id__password_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "schedule_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Schedule Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportSchedulePasswordOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForegroundErrorOut"
-                }
-              }
-            },
-            "description": "The shared security-check lane is busy (kdf_busy) or its store is unavailable (security_store_unavailable); retry after Retry-After. Nothing was created."
-          }
-        },
-        "summary": "Replace Report Schedule Password",
         "tags": [
           "reports"
         ]
@@ -93977,7 +93754,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkoutSessionCreate"
+                "$ref": "#/components/schemas/WorkoutSessionUpdate"
               }
             }
           },
@@ -94348,7 +94125,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_health_ready_get",
         "responses": {
           "200": {
@@ -94496,123 +94273,6 @@
         "summary": "Start Accept Invitation",
         "tags": [
           "units"
-        ]
-      }
-    },
-    "/links/{link_id}/confirm": {
-      "post": {
-        "operationId": "confirm_link_links__link_id__confirm_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "link_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Link Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberLinkConfirm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Confirm Link",
-        "tags": [
-          "links"
-        ]
-      }
-    },
-    "/links/{link_id}/remove": {
-      "post": {
-        "description": "Either side's admin may sever the identity link.",
-        "operationId": "remove_link_links__link_id__remove_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "link_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Link Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Remove Link",
-        "tags": [
-          "links"
         ]
       }
     },
@@ -96246,7 +95906,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
@@ -98536,6 +98196,18 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
+              },
               "timezone": {
                 "anyOf": [
                   {
@@ -98802,6 +98474,18 @@
                   }
                 ],
                 "title": "Scheduled Time"
+              },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
               },
               "status": {
                 "$ref": "#/components/schemas/EventStatus"
@@ -99197,8 +98881,14 @@
             "type": "object"
           },
           "MeasurementBatch": {
-            "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
+            "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.\n\nA value sent as text is the exception: it is a fault in the sender, not one odd reading, and\na skipped row is easy to miss, so it refuses the batch before anything is stored.",
             "properties": {
+              "keep_stored": {
+                "default": false,
+                "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+                "title": "Keep Stored",
+                "type": "boolean"
+              },
               "measurements": {
                 "items": {
                   "additionalProperties": true,
@@ -99262,7 +98952,7 @@
               },
               "skipped_stored": {
                 "default": 0,
-                "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+                "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
                 "minimum": 0.0,
                 "title": "Skipped Stored",
                 "type": "integer"
@@ -100283,6 +99973,30 @@
                   }
                 ],
                 "title": "Dose"
+              },
+              "reminder_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder On"
+              },
+              "reminder_time": {
+                "anyOf": [
+                  {
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder Time"
               },
               "source": {
                 "default": "manual",

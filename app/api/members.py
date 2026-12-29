@@ -11,9 +11,9 @@ enforcement beyond membership remains a known gap — see SECURITY.md.)
 
 from __future__ import annotations
 
-import contextlib
 import datetime
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,11 +38,9 @@ from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import (
     CurrentUser,
-    get_current_user,
     get_dispatcher,
     get_redis,
     get_redis_degraded,
-    note_foreign_refusal,
     require_family_access,
     require_family_admin,
     require_family_member,
@@ -70,18 +68,15 @@ from app.schemas import (
     MemberDeleteRequest,
     RelationshipCreate,
     RelationshipOut,
-    ReportShareCreate,
     ReportShareLinkOut,
     TreeEdge,
     TreeNode,
     TreeRepresentation,
     TreeResponse,
 )
-from app.schemas.foreground import FOREGROUND_KDF_RESPONSES
 from app.schemas.quota import quota_responses
-from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.security.tno_metadata import (
     hydrate_member_display_names,
     open_tno_grant_cipher,
@@ -90,10 +85,8 @@ from app.security.tno_metadata import (
 from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
-from app.services.email import (
-    capability_link,
-)
 from app.services.erasure.cut import cut_person
+from app.services.family_live import KINSHIP, going_from, publish_each, publish_going, tree_families
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
     assemble_connected_tree,
@@ -101,8 +94,8 @@ from app.services.family_tree import (
     own_person,
     visible_logical_ids,
 )
-from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
+from app.services.file_scan import forget_interruptions
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
@@ -110,8 +103,8 @@ from app.services.link_revoke import link_revoke_rights, may_revoke_link, requir
 from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member as resolve_member
-from app.services.members import require_person_departure_authority
-from app.services.outward import retire_link_blobs, sealed_mint_required
+from app.services.members import readable_name, require_person_departure_authority
+from app.services.outward import retire_link_blobs
 from app.services.photo import (
     ALLOWED_CONTENT_TYPES,
     MAX_PHOTO_BYTES,
@@ -144,7 +137,12 @@ from app.services.tree import (
     shared_parent_edges,
     splits_full_siblings,
 )
-from app.tasks import TaskDispatcher, commit_and_run_followups, wake_erasure_safely
+from app.tasks import (
+    TaskDispatcher,
+    commit_and_run_followups,
+    publish_propagated_families,
+    wake_erasure_safely,
+)
 
 router = APIRouter(prefix="/families/{family_id}", tags=["members"])
 
@@ -173,25 +171,32 @@ async def _attach_link_info(
             )
         )
     ).scalars()
-    member_other: dict[uuid.UUID, uuid.UUID] = {}
+    member_others: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         if link.a_family_id == family_id:
-            member_other[link.a_member_id] = link.b_family_id
+            member_others.setdefault(link.a_member_id, []).append(link.b_family_id)
         if link.b_family_id == family_id and link.b_member_id is not None:
-            member_other[link.b_member_id] = link.a_family_id
-    if not member_other:
+            member_others.setdefault(link.b_member_id, []).append(link.a_family_id)
+    if not member_others:
         return
     names = dict(
         (
             await session.execute(
-                select(Family.id, Family.name).where(Family.id.in_(set(member_other.values())))
+                select(Family.id, Family.name).where(
+                    Family.id.in_({fid for fids in member_others.values() for fid in fids}),
+                    Family.erasure_requested_at.is_(None),
+                )
             )
         ).all()
     )
     for m in members:
-        other = member_other.get(m.id)
-        if other is not None:
-            m.linked_unit_name = names.get(other)  # type: ignore[attr-defined]
+        others = member_others.get(m.id)
+        if others:
+            # A family being deleted is not named. The person stays marked as linked, because the
+            # link still refuses a delete or a claim until the deletion has run.
+            m.linked_unit_name = next(  # type: ignore[attr-defined]
+                (names[fid] for fid in others if fid in names), "Connected family"
+            )
 
 
 def _member_out(m: FamilyMember, caller_id: uuid.UUID) -> FamilyMemberOut:
@@ -278,6 +283,9 @@ async def create_member(
     )
     if errors:
         raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
+    if not req.is_deceased:
+        # A living person has no date of passing.
+        req.deceased_on, req.deceased_on_approximate = None, False
     # A form's retry after a lost response answers with the person the first attempt
     # created. Looked up BEFORE the seat check: that attempt may have taken the last seat, and
     # its retry would otherwise be refused for the person it is asking about. Nothing else
@@ -370,9 +378,11 @@ async def create_member(
         dispatcher=dispatcher,
     )
     # Commit then broadcast so other views/devices (people list, tree) refetch live.
+    trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, *(KINSHIP if rel is not None else ("tree",)))
+    await publish_propagated_families(redis, session)
     if rel is not None:
         await publish_change(redis, family_id, "relationships")
     if created_record:
@@ -430,16 +440,10 @@ async def member_hereditary_risk(
         )
 
 
-def _report_link_out(
-    link: ProfileShareLink, raw_token: str | None = None, *, can_revoke: bool = True
-) -> ReportShareLinkOut:
-    # token/url only at creation — the token is stored hashed, so listed links can't
-    # reproduce the URL (copy it when you create the link).
+def _report_link_out(link: ProfileShareLink, *, can_revoke: bool = True) -> ReportShareLinkOut:
     return ReportShareLinkOut(
         id=link.id,
-        token=raw_token,
-        url=capability_link("report", raw_token) if raw_token else None,
-        password_protected=link.password_hash is not None or link.auth_verifier is not None,
+        password_protected=link.auth_verifier is not None,
         sections=[] if link.hub_ref else link_sections(link),
         hub_ref=link.hub_ref,
         member_id=link.member_id,
@@ -453,73 +457,6 @@ def _report_link_out(
         review_required=link_review_required(link),
         can_revoke=can_revoke,
     )
-
-
-@router.post(
-    "/members/{member_id}/report-links",
-    responses={
-        **FOREGROUND_KDF_RESPONSES,
-        **SHARING_RESPONSES,
-        404: {
-            "description": (
-                "Feature not available, or the person's report is unavailable "
-                "(fixed copy; never an identity or erasure explanation)."
-            )
-        },
-        409: {
-            "description": (
-                "Private source or current sharing policy refusal (private_source includes a "
-                "fixed message), or a review refusal: detail.code report_review_required "
-                "(no current receipt) or report_changed (the report differs from the review). "
-                "Nothing is created, hashed or sent."
-            )
-        },
-        429: {"description": "The family's report-work budget is spent; see Retry-After."},
-        422: {
-            "description": (
-                "Invalid request, or a report selection refusal: the machine code is "
-                "report_sections_empty, report_section_unknown, report_sections_null or "
-                "report_sections_hub_only."
-            ),
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "anyOf": [
-                            {"$ref": "#/components/schemas/HTTPValidationError"},
-                            {"$ref": "#/components/schemas/ReportSelectionErrorResponse"},
-                        ]
-                    }
-                }
-            },
-        },
-    },
-    response_model=ReportShareLinkOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_member_report_link(
-    family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    req: ReportShareCreate,
-    request: Request,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> ReportShareLinkOut:
-    """The older way to share a report. A share is a copy sealed on the device now, so this
-    refuses and names the way (…/report-links/prepare)."""
-    try:
-        await require_target_policy(
-            session,
-            PolicyActor(current.user.id),
-            family_id,
-            "reports",
-            PolicyAction("mint", "report"),
-        )
-    except HTTPException:
-        await note_foreign_refusal(session, current.user_id, family_id)
-        raise
-    # ADR-0061
-    raise sealed_mint_required()
 
 
 @router.get("/members/{member_id}/report-links", response_model=list[ReportShareLinkOut])
@@ -592,6 +529,8 @@ async def update_member(
     if data.get("sleep_target_min") == 0:
         data["sleep_target_min"] = None  # 0 = back to the 8-hour default
     new_display_name = data.pop("display_name", None)
+    # The phones send the dates with every edit, so only a new value counts as a change.
+    dates_changed = {f for f in LIFE_DATE_FIELDS & data.keys() if data[f] != getattr(member, f)}
     for field, value in data.items():
         setattr(member, field, value)
     if new_display_name is not None:
@@ -600,16 +539,20 @@ async def update_member(
             await persist_and_mask_member_name(session, tc, member, str(new_display_name))
         finally:
             tc.close()
-    # Validate the MERGED dates (what the row will hold), and only when a date field was
-    # sent: a legacy row with an impossible date stays renameable. A raise rolls back.
-    if LIFE_DATE_FIELDS & data.keys():
+    if not member.is_deceased and LIFE_DATE_FIELDS & data.keys():
+        # A living person has no date of passing.
+        member.deceased_on, member.deceased_on_approximate = None, False
+        dates_changed -= {"deceased_on", "deceased_on_approximate"}
+    # Validate the MERGED dates (what the row will hold), and only when a date field
+    # changed: a legacy row with an impossible date stays renameable. A raise rolls back.
+    if dates_changed:
         errors = life_date_errors(
             birth_year=member.birth_year,
             birth_date=member.birth_date,
             is_deceased=member.is_deceased,
             deceased_on=member.deceased_on,
             deceased_on_approximate=member.deceased_on_approximate,
-            changed=set(data.keys()),
+            changed=dates_changed,
         )
         if errors:
             raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
@@ -640,9 +583,11 @@ async def update_member(
         family_id=family_id,
         resource=str(member.id),
     )
+    trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
+    await publish_propagated_families(redis, session)
     if created_record:
         await publish_change(redis, family_id, "records")
     if silenced:
@@ -738,11 +683,11 @@ async def delete_member(
         family_id=family_id,
         resource=str(member_id),
     )
+    going = await going_from(session, family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
-    await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_going(redis, going)
     return ErasureAcceptedOut(request_id=erasure.id)
 
 
@@ -814,6 +759,8 @@ async def upload_member_photo(
     if member.photo_scan_status is ScanStatus.pending:
         await dispatcher.scan_file(session, "member_photo", member.id, scanner=scanner)
     await commit_and_run_followups(session)
+    # The count belongs to the photo this one replaced.
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
     return _member_out(member, current.user.id)
 
@@ -829,7 +776,7 @@ async def get_member_photo(
     from app.services.file_safety import file_response_headers
     from app.services.file_snapshot import capture_servable_file, decrypt_file_snapshot
 
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    await acquire_family_crypto_read_lock(session, family_id)
     await _get_member(session, family_id, member_id)
     # Reading a sealed name added its audit row; the capture takes no pending state.
     await session.flush()
@@ -866,6 +813,7 @@ async def delete_member_photo(
         return
     await clear_member_photo(session, member, current.principal)
     await commit_and_run_followups(session)
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
 
 
@@ -1036,8 +984,9 @@ async def create_relationship(
     rel = await _add_relationship(session, family_id, req, current)
     if reservation is not None:
         reservation.resource_id = rel.id
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "relationships")
     return rel
 
@@ -1074,8 +1023,9 @@ async def delete_relationship(
         family_id=family_id,
         resource=str(relationship_id),
     )
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "relationships")
 
 
@@ -1154,20 +1104,26 @@ async def get_tree(
 
 @dataclass
 class _Merged:
-    display_name: str
+    display_name: str | None
     sex: object | None
     birth_year: int | None
     is_deceased: bool
 
 
-def _merge_demographics(reps: list[FamilyMember], root_family_id: uuid.UUID) -> _Merged:
+def _merge_demographics(
+    reps: list[FamilyMember], root_family_id: uuid.UUID, direct_units: Collection[uuid.UUID]
+) -> _Merged:
     """Combine a logical person's per-unit rows into one view WITHOUT mutating the
     ORM objects (mutating them would persist cross-unit data into a unit's rows).
     Identity/name prefers the viewer's own unit; missing demographics are borrowed
-    from any unit that has them."""
+    from any unit that has them. A farther unit gives the name only of a person that no directly
+    linked unit records."""
     primary = next((m for m in reps if m.family_id == root_family_id), reps[0])
+    # My own family's names are open by now; another family's may be sealed to its devices.
+    named = [m for m in reps if m.family_id in direct_units] or reps
+    mine = primary.display_name if primary.family_id == root_family_id else None
     return _Merged(
-        display_name=primary.display_name,
+        display_name=mine or next(filter(None, map(readable_name, named)), None),
         sex=primary.sex or next((m.sex for m in reps if m.sex is not None), None),
         birth_year=primary.birth_year
         or next((m.birth_year for m in reps if m.birth_year is not None), None),
@@ -1206,24 +1162,14 @@ async def get_connected_tree(
 
     visible = visible_logical_ids(tree)
     grouped = group_representations(tree)
-    by_unit: dict[uuid.UUID, list[FamilyMember]] = {}
-    for logical_id, reps in grouped.items():
-        if logical_id not in visible:
-            continue
-        for m in reps:
-            by_unit.setdefault(m.family_id, []).append(m)
-    if family_id in by_unit:
-        await hydrate_member_display_names(session, family_id, by_unit[family_id])
-    for fid, unit_members in by_unit.items():
-        if fid == family_id:
-            continue
-        with contextlib.suppress(HTTPException):
-            await hydrate_member_display_names(session, fid, unit_members)
+    await hydrate_member_display_names(
+        session, family_id, [m for m in tree.members.values() if m.family_id == family_id]
+    )
     nodes: list[ConnectedTreeNode] = []
     for logical_id, reps in grouped.items():
         if logical_id not in visible:
             continue
-        rep = _merge_demographics(reps, family_id)
+        rep = _merge_demographics(reps, family_id, tree.direct_units)
         nodes.append(
             ConnectedTreeNode(
                 logical_id=logical_id,

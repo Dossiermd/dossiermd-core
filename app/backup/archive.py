@@ -112,6 +112,7 @@ from app.models.sleep import SleepEntry
 from app.models.stand_test import StandTest
 from app.models.supplement import (
     Supplement,
+    SupplementCatalogItem,
     SupplementIntake,
     SupplementSpan,
     SupplementStockEvent,
@@ -197,8 +198,9 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # login account, and no users rows travel in a family backup — dumping it would insert a
     # dangling FK on restore, which Postgres enforces.
     (ImportRun, frozenset({"requested_by"}), ("staged_ciphertext",)),
-    # written_by_user_id links a login account, which no family backup carries.
-    (Measurement, frozenset({"written_by_user_id"}), ()),
+    # written_by_user_id links a login account, which no family backup carries. Restoring makes
+    # every copy the family's own reading, so left_at and left_from say nothing there.
+    (Measurement, frozenset({"written_by_user_id", "left_at", "left_from"}), ()),
     # Packed device time-series days — PRIMARY data (unlike the rollup cache below in
     # BACKUP_EXCLUDED_TABLES): after compaction the chunk is the only copy of those
     # readings. Ciphertext rides verbatim; ids are preserved so the id-bound AAD holds.
@@ -231,6 +233,7 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     (WorkoutRoutine, frozenset(), ()),
     (WorkoutPlan, frozenset(), ()),
     (FoodCatalogItem, frozenset(), ()),
+    (SupplementCatalogItem, frozenset(), ()),
     # Before FoodEntry: entries carry meal_photo_id (the restore loop flushes per table).
     # uploaded_by_user_id links a login account, which no family backup carries: a
     # restored photo has an unknown uploader, so it is never sent to an external AI).
@@ -325,6 +328,9 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     "account_rescue_links": (
         "Account authentication state; never restored or exported with family health data."
     ),
+    "email_outbox": (
+        "Account authentication state; never restored or exported with family health data."
+    ),
     "password_reset_holds": (
         "Account authentication state; never restored or exported with family health data."
     ),
@@ -408,9 +414,6 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     "outward_sources": "Tier-0 manifest of an excluded sealed copy",
     "report_schedule_runs": "a schedule's prepared or sent run; follows its excluded link",
     "emergency_snapshots": "pointer to an excluded sealed emergency copy",
-    # Deferred, not entangled: family custom quick-add templates with no FK dependents
-    # (the regimen rows carry the name/class/UNII themselves). Tracked as an issue.
-    "supplement_catalog_items": "custom quick-add catalog rows; deferred (no dependents)",
     "personal_access_tokens": (
         "developer API credentials; capability tokens, deliberately not restored"
     ),

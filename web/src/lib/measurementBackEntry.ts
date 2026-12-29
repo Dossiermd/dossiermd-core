@@ -16,9 +16,28 @@ export const READING_SAVED_ON_DEVICE = "Saved on this device — waiting to sync
 export const MEASUREMENT_TIME_GAP = "This time doesn't exist in your timezone. Choose another time.";
 export const MEASUREMENT_OFFSET_REQUIRED = "Choose the time offset for this repeated hour.";
 export const MEASUREMENT_FUTURE_TIME = "Measurement time can't be in the future.";
+export const MEASUREMENT_DATE_INVALID = "Enter a valid date.";
+export const MEASUREMENT_DATE_NEEDED = "Enter the date of this reading.";
+export const MEASUREMENT_AFTER_DEATH = "This date is after the date of passing.";
 export const IMPORT_UNAVAILABLE = "File import isn't available here. You can still enter readings above.";
 export function importForPersonBanner(person: string): string {
   return `Importing for ${person}. Check the preview: the file may contain other measurements.`;
+}
+
+/** A real calendar day written "YYYY-MM-DD": 2026-02-30 and 20266-01-01 are not. */
+export function isCalendarDate(value: string): boolean {
+  return measurementTimeOptions(value, "12:00", "UTC").length > 0;
+}
+
+/** The last day a reading can be from: today, or a deceased person's date of passing when that is
+ *  earlier. An approximate date counts to the end of its year. */
+export function lastReadingDay(
+  person: { is_deceased?: boolean; deceased_on?: string | null; deceased_on_approximate?: boolean } | undefined,
+  today: string,
+): string {
+  if (!person?.is_deceased || !person.deceased_on) return today;
+  const last = person.deceased_on_approximate ? `${person.deceased_on.slice(0, 4)}-12-31` : person.deceased_on;
+  return last < today ? last : today;
 }
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");

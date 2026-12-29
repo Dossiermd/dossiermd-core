@@ -17,11 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.backup.archive import BACKUP_TABLES
 from app.extensions import erasure_participants
 from app.models import Base
+from app.models.breakglass import BreakGlassGrant
 from app.models.connection import UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import MemberLink
 from app.models.share import SharedRecord
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
+from app.security.principal import Principal
 from app.services.blobstore import BACKEND_DB
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
@@ -376,6 +378,39 @@ async def erase_bridge_rows(session: AsyncSession, family_id: uuid.UUID) -> dict
     return counts
 
 
+async def _end_emergency_access(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """End the emergency access between this family and every other, as a disconnect does. The
+    grants and requests go with the connection, and a released report link that outlived its
+    request would open like an ordinary one. Takes the lock of each of those families, in the
+    usual order."""
+    from app.services.breakglass import sever_emergency_access
+
+    others = {
+        fid
+        for sides in await session.execute(
+            select(UnitConnection.requester_family_id, UnitConnection.addressee_family_id)
+            .join(BreakGlassGrant, BreakGlassGrant.connection_id == UnitConnection.id)
+            .where(
+                or_(
+                    UnitConnection.requester_family_id == family_id,
+                    UnitConnection.addressee_family_id == family_id,
+                )
+            )
+        )
+        for fid in sides
+    } - {family_id}
+    # No emergency access is given to or by a family that is being deleted, so the list can't grow.
+    await acquire_family_crypto_locks(session, {family_id, *others})
+    for other in sorted(others, key=str):
+        await sever_emergency_access(
+            session,
+            family_a=family_id,
+            family_b=other,
+            principal=Principal.worker("erasure"),
+            veto=False,
+        )
+
+
 async def sweep_family(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -390,7 +425,7 @@ async def sweep_family(
     checkpoint to persist cumulative counts and commit after each table batch.
     Direct row-only sweeps (e.g. disaster-recovery tests) need no erasure request.
     """
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    await _end_emergency_access(session, family_id)
     counts = dict(initial_counts or {})
     for name, n in (await erase_bridge_rows(session, family_id)).items():
         counts[name] = counts.get(name, 0) + n
@@ -531,6 +566,20 @@ async def sweep_person(
             session, family_id, member_id, stays, request_id, counts, checkpoint
         )
         await checkpoint(counts)
+    if stays != "nothing":
+        # The person's name is sealed under the families linked to them. Hold their locks too,
+        # or a key change that has already read the name writes it back after it is cleared here.
+        # No link is added to a person who is being deleted, so the list can't grow.
+        links = (
+            await session.scalars(
+                select(MemberLink).where(
+                    or_(MemberLink.a_member_id == member_id, MemberLink.b_member_id == member_id)
+                )
+            )
+        ).all()
+        families = {family_id, *(link.other_family(family_id) for link in links)}
+        for locked in sorted(families, key=str):
+            await acquire_family_crypto_lock(session, locked, blocking=True)
     counts = await _sweep_person_tables(
         session, family_id, member_id, stays, request_id, counts, None
     )
@@ -551,6 +600,14 @@ async def sweep_person(
             await release_unused_journal(session, member)
             if member.birth_year is None and member.birth_date is not None:
                 member.birth_year = member.birth_date.year  # the year is promised to stay
+            # The placeholder keeps its links; the other family's copy of the name goes.
+            for person, name in (
+                (MemberLink.a_member_id, MemberLink.a_name_ciphertext),
+                (MemberLink.b_member_id, MemberLink.b_name_ciphertext),
+            ):
+                await session.execute(
+                    update(MemberLink).where(person == member_id).values({name: None})
+                )
             member.birth_date = None
             member.blood_type = None
             member.sleep_target_min = None

@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
 import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.plural
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import androidx.compose.foundation.layout.Box
@@ -40,11 +42,8 @@ import com.dossiermd.ui.theme.Space
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,12 +55,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.shouldConfirmLargeTransfer
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -73,7 +75,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicReference
@@ -211,6 +212,7 @@ internal fun UploadDocumentDialog(
     var pickedLabel by remember { mutableStateOf<String?>(null) }
     var pickedSize by remember { mutableStateOf<Long?>(null) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    val captured = rememberCapturedFiles()
     // Password retry state — mirrors the web flow.
     var needsPassword by remember { mutableStateOf(false) }
     var password by rememberUntilLock { "" }
@@ -227,6 +229,7 @@ internal fun UploadDocumentDialog(
         transferError = null
         val replacingFile = pickedUri != null
         pickedUri = uri
+        captured.deleteAllBut(uri)
         pickedLabel = label
         pickedSize = pickedSizeBytes(context, listOf(uri))
         // A freshly chosen file may not be protected — reset the password prompt.
@@ -285,12 +288,13 @@ internal fun UploadDocumentDialog(
     }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = photoUri
-        if (ok && u != null) selectFile(u, "Photo")
+        if (ok && u != null) selectFile(u, "Photo") else captured.deleteAllBut(pickedUri)
     }
     val scan = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
             val pdf = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pdf?.uri
             if (pdf != null) {
+                captured.addScan(pdf)
                 selectFile(pdf, "Scanned document")
             }
         }
@@ -314,7 +318,7 @@ internal fun UploadDocumentDialog(
         if (locked) return
         when (route) {
             DocumentUploadRoute.SCAN -> startScan()
-            DocumentUploadRoute.PHOTO -> { val uri = newPhotoUri(context); photoUri = uri; takePhoto.launch(uri) }
+            DocumentUploadRoute.PHOTO -> { val uri = captured.newPhoto(); photoUri = uri; takePhoto.launch(uri) }
             DocumentUploadRoute.FILE -> pickFile.launch("*/*")
         }
     }
@@ -344,20 +348,20 @@ internal fun UploadDocumentDialog(
                     }
                     Box(Modifier.weight(1f)) { SearchablePickerField("Type", type, DOC_TYPES, { if (!locked) type = it }, enabled = !locked) }
                 }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                WriteError(transferError)
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
                 pickedLabel?.let { MutedText("Ready to upload: $it") }
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = docName, onValueChange = { docName = it.take(400) }, enabled = !locked,
                     label = { Text("Name (optional)") },
                     supportingText = { Text("For example, Sleep test results. Leave it blank to use the file name.") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 if (needsPassword) MutedText("This file is password-protected. The password is used once and isn't saved.")
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = password, onValueChange = { password = it }, enabled = !locked,
-                    label = { Text("Password") }, placeholder = { Text("Not needed") },
+                    label = { Text("Password") }, placeholder = if (needsPassword) null else ({ Text("Not needed") }),
                     supportingText = { Text(pwError ?: "Only if the file itself is protected.") },
                     singleLine = true, isError = pwError != null,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
@@ -470,7 +474,7 @@ internal fun UploadCollectionDialog(
             ) {
                 Text(
                     if (busy) "Uploading…"
-                    else "Upload ${uris.size.takeIf { it > 0 }?.let { "$it file(s)" } ?: "study"}",
+                    else "Upload ${uris.size.takeIf { it > 0 }?.let { plural(it, "file") } ?: "study"}",
                 )
             }
         },
@@ -482,15 +486,15 @@ internal fun UploadCollectionDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MutedText(
-                    "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're stored " +
-                        "together as one study and encrypted before upload.",
+                    "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're kept " +
+                        "together as one study and encrypted before they're stored.",
                 )
                 OutlinedButton(
                     onClick = { pick.launch("*/*") },
                     enabled = !locked,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Choose files or a .zip") }
-                if (uris.isNotEmpty()) MutedText("${uris.size} file(s) selected")
+                if (uris.isNotEmpty()) MutedText("${plural(uris.size, "file")} selected")
                 field(name, "Study name (e.g. Brain MRI 2024)", enabled = !locked) { name = it }
                 if (members.isNotEmpty()) {
                     MutedText("For")
@@ -499,7 +503,7 @@ internal fun UploadCollectionDialog(
                 MutedText("Type")
                 ChipRow(DOC_TYPES, type, enabled = !locked) { type = it }
                 DateField("Scan date (optional)", date, enabled = !locked) { date = it }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                transferError?.let { WriteError(it) }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
             }
@@ -516,12 +520,6 @@ internal fun UploadCollectionDialog(
             onDismiss = { mobileConfirm = null },
         )
     }
-}
-
-private fun newPhotoUri(context: android.content.Context): Uri {
-    val dir = LocalPhi.cacheDir(context, "docs")
-    val file = File.createTempFile("scan_", ".jpg", dir)
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
 
 /** One route card. Shared by the three single-file routes and the collection route so the

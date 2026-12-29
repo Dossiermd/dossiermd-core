@@ -1,8 +1,6 @@
 package com.dossiermd.ui
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,6 +15,8 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.LabCatalog
 import com.dossiermd.data.LabPanelOut
 import com.dossiermd.data.labPanelHistory
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 // Twin: web components/DocumentLabPanels.tsx ↔ iOS UI/DocumentLabPanels.swift.
 const val ADD_ANOTHER_LAB_PANEL = "Add another lab panel"
@@ -86,7 +86,7 @@ internal fun DocumentLabPanels(
         }
     }
     readError?.let {
-        Text(it, color = MaterialTheme.colorScheme.error)
+        WriteError(it)
         TextButton(onClick = onRetry) { Text("Try again") }
     }
     if (editable && review.canAddAnother) DocumentLabPanelButton(repo, session, doc, label = ADD_ANOTHER_LAB_PANEL, onSaved = onSaved)

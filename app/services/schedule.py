@@ -8,17 +8,20 @@ Reminders are generated idempotently once an event enters its reminder window.
 
 from __future__ import annotations
 
+import asyncio
 import calendar as _calendar
+import contextlib
 import datetime
 import json
 import uuid
-from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Collection
+from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
-from sqlalchemy import Date, Row, and_, case, delete, exists, literal, or_, select, tuple_
+from sqlalchemy import Date, Row, and_, case, delete, exists, func, literal, or_, select, tuple_
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,19 +45,30 @@ from app.models.schedule import (
 )
 from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
+from app.realtime import REMINDERS_RESPELLED
 from app.schemas import MINIMUM_ACCOUNT_AGE
-from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.boundary import family_cipher_scope
+from app.security.envelope import SLOT_PRIVATE, FamilyCipher, LockedPrivateEpochError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.account_acceptance import is_underage
 from app.services.dose_schedule import due_at, local_today
+from app.services.hubs.screening import SCREENINGS
 from app.services.read_budgets import REMINDER_BATCH_SIZE
 
 # Existing EventCreate/EventUpdate count bound and living-reminder walk guard.
 MAX_RECURRENCE_COUNT = 1000
+
+
+#: What makes an event private besides its own flag: a link to a private source.
+_PRIVATE_SOURCES = (
+    (MedicalRecord, CalendarEvent.record_id),
+    (Supplement, CalendarEvent.supplement_id),
+    (TreatmentCycle, CalendarEvent.treatment_cycle_id),
+    (Document, CalendarEvent.document_id),
+)
 
 
 def public_event_filters() -> list[ColumnElement[bool]]:
@@ -70,13 +84,26 @@ def public_event_filters() -> list[ColumnElement[bool]]:
             )
             .exists(),
         )
-        for model, key in (
-            (MedicalRecord, CalendarEvent.record_id),
-            (Supplement, CalendarEvent.supplement_id),
-            (TreatmentCycle, CalendarEvent.treatment_cycle_id),
-            (Document, CalendarEvent.document_id),
-        )
+        for model, key in _PRIVATE_SOURCES
     ]
+
+
+async def effective_private(session: AsyncSession, event: CalendarEvent) -> bool:
+    """The negation of ``public_event_filters`` for one event, which need not be stored yet.
+    Its text is sealed under the private key when this is true."""
+    if event.exclude_from_processing:
+        return True
+    for model, key in _PRIVATE_SOURCES:
+        source_id = getattr(event, key.key)
+        if source_id is not None and not await session.scalar(
+            select(model.id).where(
+                model.id == source_id,
+                model.family_id == event.family_id,
+                model.exclude_from_processing.is_(False),
+            )
+        ):
+            return True
+    return False
 
 
 def add_interval(d: datetime.date, n: int, unit: RecurrenceUnit) -> datetime.date | None:
@@ -146,7 +173,7 @@ def next_occurrence_date(event: CalendarEvent | Row[Any]) -> datetime.date | Non
     return nxt
 
 
-def recurs_from(event: CalendarEvent, day: datetime.date) -> bool:
+def recurs_from(event: CalendarEvent | Row[Any], day: datetime.date) -> bool:
     """Whether ``day`` is an earlier date of the recurrence that has reached the event's
     ``scheduled_for``. Any count or end date is ignored: the row has already got there."""
     interval, unit = event.recurrence_interval, event.recurrence_unit
@@ -489,6 +516,9 @@ class EventContent:
     title: str
     notes: str | None
     location: str | None
+    # For event_type=screening: which screening (hubs/screening.py), chosen by the person. It names
+    # what is being checked, so it is sealed with the title and never a column.
+    screening_key: str | None = None
 
 
 async def canonical_event_content(
@@ -511,9 +541,7 @@ async def canonical_event_content(
         if supp.exclude_from_processing
         else decrypt_payload(cipher, supp).get("name", "Supplement")
     )
-    return EventContent(
-        title=reminder_title(supp, name), notes=content.notes, location=content.location
-    )
+    return replace(content, title=reminder_title(supp, name))
 
 
 async def validate_record_link(
@@ -607,7 +635,12 @@ async def create_event(
                 event.questionnaire_key = blind_if_strict(cipher, "questionnaire_key", raw_qk)
         content = await canonical_event_content(session, cipher, event, content)
         _encrypt_into(
-            cipher, event, content, raw_custom_metric=raw_cm, raw_questionnaire_key=raw_qk
+            cipher,
+            event,
+            content,
+            private=await effective_private(session, event),
+            raw_custom_metric=raw_cm,
+            raw_questionnaire_key=raw_qk,
         )
         session.add(event)
         await session.flush()
@@ -635,13 +668,14 @@ def _encrypt_into(
     event: CalendarEvent,
     content: EventContent,
     *,
+    private: bool,
     raw_custom_metric: str | None = None,
     raw_questionnaire_key: str | None = None,
 ) -> None:
+    """``private`` is the event's ``effective_private``, never its own flag alone."""
     cipher.assert_usable(for_write=True)
     if cipher.family_id != str(event.family_id):
         raise PermissionError("cipher belongs to another family")
-    priv = bool(event.exclude_from_processing)
     title_payload = content.title
     # An edit passes no names: decrypt_event left them readable on the event. Without them the
     # row would keep an index token that nothing can name.
@@ -649,23 +683,31 @@ def _encrypt_into(
         raw_custom_metric = event.custom_metric
     if raw_questionnaire_key is None and not is_blinded(event.questionnaire_key):
         raw_questionnaire_key = event.questionnaire_key
-    if cipher.strict_versioned and (raw_custom_metric or raw_questionnaire_key):
+    # Only a screening event is one: a change of type drops the choice.
+    is_screening = event.event_type == EventType.screening and content.screening_key in SCREENINGS
+    screening_key = content.screening_key if is_screening else None
+    if screening_key or (cipher.strict_versioned and (raw_custom_metric or raw_questionnaire_key)):
         title_payload = TNO_EVENT_META_PREFIX + json.dumps(
-            {"t": content.title, "cm": raw_custom_metric, "qk": raw_questionnaire_key}
+            {
+                "t": content.title,
+                "cm": raw_custom_metric,
+                "qk": raw_questionnaire_key,
+                "sk": screening_key,
+            }
         )
     event.title_ciphertext = cipher.encrypt_str(
-        title_payload, context=event.aad_context("title_ciphertext"), private=priv
+        title_payload, context=event.aad_context("title_ciphertext"), private=private
     )
     event.notes_ciphertext = (
         cipher.encrypt_str(
-            content.notes, context=event.aad_context("notes_ciphertext"), private=priv
+            content.notes, context=event.aad_context("notes_ciphertext"), private=private
         )
         if content.notes
         else None
     )
     event.location_ciphertext = (
         cipher.encrypt_str(
-            content.location, context=event.aad_context("location_ciphertext"), private=priv
+            content.location, context=event.aad_context("location_ciphertext"), private=private
         )
         if content.location
         else None
@@ -693,6 +735,61 @@ async def reminder_series_name(
     return stored_spelling(names, name)
 
 
+async def open_series_reminders(
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    family_id: uuid.UUID,
+    member_ids: Collection[uuid.UUID],
+) -> list[tuple[CalendarEvent, EventContent, str]]:
+    """These people's open reminders for a custom series, with the name of the series. Private ones
+    are left out: an ordinary request doesn't carry the key that opens them."""
+    events = list(
+        await session.scalars(
+            select(CalendarEvent)
+            .where(
+                CalendarEvent.family_id == family_id,
+                CalendarEvent.member_id.in_(member_ids),
+                CalendarEvent.metric_type == MetricType.other,
+                CalendarEvent.custom_metric.is_not(None),
+                CalendarEvent.status == EventStatus.scheduled,
+                *public_event_filters(),
+                # One whose source is public again can still be sealed as private.
+                func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
+            )
+            # The caller may seal them again: as ``lock_event``, from the row as it stands now.
+            .order_by(CalendarEvent.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+
+    def _read() -> list[tuple[CalendarEvent, EventContent, str]]:
+        found = []
+        for event in events:
+            with contextlib.suppress(InvalidTag, ValueError, KeyError):
+                content = decrypt_event(cipher, event)
+                if event.custom_metric and not is_blinded(event.custom_metric):
+                    found.append((event, content, event.custom_metric))
+        return found
+
+    return await asyncio.to_thread(_read)
+
+
+async def reseal_record_events(
+    session: AsyncSession, cipher: FamilyCipher, record: MedicalRecord
+) -> None:
+    """Move the events of a record that became public to the key they are now read with."""
+    for event in await session.scalars(
+        select(CalendarEvent).where(
+            CalendarEvent.family_id == record.family_id, CalendarEvent.record_id == record.id
+        )
+    ):
+        private = await effective_private(session, event)
+        # Text under a private key lost in a recovery stays as it is.
+        with contextlib.suppress(LockedPrivateEpochError):
+            _encrypt_into(cipher, event, decrypt_event(cipher, event), private=private)
+
+
 async def respell_reminder(
     session: AsyncSession,
     cipher: FamilyCipher,
@@ -700,20 +797,23 @@ async def respell_reminder(
     content: EventContent,
     name: str,
 ) -> None:
-    """Give a reminder of a ``tno_v3`` family another spelling of its series name."""
+    """Give a public reminder of a ``tno_v3`` family another spelling of its series name."""
     event.custom_metric = blind_if_strict(cipher, "custom_metric", name)
-    _encrypt_into(cipher, event, content, raw_custom_metric=name)
+    _encrypt_into(cipher, event, content, private=False, raw_custom_metric=name)
     await session.flush()
     set_committed_value(event, "custom_metric", name)
+    session.info[REMINDERS_RESPELLED] = True
 
 
 def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
     raw_title = cipher.decrypt_str(
         event.title_ciphertext, context=event.aad_context("title_ciphertext")
     )
+    screening_key = None
     if raw_title.startswith(TNO_EVENT_META_PREFIX):
         meta = json.loads(raw_title[len(TNO_EVENT_META_PREFIX) :])
         title = str(meta.get("t", ""))
+        screening_key = meta.get("sk")
         if meta.get("cm") is not None:
             set_committed_value(event, "custom_metric", str(meta["cm"]))
         if meta.get("qk") is not None:
@@ -741,6 +841,7 @@ def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
         )
         if event.location_ciphertext
         else None,
+        screening_key=screening_key,
     )
 
 
@@ -904,10 +1005,14 @@ async def resolve_event(
     *,
     status: EventStatus,
     today: datetime.date,
+    cipher: FamilyCipher | None = None,
+    ends_series: bool = False,
 ) -> CalendarEvent | None:
     """Resolve a scheduled event (attended/completed, cancelled, or missed). If it
     recurs, the next occurrence is created and returned regardless of outcome — a
-    cancelled or missed occurrence still rolls the series forward."""
+    cancelled or missed occurrence still rolls the series forward. ``cipher`` is the
+    caller's open family cipher, reused for the next occurrence. ``ends_series``: this was
+    the last one."""
     await acquire_family_crypto_lock(session, event.family_id, blocking=True)
     # Lock the row so concurrent resolves (a double-tap, or offline-replay + a manual tap)
     # serialize, and record whether THIS call is the first resolution. The next occurrence is
@@ -928,7 +1033,7 @@ async def resolve_event(
     next_event: CalendarEvent | None = None
     # The series rolls forward unless an end condition is hit: count exhausted
     # (this was the last) or the next date would fall past recurrence_until.
-    next_date = next_occurrence_date(event) if first_resolution else None
+    next_date = next_occurrence_date(event) if first_resolution and not ends_series else None
     if next_date is not None:
         next_event = _next_occurrence(event, next_date)
     if next_event is not None and event.treatment_cycle_id is not None:
@@ -950,9 +1055,11 @@ async def resolve_event(
         session.add(next_event)
         await session.flush()
     if next_event is not None or event.supplement_id is not None:
+        # The next occurrence copies the flag and every link, so one answer serves both rows.
+        private = await effective_private(session, event)
         # Canonicalize linked reminders even when a legacy title is being carried forward.
-        async with open_family_cipher(
-            session, event.family_id, principal, reason="schedule next occurrence"
+        async with family_cipher_scope(
+            session, event.family_id, principal, reason="schedule next occurrence", cipher=cipher
         ) as cipher:
             content = await canonical_event_content(
                 session, cipher, event, decrypt_event(cipher, event)
@@ -961,11 +1068,21 @@ async def resolve_event(
             rqk = event.questionnaire_key if not is_blinded(event.questionnaire_key) else None
             if event.supplement_id is not None:
                 _encrypt_into(
-                    cipher, event, content, raw_custom_metric=rcm, raw_questionnaire_key=rqk
+                    cipher,
+                    event,
+                    content,
+                    private=private,
+                    raw_custom_metric=rcm,
+                    raw_questionnaire_key=rqk,
                 )
             if next_event is not None:
                 _encrypt_into(
-                    cipher, next_event, content, raw_custom_metric=rcm, raw_questionnaire_key=rqk
+                    cipher,
+                    next_event,
+                    content,
+                    private=private,
+                    raw_custom_metric=rcm,
+                    raw_questionnaire_key=rqk,
                 )
                 if cipher.strict_versioned:
                     if rcm is not None:

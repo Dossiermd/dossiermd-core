@@ -146,6 +146,7 @@ struct PersonHealthSections: View {
 
     @State private var personRecords: LoadState<RecordsRead> = .loading
     private var records: LoadState<[RecordOut]> { personRecords.map(\.rows) }
+    private var recordsIncomplete: Bool { personRecords.value?.complete == false }
     @State private var personReadings: LoadState<PersonReadings> = .loading
     private var measurements: LoadState<[MeasurementOut]> { personReadings.map { $0.readings } }
     private var measurementDays: [MeasurementDailyOut]? { personReadings.value?.days }
@@ -244,7 +245,7 @@ struct PersonHealthSections: View {
                     repo: repo,
                     fid: fid,
                     memberId: memberId,
-                    records: records,
+                    records: recordsIncomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
                     medications: medications,
                     onRetryRecords: { recRefresh += 1 },
                     onRetryMedications: { suppRefresh.bump() }
@@ -256,12 +257,12 @@ struct PersonHealthSections: View {
                 // CGM-style analytics for blood-glucose readings (time-in-range, GMI, CV).
                 glucoseBlock
                 DosesSection(repo: repo, fid: fid, memberId: memberId, editable: editable)
-                AssessmentsPersonSection(repo: repo, fid: fid, memberId: memberId, editable: editable)
+                if !session.knownOff("assessments") { AssessmentsPersonSection(repo: repo, fid: fid, memberId: memberId, editable: editable) }
                 SocialHistorySection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
                 // Weight goals are adults-only (children get growth percentiles; the server
                 // enforces it too).
-                if birthYear == nil || (Calendar.current.component(.year, from: Date()) - birthYear!) >= 18 {
-                    WeightGoalSection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
+                if minor == false {
+                    WeightGoalSection(repo: repo, familyId: fid, memberId: memberId, editable: editable, isDeceased: isDeceased)
                 }
             }
             Group {
@@ -555,11 +556,12 @@ struct PersonHealthSections: View {
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(state: records, empty: "No records recorded.", onRetry: { recRefresh += 1 }) { list in
+            ListState(state: records, empty: recordsIncomplete ? EMERGENCY_INCOMPLETE : "No records recorded.", onRetry: { recRefresh += 1 }) { list in
                 let general = list.filter { !dedicatedTypes.contains($0.record_type) || $0.ended_on != nil }
                 if general.isEmpty {
-                    MutedText("No records yet.")
+                    MutedText(recordsIncomplete ? EMERGENCY_INCOMPLETE : "No records yet.")
                 } else {
+                    if recordsIncomplete { MutedText(EMERGENCY_INCOMPLETE) }
                     ForEach(general.sorted { recordSortKey($0) > recordSortKey($1) }) { r in
                         RecordRow(r: r, repo: repo, explanationSession: explanationSession, onClick: editable ? { editRecord = r } : nil)
                         // The hub the server linked to this condition (templates match server-side).
@@ -592,13 +594,14 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: records, empty: noAllergiesText(memberId), onRetry: { recRefresh += 1 }) { list in
+            ListState(state: records, empty: noAllergiesText(memberId, complete: !recordsIncomplete), onRetry: { recRefresh += 1 }) { list in
                 let allergies = list
                     .filter { ["allergy", "intolerance"].contains($0.record_type) && $0.ended_on == nil }
                     .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
                 if allergies.isEmpty {
-                    MutedText(noAllergiesText(memberId))
+                    MutedText(noAllergiesText(memberId, complete: !recordsIncomplete))
                 } else {
+                    if recordsIncomplete { MutedText(EMERGENCY_INCOMPLETE) }
                     ForEach(allergies) { r in
                         RecordExplanationButton(repo: repo, session: explanationSession, source: SourceRef(id: r.id, kind: .record))
                         let sev = r.details?["severity"]
@@ -624,15 +627,14 @@ struct PersonHealthSections: View {
         let observations = [profile.observation, personRecords.value?.observation, observedMedications.value?.observation, contacts.value?.observation]
         let saved = observations.compactMap { $0 }.filter { $0.failure != nil }.map(\.syncedAt)
         let oldest = saved.contains { $0 == nil } ? nil : saved.compactMap { $0 }.min()
-        let incomplete = personRecords.value?.complete == false
         return buildEmergencyCard(
             person: profile.person,
-            records: incomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
+            records: recordsIncomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
             medications: medications,
             contacts: contactsRead,
             format: EmergencyFormat(date: { fmtDate($0) }, time: { fmtTime($0) }, today: today()),
             savedCopy: saved.isEmpty ? nil : EmergencySavedCopy(at: oldest.map { fmtInstant($0) }),
-            recordsIncomplete: incomplete,
+            recordsIncomplete: recordsIncomplete,
             // What the shown rows were read with, or what a read since then said.
             privateLeftOut: observations.contains { $0?.privateLeftOut == true }
                 || privateOmitted.has(["records", "supplements"], memberId)
@@ -794,6 +796,7 @@ struct PersonHealthSections: View {
                     catalog: labCatalog.value,
                     refresh: labRefresh
                 )
+                Divider().overlay(Color.brandBorder)
                 ForEach(list.sorted { $0.collected_on > $1.collected_on }) { p in
                     LabPanelRow(
                         panel: p,
@@ -901,7 +904,7 @@ struct PersonHealthSections: View {
     }
 
     private var effectiveDocConditions: Set<String> {
-        keptConditionSelection(docConditionIds, records: records, docConditionOptions)
+        keptConditionSelection(docConditionIds, records: personRecords, docConditionOptions)
     }
 
     private func matchesCondition(_ linked: [String]) -> Bool {
@@ -1023,14 +1026,14 @@ struct PersonHealthSections: View {
     }
 }
 
-/// ISO date `days` calendar days ago (system zone — Kotlin `LocalDate.now().minusDays(n)`).
+/// ISO date `days` calendar days before the account's today (Kotlin `todayDate().minusDays(n)`).
 private func isoDaysAgo(_ days: Int) -> String {
-    isoDate(Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date())
+    LocalDate.now().minusDays(days).description
 }
 
-/// ISO date `months` calendar months ago (TWIN: web CaregiverCard `localMonthsAgo`).
+/// ISO date `months` calendar months before the account's today (TWIN: web CaregiverCard `localMonthsAgo`).
 private func isoMonthsAgo(_ months: Int) -> String {
-    isoDate(Calendar.current.date(byAdding: .month, value: -months, to: Date()) ?? Date())
+    LocalDate.now().plusMonths(-months).description
 }
 
 /// Caregiver dashboard — a compact geriatric overview shown for adults 65+ (suggest-only,
@@ -1119,11 +1122,11 @@ private struct CaregiverSection: View {
         }
     }
 
-    // Latest function screen per instrument the catalog offers (sorted so the newest
-    // taken_on wins). TWIN: web caregiverScreens.
+    // Latest function screen per instrument the catalog offers (the list is newest-first,
+    // two takes of one day included). TWIN: web caregiverScreens.
     private func screenRows(_ screens: [(key: String, label: String)], _ taken: [AssessmentOut]) -> some View {
         var latest: [String: AssessmentOut] = [:]
-        for a in taken.sorted(by: { $0.taken_on < $1.taken_on }) { latest[a.questionnaire_key] = a }
+        for a in taken where latest[a.questionnaire_key] == nil { latest[a.questionnaire_key] = a }
         return ForEach(screens.filter { latest[$0.key] != nil }, id: \.key) { screen in
             if let a = latest[screen.key] {
                 CaregiverFactRow(label: screen.label, value: "\(a.interpretation ?? "Taken") · \(fmtDate(a.taken_on))")
@@ -1558,9 +1561,12 @@ private struct MeasurementsBody: View {
                     // Date AND time in the account's zone and format — two same-day readings were
                     // indistinguishable here too. The Measurements screen's row line.
                     subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
-                        + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? "")
-                        + (editable ? " · tap to delete" : ""),
-                    onClick: editable ? { onDeleteReading(m) } : nil
+                        + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? ""),
+                    trailing: {
+                        if editable {
+                            RowDeleteButton(description: "Delete \(m.display()) of \(fmtInstant(measuredMillis(m.measured_at)))") { onDeleteReading(m) }
+                        }
+                    }
                 )
                 .below {
                     if let id = m.document_id {
@@ -1780,10 +1786,14 @@ struct DosesBody: View {
                     fmtDate(d.taken_at),
                     d.source == "manual" ? nil : d.source,
                     d.notes,
-                ].compactMap { $0 }.joined(separator: " · ") +
-                    (onDelete != nil && !d.id.hasPrefix("pending:") ? " · tap to delete" : ""),
-                onClick: d.id.hasPrefix("pending:") ? nil : onDelete.map { del in { del(d) } },
-                trailing: { if d.id.hasPrefix("pending:") { Text("Pending") } }
+                ].compactMap { $0 }.joined(separator: " · "),
+                trailing: {
+                    if d.id.hasPrefix("pending:") {
+                        Text("Pending")
+                    } else if let onDelete {
+                        RowDeleteButton(description: "Delete \(d.name.isEmpty ? "dose" : d.name) of \(fmtDate(d.taken_at))") { onDelete(d) }
+                    }
+                }
             )
         }
     }
@@ -1799,7 +1809,7 @@ struct LogDoseDialog: View {
     @State private var leaving = false
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     @State private var kind = "insulin"
@@ -1890,7 +1900,7 @@ struct LogDoseDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.editsLocked == true)
+        .interactiveDismissDisabled(write?.unconfirmed == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in
             if write?.phase == .CONFIRMED || write?.phase == .QUEUED {

@@ -15,13 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -47,8 +44,11 @@ import com.dossiermd.data.StockEventOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.SupplyOut
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
@@ -261,8 +261,9 @@ private fun StockDialog(
     val retry: (() -> Unit)? = if (write.canRetry) {
         { write.snapshot?.decoded<StockEventIn>()?.let { send(it) } }
     } else null
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onClose)
     FormDialog(
-        onDismissRequest = { if (!write.busy) onClose() },
+        onDismissRequest = close,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,7 +288,7 @@ private fun StockDialog(
                 Text(if (write.busy) "Saving…" else button)
             }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = onClose) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
     )
 }
 

@@ -20,7 +20,7 @@ import XCTest
         [{"id":"member-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","sex":"male","birth_date":"2024-03-01","journal_visibility":"private"}]
         """#))
         for path in ["/supplements", "/supplement-intakes", "/records", "/events", "/measurements", "/measurements/summary", "/sleep",
-                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/candidate-members", "/links"] {
+                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/links"] {
             RecoveryURLProtocol.route(path, empty)
         }
         RecoveryURLProtocol.route("/cycle-preference", .init(body: #"{"member_id":"member-1"}"#))
@@ -46,9 +46,9 @@ import XCTest
 
     // MARK: Me
 
-    private func me() throws -> DecimalFormHost<AnyView> {
-        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
-        let session = try session()
+    private func me(_ given: Session? = nil, vm: MainViewModel? = nil) throws -> DecimalFormHost<AnyView> {
+        let vm = vm ?? MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let session = try given ?? session()
         return DecimalFormHost(AnyView(MeScreen(vm: vm, session: session, onOpenPerson: { _ in },
             onOpenMedications: { _ in }, onOpenSupplements: { _ in }, onOpenAllergies: { _ in },
             onOpenCalendar: { _ in }, onOpenMeasurements: { _ in }, onOpenHistory: { _ in },
@@ -66,6 +66,32 @@ import XCTest
         }
         for claim in ["No active medications.", "No active supplements.", "Nothing scheduled.", "None recorded.", "No readings yet."] {
             XCTAssertFalse(has(host, claim), claim)
+        }
+    }
+
+    /// Setting up a phrase, a passkey or an authenticator app needs a connection.
+    func testMeOffersNoAccountSetUpWhileOffline() async throws {
+        var profile = try session().me
+        profile.mfa_enrolled = false
+        profile.recovery_phrase_needed = ["family-1"]
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let host = try me(Session(me: profile, activeFamilyId: "family-1", selfMemberId: "member-1", role: "owner", flagResolution: .resolved), vm: vm)
+        defer { host.close() }
+        // A finished restore puts the app online, so it must not land after `markOffline` below.
+        try await host.waitFor { if case .LoggedIn = vm.auth { return true } else { return false } }
+        try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
+
+        let clock = Date()
+        OfflineState.shared.now = { clock } // an answered read cannot end the offline state
+        defer { OfflineState.shared.now = { Date() } }
+        OfflineState.shared.markOffline(nil)
+        try await host.waitFor { !self.has(host, RECOVERY_PROMPT_TITLE) && !self.has(host, MFA_PROMPT_TITLE) }
+
+        // Again at each check: a read answered from the saved copy marks the app offline when it ends,
+        // which can be after the first call, and the stopped clock would keep it there.
+        try await host.waitFor {
+            OfflineState.shared.markOnline()
+            return self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE)
         }
     }
 
@@ -89,6 +115,54 @@ import XCTest
         defer { host.close() }
         try await host.waitFor { self.has(host, LIST_READ_ERROR) }
         XCTAssertFalse(has(host, "Add a person to get started."))
+    }
+
+    // MARK: Allergies
+
+    private func allergies() throws -> DecimalFormHost<AnyView> {
+        let session = try session()
+        return DecimalFormHost(AnyView(AllergiesScreen(repo: fixture.repository, session: session, preselectMemberId: "member-1")
+            .environment(\.currentFeatureSession, { session })))
+    }
+
+    func testAllergiesNeverReportAFailedReadAsNoneKnown() async throws {
+        RecoveryURLProtocol.route("/records", refused)
+        let host = try allergies()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, self.unread("this person's allergies")) }
+        XCTAssertFalse(has(host, "No known allergies"))
+        RecoveryURLProtocol.route("/records", empty)
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "No known allergies or intolerances") }
+    }
+
+    /// A saved copy that stopped at its size limit has lost its oldest rows: it is shown, and proves no absence.
+    /// TWIN: Android AllRecordsScreensTest.
+    func testAllergiesAndMeNeverSayNoneFromACopyThatMayBeIncomplete() async throws {
+        RecoveryURLProtocol.route("/records", .init(status: 503, body: "{}"))
+        fixture.vault.setActiveScope("user-1", "family-1")
+        func save(_ type: String, ended: String = "null") {
+            let row = #"{"id":"r","member_id":"member-1","record_type":"\#(type)","title":"Penicillin","ended_on":\#(ended)}"#
+            fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[\#(row)],"complete":false}"#)
+        }
+        save("visit")
+        let none = try allergies()
+        defer { none.close() }
+        try await none.waitFor { self.has(none, EMERGENCY_INCOMPLETE) }
+        XCTAssertFalse(has(none, "No known allergies"))
+        save("allergy", ended: #""2020-01-01""#)
+        let past = try allergies()
+        defer { past.close() }
+        try await past.waitFor { self.has(past, "Penicillin") && self.has(past, EMERGENCY_INCOMPLETE) }
+        XCTAssertFalse(has(past, "None active."))
+        save("allergy")
+        let some = try allergies()
+        defer { some.close() }
+        try await some.waitFor { self.has(some, EMERGENCY_INCOMPLETE) && self.has(some, "Penicillin") }
+        let profile = try me()
+        defer { profile.close() }
+        try await profile.waitFor { self.has(profile, EMERGENCY_INCOMPLETE) && self.has(profile, "Penicillin") }
+        XCTAssertFalse(has(profile, "None recorded."))
     }
 
     // MARK: Cycle
@@ -150,6 +224,43 @@ import XCTest
         try await host.waitFor { self.has(host, "readings in range yet") }
     }
 
+    // The saved copy holds only recent readings. TWIN: Android OnlyRecentReadingsTest.kt.
+    private func goOffline(birthDate: String) {
+        let member = #"[{"id":"member-1","display_name":"Robert Ellison","is_self":true,"sex":"male","birth_date":"\#(birthDate)","journal_visibility":"private"}]"#
+        fixture.vault.setActiveScope("user-1", "family-1")
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, member)
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEASUREMENTS, "[]")
+        OfflineState.shared.markOffline(nil)
+    }
+
+    func testGrowthOfflineNeverTellsAnAdultThatThereAreNoChildhoodReadings() async throws {
+        goOffline(birthDate: "1984-03-01")
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Growth curves stop at age 20. \(ONLY_RECENT_READINGS)") }
+        XCTAssertFalse(has(host, "there are no readings"))
+    }
+
+    func testGrowthOfflineSpeaksOnlyOfThisDeviceForAChild() async throws {
+        goOffline(birthDate: "2024-03-01")
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "readings saved on this device.") }
+        XCTAssertTrue(has(host, ONLY_RECENT_READINGS))
+        XCTAssertFalse(has(host, "in range yet"))
+    }
+
+    func testMeasurementTableOfflineNeverSaysNoReadings() async throws {
+        goOffline(birthDate: "1984-03-01")
+        ActivePerson.shared.memberId = "member-1"
+        defer { ActivePerson.shared.memberId = nil }
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let host = DecimalFormHost(AnyView(MeasurementDataScreen(vm: vm, session: try session())))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, ONLY_RECENT_READINGS) }
+        XCTAssertFalse(has(host, "No readings."))
+    }
+
     func testGrowthFailedRosterDoesNotAskForABirthDate() async throws {
         RecoveryURLProtocol.route("/members", refused)
         let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
@@ -185,7 +296,7 @@ import XCTest
         RecoveryURLProtocol.route("/connection-code", .init(body: #"{"exists":false}"#))
         RecoveryURLProtocol.route("/connections", .init(body: #"[{"id":"conn-1","status":"accepted","direction":"outgoing","other_family_id":"family-2","other_family_name":"The Lowes"}]"#))
         RecoveryURLProtocol.route("/links", refused, empty)
-        RecoveryURLProtocol.route("/candidate-members", refused)
+        RecoveryURLProtocol.route("/members", refused)
         let host = DecimalFormHost(AnyView(ConnectionsScreen(repo: fixture.repository, session: try session())))
         defer { host.close() }
         try await host.waitFor { self.has(host, "The people linked on this connection could not be loaded.") }
@@ -193,13 +304,16 @@ import XCTest
         try await host.activate("Try again")
         try await host.waitFor { self.has(host, "No people linked yet.") }
         try await host.activate("Manage links")
-        try await host.waitFor { self.has(host, self.unread("who can be linked")) }
+        try await host.waitFor { self.has(host, self.unread("your people")) }
     }
 
     // MARK: Person
 
-    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil) throws -> DecimalFormHost<AnyView> {
-        let session = try session()
+    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil,
+                        flagResolution: FlagResolution = .resolved) throws -> DecimalFormHost<AnyView> {
+        var held = try self.session()
+        held.flagResolution = flagResolution
+        let session = held
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
             currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
@@ -275,6 +389,20 @@ import XCTest
         try await host.waitFor { self.has(host, "predictions paused") }
     }
 
+    /// The Assessments section may hold a questionnaire's warning, so only a known "off" hides it.
+    func testPersonKeepsAssessmentsWhenTheFeatureFlagsCantBeRead() async throws {
+        RecoveryURLProtocol.route("/questionnaire-catalog", .init(body:
+            #"{"questionnaires":[],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#))
+        let unread = try person(flagResolution: .error)
+        defer { unread.close() }
+        try await unread.waitFor { self.has(unread, "No assessments yet") }
+
+        let off = try person()
+        defer { off.close() }
+        try await off.waitFor { self.has(off, "Allergies & intolerances") }
+        XCTAssertFalse(has(off, "No assessments yet"))
+    }
+
     func testCaregiverOverviewNamesEachFailedReadAndKeepsTheOthers() async throws {
         RecoveryURLProtocol.route("/records", refused)
         RecoveryURLProtocol.route("/assessments", refused)
@@ -292,8 +420,18 @@ import XCTest
         let picked: Set<String> = ["condition-1"]
         XCTAssertEqual(keptConditionSelection(picked, records: .failed("no"), []), picked)
         XCTAssertEqual(keptConditionSelection(picked, records: .loading, []), picked)
-        // A landed read that no longer offers the condition drops it.
-        XCTAssertEqual(keptConditionSelection(picked, records: .loaded([]), []), [])
+        // A saved copy can be older than the condition; a live read that no longer offers it drops it.
+        func read(_ live: Bool) -> LoadState<RecordsRead> {
+            let observation = ReadObservation()
+            if !live { observation.record(failure: ReadFailure(kind: .connection), syncedAt: 1) }
+            return .loaded(RecordsRead(rows: [], complete: true, observation: observation))
+        }
+        XCTAssertEqual(keptConditionSelection(picked, records: read(false), []), picked)
+        XCTAssertEqual(keptConditionSelection(picked, records: read(true), []), [])
+        // Nor does a read that left the private entries out: the condition can be one of them.
+        let leftOut = ReadObservation()
+        leftOut.recordPrivateLeftOut()
+        XCTAssertEqual(keptConditionSelection(picked, records: .loaded(RecordsRead(rows: [], complete: true, observation: leftOut)), []), picked)
     }
 
     /// The targets editor saves the whole record, so it never opens on defaults over an unread goal.

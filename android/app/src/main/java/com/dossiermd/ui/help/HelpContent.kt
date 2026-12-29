@@ -518,10 +518,10 @@ private val recordsDocuments = listOf(
             Block.Para("A generated explanation starts with What this record says, followed by Terms explained, the plan recorded in the document or record, What remains unclear, and Questions to take to an appointment. Related-source connections are separate. The recorded plan describes what was documented at that time; it is not a new instruction. Definitions are reference material, not evidence that a diagnosis is true. This feature does not diagnose, recommend treatment, interpret scans, or invent instructions."),
             Block.Para("Numbered View source buttons show exact selected text with its source title and date. Show original opens the original only when you ask; closing it returns to your reading. Selected fields are not the full source. For documents, coverage limits stay visible and About this explanation holds extraction details. If a file preview cannot be read, use the extracted text or download the original. Android opens ordinary document files in the system viewer; web and iOS use their existing previews."),
             Block.Para("Compare with an earlier record lets you explicitly choose one other record for the same person. The comparison shows literal changes, unchanged details and anything that cannot be compared, with evidence from each selected side. A higher or lower number does not mean improvement or worsening. Missing values mean Not recorded in this selection. Unknown dates, different tests or units and incomplete selections can prevent a comparison; no model is needed."),
-            Block.Para("Suggested appointment questions belong to a generated explanation, not to the source record. Authorized editors can save up to three existing suggestions with that explanation or remove them. Saved appointment questions includes accessible older explanations and lets you return to their evidence. Saved with this explanation means the selection is shared with people who already have access, not a private note or a calendar event."),
-            Block.Para("A source marked private cannot be processed. Changing a source or access can make a saved result unavailable. Read-only family members can read authorized saved explanations, comparisons and questions but cannot create, delete or change them."),
+            Block.Para("Suggested appointment questions belong to a generated explanation, not to the source record. Authorised editors can save up to three existing suggestions with that explanation or remove them. Saved appointment questions includes accessible older explanations and lets you return to their evidence. Saved with this explanation means the selection is shared with people who already have access, not a private note or a calendar event."),
+            Block.Para("A source marked private cannot be processed. Changing a source or access can make a saved result unavailable. Read-only family members can read authorised saved explanations, comparisons and questions but cannot create, delete or change them."),
             Block.Para("If generation is unavailable, Original text and details shows selected source fields and available product definitions without generating a summary. A failed generation is shown as a failure. The feature is disabled by default while model and human review gates remain pending. The public demo can show synthetic basic saved reads and literal comparisons only when an operator explicitly targets it; demo reads never generate and demo writes stay denied."),
-            Block.Para("Native apps can retain encrypted saved explanations, comparisons and selected questions offline. Offline access cannot confirm later source or permission changes, and original document files are not saved in this vault. Saving or removing questions requires a live authorized connection. Account or family changes clear the explanation cache. The web clears its explanation query and mutation data at those boundaries, including while the reader is closed."),
+            Block.Para("Native apps can retain encrypted saved explanations, comparisons and selected questions offline. Offline access cannot confirm later source or permission changes, and original document files are not saved in this vault. Saving or removing questions requires a live authorised connection. Account or family changes clear the explanation cache. The web clears its explanation query and mutation data at those boundaries, including while the reader is closed."),
             Block.Para("Encrypted backups retain explanation data. Portable archives include eligible saved explanations, literal comparisons, selected appointment questions and their citations in the offline viewer, with current-check or historical labels. Imported explanations remain historical copies; they are not newly generated or verified clinical advice. The offline viewer cannot generate, change saved questions, contact a model, or open external reference links.")
         ),
     ),
@@ -1316,8 +1316,8 @@ private val supplements = listOf(
             ),
             Block.Heading("Reminders and logging are decoupled"),
             Block.Para(
-                "A reminder is just a prompt — it doesn't record anything by itself. Once you've logged the day's " +
-                    "doses, that day's reminders are considered handled and clear automatically. You can also mark " +
+                "A reminder is just a prompt — it doesn't record anything by itself. Each dose you log clears " +
+                    "that day's earliest reminder, so a dose you've already taken isn't reminded again. You can also mark " +
                     "a supplement reminder done straight from the calendar, which logs a dose for that day.",
             ),
             Block.Callout(
@@ -1777,8 +1777,8 @@ private val remindersCalendar = listOf(
             Block.Para(
                 "Once it's running, the reminder appears on your calendar and pops up in the bell when it's due. " +
                     "Logging the thing it's about — a reading, a supplement dose — never resolves or advances the " +
-                    "reminder itself: that day's reminder clears on its own once the day's reading (or all of the " +
-                    "day's doses) is logged, and the reminder moves on to its next due day by itself, so you rarely " +
+                    "reminder itself: a reading clears that day's reminder, each dose clears that day's earliest one, " +
+                    "and the reminder moves on to its next due day by itself, so you rarely " +
                     "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself.",
             ),
             Block.Callout(
@@ -1872,8 +1872,8 @@ private val remindersCalendar = listOf(
             ),
             Block.Para(
                 "Supplement and measurement reminders are different: logging a dose or reading never resolves or " +
-                    "advances them. Each one moves on to its next due day by itself, and a day's reminder clears once " +
-                    "that day's reading — or all of that day's doses — is logged. See \"Notifications and the bell\".",
+                    "advances them. Each one moves on to its next due day by itself. A reading clears that day's " +
+                    "reminder, and each dose clears that day's earliest one. See \"Notifications and the bell\".",
             ),
             Block.Action("Open your calendar", HelpRoutes.CALENDAR),
         ),
@@ -1894,10 +1894,16 @@ private val remindersCalendar = listOf(
                     "discussions, AAA, dental and eye checks — and whether each is due, overdue, booked, " +
                     "or up to date based on your own calendar history.",
             ),
+            Block.Heading("What counts"),
+            Block.Para(
+                "Only an event with the type Screening and an answer to \"Which screening?\" counts. Other " +
+                    "appointments never do, whatever their title. To record one you have already had, add it " +
+                    "to the calendar with its date, choose the screening, then mark it as attended.",
+            ),
             Block.Heading("Schedule one"),
             Block.Para(
-                "Schedule creates an ordinary calendar event (with a 30-day reminder) that repeats on " +
-                    "the screening's usual recall interval — completing it rolls the series forward like " +
+                "Schedule creates a calendar event marked as that screening (with a 30-day reminder) that " +
+                    "repeats on the screening's usual recall interval — completing it rolls the series forward like " +
                     "any recurring event.",
             ),
             Block.Heading("Family history"),
@@ -2095,10 +2101,9 @@ private val sharing = listOf(
             ),
             Block.Heading("What connecting shows"),
             Block.Para(
-                "Connecting shares no health records. Once the request is accepted, owners and admins in each " +
-                    "family can see the other family's list of people — names, sex, birth year, whether they have " +
-                    "died, and who holds the account — so relatives can be matched. Either family can disconnect " +
-                    "later, but what has already been seen can't be taken back.",
+                "Connecting shares no health records. Neither family sees the other's people until one of them offers " +
+                    "to link a person: the other family then sees that person's name and birth year before it answers. " +
+                    "Either family can disconnect later, but what has already been seen can't be taken back.",
             ),
             // Connection-code lifecycle/share copy: shared/src/help/content/sharing.tsx ↔
             // iOS Help/HelpContentB.swift; frozen share sentence: connection_codes_v1.json.
@@ -2145,8 +2150,9 @@ private val sharing = listOf(
             ),
             Block.Heading("What linking shows"),
             Block.Para(
-                "While your families are linked, your family tree shows everyone in their family — names, sex, " +
-                    "birth year, whether they've died and how they're related — and everyone with access to their " +
+                "While your families are linked, your family tree shows everyone in their family — sex, birth year, " +
+                    "whether they've died, how they're related, and their names unless only their own family can " +
+                    "read them — and everyone with access to their " +
                     "family sees everyone in yours. From families linked only through them, you see just the close " +
                     "blood relatives of people in your family, and families that their family is linked with, now or " +
                     "later, see the people in yours who are their close blood relatives. After linking, a condition " +
@@ -2160,8 +2166,8 @@ private val sharing = listOf(
             Block.Steps(
                 listOf(
                     "On the Connections page, open the accepted connection and find the \"Linked people\" panel.",
-                    "Propose a link: pick one of your people, and the likely match on the other side (the app suggests one by name).",
-                    "The other family gets a notification and confirms with their matching person. Once both sides agree, the link is set.",
+                    "Propose a link: pick one of your people. The other family sees their name and birth year.",
+                    "The other family gets a notification, picks who that is among their own people, and confirms. Once both sides agree, the link is set.",
                 ),
             ),
             Block.Para(
@@ -2189,7 +2195,7 @@ private val sharing = listOf(
         body = listOf(
             Block.Para(
                 "You can create a temporary link to any single document (a scan, a lab PDF, a report) that a " +
-                    "doctor can open without a DossierMD account. The file is decrypted only when the link is opened, " +
+                    "doctor can open without a DossierMD account. Your device encrypts the file before it is shared, " +
                     "every access is logged, and you can revoke the link at any time.",
             ),
             Block.Heading("Create a link"),
@@ -2197,8 +2203,7 @@ private val sharing = listOf(
                 listOf(
                     "On Documents, tap the share icon on the document's row.",
                     "Choose how long the link should stay valid (1 to 90 days).",
-                    "Optionally enter the recipient's email — the app will email them the link directly. The email does not include the password; give it to them by a text or a call.",
-                    "Create the link, then copy the link (and password) for your own records.",
+                    "Create the link, then copy it and send it to the recipient yourself. DossierMD does not email it for you.",
                 ),
             ),
             Block.Para("You may be asked to confirm it's you first, with your password or a passkey."),
@@ -2250,10 +2255,10 @@ private val sharing = listOf(
                     "Person: choose who the report is about.",
                     "Sections: tick what to include, and set how long the link stays valid.",
                     "Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.",
-                    "Delivery: create a protected link, print or save a PDF, or email the link to a care-team contact.",
+                    "Delivery: create a protected link, or print or save a PDF.",
                 ),
             ),
-            Block.Para("The email contains the link only. Send the password separately, by a text or a call."),
+            Block.Para("Copy the link and send it yourself. Give the password separately, by a text or a call."),
             Block.Callout(
                 CalloutKind.NOTE,
                 "Use the web app to review and share this report. You can still manage existing links here.",
@@ -2262,7 +2267,7 @@ private val sharing = listOf(
             Block.Callout(
                 CalloutKind.WARNING,
                 "Report links are password-protected by default, and the password is shown only once. Copy it " +
-                    "before you close the dialog, then give it to the recipient by a text or a call. The email does not include it.",
+                    "before you close the dialog, then give it to the recipient by a text or a call.",
             ),
             Block.Heading("The hereditary section shares your relatives' data"),
             Block.Para(
@@ -2349,29 +2354,14 @@ private val sharing = listOf(
     HelpArticle(
         slug = "sharing-a-hub",
         category = "sharing",
-        title = "Sharing a hub with your clinician",
-        summary = "Send a password-protected, expiring link that shows a hub's tiles — kept up to date until it expires.",
-        keywords = listOf("share", "hub", "clinician", "doctor", "link", "appointment", "report"),
+        title = "Printing a hub for your clinician",
+        summary = "Print one hub, or save it as a PDF, for an appointment.",
+        keywords = listOf("print", "pdf", "hub", "clinician", "doctor", "appointment", "share"),
         body = listOf(
-            Block.Steps(
-                listOf(
-                    "Open the hub and choose Share.",
-                    "Check the list under \"Left out of the shared view\" — journals and anything marked private are never shared.",
-                    "Set how long the link lasts and, optionally, who to email it to. Keep password protection on.",
-                    "Create the link, then copy or share it. The link and its password are shown only once.",
-                ),
-            ),
-            Block.Bullets(
-                listOf(
-                    "The link shows the hub over its current window, with the data as it is when your clinician opens it.",
-                    "A hub linked to a condition marked private can't be shared.",
-                    "You can revoke a link at any time from the person's report links.",
-                ),
-            ),
-            Block.Callout(
-                CalloutKind.NOTE,
-                "On Android and iOS you share the link; printing a hub is available on the web.",
-            ),
+            Block.Para("Open a hub in the web app and choose Print. You get that hub over the window you're looking at, ready to print or save as a PDF."),
+            Block.Para("A hub can't be shared as a link. To give a clinician a link, share a health report instead."),
+            Block.Heading("What is left out"),
+            Block.Para("Journals are never printed, and anything you've marked private is left out. The page lists what was left out on screen, not on paper. A hub linked to a condition you've marked private can't be printed, because its title could name the condition."),
             Block.Action("Open condition hubs", HelpRoutes.HUBS),
         ),
     ),
@@ -2558,9 +2548,14 @@ private val privacySecurity = listOf(
                 ),
             ),
             Block.Para(
-                "Each entry shows who acted — you, another member, or a background worker (like the search " +
-                    "indexer) — plus the action and when it happened. Background jobs run under their own identity, so " +
-                    "automated access is just as visible as your own.",
+                "Each entry shows who acted — you, another member, someone from a connected family, or a background " +
+                    "worker (like the search indexer) — plus the action and when it happened. Background jobs run under " +
+                    "their own identity, so automated access is just as visible as your own.",
+            ),
+            Block.Para(
+                "When someone from a connected family acts here, such as asking for an emergency report, the entry " +
+                    "starts with “Connected family” and that family's name. After the two families disconnect, it says " +
+                    "“Another family”.",
             ),
             Block.Steps(
                 listOf(
@@ -2588,7 +2583,7 @@ private val privacySecurity = listOf(
         ),
         body = listOf(
             Block.Para(
-                "Two separate things control access to your data: your password (how you log in day to day) and your " +
+                "Two separate things control access to your data: your password (how you sign in day to day) and your " +
                     "recovery phrase (a separate way to recover your family's encryption key).",
             ),
             Block.Heading("Your recovery phrase"),
@@ -3124,7 +3119,7 @@ private val settingsAccount = listOf(
         slug = "members-and-seats",
         category = "settings-account",
         title = "Members, logins and invites",
-        summary = "Invite people to log in to your family, understand managed people versus logins, and read your limits.",
+        summary = "Invite people to sign in to your family, understand managed people versus logins, and read your limits.",
         keywords = listOf(
             "invite", "login", "user", "member", "managed", "seat",
             "quota", "storage", "role", "owner", "admin",
@@ -3135,7 +3130,7 @@ private val settingsAccount = listOf(
                     "login — a child, a parent, a relative whose history you record. A login member is someone with " +
                     "their own account who can sign in and see the family.",
             ),
-            Block.Heading("Invite someone to log in"),
+            Block.Heading("Invite someone to sign in"),
             Block.Steps(
                 listOf(
                     "Open Users and choose Invite user (only owners and admins can do this).",

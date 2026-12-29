@@ -1099,7 +1099,7 @@ import XCTest
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: [], operatorFlags: ["genetics": true])
         defer { shell.close() }
         let vault = shell.fixture.vault
-        XCTAssertTrue(vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]"), "The vault has no owner yet, so nothing was saved")
+        XCTAssertTrue(vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[],"complete":true}"#), "The vault has no owner yet, so nothing was saved")
         let queue = vault.queue("user-1")
         try queue.enqueueNow(.init(idempotencyKey: "s07-policy-kept", kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1, failureStatus: 409))
@@ -1109,7 +1109,9 @@ import XCTest
         for _ in 0..<40 { await Task.yield() }
         guard case .LoggedIn = shell.vm.auth else { return XCTFail("A product-policy 404 ended the session") }
         XCTAssertTrue(shell.fixture.repository.hasSession())
-        XCTAssertEqual(vault.read("user-1", "family-1", VaultDatasets.RECORDS)?.json, "[]")
+        // A refresh may have saved it again, with its keys in any order.
+        let saved = try JSONDecoder().decode(RecordsSnapshot.self, from: Data(XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.RECORDS)?.json).utf8))
+        XCTAssertTrue(saved.rows.isEmpty && saved.complete)
         let pending = await queue.snapshot()
         XCTAssertTrue(pending.contains { $0.idempotencyKey == "s07-policy-kept" })
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/refresh"), 0)
@@ -1125,7 +1127,7 @@ import XCTest
         fixture.vault.setActiveScope("user-1", "family-1")
         fixture.vault.write("user-1", "family-1", VaultDatasets.ME, meBody)
         fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, #"[{"id":"member-1","display_name":"Saved person","is_self":true,"journal_visibility":"private"}]"#)
-        fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]")
+        fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[],"complete":true}"#)
         let queue = fixture.vault.queue("user-1")
         try queue.enqueueNow(.init(idempotencyKey: "s07-missing-flags-kept", kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1, failureStatus: 409))

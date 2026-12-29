@@ -157,6 +157,9 @@ class Settings(BaseSettings):
     # container) so api + worker together stay under Postgres `max_connections` and the
     # worker can never exhaust the database of connections the API needs.
     db_role: str = "api"  # "api" | "worker" — labels this process for observability
+    # Bearer token of the Prometheus endpoint the worker serves on port 9464
+    # (app/observability/exporter.py). Empty = off: nothing listens. At least 32 characters.
+    metrics_token: SecretStr = SecretStr("")
     db_pool_size: int = 10
     db_max_overflow: int = 10
     db_pool_timeout: float = 30.0
@@ -549,11 +552,10 @@ class Settings(BaseSettings):
     weather_api_url: str = "https://api.open-meteo.com/v1/forecast"
 
     # --- Measurements: chunk compaction --------------------------------------
-    # Nightly packing of device/health_app readings older than the watermark into
-    # per-day encrypted chunks (ADR-0026). "off" (default):
-    # rows only. "shadow": full pack+verify pipeline, commits only audit rows and
-    # logs stats — writes no data. "on": compacts and deletes the packed rows.
-    measurement_compaction: str = "off"  # off | shadow | on
+    # Packing of device/health_app readings older than the watermark into per-day encrypted
+    # chunks (ADR-0026), done by a family's own chart reads. "off" (default): rows only.
+    # "on": packs and deletes the packed rows.
+    measurement_compaction: Literal["off", "on"] = "off"
     # Watermark: only readings whose measured_at is older than this many UTC days
     # compact. Routine syncs re-read only a short overlap (_SYNC_OVERLAP_DAYS in
     # services/oauth_health.py), so they never reach a
@@ -562,9 +564,6 @@ class Settings(BaseSettings):
     # Floor of 7 enforced: below reminder recency, satisfied_measurement_days would
     # silently break.
     measurement_compact_after_days: int = 30
-    # Per-run ceiling on (series x day) groups compacted per family sweep — bounds
-    # nightly work/WAL and paces the historical backfill across nights.
-    measurement_compact_max_groups: int = 500
     # Read-path bound: max readings exploded from chunks per request (oldest are
     # dropped beyond it; the audit reason records the truncation).
     measurement_explode_cap: int = 500_000
@@ -580,19 +579,6 @@ class Settings(BaseSettings):
     # (raw readings + rollup buckets + domain rows). A tile that would exceed it answers
     # unavailable/too_much_data ("choose a shorter window") — never a silent truncation.
     hub_decrypt_budget: int = 200_000
-    # Hourly rebuild sweep for families whose cache is missing or below the current
-    # payload version (restored, imported, bulk-seeded, or predating the cache).
-    # "on" (default) | "off". Defaults ON because a family it never reaches reports
-    # `coverage.complete = false` forever, which clamps every client's 90D/1Y/All chart to
-    # a 30-day raw fallback — the cache existing but never being blessed is indistinguishable
-    # to the user from having no history. Families created
-    # after `mark_rollups_current` landed don't need the sweep at all; it is the recovery
-    # path for restored/imported/bulk-seeded and pre-existing ones. Tier-0 pre-filtered,
-    # capped by `rollup_backfill_max_families` and paced by `rollup_backfill_pace_ms`, so a
-    # large instance spreads the first run over hours rather than one long burst.
-    rollup_backfill: str = "on"
-    rollup_backfill_max_families: int = 50
-    rollup_backfill_pace_ms: int = 50
 
     # --- Global search: transient in-process index ------------------------------
     # A per-family index over the decrypted Tier-1 searchable corpus, built through the
@@ -607,14 +593,13 @@ class Settings(BaseSettings):
     # trailing types (documents, events) out of the shared row budget.
     search_cache_per_type_limit: int = 2_500
     search_cache_max_haystack_bytes: int = 4 * 1024 * 1024  # per-family RETAINED plaintext budget
-    # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB. A cold build also has a
-    # TRANSIENT spike: it detoasts up to search_cache_max_doc_bodies document text blobs (each
-    # ≤ ~200 KB) × search_cache_max_concurrent_builds. Set search_doc_text_cap=0 to keep document
-    # bodies out of RAM entirely (filenames stay searchable via Tier-0).
+    # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB.
     search_field_cap: int = 4096  # max bytes of any single field folded into the index
-    search_doc_text_cap: int = 4096  # per-document extracted-text bytes folded into the index
-    search_cache_max_doc_bodies: int = 300  # max document bodies fetched+decrypted per build
-    search_cache_max_concurrent_builds: int = 4  # global cap on concurrent cold builds
+    search_cache_max_concurrent_builds: int = 4  # cap on cold builds, and on text scans
+    # Document texts are not in the index: each query reads them, newest document first, in small
+    # batches until one of these runs out (the answer is then marked truncated).
+    search_doc_scan_bytes: int = 32 * 1024 * 1024  # 0 = search document names only
+    search_doc_scan_seconds: float = 2.0
 
     off_sync_enabled: bool = False
     # OFF delta index listing daily delta files (one product per line, JSONL.gz).
@@ -1182,10 +1167,22 @@ class Settings(BaseSettings):
         kms_backend = self._kms_backend_problem()
         if kms_backend:
             problems.append(kms_backend)
+        metrics = self._metrics_token_problem()
+        if metrics:
+            problems.append(metrics)
         if problems:
             raise RuntimeError(
                 f"Insecure {self.environment.lower()} configuration:\n- " + "\n- ".join(problems)
             )
+
+    def _metrics_token_problem(self) -> str | None:
+        if 0 < len(self.metrics_token.get_secret_value()) < 32:
+            return (
+                "DM_METRICS_TOKEN must be at least 32 characters, or empty to keep the metrics "
+                "endpoint off. Generate one with: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return None
 
     def validate_for_production(self) -> None:
         """Fail fast on insecure defaults when running in production — and in staging,
@@ -1413,6 +1410,9 @@ class Settings(BaseSettings):
                 "set: the ai service refuses every call without it. Generate it with: "
                 "python3 scripts/make_env.py"
             )
+        metrics = self._metrics_token_problem()
+        if metrics:
+            problems.append(metrics)
         kms_backend = self._kms_backend_problem()
         if kms_backend:
             problems.append(kms_backend)

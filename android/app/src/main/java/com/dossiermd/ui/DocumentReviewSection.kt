@@ -1,9 +1,6 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,6 +19,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DocumentUpdate
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -66,8 +66,7 @@ internal fun DocumentReviewSection(
                 modifier = Modifier.testTag("document.review.status").semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (stale) {
-            Text(REVIEW_CHANGED_MESSAGE, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            WriteError(REVIEW_CHANGED_MESSAGE)
         }
         if (needsRefresh) {
             OutlinedButton(onClick = onRefresh, enabled = !settling,
@@ -84,8 +83,7 @@ internal fun DocumentReviewSection(
             }
         }
         message?.let {
-            Text(it, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            WriteError(it)
         }
     }
 }

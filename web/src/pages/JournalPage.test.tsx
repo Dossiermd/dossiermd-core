@@ -8,7 +8,7 @@ import type { JournalEntry, Member } from "@/lib/types";
 import { draftKey, JOURNAL_CONFLICT_COPY, JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
 import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, today } from "@/lib/utils";
 import { b64uDecode, decryptJournalProse } from "@/lib/tnoCrypto";
-import { clearVaultCustody, markOpaqueSession, serverPinStorageKey, storeJournalKey } from "@/lib/vaultCustody";
+import { clearVaultCustody, openClientJournalText, storeJournalKey } from "@/lib/vaultCustody";
 import { JournalPage } from "./JournalPage";
 
 // The journal save is a PUT upsert — "one entry per person per day, saving
@@ -88,8 +88,16 @@ function renderPage() {
 
 const saveButton = () => screen.getByRole("button", { name: /save entry|update entry/i });
 
-beforeEach(() => {
+/** What a save sent, with its sealed words opened. */
+const sentBody = async (call = 0) => {
+  const body = state.putJournalEntry.mock.calls[call]![1];
+  expect(body.text).toBe("");
+  return { ...body, text: (await openClientJournalText("user-1", body.entry_date, body.encrypted_text))?.text };
+};
+
+beforeEach(async () => {
   localStorage.clear();
+  await storeJournalKey("user-1", new Uint8Array(32).fill(0x6b), { persistReload: false });
   setUserFormatPreferences({ country: "GB", timezone: "UTC" });
   state.listSleep.mockResolvedValue([]);
   state.activeMember = "person-1";
@@ -180,10 +188,11 @@ describe("JournalPage never saves over a day it has not read", () => {
     await waitFor(() =>
       expect(state.putJournalEntry).toHaveBeenCalledWith(
         "family-1",
-        expect.objectContaining({ entry_date: oldDay, text: "Late note" }),
+        expect.objectContaining({ entry_date: oldDay }),
         { idempotencyKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) },
       ),
     );
+    expect((await sentBody()).text).toBe("Late note");
   });
 
   it("aSecondSaveOnTheJustSavedDayAsksBeforeReplacing", async () => {
@@ -192,8 +201,8 @@ describe("JournalPage never saves over a day it has not read", () => {
     // not a sign the day is empty.
     let stored: JournalEntry | null = null;
     state.listJournalEntries.mockImplementation(async () => (stored ? [stored] : []));
-    state.putJournalEntry.mockImplementation(async (_fam: string, body: { text: string }) => {
-      stored = entry(today(), body.text);
+    state.putJournalEntry.mockImplementation(async () => {
+      stored = entry(today(), (await sentBody()).text!);
       return stored;
     });
     renderPage();
@@ -437,6 +446,21 @@ it("an unknown short span never becomes a short-sleep mood factor",async()=>{
  expect(screen.queryByText("A short night's sleep")).toBeNull();
 });
 
+describe("JournalPage of someone who shares their journal", () => {
+  it("shows the words without any way to write, because the server refuses it", async () => {
+    state.listJournalEntries.mockResolvedValue([{ ...entry(today(), "A good day"), author_user_id: null }]);
+    state.listMembers.mockResolvedValue([
+      { id: "person-1", display_name: "Robin", is_self: false, user_id: "user-2", journal_visibility: "family" },
+    ]);
+    renderPage();
+    expect(await screen.findByText("A good day")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText("Journal entry")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Delete entry/ })).toBeNull();
+    expect(screen.queryByText(/tap a day/)).toBeNull();
+  });
+});
+
 describe("JournalPage unconditional 0x04 sealing", () => {
   afterEach(async () => {
     await clearVaultCustody();
@@ -461,49 +485,52 @@ describe("JournalPage unconditional 0x04 sealing", () => {
     fireEvent.click(await screen.findByRole("button", { name: /replace entry/i }));
 
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
-    const [, sentBody] = state.putJournalEntry.mock.calls[0] as [
+    const [, sent] = state.putJournalEntry.mock.calls[0] as [
       string,
       { text: string; encrypted_text?: string },
     ];
-    expect(sentBody.text).toBe("");
-    expect(sentBody.encrypted_text).toBeTruthy();
-    expect(b64uDecode(sentBody.encrypted_text!)[0]).toBe(0x04);
+    expect(sent.text).toBe("");
+    expect(sent.encrypted_text).toBeTruthy();
+    expect(b64uDecode(sent.encrypted_text!)[0]).toBe(0x04);
     const open = (entryDateIso: string) =>
-      decryptJournalProse({ vkJournal, encryptedTextB64: sentBody.encrypted_text!, authorUserId: "user-1", entryDateIso });
-    expect(await open(today())).toBe("Updated confidential prose");
+      decryptJournalProse({ vkJournal, encryptedTextB64: sent.encrypted_text!, authorUserId: "user-1", entryDateIso });
+    expect(await open(today())).toEqual({ text: "Updated confidential prose", familyId: "family-1", memberId: "person-1" });
     await expect(open("2020-01-01")).rejects.toThrow();
   });
 
-  it("refuses plaintext fallback when vault is locked in TNO mode", async () => {
-    // Simulate TNO mode with server pin present, but VK_Journal absent (locked):
-    localStorage.setItem(
-      serverPinStorageKey(),
-      JSON.stringify({ issuer_pk: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", recovery_sha256: null }),
-    );
-    state.listJournalEntries.mockResolvedValue([]);
-    const lockedEvents: Event[] = [];
-    const onLocked = (ev: Event) => lockedEvents.push(ev);
-    window.addEventListener("dm-vault-locked", onLocked);
-
-    try {
+  it("sends words from another journal back as they were sealed until the author changes them", async () => {
+    await storeJournalKey("user-1", new Uint8Array(32).fill(0x6b), { persistReload: false });
+    const row = { ...entry(today(), "From elsewhere"), author_user_id: "user-1", encrypted_text: "its-old-seal", sealed_elsewhere: true };
+    state.listJournalEntries.mockResolvedValue([row]);
+    state.listMembers.mockResolvedValue([
+      { id: "person-1", display_name: "Alice", is_self: true, user_id: "user-1", journal_visibility: "family" },
+    ]);
+    const saveWith = async (change: () => void) => {
       renderPage();
-      const textarea = await screen.findByLabelText("Journal entry");
-      fireEvent.change(textarea, { target: { value: "Never send in clear" } });
-      const saveBtn = screen.getByRole("button", { name: /save entry/i });
-      await waitFor(() => expect((saveBtn as HTMLButtonElement).disabled).toBe(false));
-      fireEvent.click(saveBtn);
-
-      await waitFor(() => expect(lockedEvents.length).toBe(1));
-      expect(state.putJournalEntry).not.toHaveBeenCalled();
-    } finally {
-      window.removeEventListener("dm-vault-locked", onLocked);
-    }
+      await screen.findByDisplayValue("From elsewhere");
+      change();
+      const update = screen.getByRole("button", { name: /update entry/i });
+      await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(update);
+      fireEvent.click(await screen.findByRole("button", { name: /replace entry/i }));
+      await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalled());
+      const body = state.putJournalEntry.mock.calls[0][1] as { text: string; encrypted_text?: string };
+      cleanup();
+      localStorage.clear();
+      state.putJournalEntry.mockClear();
+      return body;
+    };
+    // Only the mood: sealing the words again would make them look written here.
+    const moodOnly = await saveWith(() => fireEvent.click(screen.getByRole("radio", { name: "Good" })));
+    expect([moodOnly.text, moodOnly.encrypted_text]).toEqual(["", "its-old-seal"]);
+    const rewritten = await saveWith(() => fireEvent.change(screen.getByLabelText("Journal entry"), { target: { value: "Mine now" } }));
+    expect(rewritten.encrypted_text).toBeTruthy();
+    expect(rewritten.encrypted_text).not.toBe("its-old-seal");
   });
 
-  it("always seals the author's own journal for a session the OPAQUE flow opened: with no key, the save is refused", async () => {
-    // No server pin, no epoch, no journal key in this browser (a second tab, storage cleared):
-    // the old rule saw no sign of custody and sent the prose as plain text.
-    markOpaqueSession("user-1");
+  it("always seals the author's own journal: with no key, the save is refused", async () => {
+    await clearVaultCustody();
+    // A passkey sign-in that has not opened the vault: no server pin, no key and no mark here.
     state.listJournalEntries.mockResolvedValue([]);
     state.listMembers.mockResolvedValue([
       { id: "person-1", display_name: "Alice", is_self: true, user_id: "user-1", journal_visibility: "private" },
@@ -543,7 +570,6 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
   const field = () => screen.getByLabelText("Journal entry") as HTMLTextAreaElement;
   const type = (value: string) => fireEvent.change(field(), { target: { value } });
   const button = (name: string) => screen.findByRole("button", { name });
-  const sentBody = (call: number) => state.putJournalEntry.mock.calls[call]![1];
   const key = () => draftKey("user-1", "person-1", today());
 
   it("a late read keeps the text and offers both entries", async () => {
@@ -577,11 +603,11 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
 
     expect(await screen.findByText(JOURNAL_CONFLICT_COPY.refused)).toBeTruthy();
     expect(field().value).toBe("Mine");
-    expect(sentBody(0)).toMatchObject({ text: "Mine", expected_updated_at: "r1" });
+    expect(await sentBody(0)).toMatchObject({ text: "Mine", expected_updated_at: "r1" });
 
     fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(2));
-    expect(sentBody(1)).toMatchObject({ text: "Mine", expected_updated_at: "r2" });
+    expect(await sentBody(1)).toMatchObject({ text: "Mine", expected_updated_at: "r2" });
     const keys = state.putJournalEntry.mock.calls.map((c) => c[2].idempotencyKey);
     expect(keys[0]).not.toBe(keys[1]);
   });
@@ -600,7 +626,7 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     expect(field().value).toBe("Mine");
     fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(2));
-    expect(sentBody(1).expected_updated_at).toBeNull();
+    expect((await sentBody(1)).expected_updated_at).toBeNull();
   });
 
   it("a refused save says so when the day reads the same as before", async () => {
@@ -647,7 +673,7 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     expect(state.putJournalEntry).not.toHaveBeenCalled();
     fireEvent.click(await button("Replace entry"));
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
-    expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1", replace_unreadable: true });
+    expect(await sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1", replace_unreadable: true });
   });
 
   it("a damaged day that opens again under the same revision is shown before typed words replace it", async () => {
@@ -662,8 +688,8 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     fireEvent.click(saveButton());
     fireEvent.click(await button("Replace entry"));
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
-    expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1" });
-    expect(sentBody(0).replace_unreadable).toBeUndefined();
+    expect(await sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1" });
+    expect((await sentBody(0)).replace_unreadable).toBeUndefined();
   });
 
   it("the replace question goes away when the damaged day opens after all", async () => {
@@ -695,7 +721,7 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     expect(state.putJournalEntry).toHaveBeenCalledTimes(1);
     fireEvent.click(await button("Replace entry"));
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(2));
-    expect(sentBody(1)).toMatchObject({ text: "Mine", expected_updated_at: "r2", replace_unreadable: true });
+    expect(await sentBody(1)).toMatchObject({ text: "Mine", expected_updated_at: "r2", replace_unreadable: true });
   });
 
   it("a locked day can be neither replaced nor deleted, and keeps what was typed", async () => {

@@ -606,7 +606,7 @@ func pearson(_ xs: [Double], _ ys: [Double]) -> Double? {
 /// Day (YYYY-MM-DD) → value: mean of the day's readings, or the day's SUM for
 /// cumulative tallies. Twin: web `dailySeriesMap`.
 func dailySeriesMap(_ series: [MeasurementOut], _ cumulative: Bool) -> [String: Double] {
-    let grouped = Dictionary(grouping: series) { String($0.measured_at.prefix(10)) }
+    let grouped = Dictionary(grouping: series) { accountDay($0.measured_at) }
     return grouped.mapValues { rows in
         cumulative ? countedInDayTotal(rows) { _ in "" }.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
     }
@@ -698,7 +698,7 @@ func metricInsightTiles(
         return t
     case "heart_rate":
         return [
-            ("Resting (lowest)", "\(figure(s.min, 0))\(u)"),
+            ("Lowest", "\(figure(s.min, 0))\(u)"),
             ("Peak", "\(figure(s.max, 0))\(u)"),
         ]
     case "weight":
@@ -952,8 +952,10 @@ struct BodyCompositionCard: View {
                     }
                 }
                 if minor == true, tiles.contains(where: { $0.label != "BMI" }) { MutedText(SHAPE_CHILD_NOTE) }
-                if whtr == nil || whr == nil {
-                    MutedText("Log waist" + (whr == nil ? " and hip" : "") + " circumference for waist-based indices.")
+                if minor != true, whtr == nil || whr == nil {
+                    MutedText(waistCm != nil && hipCm == nil
+                        ? "Log hip circumference for waist-to-hip ratio."
+                        : "Log waist" + (whr == nil ? " and hip" : "") + " circumference for waist-based indices.")
                 }
             }
         } else if let exclusionNote {

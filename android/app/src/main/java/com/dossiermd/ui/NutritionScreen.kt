@@ -21,17 +21,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
 import com.dossiermd.ui.design.FormDialog
 import androidx.compose.runtime.Composable
@@ -79,13 +75,18 @@ import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.FoodProjection
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.mayBeIn
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FullPageForm
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import com.dossiermd.ui.theme.tabular
@@ -147,7 +148,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
 
     if (memberId == null) {
         ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -1570,6 +1571,7 @@ internal fun AddFoodDialog(
     // The probe is read once per dialog session; `photo` is false on any install without a
     // vision model, so the camera is hidden rather than offered and then failing.
     var estimatePhotoId by remember { mutableStateOf<String?>(null) }
+    val sentEstimatePhotoId = remember { mutableStateOf<String?>(null) }
     val estimateStatus by produceState<FoodEstimateStatusOut?>(initialValue = null, familyId) {
         value = runCatching { repo.api.foodEstimateStatus(familyId) }.getOrNull()
     }
@@ -1900,6 +1902,7 @@ internal fun AddFoodDialog(
                         photoId = estimatePhotoId,
                         onPhotoUploaded = { estimatePhotoId = it },
                         onDiscardPhoto = { estimatePhotoId = null },
+                        sentPhotoId = sentEstimatePhotoId,
                         // The photo batch stays online by decision, so a
                         // saved estimate is always a server receipt.
                         onSaved = { onLogged(meal, com.dossiermd.data.QuickLogOutcome.SYNCED) },
@@ -2119,13 +2122,15 @@ internal fun massToDisplay(grams: Double, imperial: Boolean): Double =
 internal fun formatMass(grams: Double, imperial: Boolean): String =
     "${trimNum(massToDisplay(grams, imperial))} ${massUnit(imperial)}"
 
-/** measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
- *  clamped to now so a morning log is never "in the future" (the server rejects future
+/** measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday in
+ *  the account's zone, moved to where that UTC day starts when noon is before it (UTC+13 and up: the
+ *  server's day buckets are UTC days), and clamped to now so a morning log is never "in the future" (the server rejects future
  *  readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. */
-fun hydrationMeasuredAt(day: String): String {
-    val noonUtc = java.time.Instant.parse("${day}T12:00:00Z")
-    val now = java.time.Instant.now()
-    return (if (noonUtc.isAfter(now)) now else noonUtc).toString()
+fun hydrationMeasuredAt(
+    day: String, now: java.time.Instant = java.time.Instant.now(), context: FormatContext = DateFormatPrefs.context,
+): String {
+    val noon = java.time.Instant.parse(civilNoonIso(day, context))
+    return minOf(maxOf(noon, java.time.Instant.parse("${day}T00:00:00Z")), now).toString()
 }
 
 /** Quick-add chips for one-tap logging, per system (label + ml). */

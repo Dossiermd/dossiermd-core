@@ -88,6 +88,12 @@ class ReadFailureTest {
         for (code in listOf(403, 502)) {
             assertEquals(ReadFailure(ReadFailureKind.CONNECTION), readFailure(failure(code, "text/html")))
         }
+        // Only the server's own key-epoch refusal says the keys changed, and reading it leaves the body.
+        server.enqueue(reply(428).setBody("""{"detail":{"code":"vault_key_epoch_mismatch"}}"""))
+        val keys = runCatching { raw.notifications("f") }.exceptionOrNull()
+        repeat(2) { assertEquals(ReadFailure(ReadFailureKind.KEYS_CHANGED, id), readFailure(keys)) }
+        assertEquals(com.dossiermd.data.VAULT_KEYS_CHANGED, readFailureMessage(readFailure(keys)))
+        assertEquals(ReadFailure(ReadFailureKind.UNAVAILABLE, id), readFailure(failure(428)))
         for (reference in listOf(null, "malformed", "$id,$id")) {
             assertEquals(ReadFailure(ReadFailureKind.SERVER), readFailure(failure(503, reference = reference)))
         }
@@ -205,11 +211,11 @@ class ReadFailureTest {
         // Measurements have their own reader. No file at all stays "no saved copy".
         val repo = DossierMDRepository(raw, TokenStore(RuntimeEnvironment.getApplication()),
             HealthConnectManager(RuntimeEnvironment.getApplication()), vault = vault)
-        assertNull(repo.cachedMeasurements("u", "f"))
+        assertNull(repo.cachedMeasurements("u", "f", "m1"))
         vault.write("u", "f", VaultDatasets.MEASUREMENTS, "[]")
         val file = tmp.root.walk().single { it.name == "${VaultDatasets.MEASUREMENTS}.bin" }
         file.writeBytes(byteArrayOf(2, 0))
-        assertEquals(unreadable, readFailure(runCatching { repo.cachedMeasurements("u", "f") }.exceptionOrNull()))
+        assertEquals(unreadable, readFailure(runCatching { repo.cachedMeasurements("u", "f", "m1") }.exceptionOrNull()))
     }
 
     @Test fun `overlapping notifications and measurements fallback never exchange references`() = runBlocking {

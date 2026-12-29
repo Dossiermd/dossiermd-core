@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchUrl } from "@/test/fetchUrl";
 import { dropCapability, landReady } from "@/test/capability";
+import { sealedReport } from "@/test/sealedReport";
 import { api, ApiError } from "@/lib/api";
 import {
   LINK_UNAVAILABLE_MESSAGE,
@@ -29,15 +30,18 @@ function respond(status: number, body: unknown, headers: Record<string, string> 
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 }
 
+type Sealed = Awaited<ReturnType<typeof sealedReport>>;
+
 /** Public page over the REAL fetch + ApiError parser. */
-async function mountPublic(meta: () => Response, read: () => Response) {
+async function mountPublic(meta: (s: Sealed) => Response, read: (s: Sealed) => Response, password: string | null = null) {
+  const sealed = await sealedReport(REPORT, password);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const path = fetchUrl(input).pathname;
-    if (path.endsWith("/capabilities/report/meta")) return meta();
-    if (path.endsWith("/capabilities/report/content")) return read();
+    if (path.endsWith("/capabilities/report/meta")) return meta(sealed);
+    if (path.endsWith("/capabilities/report/sealed")) return read(sealed);
     return new Promise<Response>(() => {});
   });
-  const { cleanPath } = await landReady("/report#token=tok_1");
+  const { cleanPath } = await landReady(sealed.path);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -61,7 +65,7 @@ afterEach(() => {
 describe("public report viewer", () => {
   it.each([404, 410])("meta success then a %s read shows the fixed copy and no report", async (status) => {
     await mountPublic(
-      () => respond(200, { requires_password: false, expires_at: REPORT.expires_at }),
+      (s) => respond(200, s.meta),
       () => respond(status, { detail: LINK_UNAVAILABLE_MESSAGE }),
     );
     expect(await screen.findByText(LINK_UNAVAILABLE_MESSAGE)).toBeTruthy();
@@ -72,7 +76,7 @@ describe("public report viewer", () => {
   it("a 410 meta (older server) is a withdrawal, not a load error", async () => {
     await mountPublic(
       () => respond(410, { detail: "gone" }),
-      () => respond(200, REPORT),
+      (s) => s.response(),
     );
     expect(await screen.findByText(LINK_UNAVAILABLE_MESSAGE)).toBeTruthy();
     expect(screen.queryByText("Couldn't load this report")).toBeNull();
@@ -80,7 +84,7 @@ describe("public report viewer", () => {
 
   it("a scan 410 file_blocked is not read as a withdrawal", async () => {
     await mountPublic(
-      () => respond(200, { requires_password: false, expires_at: REPORT.expires_at }),
+      (s) => respond(200, s.meta),
       () => respond(410, { detail: "file_blocked" }),
     );
     expect(await screen.findByText("Couldn't load this report")).toBeTruthy();
@@ -88,20 +92,21 @@ describe("public report viewer", () => {
 
   it("a wrong password still shows the password form", async () => {
     await mountPublic(
-      () => respond(200, { requires_password: true, expires_at: REPORT.expires_at }),
+      (s) => respond(200, s.meta),
       () => respond(401, { detail: "password_incorrect" }),
+      "ABCD-EFGH-JKMN",
     );
-    fireEvent.change(await screen.findByLabelText("Report password"), { target: { value: "guess" } });
+    fireEvent.change(await screen.findByLabelText("Report password"), { target: { value: "WXYZ-EFGH-JKMN" } });
     fireEvent.click(screen.getByRole("button", { name: "View report" }));
-    expect(await screen.findByText("That password didn't work. Please try again.")).toBeTruthy();
+    expect(await screen.findByText("That password didn't work. Please try again.", undefined, { timeout: 30_000 })).toBeTruthy();
     expect(screen.queryByText(LINK_UNAVAILABLE_MESSAGE)).toBeNull();
-  });
+  }, 60_000);
 
   it("a busy 503 offers an explicit retry only after its wait", async () => {
     let reads = 0;
     await mountPublic(
-      () => respond(200, { requires_password: false, expires_at: REPORT.expires_at }),
-      () => (reads++ === 0 ? respond(503, { detail: { code: "restore_gate_busy", message: "x" } }, { "retry-after": "2" }) : respond(200, REPORT)),
+      (s) => respond(200, s.meta),
+      (s) => (reads++ === 0 ? respond(503, { detail: { code: "restore_gate_busy", message: "x" } }, { "retry-after": "2" }) : s.response()),
     );
     const retry = (await screen.findByRole("button", { name: "Try again" })) as HTMLButtonElement;
     expect(screen.getByText(RESTORE_GATE_BUSY_MESSAGE)).toBeTruthy();

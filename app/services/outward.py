@@ -50,7 +50,6 @@ from app.services.private_egress import EgressPurpose, SourceRef, sources_eligib
 
 logger = logging.getLogger(__name__)
 
-SEALING_V1 = "v1"
 LEASE = datetime.timedelta(minutes=10)
 #: A prepared copy older than this is rebuilt on the next trigger.
 FRESH = datetime.timedelta(hours=24)
@@ -556,7 +555,6 @@ async def retire_sealed_for_sources(
             await session.scalars(
                 select(model.blob_id).where(
                     model.family_id == family_id,
-                    model.sealing.is_not(None),
                     model.revoked_at.is_not(None),
                     model.blob_id.is_not(None),
                 )
@@ -591,8 +589,15 @@ async def retire_sealed_for_series(
     """An edit or delete of a reading retires every sealed copy
     that charted that series and was built at or after the reading's time (an older copy
     never showed it). Matched on the series, not the person alone. The caller commits."""
+    # The earliest change of a series matches every copy that a later one does.
+    earliest: dict[tuple[uuid.UUID, Any], datetime.datetime | None] = {}
+    for member_id, metric, changed in changes:
+        at = _aware(changed) if changed is not None else None
+        known = earliest.setdefault((member_id, metric), at)
+        if known is not None and (at is None or at < known):
+            earliest[member_id, metric] = at
     ids: set[uuid.UUID] = set()
-    for member_id, metric, at in changes:
+    for (member_id, metric), at in earliest.items():
         query = (
             select(OutwardSource.blob_id)
             .join(OutwardBlob, OutwardBlob.id == OutwardSource.blob_id)
@@ -725,7 +730,6 @@ async def sweep_outward(session: AsyncSession, *, limit: int = 500) -> dict[str,
         await session.execute(
             delete(model)
             .where(
-                model.sealing.is_not(None),
                 model.activated_at.is_(None),
                 model.created_at <= now - LEASE,
             )
@@ -821,14 +825,13 @@ def sealed_meta_fields(
 ) -> dict[str, Any]:
     """The no-PHI fields a recipient page needs before opening a sealed copy."""
     if blob is None or not blob_servable(blob, family_id):
-        return {"sealed": True, "as_of": None, "kdf": None, "needs_link_key": False}
+        return {"as_of": None, "kdf": None, "needs_link_key": False}
     kdf = (
         {"salt": seal.b64u(bytes(auth_salt)), "params": seal.KDF_PARAMS}
         if auth_salt is not None
         else None
     )
     return {
-        "sealed": True,
         "as_of": blob.as_of,
         "kdf": kdf,
         "needs_link_key": bool(blob.flags & seal.FLAG_LINK_KEY),
@@ -842,15 +845,6 @@ SEALED_HEADERS = {
     "content-disposition": content_disposition("sealed.dmos"),
     "x-content-type-options": "nosniff",
 }
-
-
-def sealed_mint_required() -> HTTPException:
-    """The legacy one-shot mint in a device-held family."""
-    return outward_error(
-        status.HTTP_409_CONFLICT,
-        "sealed_mint_required",
-        "Update the app to share from this family.",
-    )
 
 
 def rekey_required() -> HTTPException:
@@ -914,7 +908,6 @@ async def pending_work(
             .where(
                 ReportSchedule.family_id == family_id,
                 ReportSchedule.active.is_(True),
-                ReportSchedule.sealing.is_not(None),
             )
             .order_by(ReportSchedule.next_run_at.asc())
         )
@@ -928,6 +921,8 @@ async def pending_work(
                 )
             )
     from app.deps import user_is_admin
+    from app.models.connection import UnitConnection
+    from app.services.connection_authority import connection_of
 
     # Emergency copies are managed by whoever could create the grant: an owner/admin.
     grants = (
@@ -936,6 +931,9 @@ async def pending_work(
                 select(BreakGlassGrant).where(
                     BreakGlassGrant.family_id == family_id,
                     BreakGlassGrant.active.is_(True),
+                    BreakGlassGrant.connection_id.in_(
+                        select(UnitConnection.id).where(connection_of(family_id))
+                    ),
                 )
             )
         )

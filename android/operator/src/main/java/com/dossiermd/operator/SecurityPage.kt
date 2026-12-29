@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -27,9 +26,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.dossiermd.ui.CenteredLoader
 import com.dossiermd.ui.MutedText
 import com.dossiermd.ui.SectionCard
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.theme.Tone
 import kotlin.coroutines.cancellation.CancellationException
 

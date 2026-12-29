@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,10 +35,10 @@ import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DossierTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 /** Small persistent environment chip (mirrors [ViewOnlyBadge]) shown on the auth screens AND
  *  in the shell's status strip — one concept, one component — whenever
@@ -195,14 +194,7 @@ internal fun OwnServerDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 error?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                            .testTag("server.error"),
-                    )
+                    WriteError(it, Modifier.testTag("server.error"))
                 }
             }
         },

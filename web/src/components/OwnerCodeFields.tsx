@@ -22,7 +22,7 @@ export function OwnerCodeFields({ owner, disabled = false, factorInput = false, 
       <Button type="button" variant="outline" disabled={disabled || owner.busy || !code || !owner.retry.canRetry("exchange")} onClick={() => { const proof = code; setCode(""); void owner.exchange(proof); }}>Continue</Button>
       <Button type="button" variant="ghost" onClick={() => { owner.clear(); setCode(""); setOpen(false); }}>Cancel sign-in code</Button>
     </>}
-    {factorInput && owner.ready && <Field label="Authenticator or recovery code (if enabled)" htmlFor={`${id}-factor`}><Input id={`${id}-factor`} autoComplete="one-time-code" value={owner.factorCode} onChange={e => owner.setFactorCode(e.target.value)} /></Field>}
+    {factorInput && owner.factorOffered && <Field label="Authenticator or recovery code (if enabled)" htmlFor={`${id}-factor`}><Input id={`${id}-factor`} autoComplete="one-time-code" value={owner.factorCode} onChange={e => owner.setFactorCode(e.target.value)} /></Field>}
     {owner.message && <p role="status" className="text-sm">{owner.message}</p>}
   </div>;
 }

@@ -13,14 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.dossiermd.ui.design.FormDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,7 +35,10 @@ import com.dossiermd.data.HubTile
 import com.dossiermd.data.HubWindow
 import com.dossiermd.data.OverlaySeries
 import com.dossiermd.data.SeriesRef
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 
 /**
  * DIY hubs — the Add/Edit tile sheet: pick a kind (grouped by

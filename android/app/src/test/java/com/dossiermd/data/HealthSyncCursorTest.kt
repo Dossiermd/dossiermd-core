@@ -6,16 +6,22 @@ import androidx.health.connect.client.aggregate.AggregationResult
 import androidx.health.connect.client.aggregate.AggregationResultGroupedByPeriod
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.changes.DeletionChange
+import androidx.health.connect.client.changes.UpsertionChange
+import androidx.health.connect.client.records.ExerciseRoute
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.response.ChangesResponse
 import androidx.health.connect.client.response.ReadRecordsResponse
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Mass
@@ -79,8 +85,10 @@ class HealthSyncCursorTest {
 
     // One reading, one night and one run, all inside the first sync's one-year window.
     private val weighedAt = Instant.now().minus(Duration.ofDays(2))
+    private val glucoseMinute = Instant.now().minus(Duration.ofDays(1)).truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+    private val glucoseAt = glucoseMinute.plusMillis(37_123)
     private val nightStart = Instant.now().minus(Duration.ofDays(3)).minus(Duration.ofHours(8))
-    private val nightEnd = Instant.now().minus(Duration.ofDays(3))
+    private val nightEnd = nightStart.plus(Duration.ofHours(8))
     private val runStart = Instant.now().minus(Duration.ofDays(4))
     private val runEnd = runStart.plus(Duration.ofMinutes(35))
 
@@ -113,12 +121,13 @@ class HealthSyncCursorTest {
     private val dailyAggregates = mutableListOf<AggregateGroupByPeriodRequest>()
     private var dailyAggregateFailure: Throwable? = null
     private var workoutAggregateFailure: Throwable? = null
+    private var workoutTotals: AggregationResult? = null
     private var workoutAggregateReads = 0
     private var permissionReads = 0
     private var batchFailure: Throwable? = null
     private var grantedPermissions = emptySet<String>()
     private var backgroundAvailable = true
-    /** Runs as the server receives a request, named "batch", "sleep", "workout", "sources" or "delete". */
+    /** Runs as the server receives a request, named "batch", "sleep", "workout" or "sources". */
     @Volatile private var onRequest: (String) -> Unit = {}
 
     /** Like Retrofit, which never sends a request its coroutine was cancelled before. */
@@ -134,10 +143,19 @@ class HealthSyncCursorTest {
     private var skipPlatformOrigin: String? = null
     private var sleepCloudOrigin: String? = null
     private var workoutCloudOrigin: String? = null
+    private var listedWorkouts = emptyList<WorkoutSessionOut>()
     private var exerciseRecords: List<Record>? = null
     private var exercisePages: List<List<Record>>? = null
     private var sleepRecords: List<Record>? = null
+    private val lookedUpWorkoutsFrom = mutableListOf<String?>()
+    private var stepRecords: List<Record> = emptyList()
     private var exerciseOrigin = "com.strava"
+    private var changedRecords: List<Record> = emptyList()
+    private var deletedRecords: List<String> = emptyList()
+    private var changesExpired = false
+    private var changesFailure: Throwable? = null
+    private var changeTokens = 0
+    private val changesAsked = mutableListOf<String>()
 
     private fun originMetadata(pkg: String): Metadata =
         Metadata.manualEntry().also {
@@ -174,6 +192,41 @@ class HealthSyncCursorTest {
         goOn.countDown()
         running.await()
         assertFalse(again.await().incremental)
+    }
+
+    /** "Re-import" deletes nothing: every reading of the year goes up to replace the one already stored, with
+     *  the family's keys, or the server could not find those that came from an archive. */
+    @Test fun aReimportReplacesTheYearWithTheKeys() = runBlocking {
+        heartRatePages = listOf(listOf(writerHeartRate("com.ouraring.oura")))
+        repo.syncHealth(session)
+        val before = batches.size
+        assertFalse(repo.resyncHealthFromScratch(session).incremental)
+        val sent = batches.drop(before).flatMap { it.measurements }
+        assertTrue(sent.any { it.metric_type == "heart_rate" })
+        assertTrue(sent.all { it.overwrite })
+        assertTrue(batchMarkers.drop(before).all { it.isEmpty() })
+        assertEquals(1, filedMeasurements.count { it.metric_type == "heart_rate" })
+        assertNotNull(repo.tokens.lastSync())
+    }
+
+    /** A re-import that missed something says so and ends there: a later sync that finished it would undo a
+     *  correction made since. The cursor stays, so no reading in between is lost. */
+    @Test fun aReimportThatMissedSomethingIsNotFinishedByLaterSyncs() = runBlocking {
+        val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
+        for (step in listOf("keys", "sleep", "read", "upload")) {
+            repo.tokens.setLastSync(cursor)
+            keyedBatchFailure = httpError(428).takeIf { step == "keys" }
+            sleepFailure = httpError(503).takeIf { step == "sleep" }
+            heartRateReadFailure = IllegalStateException("busy").takeIf { step == "read" }
+            batchFailure = httpError(502).takeIf { step == "upload" }
+            val outcome = runCatching { repo.resyncHealthFromScratch(session) }
+            assertEquals(step, step != "upload", outcome.isSuccess)
+            outcome.onSuccess { assertFalse(step, it.complete); assertFalse(step, it.incremental) }
+            assertEquals(step, cursor, repo.tokens.lastSync())
+            keyedBatchFailure = null; sleepFailure = null; heartRateReadFailure = null; batchFailure = null
+            val next = repo.syncHealth(session)
+            assertTrue(step, next.incremental && next.complete)
+        }
     }
 
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {
@@ -301,7 +354,7 @@ class HealthSyncCursorTest {
 
     @Test fun cgmMinuteRetriesKeepDifferentWritersAndSameWriterCorrections() = runBlocking {
         grantedPermissions = setOf(HealthPermission.getReadPermission(BloodGlucoseRecord::class))
-        val at = Instant.parse("2026-09-29T09:00:37.123Z")
+        val at = glucoseAt
         glucoseRecords = listOf(
             glucose(at, "com.dexcom.G7"),
             glucose(at.plusMillis(1), "com.dexcom.G7", level = 5.8),
@@ -311,7 +364,6 @@ class HealthSyncCursorTest {
         val rows = batches.flatMap { it.measurements }
         assertEquals(listOf("Dexcom", "Dexcom", "Juggluco"), rows.map { it.source_app })
         assertEquals(1, rows.map { it.measured_at }.distinct().size)
-        assertTrue("CGM minute retries remain writer-scoped overwrites", rows.all { it.overwrite })
         assertTrue(rows.all { it.source == "health_app" })
         assertEquals(2, result.count)
         assertEquals(3, result.submitted)
@@ -337,26 +389,24 @@ class HealthSyncCursorTest {
         assertEquals(2, filedMeasurements.count { it.metric_type == "heart_rate" })
     }
 
-    @Test fun sameWriterCorrectionsStillOverwriteOnACleanFirstSync() = runBlocking {
+    @Test fun sameWriterCorrectionsMergeOnAFirstSync() = runBlocking {
         heartRatePages = listOf(listOf(
             writerHeartRate("com.ouraring.oura", 75), writerHeartRate("com.ouraring.oura", 80),
         ))
         val result = repo.syncHealth(session)
         val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
         assertEquals(2, rows.size)
-        assertTrue(rows.all { it.overwrite && it.source == "health_app" && it.source_app == "Oura" })
+        assertTrue(rows.all { it.source == "health_app" && it.source_app == "Oura" })
         assertEquals(listOf(80.0), filedMeasurements.filter { it.metric_type == "heart_rate" }.map { it.value })
         assertEquals(1, result.submitted - result.count)
     }
 
-    @Test fun aCorrectionDoesNotMarkAnotherWriterForOverwrite() = runBlocking {
+    @Test fun aCorrectionLeavesAnotherWritersReading() = runBlocking {
         heartRatePages = listOf(listOf(
             writerHeartRate("com.ouraring.oura", 75), writerHeartRate("com.ouraring.oura", 80),
             writerHeartRate("com.sec.android.app.shealth", 75),
         ))
         repo.syncHealth(session)
-        val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
-        assertEquals(listOf(true, true, false), rows.map { it.overwrite })
         assertEquals(listOf(80.0, 75.0), filedMeasurements.filter { it.metric_type == "heart_rate" }.map { it.value })
     }
 
@@ -378,50 +428,48 @@ class HealthSyncCursorTest {
         assertEquals(listOf(80.0, 75.0), filed.map { it.value })
     }
 
-    @Test fun resumedFirstSyncRetriesKeepBothWriters() = runBlocking {
+    /** Nothing says how far the first try came, or what an archive brought, so the server leaves out
+     *  what it has. Nobody asked for a re-import: a stored reading stays as the person corrected it. */
+    @Test fun aFirstSyncAddsOnlyWhatTheServerDoesNotHave() = runBlocking {
         heartRatePages = listOf(listOf(
             writerHeartRate("com.ouraring.oura"), writerHeartRate("com.sec.android.app.shealth"),
         ))
-        // Keep the first sync open after the readings filed: the retry has no cursor.
-        sleepFailure = httpError(503)
+        // A new sign-in has no cursor.
         repo.syncHealth(session)
+        repo.tokens.clearLastSync()
+        filedMeasurements.replaceAll { if (it.source_app == "Oura") it.copy(value = 61.0) else it }
+        val before = filedMeasurements.toList()
+        val result = repo.syncHealth(session)
+        assertEquals(before, filedMeasurements.toList())
+        assertEquals(0, result.count)
+        assertTrue(batches.all { it.keep_stored && it.measurements.none { row -> row.overwrite } })
+        assertTrue("sent without the family's keys", batchMarkers.all { it.isEmpty() })
+        assertNotNull(repo.tokens.lastSync())
+        repo.syncHealth(session)
+        assertTrue("later syncs replace", batches.last().run { !keep_stored && measurements.all { it.overwrite } })
+    }
+
+    @Test fun aFirstSyncWithoutTheKeysWaitsForThem() = runBlocking {
+        keyedBatchFailure = httpError(428)
+        val held = repo.syncHealth(session)
+        assertTrue(held.heldForKeys > 0 && !held.complete)
+        assertTrue(filedMeasurements.isEmpty())
         assertNull(repo.tokens.lastSync())
-        assertTrue(repo.tokens.healthFirstSyncStarted())
-        sleepFailure = null
-        val sentBefore = batches.size
-        repo.syncHealth(session)
-        // The retry's own upload: its custom-series replacements travel in a batch of their own.
-        val rows = batches.drop(sentBefore).flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
-        assertEquals(listOf("Oura", "Samsung Health"), rows.map { it.source_app })
-        assertTrue(rows.all { it.source == "health_app" && it.overwrite })
-        assertEquals(2, filedMeasurements.count { it.metric_type == "heart_rate" })
+        keyedBatchFailure = null
+        assertEquals(held.heldForKeys, repo.syncHealth(session).count)
         assertNotNull(repo.tokens.lastSync())
     }
 
-    @Test fun firstSyncIntoAnExistingSourceRetriesKeepBothWriters() = runBlocking {
-        repo.tokens.clearHealthSourceId()
-        serverSources = listOf(HealthSourceOut("src-old", "mem-1", "google_health", "Android · Health Connect"))
-        heartRatePages = listOf(listOf(
-            writerHeartRate("com.ouraring.oura"), writerHeartRate("com.sec.android.app.shealth"),
-        ))
-        repo.syncHealth(session)
-        val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
-        assertEquals(listOf("Oura", "Samsung Health"), rows.map { it.source_app })
-        assertTrue(rows.all { it.source == "health_app" && it.overwrite })
-        assertEquals(2, filedMeasurements.count { it.metric_type == "heart_rate" })
-    }
-
     @Test fun cgmMinuteRetriesKeepBothWriters() = runBlocking {
-        val at = Instant.parse("2026-09-29T09:00:37.123Z")
+        val at = glucoseAt
         glucoseRecords = listOf(glucose(at, "com.dexcom.G7"), glucose(at, "tk.glucodata"))
         repo.syncHealth(session)
         repo.tokens.clearLastSync()
-        repo.tokens.setHealthFirstSyncStarted(false)
         repo.syncHealth(session)
         val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "blood_glucose" }
         assertEquals(listOf("Dexcom", "Juggluco", "Dexcom", "Juggluco"), rows.map { it.source_app })
-        assertTrue(rows.all { it.source == "health_app" && it.overwrite })
-        assertTrue(rows.all { it.measured_at == "2026-09-29T09:00:00Z" })
+        assertTrue(rows.all { it.source == "health_app" })
+        assertTrue(rows.all { it.measured_at == "${glucoseMinute.plusSeconds(0 * 60L)}" })
         assertEquals(2, filedMeasurements.count { it.metric_type == "blood_glucose" })
     }
 
@@ -447,6 +495,7 @@ class HealthSyncCursorTest {
      *  incremental sync (every row `overwrite`) sends those rows apart, as an ordinary keyed write,
      *  and everything else keyless with the marker the server needs to take it. */
     @Test fun customSeriesReplacementsLeaveTheKeylessBatchAndTravelAsAKeyedWrite() = runBlocking {
+        exerciseRecords = listOf(run(weighedAt, "recent"))
         repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
         val result = repo.syncHealth(session)
         val sent = batches.zip(batchMarkers)
@@ -468,6 +517,7 @@ class HealthSyncCursorTest {
      *  The sync still files everything else; the refused rows stay on the phone, are not counted
      *  as offered, and hold the cursor so the next sync that has the keys sends them. */
     @Test fun aLockedVaultHoldsCustomSeriesReplacementsAndTheCursorButFilesTheRest() = runBlocking {
+        exerciseRecords = listOf(run(weighedAt, "recent"))
         val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
         repo.tokens.setLastSync(cursor)
         keyedBatchFailure = httpError(428)
@@ -487,6 +537,7 @@ class HealthSyncCursorTest {
 
     /** A keyless upload leaves out what the server already holds: not offered, and no shortfall. */
     @Test fun readingsAlreadyStoredAreCountedApartFromTheOffered() = runBlocking {
+        exerciseRecords = listOf(run(weighedAt, "recent"))
         repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
@@ -503,20 +554,13 @@ class HealthSyncCursorTest {
 
     /** Only a 428 means "no keys right now". Any other refusal of the keyed write fails the sync. */
     @Test fun anyOtherFailureOfTheKeyedWriteStillFailsTheSync() = runBlocking {
+        exerciseRecords = listOf(run(weighedAt, "recent"))
         val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
         repo.tokens.setLastSync(cursor)
         keyedBatchFailure = httpError(503)
         val result = runCatching { repo.syncHealth(session) }
         assertEquals(503, (result.exceptionOrNull() as? HttpException)?.code())
         assertEquals(cursor, repo.tokens.lastSync())
-    }
-
-    /** A first sync's unique rows replace nothing, custom series included: all keyless. */
-    @Test fun aCleanFirstSyncStaysOneKeylessUpload() = runBlocking {
-        val result = repo.syncHealth(session)
-        assertEquals(listOf(Network.BACKGROUND_WRITE_VALUE), batchMarkers.toList())
-        assertEquals(0, result.heldForKeys)
-        assertNotNull(repo.tokens.lastSync())
     }
 
     @Test fun countedSkipsAccumulateAcrossEveryUploadChunk() = runBlocking {
@@ -561,41 +605,121 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
+    private fun run(
+        start: Instant, id: String, type: Int = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING, route: ExerciseRoute? = null,
+    ) = ExerciseSessionRecord(
+        start, null, start.plusSeconds(1_800), null,
+        originMetadata("com.strava").also {
+            Metadata::class.java.getDeclaredField("id").apply { isAccessible = true }.set(it, id)
+        },
+        type,
+        exerciseRoute = route,
+    )
+
+    @Test fun twoWorkoutsOfOneLengthOnOneDayAreBothSentWithTheirIds() = runBlocking {
+        exerciseRecords = listOf(run(runStart, "a"), run(runStart.plusSeconds(7_200), "b"))
+        repo.syncHealth(session)
+        assertEquals(listOf("a", "b"), workoutBodies.map { it.external_id })
+    }
+
+    @Test fun oneWorkoutWrittenByTwoAppsOrTypedInByHandIsNotSentAgain() = runBlocking {
+        val later = runStart.plusSeconds(7_200)
+        exerciseRecords = listOf(run(runStart, "watch"), run(runStart.plusSeconds(200), "strava"))
+        repo.syncHealth(session)
+        assertEquals(listOf("watch"), workoutBodies.map { it.external_id })
+
+        workoutBodies.clear()
+        repo.tokens.clearLastSync()
+        exerciseRecords = listOf(run(later, "watch"), run(later.plusSeconds(3_600), "second"))
+        val day = workoutDay(later)
+        listedWorkouts = listOf(WorkoutSessionOut("1", "mem-1", day, "running", duration_min = 30.0))
+        repo.syncHealth(session)
+        assertEquals(listOf("second"), workoutBodies.map { it.external_id })
+    }
+
+    @Test fun ofTwoCopiesTheOneWithTheTrackIsStoredAndPausesCountAsTheWorkout() = runBlocking {
+        val track = ExerciseRoute(listOf(ExerciseRoute.Location(runStart.plusSeconds(300), 51.5, -0.1)))
+        exerciseRecords = listOf(run(runStart, "watch"), run(runStart.plusSeconds(20), "strava", route = track))
+        repo.syncHealth(session)
+        assertEquals(listOf("strava"), workoutBodies.map { it.external_id })
+
+        workoutBodies.clear()
+        repo.tokens.clearLastSync()
+        exerciseRecords = listOf(run(runStart, "watch"))
+        listedWorkouts = listOf(
+            WorkoutSessionOut("1", "mem-1", workoutDay(runStart), "running", duration_min = 8.0,
+                started_at = "$runStart", ended_at = "${runStart.plusSeconds(1_800)}"),
+        )
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty())
+    }
+
+    private fun workoutDay(at: Instant) = at.atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+
+    @Test fun aStoredWorkoutIsFoundByItsIdOrItsMinute() = runBlocking {
+        val later = runStart.plusSeconds(7_200)
+        exerciseRecords = listOf(run(runStart, "a"), run(later, "b"))
+        listedWorkouts = listOf(
+            // The source app moved the start after this one was stored.
+            WorkoutSessionOut("1", "mem-1", "2024-01-01", "running", started_at = "2024-01-01T08:00:00Z", external_id = "a"),
+            WorkoutSessionOut("2", "mem-1", "2024-01-01", "running", started_at = later.toString(), duration_min = 30.0),
+        )
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty())
+    }
+
+    @Test fun aWorkoutKeepsItsDistanceAndCalories() = runBlocking {
+        grantedPermissions = repo.health.permissions
+        exerciseRecords = listOf(
+            run(runStart, "a"),
+            run(runStart.plusSeconds(7_200), "gym", ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING),
+        )
+        workoutTotals = AggregationResult::class.java.getConstructor(Map::class.java, Map::class.java, Set::class.java)
+            .newInstance(
+                emptyMap<String, Long>(),
+                mapOf(
+                    DistanceRecord.DISTANCE_TOTAL.metricKey to 1_500.0,
+                    TotalCaloriesBurnedRecord.ENERGY_TOTAL.metricKey to 420.0,
+                ),
+                emptySet<DataOrigin>(),
+            )
+        repo.syncHealth(session)
+        assertEquals(listOf(1_500.0, null), workoutBodies.map { it.distance_m })
+        assertEquals(420.0, workoutBodies.first().calories!!, 1e-9)
+    }
+
     @Before fun setUp() {
         repo = api.repository()
         grantedPermissions = repo.health.permissions
         // TokenStore's DataStore outlives a test in this JVM: start from "never synced".
         runBlocking {
             repo.tokens.clearLastSync()
-            repo.tokens.setHealthFirstSyncStarted(false)
             repo.tokens.setHealthSourceId("src-1")
         }
         useHealthConnect()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
-            // Like the server, validate before merging overwrite rows with identical keys.
+            // Like the server: validate, merge rows with identical keys, then replace what is stored
+            // (`overwrite`) or leave it as it is (`keep_stored`).
             override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
                 received("batch") { batches += body }
                 batchMarkers += backgroundWrite.orEmpty()
                 batchFailure?.let { throw it }
                 if (backgroundWrite == null) keyedBatchFailure?.let { throw it }
                 val stored = mutableListOf<MeasurementCreate>()
+                fun same(a: MeasurementCreate, b: MeasurementCreate) =
+                    a.member_id == b.member_id && a.metric_type == b.metric_type && a.custom_metric == b.custom_metric &&
+                        a.measured_at == b.measured_at && a.source == b.source && a.source_app == b.source_app
                 body.measurements.filterNot {
                     skipAllPlatform || (skipPlatformOrigin != null && it.source_app == skipPlatformOrigin) ||
                         (it.metric_type == "heart_rate" && it.value !in 10.0..300.0)
                 }.forEach { row ->
-                    val index = if (row.overwrite) stored.indexOfFirst {
-                        Triple(it.metric_type, it.custom_metric, it.measured_at) == Triple(row.metric_type, row.custom_metric, row.measured_at) &&
-                            it.source == row.source && it.source_app == row.source_app
-                    } else -1
+                    val index = if (row.overwrite || body.keep_stored) stored.indexOfFirst { same(it, row) } else -1
                     if (index >= 0) stored[index] = row else stored += row
                 }
+                if (body.keep_stored) stored.removeAll { row -> !row.overwrite && filedMeasurements.any { same(it, row) } }
                 stored.forEach { row ->
-                    if (row.overwrite) filedMeasurements.removeAll {
-                        it.member_id == row.member_id && it.metric_type == row.metric_type &&
-                            it.custom_metric == row.custom_metric && it.measured_at == row.measured_at &&
-                            it.source == row.source && it.source_app == row.source_app
-                    }
+                    if (row.overwrite) filedMeasurements.removeAll { same(it, row) }
                     filedMeasurements += row
                 }
                 return stored.mapIndexed { i, m ->
@@ -610,9 +734,6 @@ class HealthSyncCursorTest {
                     skipPlatformOrigin != null && it.source_app == skipPlatformOrigin
                 })
             }
-            override suspend fun deleteMeasurementsBySource(
-                familyId: String, memberId: String, source: String, sourceId: String?,
-            ) = received("delete")
             override suspend fun healthSources(familyId: String, memberId: String?): List<HealthSourceOut> {
                 received("sources")
                 sourceLookupFailure?.let { throw it }
@@ -638,7 +759,8 @@ class HealthSyncCursorTest {
                 familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?,
             ): retrofit2.Response<List<WorkoutSessionOut>> {
                 workoutLookupFailure?.let { throw it }
-                return retrofit2.Response.success(emptyList())
+                lookedUpWorkoutsFrom += start
+                return retrofit2.Response.success(listedWorkouts)
             }
             override suspend fun logWorkout(familyId: String, body: WorkoutSessionCreate, idempotencyKey: String?): CreateReceipt {
                 received("workout") { workoutBodies += body; workoutPosts++ }
@@ -824,6 +946,7 @@ class HealthSyncCursorTest {
                             heartRatePages.getOrNull(if (repeatingHeartRatePage) 0 else page).orEmpty()
                         }
                         BloodGlucoseRecord::class -> glucoseRecords
+                        StepsRecord::class -> stepRecords
                         WeightRecord::class ->
                             listOf(WeightRecord(weighedAt, null, Mass.kilograms(70.0), Metadata.manualEntry()))
                         SleepSessionRecord::class -> sleepRecords ?: listOf(
@@ -843,7 +966,19 @@ class HealthSyncCursorTest {
                     }
                     // Kotlin-internal constructor; public in the bytecode.
                     ReadRecordsResponse::class.java.getConstructor(List::class.java, String::class.java)
-                        .newInstance(records, next)
+                        .newInstance(recordsInRange(request, records), next)
+                }
+                "getChangesToken" -> {
+                    changesFailure?.let { throw it }
+                    "token-${++changeTokens}"
+                }
+                "getChanges" -> {
+                    changesFailure?.let { throw it }
+                    changesAsked += args!![0] as String
+                    val sent = changedRecords.map { UpsertionChange(it) } + deletedRecords.map { DeletionChange(it) }
+                    changedRecords = emptyList()
+                    ChangesResponse::class.java.getConstructor(List::class.java, String::class.java, Boolean::class.java, Boolean::class.java)
+                        .newInstance(if (changesExpired) emptyList<Any>() else sent, "next-${++changeTokens}", false, changesExpired)
                 }
                 "aggregateGroupByPeriod" -> {
                     dailyAggregates += args!![0] as AggregateGroupByPeriodRequest
@@ -852,7 +987,7 @@ class HealthSyncCursorTest {
                 }
                 "aggregate" -> {
                     workoutAggregateReads++
-                    throw (workoutAggregateFailure ?: UnsupportedOperationException(method.name))
+                    workoutTotals ?: throw (workoutAggregateFailure ?: UnsupportedOperationException(method.name))
                 }
                 "toString" -> "FakeHealthConnect"
                 "hashCode" -> 0
@@ -889,9 +1024,9 @@ class HealthSyncCursorTest {
     @Test fun aLongHistoryIsSentWhileItIsReadInsteadOfHeldInMemory() = runBlocking {
         heartRatePages = (0 until 20_000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         val pagesReadAtEachBatch = mutableListOf<Int>()
-        onRequest = { if (it == "batch") pagesReadAtEachBatch += recordReads.count { r -> r.recordType == HeartRateRecord::class } }
+        onRequest = { if (it == "batch") pagesReadAtEachBatch += recordReads.count { r -> r.recordType == HeartRateRecord::class && r.pageSize > 1 } }
         val result = repo.syncHealth(session)
-        assertEquals("a batch leaves as soon as it is full", (2..20 step 2).toList(), pagesReadAtEachBatch.take(10))
+        assertEquals("a batch leaves once the next moment is known", (4..20 step 2).toList(), pagesReadAtEachBatch.take(9))
         assertEquals(result.submitted, result.count)
         val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
         assertEquals(20_000, rows.map { it.measured_at }.distinct().size)
@@ -899,13 +1034,23 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
-    @Test fun aCorrectionOnALaterPageReplacesTheReadingAlreadySent() = runBlocking {
+    @Test fun aCorrectionOnALaterPageReplacesTheReadingBeforeIt() = runBlocking {
         val sent = (0 until 2000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         heartRatePages = sent + listOf(listOf(heartRate(weighedAt.plusSeconds(1999), 90), heartRate(weighedAt.plusSeconds(2000))))
         repo.syncHealth(session)
-        val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
-        assertEquals(listOf(90.0), rows.filter { it.overwrite }.map { it.value })
-        assertEquals(2001, filedMeasurements.count { it.metric_type == "heart_rate" })
+        val filed = filedMeasurements.filter { it.metric_type == "heart_rate" }
+        assertEquals(2001, filed.size)
+        assertEquals(1, filed.count { it.value == 90.0 })
+    }
+
+    @Test fun anUploadNeverSplitsTheReadingsOfOneMoment() {
+        fun rows(vararg seconds: Int) = seconds.map {
+            MeasurementCreate(member_id = "m", metric_type = "heart_rate", value = 60.0, measured_at = "T$it")
+        }
+        assertEquals(3, healthUploadCut(rows(1, 2, 3), 3))
+        assertEquals(3, healthUploadCut(rows(1, 2, 3, 4), 3))
+        assertEquals(1, healthUploadCut(rows(1, 2, 2, 2), 3))
+        assertEquals("one moment alone is more than an upload", 3, healthUploadCut(rows(1, 1, 1, 1), 3))
     }
 
     @Test fun workoutsAreReadAFewAtATimeAndOverlappingOnesReplaceNothing() = runBlocking {
@@ -925,7 +1070,7 @@ class HealthSyncCursorTest {
         heartRatePages = (0 until 5000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         batchFailure = httpError(503)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
-        assertEquals("nothing more is read once an upload failed", 2, recordReads.count { it.recordType == HeartRateRecord::class })
+        assertEquals("nothing more is read once an upload failed", 4, recordReads.count { it.recordType == HeartRateRecord::class && it.pageSize > 1 })
         assertNull(repo.tokens.lastSync())
     }
 
@@ -948,7 +1093,6 @@ class HealthSyncCursorTest {
         heartRatePages = listOf(listOf(heartRate(weighedAt, 75), heartRate(weighedAt, 5)))
         val result = repo.syncHealth(session)
         assertEquals("valid HR, weight and exercise readings must all be stored", 3, result.count)
-        assertTrue(batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }.all { it.overwrite })
         assertNotNull(repo.tokens.lastSync())
     }
 
@@ -956,13 +1100,13 @@ class HealthSyncCursorTest {
         heartRatePages = listOf(listOf(heartRate(weighedAt)))
         repeatingHeartRatePage = true
         repo.syncHealth(session)
-        assertNull("a capped read still has unread records", repo.tokens.lastSync())
+        assertStillToSend("a capped read still has unread records")
     }
 
     @Test fun transientHeartRateReadFailureHoldsTheCursor() = runBlocking {
         heartRateReadFailure = SocketTimeoutException("Health Connect timeout")
         repo.syncHealth(session)
-        assertNull("the heart rate window was not read", repo.tokens.lastSync())
+        assertStillToSend("the heart rate window was not read")
     }
 
     @Test fun permissionRevokedBetweenPagesLeavesTheWindowIncompleteAndHoldsTheCursor() = runBlocking {
@@ -971,7 +1115,7 @@ class HealthSyncCursorTest {
         val read = readSamples(weighedAt.minusSeconds(1), Instant.now())
         assertTrue("a discarded first page must not make the window complete", !read.complete)
         repo.syncHealth(session)
-        assertNull("the cursor moved past unread heart rate", repo.tokens.lastSync())
+        assertStillToSend("the cursor moved past unread heart rate")
     }
 
     @Test fun ungrantedTypesAreSkippedAndTheGrantedWindowCanComplete() = runBlocking {
@@ -985,7 +1129,7 @@ class HealthSyncCursorTest {
         permissionReads = 0
         repo.syncHealth(session)
         assertNotNull("denying an optional type must not hold the cursor", repo.tokens.lastSync())
-        assertEquals(listOf(WeightRecord::class), recordReads.map { it.recordType })
+        assertEquals(listOf(WeightRecord::class), recordReads.map { it.recordType }.distinct())
         assertEquals("reuse one permission snapshot for all sync phases", 1, permissionReads)
     }
 
@@ -1009,7 +1153,7 @@ class HealthSyncCursorTest {
         dailyAggregateFailure = SecurityException("steps permission revoked during sync")
         assertTrue(!readSamples(weighedAt.minusSeconds(1), Instant.now()).complete)
         repo.syncHealth(session)
-        assertNull(repo.tokens.lastSync())
+        assertStillToSend()
     }
 
     @Test fun attemptedSleepPermissionFailureReachesTheCallerAndHoldsTheCursor() = runBlocking {
@@ -1017,7 +1161,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { repo.health.readSleepSessions(nightStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
-        assertNull(repo.tokens.lastSync())
+        assertStillToSend()
     }
 
     @Test fun attemptedExercisePermissionFailureReachesTheCallerAndHoldsTheCursor() = runBlocking {
@@ -1025,7 +1169,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
-        assertNull(repo.tokens.lastSync())
+        assertStillToSend()
     }
 
     @Test fun attemptedWorkoutAggregateFailureReachesTheCallerAndHoldsTheCursor() = runBlocking {
@@ -1033,7 +1177,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
-        assertNull(repo.tokens.lastSync())
+        assertStillToSend()
     }
 
     @Test fun ungrantedWorkoutAggregatesAreSkipped() = runBlocking {
@@ -1101,17 +1245,16 @@ class HealthSyncCursorTest {
         assertTrue("foreground sync still works without background support", repo.health.hasReadablePermissions())
     }
 
-    @Test fun healthConnectGlucoseUsesTheCgmMinuteAndOverwritesEvenOnFirstSync() = runBlocking {
-        val at = Instant.parse("2026-09-29T09:00:37.123Z")
+    @Test fun healthConnectGlucoseUsesTheCgmMinute() = runBlocking {
+        val at = glucoseAt
         glucoseRecords = listOf(glucose(at, "com.dexcom.G7"))
         repo.syncHealth(session)
         val row = batches.flatMap { it.measurements }.single { it.metric_type == "blood_glucose" }
-        assertEquals("2026-09-29T09:00:00Z", row.measured_at)
+        assertEquals("${glucoseMinute.plusSeconds(0 * 60L)}", row.measured_at)
         assertEquals("mmol/L", row.unit)
         assertEquals(5.55, row.value, 0.0)
-        assertTrue("another CGM path may already have stored this minute", row.overwrite)
         val device = buildGlucoseDrafts(listOf(GlucoseReading(at, 100.0)), "mem-1", watermark = null).single()
-        assertEquals("the on-device CGM path must use the same overwrite key", device.measured_at, row.measured_at)
+        assertEquals("the on-device CGM path must use the same minute", device.measured_at, row.measured_at)
     }
 
     private fun glucose(
@@ -1129,30 +1272,23 @@ class HealthSyncCursorTest {
     }
 
     @Test fun nonCgmGlucoseKeepsItsFullPrecisionTimestamp() = runBlocking {
-        glucoseRecords = listOf(glucose(Instant.parse("2026-09-29T09:00:37.123Z")))
+        glucoseRecords = listOf(glucose(glucoseAt))
         repo.syncHealth(session)
         val row = batches.flatMap { it.measurements }.single { it.metric_type == "blood_glucose" }
-        assertEquals("2026-09-29T09:00:37.123Z", row.measured_at)
-    }
-
-    @Test fun nonCgmGlucoseIsNotForcedToOverwriteOnFirstSync() = runBlocking {
-        glucoseRecords = listOf(glucose(Instant.parse("2026-09-29T09:00:37.123Z")))
-        repo.syncHealth(session)
-        val row = batches.flatMap { it.measurements }.single { it.metric_type == "blood_glucose" }
-        assertTrue("a fingerstick must follow the normal first-sync insert rule", !row.overwrite)
+        assertEquals("$glucoseAt", row.measured_at)
     }
 
     @Test fun nonCgmGlucoseStillOverwritesOnIncrementalSync() = runBlocking {
         repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
-        glucoseRecords = listOf(glucose(Instant.parse("2026-09-29T09:00:37.123Z")))
+        glucoseRecords = listOf(glucose(glucoseAt))
         repo.syncHealth(session)
         val row = batches.flatMap { it.measurements }.single { it.metric_type == "blood_glucose" }
-        assertEquals("2026-09-29T09:00:37.123Z", row.measured_at)
+        assertEquals("$glucoseAt", row.measured_at)
         assertTrue(row.overwrite)
     }
 
-    @Test fun interstitialAndKnownCgmOriginsUseMinuteOverwrite() = runBlocking {
-        val at = Instant.parse("2026-09-29T09:00:37.123Z")
+    @Test fun interstitialAndKnownCgmOriginsUseTheMinute() = runBlocking {
+        val at = glucoseAt
         glucoseRecords = listOf(
             glucose(at, specimen = BloodGlucoseRecord.SPECIMEN_SOURCE_INTERSTITIAL_FLUID),
             glucose(at.plusSeconds(60), "tk.glucodata"),
@@ -1161,25 +1297,23 @@ class HealthSyncCursorTest {
         )
         repo.syncHealth(session)
         val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "blood_glucose" }
-        assertEquals(listOf("2026-09-29T09:00:00Z", "2026-09-29T09:01:00Z",
-            "2026-09-29T09:02:00Z", "2026-09-29T09:03:00Z"), rows.map { it.measured_at })
-        assertTrue(rows.all { it.overwrite })
+        assertEquals(listOf("${glucoseMinute.plusSeconds(0 * 60L)}", "${glucoseMinute.plusSeconds(1 * 60L)}",
+            "${glucoseMinute.plusSeconds(2 * 60L)}", "${glucoseMinute.plusSeconds(3 * 60L)}"), rows.map { it.measured_at })
     }
 
     @Test fun unknownSpecimenAndAMatchingFriendlyLabelDoNotImplyCgm() = runBlocking {
-        glucoseRecords = listOf(glucose(Instant.parse("2026-09-29T09:00:37.123Z"), "com.example.Dexcom",
+        glucoseRecords = listOf(glucose(glucoseAt, "com.example.Dexcom",
             BloodGlucoseRecord.SPECIMEN_SOURCE_UNKNOWN))
         repo.syncHealth(session)
         val row = batches.flatMap { it.measurements }.single { it.metric_type == "blood_glucose" }
-        assertEquals("2026-09-29T09:00:37.123Z", row.measured_at)
-        assertTrue(!row.overwrite)
+        assertEquals("$glucoseAt", row.measured_at)
     }
 
     @Test fun aFailedSleepImportDoesNotAdvanceTheCursor() = runBlocking {
         // A proxy's 503 while the server restarts: the night never reached DossierMD.
         sleepFailure = httpError(503, "text/html")
         val result = repo.syncHealth(session)
-        assertNull("the cursor moved past a night that never uploaded", repo.tokens.lastSync())
+        assertStillToSend("the cursor moved past a night that never uploaded")
         assertEquals(1, result.sleepFailed)
         assertEquals(0, result.workoutsFailed)
         // Every reading was accepted — only the night is missing.
@@ -1189,7 +1323,7 @@ class HealthSyncCursorTest {
     @Test fun aFailedWorkoutImportDoesNotAdvanceTheCursor() = runBlocking {
         workoutFailure = SocketTimeoutException("timeout")
         val result = repo.syncHealth(session)
-        assertNull("the cursor moved past a workout that never uploaded", repo.tokens.lastSync())
+        assertStillToSend("the cursor moved past a workout that never uploaded")
         assertEquals(0, result.sleepFailed)
         assertEquals(1, result.workoutsFailed)
     }
@@ -1200,7 +1334,7 @@ class HealthSyncCursorTest {
         // item lets the window close.
         sleepFailure = IOException("unexpected end of stream")
         val result = repo.syncHealth(session)
-        assertNull(repo.tokens.lastSync())
+        assertStillToSend()
         assertEquals(1, result.sleepFailed)
     }
 
@@ -1240,11 +1374,11 @@ class HealthSyncCursorTest {
         sleepFailure = httpError(428)
         val result = repo.syncHealth(session)
         assertEquals(1, result.sleepFailed)
-        assertNull("the cursor moved past a night the next unlocked sync could send", repo.tokens.lastSync())
+        assertStillToSend("the cursor moved past a night the next unlocked sync could send")
 
         sleepFailure = null
-        assertEquals("the next sync with the keys files it", 1, repo.syncHealth(session).sleepImported)
-        assertNotNull(repo.tokens.lastSync())
+        val next = repo.syncHealth(session)
+        assertTrue("the next sync with the keys files it", next.sleepImported > 0 && next.complete)
     }
 
     @Test fun theLongestSessionOfABrokenNightIsTheOneKept() = runBlocking {
@@ -1315,7 +1449,7 @@ class HealthSyncCursorTest {
         val result = repo.syncHealth(session)
         assertEquals("no workout may be sent without the duplicate check", 0, workoutPosts)
         assertEquals(1, result.workoutsFailed)
-        assertNull("the run never uploaded, so the window stays open", repo.tokens.lastSync())
+        assertStillToSend("the run never uploaded, so the window stays open")
     }
 
     @Test fun a_failed_sleep_dedup_read_sends_no_night_and_holds_the_cursor() = runBlocking {
@@ -1327,31 +1461,23 @@ class HealthSyncCursorTest {
         val result = repo.syncHealth(session)
         assertEquals("no night may be sent without the duplicate check", 0, sleepPosts)
         assertEquals(1, result.sleepFailed)
-        assertNull("the night never uploaded, so the window stays open", repo.tokens.lastSync())
+        assertStillToSend("the night never uploaded, so the window stays open")
     }
 
-    @Test fun aFirstSyncIntoAnExistingSourceDedups() = runBlocking {
-        // A logout wipes the device's source id, cursor and resume flag, but the server still holds
-        // everything the last sync sent under its google_health source. The server dedups only
-        // overwrite rows, so the first sync after signing back in must send them as overwrites or a
-        // year of steps and calories is stored twice.
+    @Test fun aFirstSyncAdoptsTheSourceTheServerHas() = runBlocking {
+        // A logout wipes the device's source id, but the server still holds its google_health source.
         repo.tokens.clearHealthSourceId()
         serverSources = listOf(HealthSourceOut("src-old", "mem-1", "google_health", "Android · Health Connect"))
         repo.syncHealth(session)
         assertEquals("the existing source is adopted, not duplicated", 0, sourceRegistrations)
-        val rows = batches.flatMap { it.measurements }
-        assertTrue("the sync sent no readings", rows.isNotEmpty())
-        assertTrue("a row went up without dedup: $rows", rows.all { it.overwrite })
         assertEquals("src-old", batches.first().source_id)
     }
 
-    @Test fun aFirstSyncIntoANewSourceKeepsTheFastInsertPath() = runBlocking {
+    @Test fun aFirstSyncRegistersASourceWhenThereIsNone() = runBlocking {
         repo.tokens.clearHealthSourceId()
         repo.syncHealth(session)
         assertEquals(1, sourceRegistrations)
-        val rows = batches.flatMap { it.measurements }
-        assertTrue(rows.isNotEmpty())
-        assertTrue("nothing is on a fresh source to overwrite", rows.none { it.overwrite })
+        assertEquals("src-new", batches.first().source_id)
     }
 
     @Test fun aFailedSourceLookupRegistersNothing() = runBlocking {
@@ -1377,7 +1503,6 @@ class HealthSyncCursorTest {
         assertTrue("the sync outlived its login: $outcome", outcome.exceptionOrNull() is LoginEndedException)
         assertNull("the next person got a cursor, so their own history would be skipped", repo.tokens.lastSync())
         assertNull("the next person got someone else's source", repo.tokens.healthSourceId())
-        assertFalse(repo.tokens.healthFirstSyncStarted())
     }
 
     @Test fun aSignOutWhileReadingsUploadStopsTheSync() = runBlocking {
@@ -1408,11 +1533,11 @@ class HealthSyncCursorTest {
         assertTrue(batches.isEmpty())
     }
 
-    @Test fun aSignOutWhileReimportingUploadsNothing() = runBlocking {
+    @Test fun aSignOutWhileReimportingStopsIt() = runBlocking {
         repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
-        signOutDuring("delete")
+        signOutDuring("batch")
         assertStoppedAndLeftNothing(runCatching { repo.resyncHealthFromScratch(session) })
-        assertTrue(batches.isEmpty())
+        assertEquals("another request went out after the sign-out", 1, batches.size)
     }
 
     @Test fun aSignInThatReplacesTheLoginStopsASync() = runBlocking {
@@ -1453,12 +1578,384 @@ class HealthSyncCursorTest {
         assertStoppedAndLeftNothing(outcome)
     }
 
+    /** The newest slice is not done: the next sync sends it again. */
+    private suspend fun assertStillToSend(message: String = "nothing is left to send") = assertTrue(
+        message, repo.tokens.lastSync() == null || repo.tokens.healthPending().any { it.split("|")[1] == "${java.time.LocalDate.now()}" },
+    )
+
+    private fun heartRateAt(daysAgo: Long) = heartRate(Instant.now().minus(Duration.ofDays(daysAgo)))
+    private fun sentHeartRates() = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
+
+    /** The first import goes back a slice at a time, and each finished slice is kept. */
+    @Test fun aFirstImportCutShortGoesOnWhereItStopped() = runBlocking {
+        heartRatePages = listOf(listOf(1L, 20L, 40L, 200L).map { heartRateAt(it) })
+        onRequest = { if (it == "batch" && sentHeartRates().size == 3) batchFailure = IOException("link lost") }
+        val first = repo.syncHealth(session)
+        assertTrue(first.moreToSend)
+        assertTrue("the worker tries again soon", first.blockedBy is IOException)
+        assertEquals(" Older data is still to come with the next sync.", com.dossiermd.ui.healthMoreNote(first))
+        assertNotNull("the newest days are in", repo.tokens.lastSync())
+        assertTrue(repo.tokens.healthPending().isNotEmpty())
+        assertEquals("newest first", sentHeartRates().map { it.measured_at }.sortedByDescending { it }, sentHeartRates().map { it.measured_at })
+
+        onRequest = {}; batchFailure = null; batches.clear()
+        val next = repo.syncHealth(session)
+        assertTrue(next.complete)
+        assertEquals("only what was missing, and nothing replaced", listOf(false, false), sentHeartRates().filter { row ->
+            Instant.parse(row.measured_at) < Instant.now().minus(Duration.ofDays(10))
+        }.map { it.overwrite })
+        assertEquals(4, filedMeasurements.count { it.metric_type == "heart_rate" })
+        assertTrue(repo.tokens.healthPending().isEmpty())
+
+        batches.clear()
+        repo.syncHealth(session)
+        assertTrue("the year is not read again", sentHeartRates().all { Instant.parse(it.measured_at) > Instant.now().minus(Duration.ofDays(4)) })
+    }
+
+    @Test fun aFirstImportThatWaitsForTheKeysStopsThere() = runBlocking {
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(40)))
+        repo.syncHealth(session)
+        val left = pendingDays(365, 30)
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(left))
+        batches.clear(); filedMeasurements.clear()
+        keyedBatchFailure = httpError(428)
+        val held = repo.syncHealth(session)
+        assertFalse(held.complete)
+        assertEquals(setOf(left), repo.tokens.healthPending())
+    }
+
+    private fun pendingDays(from: Long, to: Long, zone: String = java.time.ZoneId.systemDefault().id, family: String = session.activeFamilyId): String {
+        val today = java.time.LocalDate.now()
+        return "${today.minusDays(from)}|${today.minusDays(to)}||false|$zone|$family"
+    }
+
+    /** The person switched to another family before the first import was done. */
+    @Test fun whatOneFamilyWaitsForIsNotSentToAnother() = runBlocking {
+        repo.syncHealth(session)
+        val theirs = pendingDays(365, 30, family = "another-family")
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs))
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(40)))
+        batches.clear()
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals(1, sentHeartRates().size)
+        assertEquals(setOf(theirs), repo.tokens.healthPending())
+    }
+
+    @Test fun aReimportKeepsWhatAnotherFamilyWaitsFor() = runBlocking {
+        repo.syncHealth(session)
+        val theirs = pendingDays(365, 30, family = "another-family")
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs, pendingDays(365, 30)))
+        assertTrue(repo.resyncHealthFromScratch(session).complete)
+        assertEquals(setOf(theirs), repo.tokens.healthPending())
+    }
+
+    /** Health Connect limits reads, and a person may open the app often before any app has written to it. */
+    @Test fun anEmptyHealthConnectIsAskedOncePerType() = runBlocking {
+        grantedPermissions = setOf(
+            HealthPermission.getReadPermission(HeartRateRecord::class), HealthPermission.getReadPermission(BloodGlucoseRecord::class),
+        )
+        repo.syncHealth(session)
+        assertEquals(2, recordReads.size)
+        assertNull(repo.tokens.lastSync())
+    }
+
+    /** An app can change an old workout: the minutes of the first version stand already. */
+    @Test fun aLateWorkoutSendsItsMinutesOnlyWhenItIsNew() = runBlocking {
+        repo.syncHealth(session)
+        val at = Instant.now().minus(Duration.ofDays(10))
+        fun minutes() = batches.flatMap { it.measurements }.filter { it.custom_metric == "exercise" && it.measured_at.orEmpty() < "${at.plusSeconds(90_000)}" }
+        val late = run(at, "late").writtenNow()
+        exerciseRecords = listOf(late)
+        changedRecords = listOf(late)
+        batches.clear(); workoutBodies.clear()
+        repo.syncHealth(session)
+        assertEquals(1, workoutBodies.size)
+        assertEquals("Strava" to 30.0, minutes().single().let { it.source_app to it.value })
+
+        listedWorkouts = listOf(WorkoutSessionOut("1", "mem-1", workoutDay(at), "running", started_at = "$at", external_id = "late"))
+        changedRecords = listOf(late.writtenNow())
+        batches.clear(); workoutBodies.clear()
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty() && minutes().isEmpty())
+    }
+
+    /** What is left moves out of the year when no sync runs for some days. */
+    @Test fun aRestOlderThanAYearIsDone() = runBlocking {
+        repo.syncHealth(session)
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(pendingDays(370, 366), pendingDays(368, 365)))
+        assertTrue(repo.syncHealth(session).complete)
+        assertTrue(repo.tokens.healthPending().isEmpty())
+    }
+
+    /** A day begins at another moment after a journey: nothing between the two midnights is left out. */
+    @Test fun aRestFromAnotherTimeZoneTakesOneMoreDay() = runBlocking {
+        repo.syncHealth(session)
+        heartRatePages = listOf(listOf(heartRateAt(29), heartRateAt(31)))
+        val away = if (java.time.ZoneId.systemDefault().id == "Asia/Tokyo") "America/New_York" else "Asia/Tokyo"
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(pendingDays(365, 30, away)))
+        batches.clear()
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals(2, sentHeartRates().size)
+    }
+
+    /** One night the server always fails on keeps neither the older days nor their workouts away. */
+    @Test fun aNightThatAlwaysFailsDoesNotHoldBackTheRestOfTheYear() = runBlocking {
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(200)))
+        sleepFailure = httpError(500)
+        assertFalse(repo.syncHealth(session).complete)
+        assertEquals(2, sentHeartRates().size)
+        assertEquals("only that slice is left", 1, repo.tokens.healthPending().size)
+        batches.clear()
+        assertFalse(repo.syncHealth(session).complete)
+        assertTrue(sentHeartRates().all { Instant.parse(it.measured_at) > Instant.now().minus(Duration.ofDays(16)) })
+        sleepFailure = null
+        assertTrue(repo.syncHealth(session).complete)
+        assertTrue(repo.tokens.healthPending().isEmpty())
+    }
+
+    /** The same for readings, which go up in batches. */
+    @Test fun aBatchThatAlwaysFailsDoesNotHoldBackTheRestOfTheYear() = runBlocking {
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(20), heartRateAt(200)))
+        onRequest = { if (it == "batch") batchFailure = httpError(500).takeIf { sentHeartRates().size == 2 } }
+        val result = repo.syncHealth(session)
+        assertTrue(result.moreToSend)
+        assertNull(result.blockedBy)
+        assertEquals(3, sentHeartRates().size)
+        assertEquals(1, repo.tokens.healthPending().size)
+    }
+
+    /** The feed names a record once, so it is kept until the last days are in. */
+    @Test fun aLateRecordOfTheLastDaysOutlivesAFailedSync() = runBlocking {
+        repo.syncHealth(session)
+        val late = heartRateAt(2).writtenNow()
+        heartRatePages = listOf(listOf(late))
+        changedRecords = listOf(late)
+        batchFailure = IOException("link lost")
+        assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals(1, repo.tokens.healthPending().size)
+        batchFailure = null
+        assertTrue(repo.syncHealth(session).complete)
+        assertTrue(repo.tokens.healthPending().isEmpty())
+    }
+
+    /** One old workout Health Connect can't read must not turn each later sync into a failed one. */
+    @Test fun anOldSliceThatCannotBeReadDoesNotFailTheSync() = runBlocking {
+        repo.syncHealth(session)
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(pendingDays(40, 30)))
+        exerciseRecords = listOf(run(Instant.now().minus(Duration.ofDays(35)), "old"))
+        workoutAggregateFailure = IllegalStateException("broken")
+        val result = repo.syncHealth(session)
+        assertTrue(result.moreToSend)
+        assertEquals(1, repo.tokens.healthPending().size)
+    }
+
+    /** The last days begin at a clock time, so a nap could be read without the night before it. */
+    @Test fun aNapOnTheFirstOfTheLastDaysDoesNotReplaceTheNight() = runBlocking {
+        val zone = java.time.ZoneId.systemDefault()
+        val since = Instant.now().minus(Duration.ofDays(3))
+        val midnight = since.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+        val night = SleepSessionRecord(midnight.minusSeconds(25_000), null, midnight.plusSeconds(1), null, originMetadata("fi.polar.polarflow"))
+        val nap = SleepSessionRecord(since.plusSeconds(1), null, since.plusSeconds(2), null, originMetadata("fi.polar.polarflow"))
+        sleepRecords = listOf(nap, night)
+        repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
+        repo.syncHealth(session)
+        assertEquals(listOf("${midnight.plusSeconds(1)}"), sleepBodies.filter { it.night_of == workoutDay(since) }.map { it.sleep_end })
+    }
+
+    /** What failed before goes last, or it would keep the rest away for good. */
+    @Test fun aSliceThatNeverGetsThroughGoesLast() = runBlocking {
+        heartRatePages = listOf(listOf(heartRateAt(200)))
+        sleepFailure = IOException("too slow")
+        assertFalse(repo.syncHealth(session).complete)
+        assertTrue("the link is not tried 26 times", sentHeartRates().isEmpty())
+        repo.syncHealth(session)
+        assertEquals(1, sentHeartRates().size)
+    }
+
+    @Test fun aNightAcrossTwoSlicesIsSentOnce() = runBlocking {
+        // Local midnight, 14 days before the newest slice's last day, is where the second slice ends.
+        val zone = java.time.ZoneId.systemDefault()
+        val border = java.time.LocalDate.now().minusDays(13).atStartOfDay(zone).toInstant()
+        sleepRecords = listOf(SleepSessionRecord(border.minusSeconds(7_200), null, border.plusSeconds(18_000), null, originMetadata("fi.polar.polarflow")))
+        exerciseRecords = listOf(run(border.minusSeconds(600), "across"))
+        repo.syncHealth(session)
+        assertEquals(listOf(workoutDay(border)), sleepBodies.map { it.night_of })
+        assertEquals(1, workoutBodies.size)
+    }
+
+    /** As Health Connect stamps a record when an app writes it. */
+    private fun <T : Record> T.writtenNow(): T = also {
+        Metadata::class.java.getDeclaredField("lastModifiedTime").apply { isAccessible = true }.set(it.metadata, Instant.now())
+    }
+
+    /** Health Connect names records by when they were written, not by the time they carry. */
+    @Test fun aReadingWrittenLateIsImportedHoweverOldItIs() = runBlocking {
+        repo.syncHealth(session)
+        val late = heartRateAt(10).writtenNow()
+        heartRatePages = listOf(listOf(late, heartRateAt(20)))
+        changedRecords = listOf(late)
+        batches.clear()
+        repo.syncHealth(session)
+        assertEquals(listOf("${late.startTime}"), sentHeartRates().map { it.measured_at })
+        batches.clear()
+        repo.syncHealth(session)
+        assertTrue("and once", sentHeartRates().isEmpty())
+    }
+
+    @Test fun aChangedDaySendsItsWholeTotalOnce() = runBlocking {
+        stepsPerHour = 100
+        repo.syncHealth(session)
+        batches.clear()
+        val at = Instant.now().minus(Duration.ofDays(10))
+        val walk = StepsRecord(at, null, at.plusSeconds(60), null, 50, originMetadata("com.fitbit.FitbitMobile")).writtenNow()
+        stepRecords = listOf(walk)
+        changedRecords = listOf(walk, walk)
+        repo.syncHealth(session)
+        assertTrue("a record can begin on the evening before", recordReads.any {
+            it.recordType == StepsRecord::class && rangeOf(it).startTime == java.time.LocalDate.parse(workoutDay(at)).minusDays(1)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        })
+        val totals = batches.flatMap { it.measurements }.filter { it.metric_type == "steps" && it.total_day == workoutDay(at) }
+        assertEquals(1, totals.size)
+        assertTrue(totals.single().overwrite)
+    }
+
+    /** The rest of a day was sent before: the person may have corrected or deleted it since. */
+    @Test fun aLateRecordSendsNothingElseOfItsDay() = runBlocking {
+        stepsPerHour = 100
+        repo.syncHealth(session)
+        val at = Instant.now().minus(Duration.ofDays(60))
+        val late = heartRate(at).writtenNow()
+        heartRatePages = listOf(listOf(heartRate(at.minusSeconds(60)), late))
+        exerciseRecords = listOf(run(at.minusSeconds(3_600), "deleted here"))
+        sleepRecords = listOf(SleepSessionRecord(at.minusSeconds(9_000), null, at.minusSeconds(4_000), null, originMetadata("fi.polar.polarflow")))
+        changedRecords = listOf(late)
+        batches.clear(); workoutBodies.clear(); sleepBodies.clear()
+        repo.syncHealth(session)
+        assertEquals(listOf("$at"), sentHeartRates().map { it.measured_at })
+        assertFalse("a correction stays", sentHeartRates().single().overwrite)
+        assertTrue(batches.first { b -> b.measurements.any { it.metric_type == "heart_rate" } }.keep_stored)
+        assertTrue(workoutBodies.isEmpty())
+        assertTrue(sleepBodies.isEmpty())
+        assertTrue(batches.flatMap { it.measurements }.none { it.total_day == workoutDay(at) })
+    }
+
+    /** Two apps recorded one run, and one of them has it begin before midnight. */
+    @Test fun aLateCopyOfARunFromBeforeMidnightIsKnown() = runBlocking {
+        repo.syncHealth(session)
+        lookedUpWorkoutsFrom.clear()
+        val midnight = java.time.LocalDate.now().minusDays(20).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        val late = run(midnight.plusSeconds(120), "late").writtenNow()
+        exerciseRecords = listOf(late)
+        changedRecords = listOf(late)
+        repo.syncHealth(session)
+        assertTrue("$lookedUpWorkoutsFrom", workoutDay(midnight.minusSeconds(60)) in lookedUpWorkoutsFrom)
+    }
+
+    @Test fun aChangedDayThatFailedIsSentByTheNextSync() = runBlocking {
+        repo.syncHealth(session)
+        val late = heartRateAt(10).writtenNow()
+        heartRatePages = listOf(listOf(late))
+        changedRecords = listOf(late)
+        onRequest = { if (it == "batch" && sentHeartRates().isNotEmpty()) batchFailure = IOException("link lost") }
+        batches.clear()
+        assertTrue(repo.syncHealth(session).moreToSend)
+        onRequest = {}; batchFailure = null; batches.clear()
+        repo.syncHealth(session)
+        assertEquals(1, sentHeartRates().size)
+        assertTrue(repo.tokens.healthPending().isEmpty())
+    }
+
+    @Test fun anExpiredTokenIsReplacedAndTheLastDaysAreStillRead() = runBlocking {
+        repo.syncHealth(session)
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(10)))
+        changesExpired = true
+        batches.clear()
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals(1, sentHeartRates().size)
+        changesExpired = false
+        val token = repo.tokens.healthChangesToken()
+        repo.syncHealth(session)
+        assertEquals("the new token is used", token, changesAsked.last())
+    }
+
+    @Test fun aFeedThatDoesNotAnswerKeepsItsTokenAndTheSyncGoesOn() = runBlocking {
+        repo.syncHealth(session)
+        val token = repo.tokens.healthChangesToken()
+        for (failure in listOf(IOException("busy"), IllegalStateException("rate limited"), SecurityException("in the background"))) {
+            changesFailure = failure
+            assertTrue(repo.syncHealth(session).complete)
+            assertEquals(token, repo.tokens.healthChangesToken())
+        }
+    }
+
+    /** Only the feed of the types it was made for: a type allowed later needs a new token. */
+    @Test fun aTypeAllowedLaterGetsANewToken() = runBlocking {
+        val hr = HealthPermission.getReadPermission(HeartRateRecord::class)
+        grantedPermissions = setOf(hr)
+        heartRatePages = listOf(listOf(heartRateAt(1)))
+        repo.syncHealth(session)
+        assertEquals(setOf("HeartRateRecord"), repo.tokens.healthChangesTypes())
+        val before = changeTokens
+        grantedPermissions = setOf(hr, HealthPermission.getReadPermission(WeightRecord::class))
+        repo.syncHealth(session)
+        assertEquals(setOf("HeartRateRecord", "WeightRecord"), repo.tokens.healthChangesTypes())
+        assertEquals("token-${before + 1}", repo.tokens.healthChangesToken())
+    }
+
+    /** A record deleted in Health Connect stays on the DossierMD record. */
+    @Test fun aDeletionInHealthConnectDeletesNothing() = runBlocking {
+        repo.syncHealth(session)
+        val stored = filedMeasurements.toList()
+        deletedRecords = listOf("gone")
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals(stored.map { it.measured_at }.toSet(), filedMeasurements.map { it.measured_at }.toSet())
+        assertTrue(repo.tokens.healthPending().isEmpty())
+    }
+
+    @Test fun aRefusedNightIsNamedWithTheReason() = runBlocking {
+        sleepFailure = HttpException(Response.error<Any>(422,
+            """{"detail":"A night can't be longer than 24 hours."}""".toResponseBody("application/json".toMediaType())))
+        val result = repo.syncHealth(session)
+        val refused = result.refused.single()
+        assertEquals("Sleep", refused.what)
+        assertEquals(workoutDay(nightEnd), refused.day)
+        assertEquals("A night can't be longer than 24 hours.", refused.reason)
+        assertNotNull(repo.tokens.lastSync())
+        val note = com.dossiermd.ui.healthRefusedNote(result)
+        assertTrue(note, note.startsWith(" Not accepted: Sleep on ") && note.endsWith(": A night can't be longer than 24 hours."))
+    }
+
+    /** A worker's process can stay marked offline for as long as it lives. */
+    @Test fun sleepAndWorkoutsGoUpFromAProcessMarkedOffline() = runBlocking {
+        com.dossiermd.ui.OfflineState.markOffline(null)
+        val result = try { repo.syncHealth(session) } finally { com.dossiermd.ui.OfflineState.markOnline() }
+        assertEquals(1, sleepPosts)
+        assertEquals(1, workoutPosts)
+        assertEquals(0, result.sleepFailed + result.workoutsFailed)
+    }
+
     @Test fun aCompleteSyncStillAdvancesTheCursor() = runBlocking {
         val result = repo.syncHealth(session)
         assertNotNull(repo.tokens.lastSync())
         assertEquals(0, result.sleepFailed)
         assertEquals(0, result.workoutsFailed)
         assertEquals(result.submitted, result.count)
+    }
+}
+
+private fun rangeOf(request: ReadRecordsRequest<*>) = ReadRecordsRequest::class.java.getDeclaredField("timeRangeFilter")
+    .apply { isAccessible = true }.get(request) as TimeRangeFilter
+
+/** What Health Connect answers [request] with: only the records that begin in the asked range. */
+internal fun recordsInRange(request: ReadRecordsRequest<*>, records: List<Record>): List<Record> {
+    val range = rangeOf(request)
+    val beginsAt = records.map { it.javaClass }.distinct().associateWith { type ->
+        type.methods.first { it.name == "getStartTime" || it.name == "getTime" }
+    }
+    return records.filter {
+        val at = beginsAt.getValue(it.javaClass).invoke(it) as Instant
+        at >= range.startTime && at < range.endTime
     }
 }
 

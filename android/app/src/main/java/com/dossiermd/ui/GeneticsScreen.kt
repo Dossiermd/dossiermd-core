@@ -17,13 +17,10 @@ import androidx.compose.material.icons.outlined.Biotech
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +42,7 @@ import com.dossiermd.data.GeneticVariantOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
@@ -61,7 +59,9 @@ import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import kotlinx.coroutines.CancellationException
 
 // Shared genetics presentation helpers. TWIN: web/src/lib/genetics.ts
@@ -782,7 +782,7 @@ private fun VariantDialog(
                     label = { Text("Notes (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                 enabled = !locked,)
-                ToggleRow("Allow processing (off = Tier-2, recommended)", allowProcessing, enabled = !locked) {
+                ToggleRow("Allow processing (off = kept private, recommended)", allowProcessing, enabled = !locked) {
                     if (!locked) allowProcessing = it
                 }
             }

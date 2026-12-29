@@ -143,10 +143,15 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
         await session.execute(
             update(FamilyKey)
             .where(FamilyKey.family_id == dev.fid)
-            .values(rotation_recommended_at=datetime.datetime.now(datetime.UTC))
+            .values(
+                rotation_recommended_at=datetime.datetime.now(datetime.UTC),
+                recovery_released_at=datetime.datetime.now(datetime.UTC),
+            )
         )
         await session.commit()
     assert (await dev.get(_path(dev))).json() == {"recommended": True, "attempt": None}
+    told = (await dev.get("/me")).json()["keys_released"]
+    assert [row["family_id"] for row in told] == [str(dev.fid)]
     fresh, args = new_keys(dev.reg)
     body = await _body(dev, args)
 
@@ -156,6 +161,7 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
     attempt = response.json()["attempt"]
     assert (attempt["attempt_id"], attempt["status"]) == (body["attempt_id"], "done")
     assert response.json()["recommended"] is False
+    assert (await dev.get("/me")).json()["keys_released"] == []
     changed = ChangedDevice(client, fresh, dev.access)
     records = await changed.get(f"/families/{dev.fid}/records")
     assert [r["title"] for r in records.json()] == [TITLE]
@@ -446,7 +452,7 @@ async def test_a_copy_for_a_key_the_member_has_replaced_is_refused(client, monke
 async def test_the_search_index_is_rebuilt_with_the_new_standard_key_only(client):
     dev = await _owner(client)
     bundle = bundle_of(new_keys(dev.reg)[0], 2)
-    ticket = await key_change._reindex_ticket(bundle)
+    ticket = await key_change.reindex_ticket_for(bundle)
     assert ticket is not None
     _, _, opened = open_vault_ticket(
         ticket, expected_purpose="reindex", expected_family_id=dev.fid, admit=True
@@ -454,7 +460,7 @@ async def test_the_search_index_is_rebuilt_with_the_new_standard_key_only(client
     assert opened.dk_standard == bundle.dk_standard
     assert (opened.dk_private, opened.priv_vault_private_seed) == (None, None)
     redis = AsyncMock()
-    await key_change._queue_reindex(redis, dev.fid, ticket)
+    await key_change.queue_reindex(redis, dev.fid, ticket)
     redis.enqueue_job.assert_awaited_once()
     assert redis.enqueue_job.await_args.args == ("reindex_family_job", str(dev.fid))
 

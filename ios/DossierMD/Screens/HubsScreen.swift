@@ -217,7 +217,7 @@ struct NewHubDialog: View {
             .navigationTitle(HubCopy.NEW_HUB)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(HubCopy.CANCEL) { if submit.snapshot != nil { leaving = true } else { onDismiss() } }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { Button(HubCopy.CANCEL) { if submit.unconfirmed { leaving = true } else { onDismiss() } }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { if let request { create(request) } }
                         .fontWeight(.semibold)
@@ -228,7 +228,7 @@ struct NewHubDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.
@@ -363,7 +363,15 @@ struct ConditionHubRedirect: View {
                 CenteredLoader()
             }
         }
-        .loadTask(id: "\(fid)|\(recordId)|\(retry)|redirect-records", session: session, flags: [], into: $records) { try await readHubShortcutRecords(repo, fid, currentSession: currentSession) }
+        .loadTask(id: "\(fid)|\(recordId)|\(retry)|redirect-records", session: session, flags: [], into: $records) {
+            let rows = try await readHubShortcutRecords(repo, fid, currentSession: currentSession)
+            // The read above falls back to a saved copy. One that may lack this record is a failed
+            // read, never "wasn't found".
+            if rows.contains(where: { $0.id == recordId }) { return rows }
+            let read = try await readRecordsOrSaved(repo.api, fid)
+            guard read.complete || read.rows.contains(where: { $0.id == recordId }) else { throw IncompleteSavedCopyError() }
+            return read.rows
+        }
         .loadTask(id: "\(fid)|\(record?.member_id ?? "")|\(retry)|redirect-hubs", into: $hubs) {
             guard let mid = record?.member_id else { return nil }
             return try await repo.api.memberHubs(fid, mid)

@@ -93,8 +93,8 @@ erDiagram
 - **`audit_logs`** is append-only, apart from the retention prune of old rows. Every
   privileged action and every key unwrap is recorded, with the actor (a user, an operator, a
   named worker or the system), the family and a fixed reason chosen by the audit writer (the
-  caller's own reason text is not stored). Key unwraps within one request are folded into one
-  row that carries their count.
+  caller's own reason text is not stored). Key unwraps within one database
+  transaction of a request are folded into one row that carries their count.
 
 The [family model](../design/family-model.md) explains families, people and logins in more
 depth. The models themselves are in [`app/models/`](gh:app/models/).
@@ -161,6 +161,12 @@ The blob store never sees plaintext: the bytes are encrypted inside the crypto b
 they reach it. Each row records its own `storage_backend` and `storage_ref`, so rows written
 under an older backend keep working after a change. With `DM_BLOB_COMPRESSION` on (the default),
 large blobs are compressed before encryption, because ciphertext does not compress.
+
+An export prepared in the background and an archive waiting to be imported are kept there too,
+until they are deleted. With `fs` or `s3` they are encrypted, stored and read a few MiB at a
+time, up to 2 GiB each. In the database each one is a single value, limited to 512 MiB less
+1 MiB and held in memory whole while it is stored or read. A family with many scans is better
+served by `fs` or `s3`.
 
 Deleting or replacing a document, a photo, a route or a forwarded email also queues its file in
 the `blob_deletes` table, in the same transaction
@@ -229,7 +235,7 @@ flowchart LR
   derived when a reading is read ([ADR-0077](/adr/0077-canonical-values-are-derived-on-read)).
 - **`measurement_chunks`** packs a closed UTC day of one device series into one compressed,
   encrypted row. Chunks are primary data: after packing, the raw rows are deleted. Compaction is
-  controlled by `DM_MEASUREMENT_COMPACTION` (`off`, `shadow` or `on`) and is off by default
+  controlled by `DM_MEASUREMENT_COMPACTION` (`off` or `on`) and is off by default
   ([ADR-0026](/adr/0026-measurement-compaction)).
 - **`measurement_daily_rollups`** holds hourly and daily aggregates (count, sum, minimum,
   maximum and spread), encrypted under the family key. It is a cache, rebuilt from the readings

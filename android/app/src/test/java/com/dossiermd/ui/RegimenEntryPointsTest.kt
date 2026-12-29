@@ -225,7 +225,7 @@ class RegimenEntryPointsTest {
         // The sheet's own card — "Medication" alone also matches the medication rows behind it.
         compose.onNode(
             hasText("Medication", substring = false) and
-                hasText("Added to the regimen", substring = false),
+                hasText("Prescribed or over the counter", substring = false),
         ).performScrollTo().performClick()
 
         compose.waitUntil(10_000) { PendingAdd.target == null }

@@ -74,7 +74,7 @@ struct LabsScreen: View {
                 } label: {
                     Text("Add lab panel").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandProminent)
             }
 
             ListState(
@@ -87,30 +87,19 @@ struct LabsScreen: View {
                     for p in list where !keys.contains(p.panel_type) { keys.append(p.panel_type) }
                     return keys
                 }()
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
+                    if observed.count > 1 {
+                        MenuPicker(
+                            label: "Panel type",
+                            showLabel: false,
+                            options: [("", "All panel types")] + observed.map { ($0, panelTypeLabel($0, cat)) },
+                            selected: panelType
+                        ) { panelType = $0 }
+                    }
                     Chip(label: "Abnormal only", selected: abnormalOnly) { abnormalOnly.toggle() }
-                    Spacer(minLength: 0)
-                }
-                if observed.count > 1 {
-                    ChipRow(
-                        options: [("", "All panel types")] + observed.map { ($0, panelTypeLabel($0, cat)) },
-                        selected: panelType
-                    ) { panelType = $0 }
                 }
 
                 SectionCard {
-                    if !memberId.isEmpty {
-                        // Per-analyte trend across the selected person's panels.
-                        LabTrendSection(
-                            repo: repo,
-                            familyId: fid,
-                            session: session,
-                            memberId: memberId,
-                            panels: list,
-                            catalog: cat,
-                            refresh: refresh
-                        )
-                    }
                     let shown = list
                         .filter { panelType.isEmpty || $0.panel_type == panelType }
                         .filter { p in !abnormalOnly || p.results.contains { isAbnormalFlag($0.flag) } }
@@ -135,8 +124,22 @@ struct LabsScreen: View {
                     HistoryContinuation(rows: $panels, state: $panelsMore, idOf: { $0.id }) { cursor in
                         try await repo.api.labPanelHistory(fid, memberId: memberId, cursor: cursor)
                     }
-                    MedicalDisclaimer(LAB_DISCLAIMER)
                 }
+                if !memberId.isEmpty, list.contains(where: { !$0.results.isEmpty }) {
+                    SectionCard {
+                        // Per-analyte trend across the selected person's panels.
+                        LabTrendSection(
+                            repo: repo,
+                            familyId: fid,
+                            session: session,
+                            memberId: memberId,
+                            panels: list,
+                            catalog: cat,
+                            refresh: refresh
+                        )
+                    }
+                }
+                MedicalDisclaimer(LAB_DISCLAIMER)
             }
         }
         .actionWriteErrors(actions)
@@ -237,6 +240,7 @@ struct LabPanelRow: View {
     var memberName: String? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let labelOf = analyteLabeler(catalog)
@@ -276,15 +280,28 @@ struct LabPanelRow: View {
                     ].compactMap { $0 }.joined(separator: " · ")
                 )
                 ForEach(panel.results) { res in
-                    HStack {
-                        Text(labelOf(res.analyte)).font(.subheadline)
-                        Spacer(minLength: 0)
-                        Text(labValue(res))
-                            .font(.subheadline)
-                            .foregroundStyle(flagColor(res.flag))
-                            .fontWeight(res.flag == "normal" ? .regular : .semibold)
+                    let value = Text(labValue(res))
+                        .font(.subheadline)
+                        .fontWeight(res.flag == "normal" ? .regular : .semibold)
+                    let tag = labFlagTone(res.flag).map {
+                        Pill(text: flagLabel(res.flag), tone: $0, foreground: Color.brandForeground)
                     }
-                    .padding(.top, 4)
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(labelOf(res.analyte)).font(.subheadline)
+                            value
+                            tag
+                        }
+                        .padding(.top, 4)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(labelOf(res.analyte)).font(.subheadline)
+                            Spacer(minLength: 0)
+                            value
+                            tag
+                        }
+                        .padding(.top, 4)
+                    }
                 }
                 if let notes = panel.notes, !notes.isEmpty { MutedText(notes) }
             }
@@ -304,27 +321,19 @@ private func analyteLabeler(_ catalog: LabCatalog?) -> (String) -> String {
     return { key in byKey[key] ?? humanizeAnalyte(key) }
 }
 
-// TWIN: Android LabsScreen.kt labValue / LabPanelDetail.kt labResultNumber.
+// TWIN: Android LabsScreen.kt labValueText / LabPanelDetail.kt labResultNumber.
 func labValue(_ res: LabResultOut, _ locale: String? = nil) -> String {
     let v = res.value.map { formatLabValue(res.analyte, $0, res.unit, locale: locale) } ?? res.value_text ?? "—"
     let unit = res.unit.map { " \($0)" } ?? ""
-    let flag: String
-    switch res.flag {
-    case "low": flag = " ↓"
-    case "high": flag = " ↑"
-    case "critical", "critical_low", "critical_high": flag = " ‼"
-    case "abnormal": flag = " !"
-    default: flag = ""
-    }
-    return "\(v)\(unit)\(flag)"
+    return "\(v)\(unit)"
 }
 
-private func flagColor(_ flag: String) -> Color {
+/// The tag's tone, or nil for a result that needs no tag. TWIN: Android LabsScreen.kt `labFlagTone`.
+private func labFlagTone(_ flag: String) -> Tone? {
     switch flag {
-    case "critical", "critical_low", "critical_high", "high", "low", "abnormal":
-        return Color.brandDestructive
-    default:
-        return Color.brandForeground
+    case "critical", "critical_low", "critical_high": return .CLAY
+    case "high", "low", "abnormal": return .OCHRE
+    default: return nil
     }
 }
 
@@ -642,6 +651,8 @@ struct LabTrendSection: View {
     var refresh: Int = 0
 
     @State private var selected: String? = nil
+    /// Lab tests are often months apart, so the trend starts on every result.
+    @State private var range = TimeRangeSel(preset: "all")
     @State private var trend: LoadState<[LabTrendPoint]> = .loading
     /// Where the paged trend stopped; older results load on request.
     @State private var trendMore = HistoryContinuationState()
@@ -681,10 +692,6 @@ struct LabTrendSection: View {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     MutedText("Trend")
-                    ChipRow(
-                        options: present.map { ($0, labelOf($0)) },
-                        selected: active
-                    ) { selected = $0 }
                     // Adapt the analyte's points into the shape MeasurementChart renders (value
                     // over time). A series may span units — a lab switching HbA1c from % (DCCT)
                     // to mmol/mol (IFCC) is the common real case — so normalise into ONE
@@ -699,11 +706,21 @@ struct LabTrendSection: View {
                     // the chart point carries.
                     let chart = labTrendChart(active, memberId: memberId, series)
                     let ranges = chart.ranges
+                    FlowLayout(spacing: 8) {
+                        MenuPicker(
+                            label: "Result",
+                            showLabel: false,
+                            options: present.map { ($0, labelOf($0)) },
+                            selected: active
+                        ) { selected = $0 }
+                        if chart.points.count >= 2 { RangeMenu(value: range) { range = $0 } }
+                    }
                     if chart.points.count < 2 {
                         MutedText("Add another \(labelOf(active)) result to see a trend.")
                     } else {
                         MeasurementChart(
                             points: chart.points,
+                            range: range,
                             refLow: ranges.band?.low,
                             refHigh: ranges.band?.high,
                             refLabel: ranges.suggested ? SUGGESTED_BAND_LABEL : REFERENCE_BAND_LABEL,
@@ -731,7 +748,6 @@ struct LabTrendSection: View {
                 }
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Divider().overlay(Color.brandBorder)
             }
             .loadTask(id: "\(familyId)|\(memberId)|\(active)|\(refresh)", session: session, flags: ["labs"], into: $trend) {
                 guard familyId == session.activeFamilyId else { throw CancellationError() }
@@ -1361,7 +1377,7 @@ struct AddLabPanelDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     private var recovery: some View {
         FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
@@ -1443,7 +1459,7 @@ struct AddLabPanelDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt, if
         // any, reseeds the form, else it starts afresh.
@@ -1465,7 +1481,7 @@ struct AddLabPanelDialog: View {
             keepPrivate = keepPrivateAfterSeed(outcome, current: keepPrivate, touched: privacyTouched)
         }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .onChange(of: catalog, initial: true) { _, _ in seedRows() }
     }
 }

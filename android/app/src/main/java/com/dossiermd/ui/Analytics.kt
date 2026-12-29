@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +37,7 @@ import com.dossiermd.data.RangePercentagesOut
 import com.dossiermd.data.SeriesSummaryOut
 import com.dossiermd.data.WeekdayStat
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import kotlin.math.abs
@@ -626,10 +626,10 @@ fun pearson(xs: List<Double>, ys: List<Double>): Double? {
     return num / kotlin.math.sqrt(dx * dy)
 }
 
-/** Day (YYYY-MM-DD) → value: mean of the day's readings, or the day's SUM for
+/** Account day (YYYY-MM-DD) → value: mean of the day's readings, or the day's SUM for
  *  cumulative tallies. Twin: web `dailySeriesMap`. */
 fun dailySeriesMap(series: List<MeasurementOut>, cumulative: Boolean): Map<String, Double> {
-    val grouped = series.groupBy { it.measured_at.take(10) }
+    val grouped = series.groupBy { accountDay(measuredMillis(it.measured_at)).toString() }
     return grouped.mapValues { (_, rows) ->
         if (cumulative) countedInDayTotal(rows) { "" }.sumOf { it.value } else rows.map { it.value }.average()
     }
@@ -727,7 +727,7 @@ internal fun metricInsightTiles(
             )
         }
         "heart_rate" -> listOf(
-            "Resting (lowest)" to "${figure(s.min, 0)}$u",
+            "Lowest" to "${figure(s.min, 0)}$u",
             "Peak" to "${figure(s.max, 0)}$u",
         )
         "weight" -> {

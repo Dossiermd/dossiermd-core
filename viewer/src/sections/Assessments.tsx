@@ -14,7 +14,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { MeasurementChart } from "@/components/MeasurementChart";
 import { severityBadgeClass } from "@/lib/questionnaires";
 import type { BucketPoint } from "@/lib/rollup";
-import { formatDate } from "@/lib/utils";
+import { civilNoonIso, formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { StatusPill } from "@dossiermd/shared/ui/section";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
@@ -248,8 +248,10 @@ function groupRows(rows: AssessmentRow[]): Group[] {
  * midday UTC on `taken_on` — the same convention a day bucket uses, and the one that can't
  * slide onto the neighbouring calendar day.
  */
-function toPoints(rows: AssessmentRow[]): BucketPoint[] {
+export function toPoints(rows: AssessmentRow[]): BucketPoint[] {
+  // Newest first, also within a day: turned round before the sort, which leaves a day's order alone.
   return [...rows]
+    .reverse()
     .sort((a, b) => a.taken_on.localeCompare(b.taken_on))
     .map((row) => ({
       id: row.id,
@@ -257,7 +259,7 @@ function toPoints(rows: AssessmentRow[]): BucketPoint[] {
       metric_type: "other",
       custom_metric: row.questionnaire_key,
       unit: null,
-      measured_at: `${row.taken_on}T12:00:00.000Z`,
+      measured_at: civilNoonIso(row.taken_on),
       value: row.score,
       value2: null,
       notes: row.interpretation ?? null,

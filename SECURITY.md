@@ -40,12 +40,12 @@ makes account recovery and a portable backup and restore possible without the or
   `app/security/field_aad.py`; ADR-0067). A blob moved to another family, another row or
   another column of the same row fails to decrypt.
 - **Stored exports are ciphertext too.** A finished archive or backup waiting for download,
-  and an uploaded archive waiting to be imported (`export_jobs`), are sealed under the
-  family's keys like an uploaded document, bound to `export_job:<id>`, and opened through the
+  and an uploaded archive waiting to be imported (`export_jobs`), are sealed with a one-use
+  key that is wrapped under the family's keys and bound to the family and the job, and opened through the
   boundary only for the download or the import. Erasing a family destroys the key they need;
   changing a family's keys retires them (refused at once; removed by the export prune that
-  runs after the change commits). An artifact stored by a release before this one stays readable until it is pruned, normally
-  within 24 hours. See `devdocs/docs/how-to/self-hosting/back-up-and-restore.md`.
+  runs after the change commits). They are sealed in 1 MiB frames
+  (`app/security/artifact_stream.py`) and nothing is released before the whole file is verified. See `devdocs/docs/how-to/self-hosting/back-up-and-restore.md`.
 
 ## Zero-Standing-Key Custody
 
@@ -93,11 +93,19 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   it first sees and asks for confirmation when one changes (trust on first use). A first
   connection to a server that already presents an attacker's keys is not detected. Expired
   epochs are rejected.
+- **A linked person's name crosses families once, sealed (ADR-0090):** offering or confirming a
+  person link seals that one name to the other family's public vault key, with associated data
+  that names the link and the column (`app/services/link_names.py`). The server can't open it
+  afterwards without the reading family's keys. The other family's owners and admins see who is
+  offered; its other members see the name once the link is confirmed. Offers are limited per
+  family, and no route lists another family's people to choose from. The combined tree sends
+  other families' sealed names as null.
 - **Minimal-scope `X-Vault-Grant`:** Default interactive requests carry `DK_Standard` (`0x01`)
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
   when the server responds with a typed `HTTP 428` retry code. Background phone uploads use the
-  write-only ingest path with no key bundle attached, except rows that replace a stored one (below).
+  write-only ingest path with no key bundle attached, except rows that replace a stored one
+  (below) and the first full year after a sign-in, whose `keep_stored` needs the keys to tell what is stored.
   A keyless write can only add: without a usable
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
   already stored at the same person, metric, instant (for a day's running total, day) and writer is
@@ -108,7 +116,8 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   keys a provider's correction cannot be told from a repeat (`_persist_blind_tno_samples` in
   `app/services/connector_ingest.py`). A correction that only a background, keyless pull sees is
   therefore not applied until a pull carrying a member's key sees it; if no keyed pull covers that
-  day again, it is never applied. For the same reason every pull for such a family leaves out a
+  day again, it is never applied. That includes a night's figure, such as heart rate variability,
+  that the provider reported before the night was over. For the same reason every pull for such a family leaves out a
   day's steps and calories until that day is over everywhere, at 16:00 UTC the next day. A keyless
   pull still sees the incoming readings in plain text
   while it encrypts them.
@@ -221,7 +230,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   - **Public endpoints.** Only `/public/holds/cancel` and `/public/breakglass/veto` are
     unauthenticated, and only that prefix is routed from the web origin
     (`/recovery-hsm/public/*`). Their limiter counts FAILED attempts only, so a shared proxy
-    address cannot lock a valid link out.
+    address cannot lock a valid link out. A valid link answers what it could still do:
+    `cancelled`/`vetoed`, `already_released` when the keys had already gone out, or `superseded`
+    when a newer request replaced the one it was for.
   - **Secrets.** The published development seed is refused in production/staging and beside any
     real token; Compose blanks the seed on the api and worker and gives them no fallback token,
     so the feature stays off until the operator sets `DM_RECOVERY_HSM_TOKEN`,
@@ -230,7 +241,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   the client under `VK_Journal` with user- and date-bound AAD (`0x04`). The AAD stops a sealed
   text being moved to another author or day; it does not stop the server replaying an OLDER
   sealed text for the same author and day, which the client cannot detect. The family and the entry
-  id are left out on purpose, because an import or a move changes both. The server rejects
+  id are not in the AAD, because an import or a move changes both. The family and person whose
+  journal it was written in stand inside the seal instead, before the words, where the server can
+  neither read nor change them. The server rejects
   plaintext diary text and never receives `VK_Journal`; 72-hour recovery
   does not restore sealed diary prose. In a portable archive the server includes the sealed text
   only. The author's app opens it after the download and writes the words into the file on the
@@ -240,6 +253,22 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   it, so an app refuses an archive that another tool packed again.
   A file sent straight to the API is not changed. The archive's offline viewer still comes from the server: a
   compromised server could send a viewer that leaks what the opened file holds.
+  **A journal shared with the family** is the author's own exception. Ordinary saves stay sealed. After
+  the author confirms on a device, that device sends the words once more, readable, through one
+  author-only route, and they are stored under the family's private-slot key, so the server sees
+  them during those requests and an encrypted backup made meanwhile holds them. The device never does this because
+  the server says a journal is shared: it needs the author's own confirmation, kept on the device
+  and dropped when the journal is private again or the session ends. A device that confirmed once and
+  has not yet seen that another device made the journal private can still be told by a compromised
+  server that it is shared. A login has one journal key for all its families, so a compromised
+  server could also give that device the author's sealed texts from another journal. The device
+  sends only words whose seal names the family and person of the journal it shares. An entry from an
+  import or a move, or from an older version of the app, stays sealed until its author changes the
+  words, and the card says so when the journal is shared. A change of the mood alone sends the old seal back as it was. The
+  place in the seal is the one the server named when the words were written. So this does not help
+  against a server that lied at that moment about the family, the person or whether they have a login, or that replays an older text of the
+  same journal and day. Making the journal private closes it at once, and the author's device then seals the
+  words again, when it has the key; that can't take back what was read or backed up.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no
     KMS-wrapped family DEK. It does hold each login's OPAQUE record and
@@ -251,7 +280,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
     `birth_date`, `deceased_on` and `blood_type`; a reading's `measurements.metric_type` and
     `source_app` (which device or app recorded it, and so often which condition is being
     monitored); a dose's `DoseLog.kind` (insulin, medication); and the thresholds of a
-    personal reference range (`metric_ranges` low/high/target). Login display names
+    personal reference range (`metric_ranges` low/high/target); and the names a family gives
+    its own quick-add foods, supplements and medications (`food_catalog_items.name`,
+    `supplement_catalog_items.name`). Login display names
     (`users.display_name`), family names (`families.name`) and invitation addresses
     (`invitations.email`) are plaintext too. Each reading a login writes also records that
     login (`measurements.written_by_user_id`), stamped by the server from the
@@ -278,7 +309,8 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
     sits in those same server-unwrappable credentials, so whoever runs the API can still recover
     those older values by dictionary search over the small value range (the ledger's value tags
     were scrubbed; nothing value-derived is written since, and packed history
-    loses the old ids when it is compacted; tracked as an issue). `0x04` claimed diary prose stays unreadable to the API. A family with the default escrow is protected here by the
+    loses the old ids when it is compacted; tracked as an issue). `0x04` claimed diary prose stays unreadable to the API,
+    except the words of a journal its author shared with the family. A family with the default escrow is protected here by the
     recovery service's delay and warning, not by the absence of a key.
   - *API RCE vs. active sessions:* Requests arriving during a live API compromise carry
     ephemeral `X-Vault-Grant` keys (`DK_Standard`, plus `DK_Private` when requested) into API
@@ -307,10 +339,10 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
 A recipient of a doctor report link, a document link, a scheduled report or a released
 emergency copy has no account and carries no member's `X-Vault-Grant`, so the server cannot build that content when the recipient opens it. Instead a member's device
 seals a copy while the member is present, and the server stores and serves ciphertext only
-(ADR-0061). The older one-shot mint routes answer 409 `sealed_mint_required`.
+(ADR-0061). There is no other kind of link.
 
 - **How a copy is made.** The device calls a `prepare` route (`app/api/outward.py`) carrying its
-  grant. The server runs the same checks as the old mint (role, feature policy, the report review,
+  grant. The server runs the same checks as every share (role, feature policy, the report review,
   Tier-2 rules, the document's scan state, the recent-auth `sharing` proof), assembles the report
   with the one builder (`assemble_report`, `include_tier2 = False` except for a private emergency
   grant), records every source it used in a Tier-0 manifest (`outward_sources`), reserves a blob
@@ -330,7 +362,7 @@ seals a copy while the member is present, and the server stores and serves ciphe
   flags, blob id) and never opens an envelope.
 - **What the server never holds.** The link key and the password. The link key is 32 random
   bytes carried in the URL fragment (`#token=…&k=…`), which browsers do not send; the activate
-  route takes no email fields for a sealed link, so DossierMD never mails a sealed link
+  route takes no email fields, so DossierMD never mails such a link
   and its key never passes through our mail service. The recipient's browser runs Argon2id
   (`m = 19,456 KiB, t = 2, p = 1`) on the password, derives `pw_root` (part of the content key)
   and `auth`, and sends only `auth` in `x-share-auth`; the server compares `SHA-256(auth)` with
@@ -350,9 +382,8 @@ seals a copy while the member is present, and the server stores and serves ciphe
   records `not_prepared`, emails the schedule's creator and the family's owners and admins (no
   person, report or recipient named), retries each tick for 72 hours, then skips the occurrence
   (`skipped_not_prepared`). The recipient's email names neither the person nor the report.
-  Schedules created before sealing were made inactive with
-  `reseal_required` and send nothing until the owner sets a new password from
-  a device. Strict mode no longer blocks a sealed schedule.
+  Changing the family's keys makes its schedules inactive with `reseal_required`: they send
+  nothing until someone sets a new password from a device.
 - **Emergency access.** The grant no longer carries family keys. The owner's device generates
   two 32-byte shares per key epoch; `K_emergency` is HKDF over both and seals only the emergency
   snapshot. Share A is wrapped to the contact family's vault key, Share B (inside the bound
@@ -401,7 +432,7 @@ seals a copy while the member is present, and the server stores and serves ciphe
   every scheduled send re-runs `sources_eligible` over the manifest (batched by kind, failing
   closed), and for a document re-reads the source file's scan status.
 - **Public responses.** The envelope is served as `application/octet-stream`, `attachment`,
-  `no-store`, after every live link check. The meta response says only `sealed`, `as_of`, the KDF
+  `no-store`, after every live link check. The meta response says only `as_of`, the KDF
   salt and parameters, and whether a link key is needed; a sealed document's meta never carries
   its file name.
 
@@ -440,8 +471,9 @@ Accepted limitations:
 - **A copy is a snapshot.** It shows the data as of its build time, which the page states; later
   edits that leave every source eligible do not refresh or retire it. A released emergency copy,
   and anything a recipient saved, cannot be taken back.
-- **Old open tabs.** A recipient page from an older build calls the live content route, which
-  answers the uniform 404 for a sealed link; a reload fixes it.
+- **Old open tabs.** A recipient page left open from a build before every link was sealed still
+  sends a typed share password to a route that no longer exists. The route answers 404 and stores
+  nothing, but reload the page before you enter a password.
 
 ## Data tiers
 
@@ -1104,9 +1136,9 @@ hit deletes the bytes and clears the extracted text and search chunks, keeps a t
 the event and notifies the family. Backups still carry pending ciphertext (they never decrypt).
 
 **Photos lose their metadata when they leave to a third party.** A document is
-stored exactly as uploaded, so a phone photo keeps its EXIF (GPS, time, device). A document share
-link (single file and collection ZIP), the copy a device seals for one (the file download with
-`for_sharing=true`) and the public API download (`GET /api/v1/documents/{id}/content`,
+stored exactly as uploaded, so a phone photo keeps its EXIF (GPS, time, device). The copy a
+device seals for a document or collection link (the file download with `for_sharing=true`) and the
+public API download (`GET /api/v1/documents/{id}/content`,
 personal API keys) pass the decrypted bytes through `app/services/image_sanitize.py`
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,
@@ -1118,9 +1150,8 @@ other pictures and a motion photo's video stay behind, and the API accepts only 
 rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
 or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
 crop that keeps the hidden pixels, animated, over 20 MiB or 52 MP, undecodable, a timed-out or
-misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
-503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
-`image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).
+misbehaving runner) is never served; both answer 409 `image_metadata_unremovable` (or the parser's
+503 when the runner is busy or unavailable).
 Non-images pass byte for byte. The person's own downloads, the portable archive and backups keep
 the original. A new third-party egress of document bytes must call `clean_image_for_egress`.
 
@@ -1465,7 +1496,11 @@ to release; the cost is that someone with the inbox can push back the owner's ow
 owner can cancel). The owner gets mail with a `reset_hold` link, a `security_reset_hold` bell
 row and a banner on the Security page (`DELETE /auth/reset-hold`). Cancelling from a session needs
 the current password or a passkey made before the reset was requested; a session alone, or a
-newer passkey, is refused. The mailed `reset_hold` link still cancels.
+newer passkey, is refused. The mailed `reset_hold` link still cancels. No cancel takes back keys a
+72-hour recovery already released: `family_keys.recovery_released_at` records the release (with a
+`recovery_keys_released` audit row), the owners see it on the Security page, and only a key change
+clears it. A backup does not carry it, so a restored family starts without it. It cannot be
+dismissed, because whoever finished the recovery could dismiss it.
 
 **Export notice.** `security_alerts.notify_export_ordered`. When a full
 copy of a family's data is ordered (`GET /export`, `GET /backup`, `GET /archive`, a
@@ -1584,8 +1619,8 @@ device id gets an "Unknown device" row in both session modes, so dropping the he
 hold. A token with no `did` at all is a legacy token and isn't held.
 
 **Sharing step-up.** `require_sharing_auth` (`app/services/recent_auth.py`) asks for a live receipt
-of purpose `sharing` before anything that hands authority outward: document, collection, member
-report and hub links, intake links, report schedules, record shares, invitations (create, graduation,
+of purpose `sharing` before anything that hands authority outward: document, collection and
+member report links, intake links, report schedules, record shares, invitations (create, graduation,
 resend), connection codes, connection requests and connection accept, claim grants, break-glass grants
 and link reissue, a schedule PATCH that changes `recipient_email`, a sharing-policy change that widens
 it (each change audited `sharing_policy_update`, every owner gets a bell), and an edit that widens what
@@ -1628,8 +1663,7 @@ GitHub issues, which are the source of truth.
   be undisclosed, and the login must still own that family.
   The holder is Tier-0 policy metadata, never serialized or included in patient backups.
   Removal, leave, move-out, closure and owner demotion clear it inside the existing family-lock
-  transaction; remaining owners receive a best-effort generic replacement email after commit
-  with configured email delivery (console mail is skipped, including for the erasure CLI).
+  transaction, which also queues a generic replacement email to the remaining owners.
   Owner reissue names that owner; admin reissue clears any existing holder and notifies owners
   when one is cleared. Every path that hands its caller a phrase they
   hold re-authenticates first (password, plus TOTP or the passkey where the account has one):
@@ -1664,6 +1698,13 @@ GitHub issues, which are the source of truth.
   Uniform errors, at least three unwraps per check and per-IP/per-email rate limits guard
   phrase guessing. The demo account is excluded. Still deferred: an optional archive outer-password
   (tracked as an issue).
+- **Queued security emails hold no secret.** `email_outbox` stores a kind, the recipient address
+  and display facts (a device label, the sign-in address line, a time), never a code, a link, a token
+  or a text. The token of a "this wasn't me" link is made when the email leaves, and only its
+  hash is stored; the link's 72 hours start then. Rows go when the email is settled, 23 hours after
+  the first try, 72 hours after they were queued if none was made, or with the login (its erasure
+  first tries each one that is due); they are in no backup or archive, and a restore deletes them. Emails that carry a code or a link somebody
+  asked for are never queued.
 - **Capability tokens are hashed at rest**, including **invitation tokens**
   (raw returned once on create/resend); Email-in address tokens retain the narrow
   KMS-wrapped display exception documented above. **JWT-secret strength** is enforced in production

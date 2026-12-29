@@ -424,58 +424,44 @@ function MeasurementsTableContent() {
           <THead>
             <tr>
               <TH
-                className="cursor-pointer"
+                scope="col"
                 aria-sort={sort === "measured_at" ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                onClick={() => toggleSort("measured_at")}
               >
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 font-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleSort("measured_at");
-                  }}
+                  onClick={() => toggleSort("measured_at")}
+                  className="-mx-1 inline-flex min-h-[44px] items-center gap-1 rounded px-1 font-medium text-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Date &amp; time {sortIcon("measured_at")}
                 </button>
               </TH>
-              <TH>Metric</TH>
+              <TH scope="col">Metric</TH>
               <TH
+                scope="col"
                 align="right"
-                className="cursor-pointer"
                 aria-sort={sort === "value" ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                onClick={() => toggleSort("value")}
               >
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 font-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleSort("value");
-                  }}
+                  onClick={() => toggleSort("value")}
+                  className="-mx-1 inline-flex min-h-[44px] items-center gap-1 rounded px-1 font-medium text-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Value {sortIcon("value")}
                 </button>
               </TH>
-              <TH>Unit</TH>
-              <TH>Source</TH>
-              <TH>Status</TH>
-              <TH>Notes</TH>
-              <TH />
+              <TH scope="col">Unit</TH>
+              <TH scope="col">Source</TH>
+              <TH scope="col">Status</TH>
+              <TH scope="col">Notes</TH>
+              <TH scope="col"><span className="sr-only">Actions</span></TH>
             </tr>
           </THead>
           <TBody>
             {rows.map((m) => {
-              const rowDescId = `tbl-row-${m.id}`;
               const label = m.custom_metric ? customMetricLabel(m.custom_metric) : metricLabel(m.metric_type);
               return (
               <TR key={m.id}>
-                <TD id={rowDescId} className="whitespace-nowrap">
-                  {formatDateTime(m.measured_at)}
-                  <span className="sr-only">
-                    {" "}— {label} {m.value}{m.value2 != null ? `/${m.value2}` : ""}{m.unit ? ` ${m.unit}` : ""}
-                  </span>
-                </TD>
+                <TD className="whitespace-nowrap">{formatDateTime(m.measured_at)}</TD>
                 <TD>{label}</TD>
                 <TD align="right" className="tabular-nums">
                   {m.value}
@@ -497,7 +483,7 @@ function MeasurementsTableContent() {
                           STATUS_TEXT[s.tone],
                         )}
                       >
-                        <Dot tone={s.tone} /> {s.label}
+                        <Dot tone={s.tone} aria-hidden="true" /> {s.label}
                       </span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
@@ -507,11 +493,11 @@ function MeasurementsTableContent() {
                 <TD className="max-w-40 truncate text-muted-foreground">{m.notes ?? ""}</TD>
                 <TD align="right" className="whitespace-nowrap">
                   <WriteGate>
-                    <Button variant="ghost" size="icon" aria-label="Edit" aria-describedby={rowDescId} onClick={() => setEditing(m)}>
-                      <Pencil className="size-4" />
+                    <Button variant="ghost" size="icon" aria-label="Edit" title={`Edit ${label} reading from ${formatDateTime(m.measured_at)}`} onClick={() => setEditing(m)}>
+                      <Pencil className="size-4" aria-hidden="true" />
                     </Button>
-                    <Button variant="ghost" size="icon" aria-label="Delete" aria-describedby={rowDescId} onClick={() => setToDelete(m)}>
-                      <Trash2 className="size-4" />
+                    <Button variant="ghost" size="icon" aria-label="Delete" title={`Delete ${label} reading from ${formatDateTime(m.measured_at)}`} onClick={() => setToDelete(m)}>
+                      <Trash2 className="size-4" aria-hidden="true" />
                     </Button>
                   </WriteGate>
                 </TD>
@@ -557,7 +543,7 @@ function MeasurementsTableContent() {
         <EditMeasurementDialog
           familyId={activeUnit.id}
           measurement={editing}
-          memberName={activeMemberObj?.display_name}
+          member={activeMemberObj}
           onClose={() => setEditing(null)}
           // The dialog's own write refreshes the readings (ownWrite).
           onSaved={() => setEditing(null)}

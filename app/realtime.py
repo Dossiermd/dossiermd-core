@@ -7,9 +7,11 @@ matching query — no polling. Redis is the backplane, so this fans out correctl
 across multiple API processes/instances.
 
 Events are intentionally tiny and carry NO sensitive data — just *what* changed
-(``resource`` + ``family_id``). The client then refetches through the normal
-audited, access-controlled endpoints. Publishing is best-effort: a realtime
-hiccup must never break the request that triggered it.
+(``resource`` + ``family_id``), and ``origin``: the random id of the browser tab whose
+request made the change. The stream compares it with its own tab's id and forwards only
+``own: true``, never the id, so nobody learns which tab made someone else's change.
+The client then refetches through the normal audited, access-controlled endpoints.
+Publishing is best-effort: a realtime hiccup must never break the request that triggered it.
 """
 
 from __future__ import annotations
@@ -17,13 +19,44 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
+from contextvars import ContextVar
+from typing import Any
 from weakref import WeakSet
+
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 
 EVENT_CHANNEL_PREFIX = "mm:events:"
 _PUBLISH_TIMEOUT_S = 1
+
+#: The web tab's random id, sent on its writes (web ``lib/eventOrigin.ts``): 32 hex characters.
+#: Anything else is dropped, so no other text gets into an event.
+EVENT_ORIGIN_HEADER = "X-Event-Origin"
+EVENT_ORIGIN = re.compile(r"[0-9a-f]{32}")
+_origin: ContextVar[str | None] = ContextVar("event_origin", default=None)
+
+
+class EventOriginMiddleware:
+    """Pure ASGI, so the value stays in the task that runs the route. The worker has none: what
+    it publishes is nobody's own echo."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        sent = Headers(scope=scope).get(EVENT_ORIGIN_HEADER, "")
+        token = _origin.set(sent if EVENT_ORIGIN.fullmatch(sent) else None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _origin.reset(token)
 
 
 def channel_for(family_id: uuid.UUID | str) -> str:
@@ -36,10 +69,16 @@ def user_channel(user_id: uuid.UUID | str) -> str:
     return f"{EVENT_CHANNEL_PREFIX}user:{user_id}"
 
 
+def search_channel(family_id: uuid.UUID | str) -> str:
+    """Changes that only the API processes' search indexes need to hear: no stream listens."""
+    return f"{EVENT_CHANNEL_PREFIX}search:{family_id}"
+
+
 # Resources whose content feeds the transient search index (search_index.py). A mutation to any
-# of these invalidates this worker's cached index for the family so its next search reflects the
-# change (cross-worker staleness is bounded by the cache TTL). Kept narrow so measurement/
-# notification churn doesn't needlessly rebuild the index.
+# of these drops the family's cached index: in this process at once, and in every other API
+# process when its subscriber hears the event. While Redis is down only the cache TTL bounds the
+# others. Kept narrow so measurement/notification churn doesn't needlessly rebuild the index.
+_SEARCH_ONLY = "search"
 _SEARCH_INVALIDATING = frozenset(
     {
         "records",
@@ -50,8 +89,22 @@ _SEARCH_INVALIDATING = frozenset(
         "documents",
         "care-providers",
         "members",
+        "lab-panels",
+        _SEARCH_ONLY,
     }
 )
+
+
+def _drop_search_index(payload: str) -> None:
+    """Forget the cached search index a published event makes stale (any process published it)."""
+    from app.services import search_index
+
+    try:
+        event = json.loads(payload)
+        if event["resource"] in _SEARCH_INVALIDATING:
+            search_index.invalidate(event["family_id"])
+    except (ValueError, TypeError, KeyError):
+        return  # not one of ours
 
 
 async def publish_change(redis, family_id: uuid.UUID | str, resource: str) -> None:
@@ -67,16 +120,45 @@ async def publish_change(redis, family_id: uuid.UUID | str, resource: str) -> No
         from app.services import search_index
 
         search_index.invalidate(family_id)
+    await _publish_family_event(redis, channel_for(family_id), family_id, resource)
+
+
+async def publish_search_change(redis: Any, family_id: uuid.UUID | str) -> None:
+    """Drop the family's search index in every API process, without telling any client."""
+    from app.services import search_index
+
+    search_index.invalidate(family_id)
+    await _publish_family_event(redis, search_channel(family_id), family_id, _SEARCH_ONLY)
+
+
+async def _publish_family_event(
+    redis: Any, channel: str, family_id: uuid.UUID | str, resource: str
+) -> None:
     if redis is None:
         return
     try:
-        payload = json.dumps({"resource": resource, "family_id": str(family_id)})
+        event = {"resource": resource, "family_id": str(family_id)}
+        if origin := _origin.get():
+            event["origin"] = origin
+        payload = json.dumps(event)
         # Runs after the caller's commit: a half-open Redis must not hold the write's answer,
         # not even for the shared pool's longer timeout.
         async with asyncio.timeout(_PUBLISH_TIMEOUT_S):
-            await redis.publish(channel_for(family_id), payload)
+            await redis.publish(channel, payload)
     except Exception as exc:  # noqa: BLE001 - realtime is best-effort
         logger.debug("event publish failed (%s); ignoring", exc)
+
+
+#: Set on a session whose readings changed the series name of a calendar reminder.
+REMINDERS_RESPELLED = "reminders_respelled"
+
+
+async def publish_respelled_reminders(session, redis, family_id: uuid.UUID | str) -> None:
+    """After the commit of new readings: refresh open calendars and bells if they changed a
+    reminder."""
+    if session.info.pop(REMINDERS_RESPELLED, False):
+        await publish_change(redis, family_id, "events")
+        await publish_change(redis, family_id, "notifications")
 
 
 async def publish_user_change(redis, user_id: uuid.UUID | str, resource: str) -> None:
@@ -99,6 +181,8 @@ async def publish_user_change(redis, user_id: uuid.UUID | str, resource: str) ->
 # shared pool — N connected clients = N Redis connections. Instead, ONE background
 # task per process psubscribes to `mm:events:*` and demultiplexes messages to a small
 # asyncio.Queue per stream, so client count no longer drives Redis connection count.
+# The API process starts it with its Redis connection (app/main.py) and keeps it running
+# without streams too, because it also drops the search indexes other processes made stale.
 
 _EVENT_PATTERN = f"{EVENT_CHANNEL_PREFIX}*"
 # Per-stream buffer. Events are tiny "refetch this" hints; a stalled client that
@@ -128,11 +212,11 @@ class RealtimeSubscriber:
     """Demultiplexes ``mm:events:*`` pub/sub messages to per-stream queues.
 
     ``register`` returns a queue that receives the payloads published to any of the
-    given channels; ``unregister`` stops delivery. The single pump task starts with the
-    first stream and then runs until shutdown. If Redis fails under it, the pump re-arms
-    itself after a backoff for as long as a stream is registered (a new stream restarts it
-    at once), and then puts None in the queue of every stream that may have lost a hint:
-    that stream must end."""
+    given channels; ``unregister`` stops delivery. The single pump task runs from ``start``
+    (or the first stream) until shutdown. If Redis fails under it, the pump re-arms itself
+    after a backoff (a new stream restarts it at once). Once Redis is back it drops every
+    cached search index and puts None in the queue of every stream that may have lost a
+    hint: that stream must end."""
 
     def __init__(self, redis) -> None:
         self.redis = redis
@@ -150,20 +234,20 @@ class RealtimeSubscriber:
             self._queues.setdefault(ch, set()).add(queue)
         if not self._subscribed.is_set():
             self._missed.add(queue)
-        self._start()
+        self.start()
         return queue
 
     async def ready(self) -> None:
         """Wait (bounded) until Redis has confirmed the subscription. Call it before a stream
         opens: the client refetches as it opens, so a hint must not be lost after that. If Redis
         does not answer in time the stream opens anyway and ends once it does."""
-        self._start()
+        self.start()
         try:
             await asyncio.wait_for(self._subscribed.wait(), _READY_WAIT)
         except TimeoutError:
             pass
 
-    def _start(self) -> None:
+    def start(self) -> None:
         """Run the pump unless it is already running (a pending backoff is skipped)."""
         if self._retry is not None:
             self._retry.cancel()
@@ -179,8 +263,6 @@ class RealtimeSubscriber:
             subs.discard(queue)
             if not subs:
                 self._queues.pop(ch, None)
-        # The pump keeps running without streams: ending every stream after a gap would otherwise
-        # drop the new subscription just as their clients come back for it.
 
     def _end_missed(self) -> None:
         """End every stream that was open without a subscription (its queued hints go too)."""
@@ -215,6 +297,8 @@ class RealtimeSubscriber:
                 pass
 
     async def _pump(self) -> None:
+        from app.services import search_index
+
         try:
             async with self.redis.pubsub() as pubsub:
                 # Bounded here too, whatever pool this was given: a Redis that finishes the
@@ -232,6 +316,7 @@ class RealtimeSubscriber:
                         heard, pinged = now, None
                         if message.get("type") == "psubscribe":
                             self._subscribed.set()
+                            search_index.invalidate_all()  # changes nobody heard until now
                             self._end_missed()
                         else:
                             self._backoff = _RETRY_FIRST
@@ -255,6 +340,7 @@ class RealtimeSubscriber:
                     data = message.get("data")
                     if isinstance(data, bytes):
                         data = data.decode()
+                    _drop_search_index(data)
                     for queue in tuple(self._queues.get(channel, ())):
                         try:
                             queue.put_nowait(data)
@@ -262,12 +348,10 @@ class RealtimeSubscriber:
                             pass  # stalled client misses one refetch hint — harmless
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 — re-armed below while anyone listens
+        except Exception as exc:  # noqa: BLE001 — re-armed below
             if self._task is not asyncio.current_task():
                 return  # stopped: closing a dead socket raised instead of our cancellation
             self._subscribed.clear()
-            if not self._queues:
-                return  # the last stream left while we were failing: nothing to heal
             for queues in self._queues.values():
                 self._missed.update(queues)
             delay = self._backoff
@@ -276,7 +360,7 @@ class RealtimeSubscriber:
             logger.warning(
                 "realtime subscriber lost Redis (%s); reconnecting in %gs", reason, delay
             )
-            self._retry = asyncio.get_running_loop().call_later(delay, self._start)
+            self._retry = asyncio.get_running_loop().call_later(delay, self.start)
 
 
 _subscriber: RealtimeSubscriber | None = None

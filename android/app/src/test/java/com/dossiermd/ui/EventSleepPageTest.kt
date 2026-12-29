@@ -2,6 +2,8 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.EventCreate
+import com.dossiermd.data.EventOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
@@ -45,6 +47,25 @@ class EventSleepPageTest {
         compose.onNodeWithText("Robert Ellison", substring = false).performClick()
         compose.onNodeWithText("0 people", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Save", substring = false).assertIsNotEnabled()
+    }
+    @Test fun aScreeningEventAsksWhichOneAndSendsTheChoice() {
+        val sent = mutableListOf<EventCreate>()
+        compose.renderScreen {
+            AddEventDialog(
+                listOf(MemberDto("mem-1", "Maya Ellison")), "mem-1", {}, { sent += it },
+                existing = EventOut("e1", "mem-1", event_type = "screening", scheduled_for = captureDate, status = "scheduled", title = "See Dr Patel"),
+                offerScreenings = true,
+            )
+        }
+        compose.onNodeWithText("Choose one to count this on the Screening page.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Not in this list").assertExists()
+        compose.onNodeWithContentDescription("Which screening? picker").performTouchInput { click() }
+        compose.onNodeWithText("Bowel cancer screening").performScrollTo().performClick()
+        compose.onNodeWithText("Save", substring = false).performClick()
+        compose.onNodeWithText("Appointment", substring = false).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Which screening? picker").assertDoesNotExist()
+        compose.onNodeWithText("Save", substring = false).performClick()
+        assertEquals(listOf("bowel_screening", null), sent.map { it.screening_key })
     }
     private fun event(scale: Float, width: Int = 412) {
         var closed = false

@@ -93,10 +93,13 @@ rules follow.
   reindex, a share refresh, a propagation, a parse or a record explanation the worker logs a line
   containing `job skipped: family keys unavailable`, with the job kind and the family id. A
   retry cannot help, because the same ticket will not open later; a later request from a member
-  leaves a new one. Scheduled jobs that read content, such as the nightly reindex, have no ticket
-  at all, so they leave every family as it is. Measurement compaction never
-  takes a ticket: a chart read [packs the old days](../design/measurements.md#compaction-packing-old-device-history)
-  with its own keys instead.
+  leaves a new one. No scheduled job reads content, because none has a ticket. A question to the
+  assistant therefore
+  [indexes the records added or edited since the last one](gh:app/rag/indexer.py#refresh_records)
+  itself, with the keys it carries, before it is answered. It takes the newest first, for at most 64
+  records or 4 seconds, and queues a reindex with a ticket for the rest. Old device
+  readings are packed and chart buckets rebuilt by chart reads, with
+  [the keys of that read](../design/measurements.md#compaction-packing-old-device-history).
 - **Jobs that only add data need no key.** A connector sync and the Email in pipeline encrypt
   what they bring in to the family's public key. The worker cannot read it back. The next request
   that carries a key folds those batches into ordinary rows.
@@ -117,6 +120,7 @@ on the owner's screen and a second run could not show it again.
 | A change of a family's keys | `family_key_changes` row | `change_family_keys` | `sweep_key_changes_job`, every minute: an attempt nobody is working on fails and the family keeps its old keys, and recovery holds that carry the old keys are purged if that did not work at once |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
 | Deleting the stored file of a deleted or replaced row, or of an upload that was never saved | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
+| Security emails to account holders | `email_outbox` row: a kind and an address, never a code, a link or a text | none | `send_queued_emails`, every 15 seconds |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with
 `FOR UPDATE SKIP LOCKED`, ordered by priority and age, so several workers can drain it without
@@ -159,12 +163,12 @@ the family gets a notification. Every route that serves file bytes checks this s
 | `sync_one_integration` | Pulls new data from one wearable or CGM connection |
 | `erasure_wake` | Runs due erasure requests and their side effects |
 | `bulk_food_import_job`, `bulk_code_import_job`, `bulk_supplement_import_job` | Load reference catalogues |
-| `compact_measurements`, `rollup_backfill` | Pack old readings into chunks, rebuild chart buckets (also cron) |
 
 ### Scheduled jobs
 
 The cron list is long; these are the groups. Times are UTC.
 
+- **Every 15 seconds:** the queued security emails.
 - **Every minute:** erasure sweeps, key-change sweeps, security notices, release of password-reset holds, the audit
   sink flush (when configured), the account-takeover rules, expiry of live-update tickets,
   Email in IMAP polling (when configured), worker metrics, and the security-operations tick
@@ -172,19 +176,18 @@ The cron list is long; these are the groups. Times are UTC.
 - **Every few minutes:** `tick_reminders` (every 5 minutes) rolls recurring events forward and
   creates due notifications; `integrations_sync` (every 15 minutes) fans out one
   `sync_one_integration` per connection that is due; the AI queue and scan sweeps.
-- **Hourly:** `rollup_backfill` (at :45) looks for missing or outdated chart buckets.
-  It has no family key, so in practice a family's own chart reads rebuild them. `prune_sessions_job`
-  (at :27) deletes sign-in sessions 30 days after they end, and spent authenticator codes.
+- **Hourly:** `prune_sessions_job` (at :27) deletes sign-in sessions 30 days after they end, and spent authenticator codes.
 - **Nightly, 02:00 to 05:45:** an optional encrypted backup to object storage (only when it is
-  configured) at 02:00, `nightly_reindex` at 03:00, `compact_measurements` at 03:30,
-  catalogue updates, weather (when enabled), the prune jobs that
+  configured) at 02:00, `purge_search_index` at 03:00, which drops search chunks of items that
+  have become private, catalogue updates, weather (when enabled), the prune jobs that
   expire old audit rows, finished exports, idempotency keys, unfiled mail and abandoned meal
   photos, and `retention_sweep` (04:50), which applies the table of retention rules to the rest,
   such as email codes, unsaved import previews and revoked devices.
 - **Daily nudges:** teen record-handover reminders and caregiver adherence-drop alerts, at 05:10
   and 05:20. Refill alerts have no job: they are raised when a member opens the list of
   medications or supplements ([ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)).
-- **Digests and reports:** scheduled report emails at 06:30, the caregiver digest on Mondays and
+- **Digests and reports:** scheduled report emails at 06:30 (and an hourly pass that finishes a
+  send that a stopped worker left without an outcome), the caregiver digest on Mondays and
   the weekly "what changed" digest on Sundays, each opt-in per family.
 
 Each scheduled job checks its own switch and does nothing when its feature is off, so the list
@@ -244,4 +247,7 @@ scan job allows many tries with back-off because a scanner outage is usually tem
 Every job is wrapped by `instrument`, which counts runs, failures and duration per job name. The
 worker writes these to the database every minute (`capture_worker_metrics`), and the operator
 console's observability page charts them beside the API's own metrics
-([the operator console](operator-console.md)).
+([the operator console](operator-console.md)). With `DM_METRICS_TOKEN` set, the worker also serves
+the main figures of every process to
+[Prometheus](../../how-to/self-hosting/monitor-your-install.md#prometheus-metrics) on a port of its
+own.

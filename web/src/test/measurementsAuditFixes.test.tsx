@@ -113,7 +113,7 @@ describe("measurements audit regression fixes", () => {
     expect(urgent).toMatch(/^220 mmHg is outside/);
   });
 
-  it("WeightGoalCard stores imperial lb start_value in lb (no double-conversion) and preserves existing weight low/high bounds", async () => {
+  it("WeightGoalCard keeps the start in kg and the person's own low and high, read fresh", async () => {
     vi.spyOn(api, "getWeightGoal").mockResolvedValue(null);
     const putGoal = vi.spyOn(api, "putWeightGoal").mockResolvedValue({
       member_id: adult.id,
@@ -149,7 +149,8 @@ describe("measurements audit regression fixes", () => {
       target: null,
       favorite: false,
     };
-    qc.setQueryData(["metric-ranges", "fam1", adult.id], [existingRange]);
+    // Nothing is cached: the save itself reads the range it is about to replace.
+    vi.spyOn(api, "listMetricRanges").mockResolvedValue([existingRange]);
 
     const latestReading: Measurement = {
       id: "w1",
@@ -179,15 +180,44 @@ describe("measurements audit regression fixes", () => {
 
     await waitFor(() => expect(putGoal).toHaveBeenCalledTimes(1));
     expect(putGoal.mock.calls[0][2].unit).toBe("lb");
-    expect(putGoal.mock.calls[0][2].start_value).toBeCloseTo(170, 1);
+    expect(putGoal.mock.calls[0][2].start_value).toBeCloseTo(77.11, 2);
 
     await waitFor(() => expect(setRange).toHaveBeenCalledTimes(1));
     const rangeBody = setRange.mock.calls[0][1];
-    expect(rangeBody.unit).toBe("lb");
-    expect(rangeBody.target).toBe(150);
-    // Existing 60–80 kg bounds preserved (converted to ~132.3–176.4 lb) instead of overwritten with null.
-    expect(rangeBody.low).toBeGreaterThan(130);
-    expect(rangeBody.high).toBeGreaterThan(170);
+    expect(rangeBody).toMatchObject({ unit: "kg", low: 60, high: 80 });
+    expect(rangeBody.target).toBeCloseTo(68.04, 2);
+  });
+
+  it("reads a goal's start as kg whatever the goal's unit, as the phones save it", async () => {
+    vi.spyOn(api, "getWeightGoal").mockResolvedValue({
+      member_id: adult.id, target_value: 160, unit: "lb", start_value: 80, start_date: null,
+      target_date: null, active: true, updated_at: "2026-10-19T12:00:00Z",
+    });
+    wrap(<WeightGoalCard familyId="fam1" member={adult} series={[]} seriesUnit="kg" />);
+    expect(await screen.findByText(/Started at 176\.4 lb/)).toBeTruthy();
+  });
+
+  it("saves no goal when the person's range can't be read, so nothing is erased", async () => {
+    vi.spyOn(api, "getWeightGoal").mockResolvedValue({
+      member_id: adult.id, target_value: 70, unit: "kg", start_value: 80, start_date: null,
+      target_date: null, active: true, updated_at: "2026-10-19T12:00:00Z",
+    });
+    const read = vi.spyOn(api, "listMetricRanges").mockRejectedValue(new Error("offline"));
+    const putGoal = vi.spyOn(api, "putWeightGoal");
+    const setRange = vi.spyOn(api, "setMetricRange");
+    wrap(<WeightGoalCard familyId="fam1" member={adult} series={[]} seriesUnit="kg" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save goal" }));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save goal" }).disabled).toBe(false));
+    expect(putGoal).not.toHaveBeenCalled();
+    expect(setRange).not.toHaveBeenCalled();
+  });
+
+  it("says a deceased person's goal couldn't be read instead of showing nothing", async () => {
+    vi.spyOn(api, "getWeightGoal").mockRejectedValue(new Error("offline"));
+    wrap(<WeightGoalCard familyId="fam1" member={deceased} series={[]} seriesUnit="kg" />);
+    expect(await screen.findByText("Couldn't load the weight goal.")).toBeTruthy();
   });
 
   it("hides empty-state WeightGoalCard and BodyComposition waist/hip nudge for deceased members and minors", async () => {
@@ -236,17 +266,30 @@ describe("measurements audit regression fixes", () => {
     expect(screen.queryByText(/Log waist/)).toBeNull();
   });
 
-  it("AddMeasurementDialog shows historical context and hides Now for deceased members, and rejects future dates inline", async () => {
+  it("a deceased person's reading needs its own date, up to the date of passing", async () => {
+    const create = vi.spyOn(api, "createMeasurement").mockResolvedValue({} as never);
     wrap(<AddMeasurementDialog familyId="fam1" member={deceased} defaultMetric="weight" open />);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Historical record — this person is deceased\./)).toBeTruthy();
+    expect(within(dialog).getByText(/is marked deceased/)).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "Now" })).toBeNull();
-    expect((within(dialog).getByLabelText("Date") as HTMLInputElement).max).toBe("2024-06-15");
+    const date = within(dialog).getByLabelText<HTMLInputElement>("Date");
+    expect(date.max).toBe("2024-06-15");
 
     fireEvent.change(within(dialog).getByLabelText("Value"), { target: { value: "74" } });
-    fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-12-01" } });
-    fireEvent.submit(dialog.querySelector("form")!);
-    expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    const form = dialog.querySelector("form")!;
+    fireEvent.submit(form);
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter the date of this reading.");
+    fireEvent.change(date, { target: { value: "2026-01-02" } });
+    fireEvent.submit(form);
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("This date is after the date of passing.");
+    fireEvent.change(date, { target: { value: "2026-12-01" } });
+    fireEvent.submit(form);
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Measurement time can't be in the future.");
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(date, { target: { value: "2024-06-01" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(String(create.mock.calls[0][1].measured_at).slice(0, 10)).toBe("2024-06-01");
   });
 
   it("EditMeasurementDialog supports form submission via Enter and shows metric + member context", async () => {
@@ -255,7 +298,7 @@ describe("measurements audit regression fixes", () => {
     wrap(
       <EditMeasurementDialog
         familyId="fam1"
-        memberName="Margaret Patel"
+        member={adult}
         measurement={{
           id: "m1",
           member_id: adult.id,

@@ -20,12 +20,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.Session
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.successColor
 import kotlinx.coroutines.launch
 
@@ -199,10 +201,10 @@ private fun HealthConnectContent(
         else if (status == null) TextButton(onClick = { refresh++ }) { Text("Retry access") }
         else if (status.available) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = connect.start,
-                enabled = !vm.syncing && self != null, modifier = Modifier.weight(1f),
+                onClick = { if (vm.syncing) vm.cancelHealthSync() else connect.start() },
+                enabled = self != null, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
-            ) { Text(if (vm.syncing) "Syncing…" else "Sync now") }
+            ) { Text(if (vm.syncing) "Cancel sync" else "Sync now") }
             OutlinedButton(shape = RoundedCornerShape(12.dp), onClick = { activityAction.launch { context.startActivity(Intent(repo.health.settingsAction)) }; refresh++ }) { Text("Permissions") }
         } else Button(onClick = {
             activityAction.launch { context.startActivity(healthConnectStoreIntent()) }
@@ -223,7 +225,7 @@ private fun HealthConnectContent(
         if (status != null) {
             SectionLabel("What we read")
             if (showContext && (history?.isFailure == true || night?.isFailure == true)) {
-                Text("Recent readings couldn't be loaded.", color = MaterialTheme.colorScheme.error)
+                WriteError("Recent readings couldn't be loaded.")
                 TextButton(onClick = { if (!historyRetrying) { historyRetrying = true; historyRefresh++ } }, enabled = !historyRetrying) { Text("Retry recent readings") }
             }
             val ordered = healthCoverageDisplayOrder(status.types)
@@ -276,7 +278,7 @@ private fun HealthConnectContent(
             if (editable && status?.available == true) TextButton(
                 onClick = { vm.resyncHealth(session, integrationsOwner, onAuthorizationError) },
                 enabled = !vm.syncing && self != null,
-            ) { Text("Re-import (fix duplicated / missing readings)") }
+            ) { Text("Re-import the last year (fix missing readings)") }
             if (fullScreen) {
                 if (editable) ImportFromFileCard(vm, session)
                 OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth()) { Text("Measurement reminders") }
@@ -362,8 +364,8 @@ fun SamsungHealthCard(
 
         val syncButton: @Composable () -> Unit = {
             Button(
-                onClick = connect.start,
-                enabled = !vm.syncing && session.selfMemberId != null,
+                onClick = { if (vm.syncing) vm.cancelHealthSync() else connect.start() },
+                enabled = session.selfMemberId != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (vm.syncing) {
@@ -372,6 +374,8 @@ fun SamsungHealthCard(
                         color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp,
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cancel sync")
                 } else {
                     Text("Sync now")
                 }
@@ -458,7 +462,7 @@ internal fun HealthConnectSourcesCard(vm: MainViewModel) {
     Column {
         activityAction.error?.let { WriteError(it) }
         RecordListBody(listOf(RecordSection("Apps feeding Health Connect", if (apps.isEmpty()) {
-            listOf(RecordRow("No apps synced yet", "Connect your health apps in Health Connect, then sync."))
+            listOf(RecordRow("No apps in this phone's last sync", "Connect your health apps in Health Connect, then sync."))
         } else apps.map { pkg ->
             RecordRow(healthConnectAppLabel(pkg), "Contributed data at your last sync")
         })))

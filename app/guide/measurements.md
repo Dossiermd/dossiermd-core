@@ -80,8 +80,9 @@ too — direct OAuth connectors via the source-scoped
 `overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
 read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
 beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
-still doesn't dedup, against rows or chunks) are packed by a nightly cron
-(`compact_measurements`, 03:30, gated in-body on `DM_MEASUREMENT_COMPACTION = off|shadow|on`,
+dedups, against rows and chunks, only in a batch with `keep_stored`: `stored_already` leaves out what an `overwrite`
+would replace, for a phone's first full year) are packed during chart reads
+(`pack_on_read` below, only with `DM_MEASUREMENT_COMPACTION=on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
 source, source_id, UTC day): a delta-encoded, zstd-compressed, encrypted document
 (`app/services/measurement_codec.py`; AAD `measurement_chunk:<id>`; Tier-0 = identity + window +
@@ -109,11 +110,10 @@ groups < 24 readings never pack. The compactor (`app/services/measurement_compac
 verifies every chunk in memory before commit, takes the per-family advisory crypto lock that
 `rotate_tno_family_keys` also takes (`app/security/locks.py` — never interleave chunking with a
 key change), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
-through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
-the audit trail). `pack_on_read` packs a family inside a keyed
+through an independent Session BEFORE decrypting. `pack_on_read` packs a family inside a keyed
 `GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
 login that may write, under the same worker principal and audit rows. A group too small to pack is
-left out at discovery, so it never uses up a run's group cap. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
+left out at discovery. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
 verbatim, ids preserved), in `ENCRYPTED_MODELS` (the key change), and the portable archive
 **explodes them into plain readings** (import recreates rows; the compactor re-packs). Bulk
 `DELETE /measurements?source=` deletes matching chunks too. When adding a new raw-row reader
@@ -493,7 +493,8 @@ fold lives in `promoted_metric_for`, `app/models/measurement.py`), and the demo 
 blood markers plus chronological age, computed from the person's own `LabPanel` history through
 one boundary open (`lab.phenoage_for_member`) and served by
 `GET .../members/{id}/biological-age`. **404 rather than a partial number** when any marker is
-missing/stale or the person has no birth date — the model never imputes. The unit trap is CRP:
+missing/stale or the person has no birth date — the model never imputes. "Today" is the reader's
+account day (`account_day`), so a lab dated today counts everywhere. The unit trap is CRP:
 the catalog stores mg/L, the formula wants mg/dL, and it sits inside a `ln()`. Web
 `BiologicalAgeCard` sits beside Labs on the person page and always offers "How?" — the nine
 inputs with their individual effects, the Levine citation, and an explicit "not a diagnosis".
@@ -605,6 +606,13 @@ with every sync, today's included, and names its local day in `total_day` (batch
 writer's row on the instant OR the day (`_same_time_or_total`): the day keeps one row. Readers place
 the row by `measured_at` as ever. Editing the time clears
 the day, and packing after 30 days drops it.
+**A cloud connection's figure for a day** (HRV, resting heart rate, oxygen, skin temperature; a
+`DayFigure`) belongs at `day_stamp`, 10:00 UTC. The dedup ledger and `_key` always use that instant.
+A sync before it stores the figure at the sync's own time with `total_day` set, so today's figure
+shows at once, on the right local day, and never later than now. The first sync after 10:00 UTC, with
+keys or without, moves it to the stamp and clears `total_day` (`_settle_day_figures`). Until then
+charts by UTC day can show a New Zealand morning's figure on the day before. Steps and calories
+still wait until the day is over.
 **Custom metrics**: with
 `metric_type=other`, a Tier-0 `custom_metric` name gives the reading a canonical
 identity; reusing the same name groups it into one series (the UI keys series by
@@ -630,7 +638,12 @@ own packed sample at that instant is replaced only when it differs. An API token
 A changed value replaces this unit's rows and is mirrored out like any new reading. When a row a batch would replace
 has a copy in a unit the caller may no longer write to, the batch edits that row in place, as an edit by hand does:
 that copy keeps its value, the copies in the other units are made again, and no row stops the rest of a phone's
-sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). The unit that logged
+sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). A single `POST` with `overwrite` does the same.
+Deleting a reading (one, or a source's in bulk) leaves its copy in a unit the caller may not edit to that unit
+(`undeletable_copies`, `leave_copies`), and what that unit lists does not change. `left_at` keeps the copy
+from ever being mirrored out, which would bring the deleted reading back. When its original's unit (`left_from`) sends
+the reading again, `listed_once()` lists the new copy instead. The old one stays stored, because an upload without keys
+may only add. `Measurement.copied` covers both kinds of copy. The unit that logged
 the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
 deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every
 query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,

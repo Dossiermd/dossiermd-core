@@ -469,7 +469,11 @@ async def current_shared(
     owner, recipient, rid, mid = metadata
     ref = SourceRef("medical_records", rid, mid)
     await lock_source_egress_families(
-        session, family_id=owner, sources=(ref,), additional_family_ids=frozenset({recipient})
+        session,
+        family_id=owner,
+        sources=(ref,),
+        additional_family_ids=frozenset({recipient}),
+        shared=True,
     )
     if not await sources_eligible(
         session, family_id=owner, sources=(ref,), member_ids=frozenset({mid})
@@ -560,9 +564,9 @@ async def revoke_outgoing_shares(
 
 async def revoke_shares_by_user(
     session: AsyncSession, user_id: uuid.UUID, principal: Principal
-) -> int:
+) -> list[SharedRecord]:
     """Revoke every active share a user created (used on account closure when the
-    user chooses to take back what they shared)."""
+    user chooses to take back what they shared), and return them."""
     shares = list(
         (
             await session.execute(
@@ -573,4 +577,5 @@ async def revoke_shares_by_user(
             )
         ).scalars()
     )
-    return await _revoke_all(session, shares, principal)
+    await _revoke_all(session, shares, principal)
+    return shares

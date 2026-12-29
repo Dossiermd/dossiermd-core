@@ -205,7 +205,8 @@ function EventCard({
 /**
  * Which events fall on each day of the visible month — recurrence expanded by the app's own
  * `occurrencesInRange`, so a weekly reminder appears on every one of its weekdays rather than
- * only on its next occurrence.
+ * only on its next occurrence. As in the app, only a `scheduled` event repeats: a completed,
+ * missed or cancelled one keeps its recurrence fields, but shows once, on its own date.
  */
 function occurrencesByDay(
   events: CalendarEvent[],
@@ -216,7 +217,8 @@ function occurrencesByDay(
   const end = isoOf(cells[41]);
   const byDay = new Map<string, CalendarEvent[]>();
   for (const event of events) {
-    for (const day of occurrencesInRange(event, start, end)) {
+    const shown = event.status === "scheduled" ? event : { ...event, recurrence_interval: null };
+    for (const day of occurrencesInRange(shown, start, end)) {
       const list = byDay.get(day);
       if (list) list.push(event);
       else byDay.set(day, [event]);

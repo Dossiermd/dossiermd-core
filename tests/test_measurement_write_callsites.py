@@ -121,6 +121,8 @@ REFERENCES = {
     "app.services.pregnancy:list_pregnancy_logs",
     "app.backup.validation:_normalize",
     "app.services.measurement:delete_chunk_reading",
+    # Reads packed days to tell which readings are stored.
+    "app.services.measurement:stored_already",
     "app.api.assessments:create_assessment",
     "app.api.assessments:list_assessments._decrypt_all",
     "app.api.assessments:update_assessment",
@@ -191,6 +193,7 @@ REFERENCES = {
     "app.services.insurance:update_claim",
     "app.services.insurance:update_expense",
     "app.services.journal:decrypt_journal",
+    "app.services.journal:swap_journal_words",
     "app.services.journal:unreadable_reason",
     "app.services.journal:upsert_journal_entry",
     "app.services.measurement:<module>",

@@ -23,9 +23,11 @@ from tests.capability_client import (
     document_content,
     document_meta,
     open_capability,
+    read_page,
     report_content,
     report_meta,
 )
+from tests.connection_code_support import current_for
 from tests.policy_assertions import is_name, row_of
 from tests.private_egress_helpers import prepare_egress_case
 from tests.record_share_helpers import read_share
@@ -83,10 +85,10 @@ async def _read(client, target, headers=None, *, meta=False):  # type: ignore[no
     if not isinstance(target, _Public):
         return await client.get(target + ("/meta" if meta else ""), headers=headers)
     if target.handle is not None:
+        if not meta:
+            return await read_page(client, target.purpose, target.handle)
         return await client.post(
-            f"/capabilities/{target.purpose}/{'meta' if meta else 'content'}",
-            json={},
-            headers={HANDLE: target.handle},
+            f"/capabilities/{target.purpose}/meta", json={}, headers={HANDLE: target.handle}
         )
     if target.purpose == "report":
         return await (report_meta if meta else report_content)(client, target.token)
@@ -1128,10 +1130,10 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
         async with db.SessionLocal() as session:
             row = await session.get(BreakGlassRequest, request_id)
             released = {}
-            current, _ = await resolve_request(
+            current = await resolve_request(
                 session,
                 req=row,
-                actor_user_id=row.requested_by_user_id,
+                current=await current_for(session, row.requested_by_user_id),
                 released=released,
             )
             link_id = current.released_link_id
@@ -1155,7 +1157,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
             await resolve_request(
                 session,
                 req=stale,
-                actor_user_id=stale.requested_by_user_id,
+                current=await current_for(session, stale.requested_by_user_id),
                 released=released,
             )
             await session.commit()

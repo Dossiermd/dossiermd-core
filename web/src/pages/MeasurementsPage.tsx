@@ -3,6 +3,7 @@ import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
+import { isCalendarDate, MEASUREMENT_DATE_INVALID } from "@/lib/measurementBackEntry";
 import { LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { readBudgetErrorMessage } from "@/lib/readBudgetMessages";
 import { historyWindow } from "@/lib/historyPage";
@@ -56,10 +57,11 @@ import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
+import { deleteFailure } from "@/lib/deleteFailure";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { IMPORT_UNAVAILABLE, measurementImportPath } from "@/lib/measurementBackEntry";
 import { useShouldShowSetup } from "@/lib/onboarding";
-import { ownWrite } from "@/lib/realtime";
+import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
 import {
   drawableBand,
   effectiveRange,
@@ -79,16 +81,6 @@ import type { Measurement, MeasurementAnnotation, Member, MetricType } from "@/l
 import { effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
-
-function isStrictCalendarDate(value: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return false;
-  const y = parseInt(m[1], 10);
-  const mo = parseInt(m[2], 10);
-  const d = parseInt(m[3], 10);
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
-}
 
 /** The recent-readings probe's row limit. A probe that returns fewer holds the series' whole
  *  history, which is what makes its count an exact all-time total. */
@@ -237,11 +229,14 @@ export function MeasurementsPage() {
     },
     onError: () => toast.error("Could not remove measurement."),
   });
+  const [confirmNote, setConfirmNote] = useState<string | null>(null);
   const delNote = useMutation({
-    mutationFn: (id: string) => api.deleteAnnotation(familyId!, id),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["measurement-annotations", familyId, activeMember] }),
-    onError: () => toast.error("Could not remove note."),
+    mutationFn: (id: string) =>
+      ownWrite(qc, familyId!, "measurement-annotations", () => api.deleteAnnotation(familyId!, id)),
+    onSuccess: () => {
+      setConfirmNote(null);
+      return awaitOwnRefresh(qc, ["measurement-annotations", familyId, activeMember]);
+    },
   });
 
   const all = useMemo(() => measurements.data?.readings ?? [], [measurements.data]);
@@ -1001,7 +996,7 @@ export function MeasurementsPage() {
           <ChartNotes
             annotations={seriesAnnotations}
             familyId={familyId!} memberId={activeMember} metric={activeMetric} customMetric={activeCustom}
-            onDelete={(id) => delNote.mutate(id)}
+            onDelete={setConfirmNote}
           />
         </div>
       )}
@@ -1039,11 +1034,22 @@ export function MeasurementsPage() {
       )}
       </>
       )}
+      <ConfirmDialog
+        open={!!confirmNote}
+        onOpenChange={(o) => { if (!o) { setConfirmNote(null); delNote.reset(); } }}
+        error={deleteFailure(delNote.error, "Could not delete chart note. Try again.")}
+        destructive
+        title="Delete chart note?"
+        description="This removes the note from the chart. This can't be undone."
+        confirmLabel="Delete"
+        loading={delNote.isPending}
+        onConfirm={() => { if (confirmNote) delNote.mutate(confirmNote); }}
+      />
       {editing && (
         <EditMeasurementDialog
           familyId={familyId!}
           measurement={editing}
-          memberName={member?.display_name}
+          member={member}
           onClose={() => setEditing(null)}
           // The dialog's own write refreshes the readings (ownWrite).
           onSaved={() => setEditing(null)}
@@ -1072,7 +1078,6 @@ function ChartNotes({
   const [atTime, setAtTime] = useState(() => zonedHhmm(new Date().toISOString()));
   const [note, setNote] = useState("");
   const [dateError, setDateError] = useState<string | null>(null);
-  const [noteToDelete, setNoteToDelete] = useState<MeasurementAnnotation | null>(null);
   // Scale: search + incremental reveal so hundreds of notes stay fast & readable.
   const [query, setQuery] = useState("");
   const [visible, setVisible] = useState(25);
@@ -1093,8 +1098,9 @@ function ChartNotes({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const write = useFormWrite<Parameters<typeof api.createAnnotation>[1], Awaited<ReturnType<typeof api.createAnnotation>>>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: memberId, endpoint: `measurement-annotations/${metric}/${customMetric}` },
-    send: async (snapshot) => ({ outcome: "confirmed", result: await api.createAnnotation(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    onAcknowledged: () => { qc.invalidateQueries({ queryKey: ["measurement-annotations", familyId, memberId] }); toast.success("Note added"); setNote(""); setDateError(null); setOpen(false); },
+    send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(qc, snapshot.owner.familyId, "measurement-annotations", () =>
+      api.createAnnotation(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key })) }),
+    onAcknowledged: () => { toast.success("Note added"); setNote(""); setDateError(null); setOpen(false); },
   });
   useEffect(() => { setNote(""); setDateError(null); setOpen(false); }, [familyId, memberId, metric, customMetric, user?.id]);
   useEffect(() => {
@@ -1102,11 +1108,10 @@ function ChartNotes({
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
   }, []);
-  const dateValid = isStrictCalendarDate(atDate);
   const submit = () => {
     if (!note.trim()) return;
-    if (!dateValid) {
-      setDateError("Enter a valid date.");
+    if (!isCalendarDate(atDate)) {
+      setDateError(MEASUREMENT_DATE_INVALID);
       return;
     }
     setDateError(null);
@@ -1125,7 +1130,7 @@ function ChartNotes({
             size="sm"
             onClick={() => {
               if (write.busy) return;
-              if (open && write.snapshot) { setConfirmLeave(true); return; }
+              if (open && write.unconfirmed) { setConfirmLeave(true); return; }
               if (!write.snapshot) setAtDate(today());
               if (!write.snapshot) setAtTime(zonedHhmm(new Date().toISOString()));
               setDateError(null);
@@ -1161,7 +1166,7 @@ function ChartNotes({
             className="flex-1"
             aria-label="Note text"
           />
-          <Button onClick={submit} disabled={write.editsLocked || !note.trim() || !dateValid}>
+          <Button onClick={submit} disabled={write.editsLocked || !note.trim()}>
             Add
           </Button>
         </fieldset>
@@ -1194,7 +1199,7 @@ function ChartNotes({
                     variant="ghost"
                     size="icon"
                     aria-label="Delete note"
-                    onClick={() => setNoteToDelete(a)}
+                    onClick={() => onDelete(a.id)}
                   >
                     <Trash2 />
                   </Button>
@@ -1216,18 +1221,6 @@ function ChartNotes({
       ) : (
         query && <p className="mt-3 text-sm text-muted-foreground">No notes match "{query}".</p>
       )}
-      <ConfirmDialog
-        open={!!noteToDelete}
-        onOpenChange={(o) => !o && setNoteToDelete(null)}
-        title="Delete chart note?"
-        description={noteToDelete ? `Remove “${noteToDelete.note}” from the chart?` : "Remove this chart note?"}
-        confirmLabel="Delete"
-        destructive
-        onConfirm={() => {
-          if (noteToDelete) onDelete(noteToDelete.id);
-          setNoteToDelete(null);
-        }}
-      />
     </div>
   );
 }
@@ -1247,7 +1240,7 @@ function MeasurementRestore({ familyId, m, onSaved }: { familyId: string; m: Mea
 const write = useFormWrite<Parameters<typeof api.createMeasurement>[1], Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
     send: async ({owner,body,key}) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, body, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
-    onAcknowledged: () => { void qc.invalidateQueries({ queryKey: ["measurements", familyId] }); toast.success("Reading restored"); onSaved(); },
+    onAcknowledged: () => { toast.success("Reading restored"); onSaved(); },
   });
   const submit = () => void write.submit({
         member_id: m.member_id,

@@ -4,7 +4,9 @@ No job holds such a family's key, so a chart read packs them with the keys it ca
 
 from __future__ import annotations
 
+import asyncio
 import datetime
+import uuid
 
 import pytest
 from sqlalchemy import func, select, update
@@ -74,10 +76,6 @@ async def test_a_chart_read_packs_the_old_days_and_changes_no_reading(fam, chang
     await _seed(fam)
     readings = await fam.stored()
     changes.clear()
-    now = datetime.datetime.now(tz=datetime.UTC)
-    async with _db.SessionLocal() as s:
-        assert fam.fid not in await compaction.families_with_compaction_work(s, now)
-
     chart = await fam.daily("Ketones")
     assert await _stored() == (0, [1, 2, 3])
     assert chart["coverage"]["complete"] is True
@@ -95,11 +93,10 @@ async def test_a_chart_read_packs_the_old_days_and_changes_no_reading(fam, chang
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["off", "shadow"])
-async def test_nothing_is_packed_unless_packing_is_on(fam, changes, monkeypatch, mode):  # noqa: F811
+async def test_nothing_is_packed_unless_packing_is_on(fam, changes, monkeypatch):  # noqa: F811
     await _seed(fam)
     changes.clear()
-    monkeypatch.setattr(get_settings(), "measurement_compaction", mode)
+    monkeypatch.setattr(get_settings(), "measurement_compaction", "off")
     await fam.daily()
     assert (await _stored(), changes) == ((72, []), [])
 
@@ -211,3 +208,33 @@ async def test_a_day_that_cannot_be_packed_holds_no_other_day_back(fam, monkeypa
     await fam.daily()
     assert await _stored() == (72, [1])
     assert compaction._ON_READ_NEXT[fam.fid][1] == datetime.date(2026, 6, 2)
+
+
+@pytest.mark.asyncio
+async def test_reads_that_arrive_together_start_packing_once(monkeypatch):
+    together, started = asyncio.Barrier(3), []
+
+    async def yes(*args):
+        return True
+
+    async def none_yet(*args):
+        await together.wait()  # every read is past the first check
+        return set()
+
+    async def start(own, family_id, *args):
+        started.append(family_id)
+        raise compaction.FamilyBusy
+
+    monkeypatch.setattr(compaction, "may_write_on_read", yes)
+    monkeypatch.setattr(compaction, "chunks_available", yes)
+    monkeypatch.setattr(compaction, "demo_family_ids", none_yet)
+    monkeypatch.setattr(compaction, "_on_read_window_end", start)
+
+    async def read(family_id):
+        async with _db.SessionLocal() as session:
+            return await compaction.pack_on_read(session, family_id, None)
+
+    family_id = uuid.uuid4()
+    async with asyncio.timeout(10):
+        await asyncio.gather(*(read(family_id) for _ in range(3)))
+    assert started == [family_id]

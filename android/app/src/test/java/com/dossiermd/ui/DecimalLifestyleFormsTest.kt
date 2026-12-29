@@ -116,6 +116,7 @@ class DecimalLifestyleFormsTest {
         val path = "members/mem-1/weight-goal"
         val goal = """{"member_id":"mem-1","target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"""
         api.on("$base/$path", goal).onMethod("$base/$path", "PUT", goal)
+            .on("$base/metric-ranges", """[{"id":"r","member_id":"mem-1","metric_type":"weight","unit":"lb","low":130,"high":180}]""")
             .onMethod("$base/metric-ranges", "PUT", """{"id":"r","member_id":"mem-1","metric_type":"weight","unit":"lb"}""")
         val scenario = mutableStateOf(0); val repo = api.repository()
         compose.renderScreen { key(scenario.value) { WeightGoalSection(repo, FAMILY_ID, "mem-1", true) } }
@@ -130,8 +131,29 @@ class DecimalLifestyleFormsTest {
             assertEquals(expected, body["target_value"].asDouble, 0.0); assertEquals("lb", body["unit"].asString)
             val range = JsonParser.parseString(writes("metric-ranges").last().third).asJsonObject
             assertEquals(expected, range["target"].asDouble, 0.0); assertEquals("lb", range["unit"].asString)
+            assertEquals(130.0, range["low"].asDouble, 0.0); assertEquals(180.0, range["high"].asDouble, 0.0)
             compose.runOnIdle { scenario.value++ }
         }
+    }
+
+    @Test fun aDeceasedPersonKeepsTheirGoalAndIsNeverAskedToSetOne() {
+        val path = "$base/members/mem-1/weight-goal"
+        val scenario = mutableStateOf(0); val repo = api.repository()
+        api.on(path, "null")
+        compose.renderScreen { key(scenario.value) { WeightGoalSection(repo, FAMILY_ID, "mem-1", true, isDeceased = true) } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Set a goal").assertDoesNotExist()
+        api.on(path, """{"member_id":"mem-1","target_value":70,"unit":"kg","start_value":90,"active":true}""")
+        compose.runOnIdle { scenario.value++ }
+        compose.awaitText("Edit goal")
+    }
+
+    @Test fun aGoalThatCouldNotBeReadSaysSo() {
+        api.on("$base/members/mem-1/weight-goal", "{}", 500)
+        val repo = api.repository()
+        compose.renderScreen { WeightGoalSection(repo, FAMILY_ID, "mem-1", true, isDeceased = true) }
+        compose.awaitText("Couldn't load the weight goal.")
+        compose.onNodeWithText("Set a goal").assertDoesNotExist()
     }
 
     // DECIMAL_FORM_CASE D18.hours

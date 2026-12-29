@@ -88,11 +88,10 @@ func chartReadingCount(
 }
 
 /// The END of the window the chart's notes may reach: the later of the chart domain's end and
-/// the UTC end of the window's last date. A note added here is stamped `<date>T12:00:00Z` — after
-/// "now" for a note dated today in most zones — while "now" covers a note another client stamped at a
-/// real instant in a UTC-minus evening. Twin: android `notesUntilMs`, web MeasurementsPage `notesUntil`.
+/// the end of the window's last date in the account's zone, so a note added today still draws after
+/// "now" has moved on. Twin: android `notesUntilMs`, web MeasurementsPage `notesUntil`.
 func notesUntilMs(_ domainEndMs: Int64, _ winEnd: String) -> Int64 {
-    max(domainEndMs, dateEndMillis(winEnd))
+    max(domainEndMs, dateEndMillis(winEnd, in: displayZone()))
 }
 
 /// How many of the newest readings the "recent readings" list shows; the rest are one tap away in
@@ -247,6 +246,7 @@ struct MeasurementsScreen: View {
     @StateObject private var rangeSheet = FocusPresentation()
     // The reading's save in flight, and the error shown inside the shared form.
     @State private var deleteReading: MeasurementOut? = nil
+    @State private var confirmDeleteNote: MeasurementAnnotationOut? = nil
     @State private var showTrend = false
     // The window selector owns the fetched range (server-side windowing) — reset per member
     // (Kotlin `remember(memberId)`).
@@ -274,7 +274,7 @@ struct MeasurementsScreen: View {
     /// A held note for [owner]'s [series] (the active metric key) reseeds the editor; nil when none.
     private func reseedNote(_ owner: WriteOwner, _ series: String) -> Bool {
         guard let sent = try? submitStore.peek(owner, row: series)?.snapshot?.decoded(MeasurementAnnotationCreate.self) else { return false }
-        noteText = sent.note; noteDate = String(sent.at.prefix(10))
+        noteText = sent.note; noteDate = accountDay(sent.at)
         return true
     }
     @State private var noteQuery = ""
@@ -959,7 +959,7 @@ struct MeasurementsScreen: View {
         }
         .loadTask(id: "\(memberId)|\(refresh)|w", into: $workouts) {
             try await vm.repo.api.workoutSessionHistory(
-                fid, memberId: memberId, start: workoutStart, end: isoDate()
+                fid, memberId: memberId, start: workoutStart, end: today()
             ).completeOrThrow()
         }
         )
@@ -1070,6 +1070,18 @@ struct MeasurementsScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: { m in
             Text(deleteReadingPrompt(m))
+        }
+        .confirmDialog(
+            "Delete chart note?",
+            isPresented: Binding(get: { confirmDeleteNote != nil }, set: { if !$0 { confirmDeleteNote = nil } }),
+            message: "This removes the note from the chart. This can't be undone.",
+            confirmLabel: "Delete"
+        ) {
+            if let a = confirmDeleteNote {
+                actions.run("note|\(a.id)", "Could not delete chart note. Try again.", deleting: true) {
+                    try await vm.repo.api.deleteAnnotation(fid, a.id)
+                } onDone: { refresh += 1 }
+            }
         }
     }
 
@@ -1285,8 +1297,12 @@ struct MeasurementsScreen: View {
                         ForEach(shown, id: \.id) { m in
                             RowItem(
                                 title: m.display(),
-                                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "") + (editable ? " · tap to delete" : ""),
-                                onClick: !editable ? nil : { deleteReading = m }
+                                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : ""),
+                                trailing: {
+                                    if editable {
+                                        RowDeleteButton(description: "Delete \(m.display()) of \(fmtInstant(measuredMillis(m.measured_at)))") { deleteReading = m }
+                                    }
+                                }
                             )
                             .below {
                                 if let id = m.document_id {
@@ -1343,7 +1359,7 @@ struct MeasurementsScreen: View {
                 Field("Note (e.g. started insulin)", text: $noteText).disabled(noteSubmit.editsLocked)
                 Button {
                     let body = MeasurementAnnotationCreate(member_id: memberId, metric_type: activeMetric,
-                        custom_metric: activeMetric == "other" ? activeCustom : nil, at: "\(noteDate)T12:00:00Z", note: noteText.trimmingCharacters(in: .whitespacesAndNewlines))
+                        custom_metric: activeMetric == "other" ? activeCustom : nil, at: measuredAtIso(noteDate), note: noteText.trimmingCharacters(in: .whitespacesAndNewlines))
                     do { dispatchNote(try formWriteSnapshot(body, owner: owner, submit: noteSubmit), series: series) }
                     catch { submitStore[owner, row: series].end(formWriteFailureMessage(error, "Could not prepare this note.")) }
                 } label: {
@@ -1378,11 +1394,11 @@ struct MeasurementsScreen: View {
                 ForEach(Array(matches.prefix(noteVisible)), id: \.id) { a in
                     RowItem(
                         title: a.note,
-                        subtitle: fmtDate(a.at) + (editable ? " · tap to delete" : ""),
-                        onClick: !editable ? nil : {
-                            actions.run("note|\(a.id)", "Could not delete chart note. Try again.", deleting: true) {
-                                try await vm.repo.api.deleteAnnotation(fid, a.id)
-                            } onDone: { refresh += 1 }
+                        subtitle: fmtDate(a.at),
+                        trailing: {
+                            if editable {
+                                RowDeleteButton(description: "Delete note of \(fmtDate(a.at))") { confirmDeleteNote = a }
+                            }
                         }
                     )
                 }
@@ -1501,7 +1517,7 @@ struct MeasurementSparklines: View {
             if isCumulativeMetric(latest.metric_type, latest.custom_metric) {
                 var dayOrder: [String] = []
                 var byDay: [String: Double] = [:]
-                let dayOf = { (m: MeasurementOut) in measuredDay(m, in: .current) }
+                let dayOf = { (m: MeasurementOut) in accountDay(m.measured_at) }
                 for m in countedInDayTotal(sorted, dayOf) {
                     let d = dayOf(m)
                     if byDay[d] == nil { dayOrder.append(d) }
@@ -1589,7 +1605,7 @@ struct MeasurementSparklines: View {
                 Text(tile.label)
                     .font(.caption)
                     .foregroundStyle(Color.brandMutedFg)
-                    .lineLimit(1)
+                    .lineLimit(2, reservesSpace: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let onToggleFavorite {
                     Button {

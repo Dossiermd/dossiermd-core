@@ -1,3 +1,4 @@
+import { relativeName } from "@/lib/linkedNames";
 import type { ConnectedTree, RelationType, TreeResponse } from "@/lib/types";
 
 /**
@@ -74,9 +75,10 @@ export function connectedTreeToGraphData(tree: ConnectedTree, familyId: string):
     nodes: tree.nodes.map((n) => {
       const mine = n.representations.find((r) => r.family_id === familyId);
       const other = n.representations.find((r) => r.family_id !== familyId);
+      const family = other ? unitName(other.family_id) : "another family";
       return {
         id: n.logical_id,
-        display_name: n.display_name,
+        display_name: relativeName(n.display_name, family),
         generation: n.generation,
         degree: n.degree,
         relation: n.relation,
@@ -90,7 +92,8 @@ export function connectedTreeToGraphData(tree: ConnectedTree, familyId: string):
         // The server sends no representation for a blood relative who lives only in a
         // farther household (whose identity is withheld), so "no row here and
         // none elsewhere" still means another family — never guess which one.
-        badge: mine ? null : other ? unitName(other.family_id) : "another family",
+        // The stand-in for a name already says the family.
+        badge: mine || !n.display_name ? null : family,
       };
     }),
     edges: tree.edges.map((e) => ({

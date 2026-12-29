@@ -108,6 +108,12 @@ fun validConditionSelection(selected: Set<String>, options: List<ConditionOption
     return selected.filterTo(LinkedHashSet()) { it in offered }
 }
 
+/** The picked conditions that filter the documents. Only a live records read may drop a pick: the
+ *  same set limits what is shared with a doctor, so a failed read, a saved copy that may lack the
+ *  condition or be older than it, or a read without its private entries, must never widen it. TWIN: iOS `keptConditionSelection`. */
+internal fun keptConditionSelection(picked: Set<String>, records: Result<RecordsRead>?, options: List<ConditionOption>): Set<String> =
+    if (records?.getOrNull()?.live == true) validConditionSelection(picked, options) else picked
+
 /** A record's direct documents minus the slices of a collection already listed as linked —
  *  one study entry, not the study plus its slices. A slice of an UNLINKED study stays. */
 fun visibleRecordDocuments(documents: List<DocumentOut>, collections: List<CollectionOut>): List<DocumentOut> {

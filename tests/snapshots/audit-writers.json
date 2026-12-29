@@ -778,6 +778,17 @@
     "classification": "D"
   },
   {
+    "path": "app/api/journal.py",
+    "function": "save_journal_words",
+    "action": "AuditAction.journal_update",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"words:{member.journal_visibility.value}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
     "path": "app/api/lifestyle.py",
     "function": "get_social_history",
     "action": "AuditAction.social_history_read",
@@ -1145,6 +1156,14 @@
   },
   {
     "path": "app/api/opaque_auth.py",
+    "function": "release_recovery_escrow",
+    "action": "AuditAction.recovery_keys_released",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/opaque_auth.py",
     "function": "opaque_change_password_finish.replace_locked",
     "action": "AuditAction.password_change",
     "arguments": {},
@@ -1231,17 +1250,6 @@
     "action": "AuditAction.intake_link_submit",
     "arguments": {
       "resource": "str(link.member_id)",
-      "reason": "str(link.id)"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/api/public.py",
-    "function": "document_meta_action",
-    "action": "AuditAction.share_link_access",
-    "arguments": {
-      "resource": "str(link.document_id or link.collection_id)",
       "reason": "str(link.id)"
     },
     "argument_class": "dynamic",
@@ -1750,7 +1758,7 @@
     "function": "_collect",
     "action": "AuditAction.data_export",
     "arguments": {
-      "reason": "f\"portable archive: {len(records_out)} records, {len(measurements_out)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
+      "reason": "f\"portable archive: {len(records_out)} records, {len(z.readings)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -2074,7 +2082,8 @@
     "action": "AuditAction.break_glass_release",
     "arguments": {
       "resource": "str(grant.member_id)",
-      "reason": "f\"emergency copy released [{','.join(grant_sections(grant))}], \" f\"private={'yes' if grant.include_private else 'no'}, \" f\"copy={'yes' if link is not None else 'no'}\""
+      "reason": "f\"emergency copy released [{','.join(grant_sections(grant))}], \" f\"private={'yes' if grant.include_private else 'no'}, \" f\"copy={'yes' if link is not None else 'no'}\"",
+      "details": "AuditDetails(related_ids=(link.id,)) if link is not None else None"
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -2085,7 +2094,8 @@
     "action": "AuditAction.break_glass_release",
     "arguments": {
       "resource": "str(grant.member_id)",
-      "reason": "\"emergency link reissued; previous link revoked\""
+      "reason": "\"emergency link reissued; previous link revoked\"",
+      "details": "AuditDetails(related_ids=(link.id,))"
     },
     "argument_class": "dynamic",
     "classification": "F"
@@ -2777,7 +2787,7 @@
     "function": "_record_run",
     "action": "AuditAction.measurement_compact",
     "arguments": {
-      "reason": "f\"{'shadow: would pack' if mode == 'shadow' else 'compacted'} \" f\"{stats.rows_packed} rows into {stats.chunks_written} chunks \" f\"({stats.coalesced} coalesced, {stats.skipped_small} small groups skipped, \" f\"{stats.verify_failures} verify failures, {stats.packed_bytes} packed bytes)\""
+      "reason": "f\"compacted {stats.rows_packed} rows into {stats.chunks_written} chunks \" f\"({stats.coalesced} coalesced, {stats.skipped_small} small groups skipped, \" f\"{stats.verify_failures} verify failures, {stats.packed_bytes} packed bytes)\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -2975,18 +2985,7 @@
   },
   {
     "path": "app/services/report_schedule.py",
-    "function": "send_due_report_schedules",
-    "action": "AuditAction.report_schedule_send",
-    "arguments": {
-      "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({sched.last_status})\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/report_schedule.py",
-    "function": "send_due_report_schedules",
+    "function": "_record_send",
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",
@@ -3013,17 +3012,6 @@
     "arguments": {
       "resource": "str(member_id)",
       "reason": "f\"hub report link, {days}d\" if hub_ref else f\"report link [{','.join(chosen)}], {days}d\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/report_share.py",
-    "function": "build_report",
-    "action": "AuditAction.report_link_access",
-    "arguments": {
-      "resource": "str(link.member_id)",
-      "reason": "str(link.id)"
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -3160,6 +3148,17 @@
   },
   {
     "path": "app/services/secops/response.py",
+    "function": "_cancel_request",
+    "action": "AuditAction.break_glass_veto",
+    "arguments": {
+      "resource": "str(request_id)",
+      "details": "AuditDetails(related_ids=(alert_id,)) if alert_id else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/secops/response.py",
     "function": "_end_in_family",
     "action": "kind.action",
     "arguments": {
@@ -3227,28 +3226,6 @@
     "arguments": {
       "resource": "str(target_id)",
       "reason": "f\"share link, {days}d\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/share_link.py",
-    "function": "read_through_link",
-    "action": "AuditAction.share_link_access",
-    "arguments": {
-      "resource": "str(snapshot.file_id)",
-      "reason": "str(link.id)"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/share_link.py",
-    "function": "read_collection_through_link",
-    "action": "AuditAction.share_link_access",
-    "arguments": {
-      "resource": "str(collection.id)",
-      "reason": "str(link.id)"
     },
     "argument_class": "dynamic",
     "classification": "D"

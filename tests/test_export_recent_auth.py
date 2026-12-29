@@ -209,7 +209,9 @@ async def test_historical_jobs_never_gain_execution_authority(
         session.add(job)
         await session.flush()
         if state == "ready":
-            await export_jobs.store_artifact(session, job, b"PK\x03\x04 synthetic-old-ready-copy")
+            await export_jobs.store_artifact(
+                session, job, io.BytesIO(b"PK\x03\x04 synthetic-old-ready-copy")
+            )
         await session.commit()
         job_id = job.id
     if state == "ready":

@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -50,39 +53,34 @@ fun DocumentShareScreen(
             val memberName = members?.getOrNull()?.firstOrNull { it.id == doc.member_id }?.display_name
             val titleName = if (memberName != null) "${doc.displayName} · $memberName" else doc.displayName
             ShareLinkForm(repo, fid, documentId, titleName, "this one file",
-                { repo.api.shareLinks(fid, documentId) }, { body, stepUp -> repo.api.createShareLink(fid, documentId, body, stepUp) },
-                onBack, false, onReadFailure,
-                sealed = sealedDocumentTarget(repo, fid, documentId))
+                { repo.api.shareLinks(fid, documentId) }, sealedDocumentTarget(repo, fid, documentId),
+                onBack, false, onReadFailure)
         }
     }
 }
 
 @Composable
 fun ShareLinkDialog(repo: DossierMDRepository, familyId: String, key: String, titleName: String, scope: String,
-    loadLinks: suspend () -> List<ShareLinkOut>, createLink: suspend (ShareLinkCreate, String?) -> ShareLinkOut,
+    loadLinks: suspend () -> List<ShareLinkOut>, target: SealedDocumentTarget,
     onDismiss: () -> Unit,
     onReadFailure: (Throwable) -> Unit = {},
-    sealed: SealedDocumentTarget? = null,
 ) = ShareLinkForm(
-    repo, familyId, key, titleName, scope, loadLinks, createLink, onDismiss, true, onReadFailure, sealed,
+    repo, familyId, key, titleName, scope, loadLinks, target, onDismiss, true, onReadFailure,
 )
 
 @Composable
 private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId: String, titleName: String, scope: String,
-    loadLinks: suspend () -> List<ShareLinkOut>, createLink: suspend (ShareLinkCreate, String?) -> ShareLinkOut,
+    loadLinks: suspend () -> List<ShareLinkOut>,
+    // ADR-0061: the prepare of this target's device-sealed link. The files are sealed here; the
+    // link key lives only in the created URL.
+    target: SealedDocumentTarget,
     onDismiss: () -> Unit, dialog: Boolean, onReadFailure: (Throwable) -> Unit,
-    // ADR-0061: the prepare of this target's device-sealed link, used when this device holds the
-    // family's keys. The files are sealed here; the link key lives only in the created URL.
-    sealed: SealedDocumentTarget? = null,
 ) = key(repo, familyId, targetId) {
-    val sealsHere = remember(familyId) { OutwardShares.sealsOnDevice(familyId) }
-    val sealedTarget = sealed?.takeIf { sealsHere }
-    val sealed = sealedTarget != null
     // A collection's files as shown to the person; the link carries exactly these (ADR-0061).
     var shownFiles by remember { mutableStateOf<List<DocumentOut>?>(null) }
     var filesChanged by remember { mutableStateOf(false) }
     var filesFailed by remember { mutableStateOf(false) }
-    val readFiles = sealedTarget?.readFiles
+    val readFiles = target.readFiles
     LaunchedEffect(readFiles) {
         if (readFiles != null) {
             shownFiles = runCatching { documentsOwnedRequest(onReadFailure) { readFiles() } }.getOrNull()
@@ -100,10 +98,9 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var recipient by remember { mutableStateOf("") }
     var passwordProtect by remember { mutableStateOf(true) }
     var expiry by remember { mutableStateOf(7) }
-    var created by remember { mutableStateOf<ShareLinkOut?>(null) }
+    var created by remember { mutableStateOf<OutwardShares.SealedLink?>(null) }
     var pending by remember { mutableStateOf<ShareLinkOut?>(null) }
     var showLinks by remember { mutableStateOf(false) }
     // (TWIN: web ShareLinkDialog's useAuthRetry): a busy security-check lane (JSON 503)
@@ -140,9 +137,7 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
         copyShareText(context, label, value, sensitive = sensitive)
         message = "$label copied"
     }
-    val createLegacy: () -> Unit = { act(CREATE_LINK_ACTION) { created = null; message = null; created = sharing.runSharing { stepUp -> createLink(ShareLinkCreate(expiry, passwordProtect, recipient.trim().ifBlank { null }), stepUp) } } }
-    val createSealed: () -> Unit = create@{
-        val target = sealedTarget ?: return@create
+    val create: () -> Unit = create@{
         val shown = shownFiles
         if (busy || unconfirmed || !retries.canRetry(CREATE_LINK_ACTION)) return@create
         if (target.collectionId != null && shown.isNullOrEmpty()) return@create
@@ -166,8 +161,7 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
                     }
                 }
                 retries.clear(CREATE_LINK_ACTION)
-                created = ShareLinkOut(link.linkId, url = link.url, password = link.password,
-                    password_protected = link.password != null, expires_at = link.expiresAt, created_at = link.asOf)
+                created = link
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (changed: OutwardShares.CollectionChangedException) {
@@ -189,16 +183,15 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
             }
         }
     }
-    val create: () -> Unit = if (sealed) createSealed else createLegacy
     val canCreate = !busy && !unconfirmed && retries.canRetry(CREATE_LINK_ACTION, now) &&
-        (sealedTarget?.collectionId == null || !shownFiles.isNullOrEmpty())
+        (target.collectionId == null || !shownFiles.isNullOrEmpty())
     val createLabel = retries.label(CREATE_LINK_ACTION, "Create link", now)
     val content: @Composable ColumnScope.() -> Unit = {
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { WriteError(it) }
         AuthRetryNotice(retries, CREATE_LINK_ACTION, "", now)
         if (sealing) MutedText(OutwardSharingCopy.PREPARING)
         if (unconfirmed) {
-            Text(DoctorSharingCopy.MINT_UNCONFIRMED, color = MaterialTheme.colorScheme.error)
+            WriteError(DoctorSharingCopy.MINT_UNCONFIRMED)
             TextButton(enabled = !busy, onClick = { act("refresh-links") { loadLinks(); unconfirmed = false; showLinks = true } }) {
                 Text(DoctorSharingCopy.REFRESH_LINKS)
             }
@@ -206,19 +199,9 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
         message?.let { MutedText(it) }
         if (dialog) SectionCard("What you're sharing") {
             Text(titleName); MutedText("Access to $scope")
-            if (sealedTarget?.collectionId != null) SealedCollectionFiles(shownFiles, filesChanged, filesFailed)
+            if (target.collectionId != null) SealedCollectionFiles(shownFiles, filesChanged, filesFailed)
         }
-        // A device-sealed link is never emailed (ADR-0061): the person copies or shares it.
-        if (sealed) Unit
-        else if (dialog) {
-            SectionCard("Recipient") {
-                RecipientEmailField(repo, familyId, recipient, onReadFailure = onReadFailure) { if (!busy) recipient = it }
-            }
-        } else {
-            Text("Send to", style = MaterialTheme.typography.titleMedium)
-            RecipientEmailField(repo, familyId, recipient, onReadFailure = onReadFailure) { if (!busy) recipient = it }
-            MutedText("They get a view-only link — no account needed.")
-        }
+        if (!dialog) MutedText("Whoever you give the link to can view it without an account.")
         if (dialog) {
             SectionCard("Access") {
                 MutedText("Expires after")
@@ -239,11 +222,13 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
             SectionCard("Link created") {
                 MutedText("Copy these details now. They are only returned once; if lost, revoke the link and create another.")
                 // Plain text: a long-press copy from selectable text would not be marked sensitive.
-                link.url?.let { url -> Text(url); TextButton(onClick = { copyShareLink(context, "Link", url); message = "Link copied" }) { Text("Copy link") } }
-                link.password?.let { password -> Text(password); TextButton(onClick = { copy("Password", password, sensitive = true) }) { Text("Copy password") } }
-                if (sealed && link.password != null) MutedText(OutwardSharingCopy.PASSWORD_ONCE)
-                if (link.emailed && link.password_protected) MutedText(SHARE_PASSWORD_EMAIL_NOTE)
-                MutedText(if (link.emailed) "The server emailed the link to your recipient." else "No email delivery is confirmed.")
+                Text(link.url)
+                TextButton(onClick = { copyShareLink(context, "Link", link.url); message = "Link copied" }) { Text("Copy link") }
+                link.password?.let { password ->
+                    Text(password)
+                    TextButton(onClick = { copy("Password", password, sensitive = true) }) { Text("Copy password") }
+                    MutedText(OutwardSharingCopy.PASSWORD_ONCE)
+                }
             }
         }
         TextButton(onClick = { showLinks = !showLinks }) { Text(if (showLinks) "Hide active links" else "Manage active links") }
@@ -269,8 +254,8 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
     else ScreenColumn("Share this document", intro = titleName, onBack = { if (!busy) onDismiss() },
         footer = { Button(onClick = create, enabled = canCreate, modifier = Modifier.fillMaxWidth()) { Text(createLabel) } }, content = content)
     pending?.let { link -> FormDialog(onDismissRequest = { if (!busy) pending = null }, title = { Text("Revoke this link?") },
-        text = { Column { Text("Future access through this link will stop. Copies already downloaded remain outside this control."); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
-        confirmButton = { TextButton(enabled = !busy, onClick = { act("revoke") { revokeLinkRequest { repo.api.revokeShareLink(familyId, link.id) }; if (created?.id == link.id) created = null; pending = null } }) { Text("Revoke") } },
+        text = { Column { Text("Future access through this link will stop. Copies already downloaded remain outside this control."); error?.let { WriteError(it) } } },
+        confirmButton = { TextButton(enabled = !busy, onClick = { act("revoke") { revokeLinkRequest { repo.api.revokeShareLink(familyId, link.id) }; if (created?.linkId == link.id) created = null; pending = null } }) { Text("Revoke") } },
         dismissButton = { TextButton(enabled = !busy, onClick = { pending = null }) { Text("Keep link") } }) }
 }
 
@@ -305,7 +290,7 @@ internal fun sealedFilesHeading(count: Int) = OutwardSharingCopy.filesHeading(co
 
 @Composable
 private fun SealedCollectionFiles(files: List<DocumentOut>?, changed: Boolean, failed: Boolean) {
-    if (changed) Text(SEALED_FILES_CHANGED, color = MaterialTheme.colorScheme.error)
+    if (changed) WriteError(SEALED_FILES_CHANGED)
     when {
         files == null && failed -> MutedText(OutwardSharingCopy.FILES_LIST_FAILED)
         files == null -> MutedText(OutwardSharingCopy.FILES_CHECKING)

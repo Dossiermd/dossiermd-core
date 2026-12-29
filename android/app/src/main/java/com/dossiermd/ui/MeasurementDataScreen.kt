@@ -8,7 +8,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import com.dossiermd.ui.design.ConfirmDialog
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.TextButton
 
 /**
  * Raw-measurements data screen: pick a person + metric, then edit or delete any reading.
@@ -105,8 +105,8 @@ fun MeasurementDataScreen(
     }
     val readings by load(listOf(listOf(mid, refresh, visible, serverMetricType ?: "all", serverCustom ?: "", "data"), displayZone().id)) {
         if (mid.isBlank()) {
-            emptyList()
-        } else {
+            ObservedRead(emptyList(), ReadObservation())
+        } else withReadObservation {
             measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(
                 fid,
                 memberId = mid,
@@ -119,7 +119,9 @@ fun MeasurementDataScreen(
         }
     }
     // Read-safe: the table shows its own read state.
-    val all = readings?.getOrNull().orEmpty()
+    val all = readings?.getOrNull()?.value.orEmpty()
+    // Read-safe: only a landed read can come from the saved copy.
+    val onlyRecent = readings?.getOrNull()?.observation?.failure != null
     val rows = all
         .filter { metricFilter.isBlank() || seriesKeyOf(it) == metricFilter }
         .sortedByDescending { measuredMillis(it.measured_at) }
@@ -148,13 +150,14 @@ fun MeasurementDataScreen(
             )
         } else if (readings == null || seriesReadings == null) {
             ListReadLoading("Loading measurements")
-        } else SectionCard("${rows.size} reading${if (rows.size == 1) "" else "s"}") {
+        } else SectionCard("${rows.size} ${if (onlyRecent) "saved " else ""}reading${if (rows.size == 1) "" else "s"}") {
             // Each row judged on its OWN canonical values against the delivered server
             // policy of a summary covering its series' visible span (web table Status column).
             val documents = rememberReadingDocuments(repo, session, rows)
             val rowPolicy = rememberReadingPolicies(repo, fid, rows)
+            if (onlyRecent) MutedText(ONLY_RECENT_READINGS)
             if (rows.isEmpty()) {
-                MutedText("No readings.")
+                if (!onlyRecent) MutedText("No readings.")
             } else {
                 rows.forEach { m ->
                     val status = measurementForComputation(m)?.let {

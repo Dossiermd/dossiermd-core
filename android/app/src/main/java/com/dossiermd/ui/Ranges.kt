@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -10,6 +9,7 @@ import androidx.compose.ui.semantics.semantics
 import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.MetricRangeUpsert
 import com.dossiermd.data.ResolvedRangeOut
+import com.dossiermd.ui.design.TextButton
 
 /**
  * User-owned reference ranges: ranges are the person's own choice. The product only SUGGESTS (a
@@ -147,6 +147,21 @@ internal fun suggestedRangeUpsert(
         value2_high = mine(override?.value2_high) ?: sug.value2High,
     )
     return if (failed) null else request
+}
+
+/**
+ * The weight range a saved weight goal writes: the goal's target beside the person's own low and
+ * high, which stay in the unit they were set in. Null when the target has no value in that unit:
+ * then nothing is written, because the save replaces the whole range.
+ * TWIN: web `lib/ranges.ts` ↔ iOS `UI/Metrics.swift`.
+ */
+internal fun weightTargetRange(memberId: String, mine: MetricRangeOut?, target: Double, unit: String): MetricRangeUpsert? {
+    if (mine?.low == null && mine?.high == null) {
+        return MetricRangeUpsert(member_id = memberId, metric_type = "weight", unit = unit, target = target)
+    }
+    val converted = mine.unit?.let { metricValueOrNull("weight", target, unit, it) } ?: return null
+    return MetricRangeUpsert(member_id = memberId, metric_type = "weight", unit = mine.unit,
+        low = mine.low, high = mine.high, target = converted)
 }
 
 /** "Remove my range": a favourite keeps its star (PUT every bound null — the server leaves

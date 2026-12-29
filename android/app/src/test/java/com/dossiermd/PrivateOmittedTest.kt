@@ -86,8 +86,59 @@ class PrivateOmittedTest {
         PrivateOmitted.note("$family/members/$ana/hub-data", omitted = true, hubId = "hub-1")
         assertTrue(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
         assertFalse(PrivateOmitted.has(listOf("hub-data/hub-2"), null))
-        PrivateOmitted.clear(fid.uppercase())
+        PrivateOmitted.clear()
         assertFalse(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
+    }
+
+    @Test fun theNoteStaysWhenTheKeyArrivesUntilEveryOpenListIsReadAgain() {
+        val recovery = OfflineState.recoveryVersion
+        PrivateOmitted.keyArrived(fid)
+        assertEquals("nothing was left out", recovery, OfflineState.recoveryVersion)
+        val (records, events) = listOf(Any(), Any())
+        PrivateOmitted.note("$family/records?member_id=$ana", omitted = true)
+        PrivateOmitted.answered(records, PrivateOmitted.begin(records))
+        PrivateOmitted.answered(events, PrivateOmitted.begin(events))
+        PrivateOmitted.keyArrived(fid.uppercase())
+        assertEquals("the open lists are read again", recovery + 1, OfflineState.recoveryVersion)
+        // A read beside the page's own, such as the background copy, says nothing about its rows.
+        PrivateOmitted.note("$family/records?member_id=$ana", omitted = false)
+        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.answered(records, PrivateOmitted.begin(records))
+        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.closed(events)
+        assertFalse(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.closed(records)
+    }
+
+    @Test fun aReadSentBeforeTheKeyArrivedIsAskedForAgainOnce() {
+        val sentAt = PrivateOmitted.arrivals
+        PrivateOmitted.begin(this) // the page's first read, still on its way
+        PrivateOmitted.keyArrived(fid)
+        val recovery = OfflineState.recoveryVersion
+        PrivateOmitted.note("$family/records?member_id=$ana", omitted = true, sentAt = sentAt)
+        PrivateOmitted.note("$family/events?member_id=$ana", omitted = true, sentAt = sentAt)
+        assertEquals(recovery + 1, OfflineState.recoveryVersion)
+        assertTrue("paging still knows the page was short", PrivateOmitted.pageLeftOut(fid, "events", 0))
+        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        assertTrue(PrivateOmitted.has(listOf("events"), ana))
+        PrivateOmitted.answered(this, PrivateOmitted.begin(this))
+        assertFalse(PrivateOmitted.has(listOf("records", "events"), ana))
+        PrivateOmitted.closed(this)
+    }
+
+    @Test fun rowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
+        PrivateOmitted.show(fid, mapOf("supplements" to "supplements"))
+        assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
+        OfflineState.markOffline(1L)
+        val offline = PrivateOmitted.begin(this) // its first read, which can fail over to the copy
+        OfflineState.markOnline()
+        assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
+        // An answer asked for while offline is still the copy.
+        PrivateOmitted.answered(this, offline)
+        assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
+        PrivateOmitted.answered(this, PrivateOmitted.begin(this))
+        assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
+        PrivateOmitted.closed(this)
     }
 
     @Test fun aWholeFamilysReadCountsForTheFamilyOnScreenOnly() {
@@ -114,7 +165,7 @@ class PrivateOmittedTest {
         OfflineState.markOffline(1L)
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
         // The private key arriving doesn't change what the copy holds, and neither does a restart.
-        PrivateOmitted.clear(fid)
+        PrivateOmitted.keyArrived(fid)
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
         PrivateOmitted.clear()
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
@@ -147,7 +198,7 @@ class PrivateOmittedTest {
             assertNull(omittedRead(""))
             // The note stays with the rows when the key arrives, and is only that person's.
             val read = runBlocking { com.dossiermd.ui.withReadObservation("records", ana) { api.records(fid, ana) } }
-            PrivateOmitted.clear(fid)
+            PrivateOmitted.keyArrived(fid)
             assertTrue(read.observation.privateLeftOut)
             assertFalse(runBlocking { com.dossiermd.ui.withReadObservation("supplements", ana) { api.records(fid, ana) } }.observation.privateLeftOut)
         } finally {

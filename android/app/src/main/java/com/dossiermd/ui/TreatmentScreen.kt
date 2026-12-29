@@ -15,21 +15,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Vaccines
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -50,12 +47,15 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.TreatmentCycleCreate
 import com.dossiermd.data.TreatmentCycleOut
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
+import com.dossiermd.ui.design.OutlinedTextField
 
 // Treatment-cycle math — the "C3D8 of FOLFOX" computation. TWIN: web/src/lib/treatment.ts and
 // iOS Screens/TreatmentScreen.swift (cycleStatus, cycleStartDate, nextInfusion, cycleSchedule,
@@ -337,7 +337,7 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
 
     ScreenColumn("Treatment cycles", eyebrow = "Track · Regimen",
         intro = "Cycle-based regimens for ${person.display_name}.") {
-        mutationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        mutationError?.let { WriteError(it) }
         mutationMessage?.let { MutedText(it) }
 
 
@@ -566,7 +566,7 @@ private fun CycleRow(
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit ${c.regimen}")
                 }
                 IconButton(onClick = onRemove) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Remove ${c.regimen}")
+                    Icon(Icons.Outlined.Delete, contentDescription = "Remove ${c.regimen}")
                 }
             }
         }

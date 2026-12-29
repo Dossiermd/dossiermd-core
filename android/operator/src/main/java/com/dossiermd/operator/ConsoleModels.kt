@@ -328,6 +328,7 @@ data class SecopsPlantedEndedOut(
     val connection_codes: Int,
     val claim_grants: Int,
     val emergency_grants: Int,
+    val emergency_requests: Int,
     val invitations: Int,
     val schedules_paused: Int,
     val failed: Boolean,

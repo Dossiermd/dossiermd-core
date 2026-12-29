@@ -32,14 +32,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Dp
@@ -54,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.DossierPullToRefresh
 import com.dossiermd.ui.design.LocalScreenBack
@@ -62,6 +61,8 @@ import com.dossiermd.ui.design.LocalScreenTrailing
 import com.dossiermd.ui.design.ScreenFooter
 import com.dossiermd.ui.design.ScreenHeader
 import com.dossiermd.ui.design.ScreenTitleVariant
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Space
 
 /**
@@ -354,12 +355,7 @@ fun FeatureOffPage(
                 )
                 error?.let {
                     androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                    )
+                    WriteError(it)
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
                 Button(onClick = onRestore, enabled = !saving, modifier = Modifier.fillMaxWidth()) {

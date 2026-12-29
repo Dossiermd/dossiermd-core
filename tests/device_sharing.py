@@ -1,8 +1,9 @@
 """The test device's half of sharing: seal a copy, make its link, and open it again.
 
-A family whose keys its devices hold cannot ask the server to read a report or a file for a
-recipient (ADR-0061). The device seals the copy and the recipient's page opens it. Tests that
-share the older way get both halves from here, in the shape they expect.
+The server cannot read a report or a file for a recipient (ADR-0061): the device seals the copy
+and the recipient's page opens it. A test asks its device to share with one ``POST`` to the
+list's own path (``…/share-links`` or ``…/report-links``), which the server does not serve, and
+gets the link and its password back.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ _SHARE = re.compile(
     r"(?P<report>/families/[^/]+/members/[^/]+/report-links)"
     r"|/families/[^/]+/(?P<files>documents|collections)/[^/]+/share-links"
 )
+RECIPIENT_PAGE = "X-Recipient-Page"
 _ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
@@ -61,19 +63,12 @@ class SharingDevice(EmergencyDevice):
         await answer.aread()
         return answer
 
-    async def _share(
-        self, request: httpx.Request, refused: httpx.Response
-    ) -> httpx.Response | None:
-        """Share a sealed copy where the server refused to read the original; None if this
-        request was not a share."""
+    async def _share(self, request: httpx.Request) -> httpx.Response | None:
+        """Share a sealed copy; None if this request does not ask for one."""
         match = _SHARE.fullmatch(request.url.path)
-        if request.method != "POST" or match is None or refused.status_code != 409:
+        if request.method != "POST" or match is None:
             return None
-        if self._device(request) is None:  # type: ignore[attr-defined]
-            return None  # a test that seals for itself
-        await refused.aread()
-        if "sealed_mint_required" not in refused.text:
-            return None
+        await request.aread()
         body = json.loads(request.content or b"{}")
         protect = body.pop("password_protect", True)
         body.pop("recipient_email", None)  # the server never holds a link it could mail
@@ -135,43 +130,43 @@ class SharingDevice(EmergencyDevice):
         self.copies[link["token"]] = sent
         listed = await self._signed_in(request, "GET", request.url.path)
         row = next((r for r in listed.json() if r["id"] == link["link_id"]), {})
-        older = {
+        shared = {
             **row,
             "id": link["link_id"],
             "token": link["token"],
             "url": link["url"],
             "password": sent.password,
             "password_protected": protect,
-            "emailed": False,
         }
-        return httpx.Response(201, json=older, request=request)
+        return httpx.Response(201, json=shared, request=request)
 
-    async def _as_recipient(self, request: httpx.Request, answer: httpx.Response) -> httpx.Response:
-        """The recipient's page: remember which copy a handle opens, and open sealed content."""
-        path = request.url.path
-        if path == "/capabilities/open" and answer.status_code == 200:
+    async def _opened(self, request: httpx.Request, answer: httpx.Response) -> httpx.Response:
+        """The recipient's page, first step: remember which copy a handle opens."""
+        if request.url.path == "/capabilities/open" and answer.status_code == 200:
             await answer.aread()
             copy = self.copies.get(json.loads(request.content)["token"])
             if copy is not None:
                 self.handles[answer.json()["handle"]] = copy
-            return answer
-        match = re.fullmatch(r"/capabilities/(report|document)/content", path)
+        return answer
+
+    async def _read_as_recipient(self, request: httpx.Request) -> httpx.Response | None:
+        """The recipient's page: prove the typed password, fetch the sealed copy and open it.
+        Only for a test that asked for the page (``RECIPIENT_PAGE``)."""
         copy = self.handles.get(request.headers.get("x-capability-handle", ""))
-        if match is None or copy is None or answer.status_code != 404:
-            return answer
+        if RECIPIENT_PAGE not in request.headers or copy is None:
+            return None  # the server's own answer
         given = request.headers.get("x-share-password")
         keys = seal.password_keys(given, copy.salt) if given and copy.password else None
         headers = {
             k: v
             for k, v in request.headers.items()
-            if k not in ("content-length", "x-share-password")
+            if k not in ("content-length", "x-share-password", RECIPIENT_PAGE.lower())
         }
         if keys is not None:
             headers["x-share-auth"] = seal.b64u(keys.auth)
-        url = request.url.copy_with(path=f"/capabilities/{match[1]}/sealed")
         sealed = await httpx.ASGITransport.handle_async_request(
             self,  # type: ignore[arg-type]
-            httpx.Request("POST", url, headers=headers, json={}),
+            httpx.Request("POST", request.url, headers=headers, json={}),
         )
         sealed.request = request
         await sealed.aread()

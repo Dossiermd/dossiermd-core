@@ -77,7 +77,7 @@ export function CreateUnitDialog({ trigger }: { trigger?: ReactNode }) {
       <DialogTrigger asChild>
         {trigger ?? (
           <Button>
-            <Plus /> New unit
+            <Plus /> New family
           </Button>
         )}
       </DialogTrigger>
@@ -85,8 +85,8 @@ export function CreateUnitDialog({ trigger }: { trigger?: ReactNode }) {
         {recovery ? (
           <>
             <DialogHeader>
-              <DialogTitle>Unit created</DialogTitle>
-              <DialogDescription>Save this family’s recovery code before you continue.</DialogDescription>
+              <DialogTitle>Family created</DialogTitle>
+              <DialogDescription>Save this family’s recovery phrase before you continue.</DialogDescription>
             </DialogHeader>
             <RecoveryReveal
               code={recovery.code}
@@ -94,21 +94,21 @@ export function CreateUnitDialog({ trigger }: { trigger?: ReactNode }) {
                 setActiveUnitId(recovery.id);
                 setOpen(false);
                 reset();
-                toast.success("Unit created");
+                toast.success("Family created");
               }}
             />
           </>
         ) : (
           <form onSubmit={onSubmit}>
             <DialogHeader>
-              <DialogTitle>Create a new unit</DialogTitle>
+              <DialogTitle>Create a new family</DialogTitle>
               <DialogDescription>
-                A unit is a private space — for a household, your parents, or anyone whose history
+                A family is a private space — for a household, your parents, or anyone whose history
                 you want to keep separate.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-4 space-y-4">
-              <Field label="Unit name" htmlFor="unit-name">
+              <Field label="Family name" htmlFor="unit-name">
                 <Input
                   id="unit-name"
                   required
@@ -123,7 +123,7 @@ export function CreateUnitDialog({ trigger }: { trigger?: ReactNode }) {
               {error && <FormError message={error} />}
               <Button type="submit" className="w-full" disabled={busy || !reauth.complete}>
                 {busy && <Spinner className="size-4 text-primary-foreground" />}
-                Create unit
+                Create family
               </Button>
             </div>
           </form>

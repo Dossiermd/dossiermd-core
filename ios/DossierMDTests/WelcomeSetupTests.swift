@@ -202,7 +202,7 @@ import XCTest
     }
 
     func testBirthYear() {
-        for ok in ["", "1850", "1990", "2026"] { XCTAssertTrue(birthYearOk(ok, thisYear: 2026), ok) }
-        for bad in ["1", "199", "1849", "2027"] { XCTAssertFalse(birthYearOk(bad, thisYear: 2026), bad) }
+        for ok in ["", "1906", "1990", "2026"] { XCTAssertTrue(birthYearOk(ok, thisYear: 2026), ok) }
+        for bad in ["1", "199", "1905", "2027"] { XCTAssertFalse(birthYearOk(bad, thisYear: 2026), bad) }
     }
 }

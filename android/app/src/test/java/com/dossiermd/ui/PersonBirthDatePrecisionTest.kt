@@ -35,7 +35,7 @@ class PersonBirthDatePrecisionTest {
         compose.awaitText("Log manually")
         // The dialog capture includes its dimmed host. Settle every visible clinical read
         // before opening it so a late empty-result response cannot move the host content.
-        compose.awaitText("No measurements yet.")
+        compose.awaitText("No readings or lab results yet.")
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate))
                 .fetchSemanticsNodes().isEmpty()

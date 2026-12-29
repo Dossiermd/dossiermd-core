@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +39,9 @@ import com.dossiermd.data.ReportPreviewOut
 import com.dossiermd.data.ReportPreviewRequest
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.peekErrorDetail
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.WriteError
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -111,7 +112,6 @@ data class ReviewScope(
     val sections: List<String>,
     val windowDays: Int?,
     val conditionIds: Set<String>,
-    val hubRef: String?,
     val expiresInDays: Int,
     val format: String,
 )
@@ -166,13 +166,12 @@ fun canFinishReview(state: ReportReviewState, rendererComplete: Boolean): Boolea
     state.phase == ReviewPhase.DELIVERY && state.preview != null && rendererComplete &&
         (!reviewNeedsAcknowledgment(state) || state.acknowledgedHereditary)
 
-/** What the preview POSTs: exactly the scope (a hub review sends no ordinary section). */
+/** What the preview POSTs: exactly the scope. */
 fun reviewPreviewRequest(scope: ReviewScope): ReportPreviewRequest = ReportPreviewRequest(
-    sections = if (scope.hubRef != null) emptyList() else scope.sections,
-    condition_ids = if (scope.hubRef != null) emptyList() else scope.conditionIds.toList(),
+    sections = scope.sections,
+    condition_ids = scope.conditionIds.toList(),
     expires_in_days = scope.expiresInDays,
     window_days = scope.windowDays,
-    hub_ref = scope.hubRef,
 )
 
 /** The session owner a receipt is bound to: the TokenStore session generation + the user. */
@@ -190,7 +189,7 @@ internal fun reviewFormat(context: FormatContext = DateFormatPrefs.context): Str
     "${context.country}|${context.dateStyle}|${context.timeStyle}|${context.timezone}"
 
 /**
- * The ONE review state holder per consumer (person share dialog, hub share, Reports builder).
+ * The ONE review state holder per consumer (person share dialog, Reports builder).
  * The preview is a bounded online POST (never queued or vaulted); a response is applied only to
  * the scope, generation AND session owner it was asked for. A 409 is a form state, never a
  * session end.
@@ -277,13 +276,12 @@ fun legacyLinkReviewNote(reviewRequired: Boolean): String? =
 /**
  * The canonical review panel: what the doctor will see, the explicit exclusions, the relatives
  * acknowledgment (only when the report really carries relatives' rows), the announced renderer
- * hold and the announced 409 recovery. [hubTitle] names a hub-only review's single inclusion.
+ * hold and the announced 409 recovery.
  */
 @Composable
 fun ReportReview(
     review: ReportReviewModel,
     available: List<String>,
-    hubTitle: String? = null,
     // The doctor flow labels this "Continue to delivery" and enables it only when the
     // delivery step could finish (held natively until row 3); [tagPrefix] names its Edit and
     // hold controls for automation ("doctor" → doctor.edit / doctor.renderer-hold).
@@ -339,7 +337,7 @@ fun ReportReview(
             MutedText("Assembling the report…")
         }
         review.failure?.let { message ->
-            Text(message, color = MaterialTheme.colorScheme.error)
+            WriteError(message)
             Button(onClick = review::again) { Text(ReportReviewCopy.REVIEW_AGAIN) }
         }
         val report = state.preview?.report ?: return@Column
@@ -347,15 +345,13 @@ fun ReportReview(
         val label = { key: String -> REPORT_SECTIONS.firstOrNull { it.first == key }?.second ?: key }
         ReviewFact("Person", report.member_name)
         ReviewFact("Window", report.window_days?.let { "Last $it days" } ?: "Default windows")
-        ReviewFact("Included", hubTitle ?: included.joinToString(", ") { label(it) })
+        ReviewFact("Included", included.joinToString(", ") { label(it) })
         val excluded = REPORT_SECTIONS.map { it.first }.filter { it in available && it !in included }
-        if (hubTitle == null && excluded.isNotEmpty()) {
+        if (excluded.isNotEmpty()) {
             ReviewFact(ReportReviewCopy.EXCLUDED_HEADING, excluded.joinToString(", ") { label(it) })
         }
         MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)
-        if (hubTitle == null) {
-            if (reportIsEmpty(report)) MutedText(ReportReviewCopy.EMPTY_REPORT) else ReportView(report)
-        }
+        if (reportIsEmpty(report)) MutedText(ReportReviewCopy.EMPTY_REPORT) else ReportView(report)
         if (reviewNeedsAcknowledgment(state)) {
             Row(
                 Modifier.fillMaxWidth()

@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.EditorDialog
@@ -29,7 +28,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +51,10 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.RecordCreate
 import com.dossiermd.data.RecordOut
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -294,6 +295,8 @@ internal fun AddEventDialog(
     defaultType: String = "appointment",
     // A fresh reminder the person words themselves. Ignored in edit, which reads the event.
     customReminder: Boolean = false,
+    // The Screening page is on, so a "Screening" event can say which one it is.
+    offerScreenings: Boolean = false,
     // Book a fresh event for several people at once — the base event is created once per
     // selected member (each gets its own reminder + resolves separately). Ignored in edit.
     allowMultipleMembers: Boolean = false,
@@ -317,7 +320,7 @@ internal fun AddEventDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -339,6 +342,9 @@ internal fun AddEventDialog(
     var type by rememberSaveable { mutableStateOf(existing?.event_type ?: draft?.event_type ?: if (custom) "other" else defaultType) }
     var metric by rememberSaveable { mutableStateOf(existing?.metric_type ?: "weight") }
     var customMetric by rememberSaveable { mutableStateOf(existing?.custom_metric ?: "") }
+    // Which screening a "Screening" event is: what the Screening page counts, whatever the title.
+    // TWIN: web AddEventDialog.tsx ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
+    var screeningKey by rememberSaveable { mutableStateOf(existing?.screening_key ?: "") }
     var date by rememberSaveable { mutableStateOf(existing?.scheduled_for ?: draft?.scheduled_for ?: defaultDate) }
     var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: "") }
     var adoptZone by rememberSaveable { mutableStateOf(false) }
@@ -442,6 +448,7 @@ internal fun AddEventDialog(
                                 } else {
                                     null
                                 },
+                            screening_key = if (type == "screening") screeningKey.ifBlank { null } else null,
                         )
                         if (multiMember && onSaveMembers != null) {
                             onSaveMembers(selectedMembers.toList(), base)
@@ -487,6 +494,14 @@ internal fun AddEventDialog(
                     MutedText("Type")
                     // A medication's reminders come from its own schedule.
                     ChipRow(EVENT_TYPES.filter { it.first != "medication" || existing?.event_type == "medication" }, type, enabled = !locked) { if (!locked) type = it }
+                }
+                if (offerScreenings && type == "screening" && !draftMode) {
+                    SearchablePickerField(
+                        "Which screening?", screeningKey,
+                        listOf("" to "Not in this list") + SCREENINGS.map { it.key to it.label },
+                        onPick = { screeningKey = it }, enabled = !locked,
+                        supportingText = "Choose one to count this on the Screening page.",
+                    )
                 }
                 if (isMeasurement) {
                     MutedText("What to record each time")
@@ -666,7 +681,7 @@ internal fun AddRecordDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -780,7 +795,7 @@ internal fun AddRecordDialog(
             if (!holdsConditions) emptyList()
             else if (session.activeFamilyId != familyId) throw kotlinx.coroutines.CancellationException("Record catalogue owner changed")
             else recordDialogRead(onReadFailure) {
-                repo.api.records(familyId, memberId).filter { it.record_type == "condition" }
+                readRecordsOrSaved(repo.api, familyId, memberId).rows.filter { it.record_type == "condition" }
             }
         }
     }
@@ -823,7 +838,7 @@ internal fun AddRecordDialog(
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormActionMessage(write?.error ?: error, blockedReason, onRetry = onRetry?.takeIf { write?.canRetry == true }, retryEnabled = write?.canRetry == true, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
-                androidx.compose.material3.Button(
+                com.dossiermd.ui.design.Button(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                     enabled = coreOwner.allowed && session.activeFamilyId == familyId && valid && !locked && blockedReason == null && heldMatch == null && !codingChoiceRequired,
@@ -1119,5 +1134,5 @@ internal fun FormLeaveConfirmation(open: Boolean, onKeep: () -> Unit, onLeave: (
 internal fun leaveGuard(write: FormWriteState?, busy: Boolean, onDismiss: () -> Unit): () -> Unit {
     var confirmLeave by remember { mutableStateOf(false) }
     FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    return { if (!busy) { if (write?.snapshot != null) confirmLeave = true else onDismiss() } }
+    return { if (!busy) { if (write?.unconfirmed == true) confirmLeave = true else onDismiss() } }
 }

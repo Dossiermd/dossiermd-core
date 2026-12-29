@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.StringReader
@@ -174,11 +176,11 @@ fun CdaViewer(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(doc.displayName, style = MaterialTheme.typography.titleMedium)
-                fallbackError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                fallbackError?.let { WriteError(it) }
                 when (val s = state) {
                     CdaState.Failed -> { Text("Couldn't load this document."); TextButton(onClick = { retry++ }) { Text("Retry") } }
                     CdaState.Unsupported -> { Text(UNSUPPORTED_PREVIEW_COPY); TextButton(onClick = onUnsupported, enabled = isFileServable(doc.scan_status)) { Text("Save or share original") } }
-                    is CdaState.Loading -> CenteredLoader()
+                    is CdaState.Loading -> SectionLoading()
                     is CdaState.Ready -> Text(
                         s.text,
                         style = MaterialTheme.typography.bodyMedium,

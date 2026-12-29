@@ -1,16 +1,13 @@
 """Physician profile-report share links + the shared report assembler.
 
-A capability link a clinician can open without an account: it exposes a selected
-set of one person's profile sections, decrypted through the audited crypto
-boundary (a ``report-link`` worker principal). Bounded by a 256-bit token, a
-short default lifetime, revocation, and an audit trail — exactly like a document
-share link, but the payload is an assembled, read-only report instead of a file.
+A capability link a clinician can open without an account. The report it opens was built and
+sealed on the sharer's device (ADR-0061), so the server serves ciphertext. Bounded by a
+256-bit token, a short default lifetime, revocation, and an audit trail, exactly like a
+document share link.
 
-``assemble_report`` is the ONE report builder: the public share link
-(``build_report``), the authenticated in-app print view (``app/api/reports.py``),
-and the scheduled email sender (``app/services/report_schedule.py`` — which mints
-links, so it converges on ``build_report`` at view time) all produce the same
-document from the same code path.
+``assemble_report`` is the ONE report builder: the copy a device seals, the doctor review
+(``app/services/report_review.py``) and the authenticated in-app print view
+(``app/api/reports.py``) all produce the same document from the same code path.
 """
 
 from __future__ import annotations
@@ -26,7 +23,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -139,7 +136,6 @@ from app.services.share_link import (
     current_capability,
     hash_token,
     link_unavailable,
-    prepared_hash,
 )
 from app.services.sleep import decrypt_sleep, eligible_asleep_minutes, sleep_payload_for_read
 from app.services.supplement import decrypt_payload
@@ -266,8 +262,6 @@ async def create_report_link(
     expires_in_days: int,
     created_by_user_id: uuid.UUID | None,
     principal: Principal,
-    password: str | None = None,
-    password_hash: str | None = None,
     condition_ids: list[uuid.UUID] | None = None,
     include_tier2: bool = False,
     window_days: int | None = None,
@@ -278,9 +272,9 @@ async def create_report_link(
     expires_at: datetime.datetime | None = None,
 ) -> tuple[ProfileShareLink, str]:
     """Mint a report link. Returns ``(link, raw_token)`` — only the hash is stored;
-    the raw token is shown to the creator once. When ``password`` is given, its hash is
-    stored as a required second factor at the public viewer. ``condition_ids`` scopes the
-    report to specific conditions (+ their linked documents) for a more private share.
+    the raw token is shown to the creator once, and the link serves nothing until its sealed
+    copy is in place. ``condition_ids`` scopes the report to specific conditions (+ their
+    linked documents) for a more private share.
 
     ``expires_at`` (a break-glass reissue) gives the replacement its predecessor's exact
     expiry instead of ``expires_in_days`` from now, so the link and its audit row state the real
@@ -291,10 +285,6 @@ async def create_report_link(
     break-glass and the schedule worker call it under their own independent authority."""
     from app.services.private_egress import lock_source_egress_families
 
-    # Password material is prepared before the lock (a locked caller passes a hash).
-    password_hash = await prepared_hash(
-        session, family_id=family_id, password=password, password_hash=password_hash
-    )
     await lock_source_egress_families(session, family_id=family_id, sources=())
     await require_target_policy(
         session,
@@ -342,7 +332,6 @@ async def create_report_link(
         family_id=family_id,
         member_id=member_id,
         token=hash_token(raw_token),  # store the hash; raw returned once
-        password_hash=password_hash,
         sections=",".join(chosen),
         condition_ids=cond_csv,
         include_tier2=include_tier2,
@@ -379,11 +368,8 @@ async def list_report_links(
                 .where(
                     ProfileShareLink.family_id == family_id,
                     ProfileShareLink.member_id == member_id,
-                    # A sealed link still waiting for its upload is not listed.
-                    or_(
-                        ProfileShareLink.sealing.is_(None),
-                        ProfileShareLink.activated_at.is_not(None),
-                    ),
+                    # A link still waiting for its upload is not listed.
+                    ProfileShareLink.activated_at.is_not(None),
                 )
                 .order_by(ProfileShareLink.created_at.desc())
             )
@@ -401,8 +387,8 @@ async def _unexpired_report_row(
     ).scalar_one_or_none()
     if link is None or link.revoked_at is not None:
         return None
-    if link.sealing is not None and link.activated_at is None:
-        return None  # a sealed link reserved for upload is no link yet (ADR-0061)
+    if link.activated_at is None:
+        return None  # a link reserved for upload is no link yet (ADR-0061)
     expires = link.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=datetime.UTC)
@@ -460,7 +446,7 @@ async def current_report_link(
             or request is None
             or request.status != "released"
             or request.released_link_id != link.id
-            or not await _grant_allowed(session, grant, connection, request.requested_by_user_id)
+            or not await _grant_allowed(session, grant, connection, request.received_by_user_id)
         ):
             return None
     # Source rows precede capability rows: raw privacy triggers update capabilities.
@@ -556,99 +542,6 @@ def link_sections(link: ProfileShareLink) -> list[str]:
     )
 
 
-async def build_report(session: AsyncSession, link: ProfileShareLink) -> ReportOut:
-    """Assemble the decrypted report for a valid link; records the access."""
-    # Direct callers get the typed refusal; never trust the detached link's own fields.
-    stored = (
-        await session.execute(
-            select(ProfileShareLink.family_id, ProfileShareLink.member_id)
-            .where(ProfileShareLink.id == link.id)
-            .execution_options(autoflush=False)
-        )
-    ).one_or_none()
-    if stored is None:
-        raise link_unavailable()
-    await lock_source_egress_families(session, family_id=stored.family_id, sources=())
-    await require_report_subject(session, family_id=stored.family_id, member_id=stored.member_id)
-    current = await current_report_link(session, link)
-    if current is None or current.sealing is not None:
-        # A sealed copy is served only as ciphertext (POST /capabilities/report/sealed).
-        raise link_unavailable()
-    link = current
-    cond_ids: set[uuid.UUID] = set()
-    for c in (link.condition_ids or "").split(","):
-        c = c.strip()
-        if c:
-            try:
-                cond_ids.add(uuid.UUID(c))
-            except ValueError:
-                pass
-    expires = link.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=datetime.UTC)
-    if link.hub_ref:
-        # A hub link is HUB-ONLY: the report's header + the live hub block;
-        # no section is assembled. Imported here — app.services.hubs imports report models.
-        from app.services.hubs.share import build_hub_share
-
-        member = await session.get(FamilyMember, link.member_id)
-        if member is None or member.family_id != link.family_id:
-            raise ReportUnavailableError(REPORT_UNAVAILABLE)
-        if member.display_name_ciphertext:
-            async with open_family_cipher(
-                session,
-                link.family_id,
-                LINK_PRINCIPAL,
-                reason="report-link hub header",
-                for_write=False,
-            ) as hc:
-                hydrate_member_names_with_cipher(hc, member)
-        report = ReportOut(
-            member_name=member.display_name,
-            generated_at=_now(),
-            expires_at=expires,
-            sections=[],
-            window_days=link.window_days,
-            hub=await build_hub_share(session, link, principal=LINK_PRINCIPAL),
-        )
-    else:
-        if not link_sections(link):
-            # An unknown-only stored scope is unavailable, never broadened to defaults.
-            raise ReportUnavailableError(REPORT_UNAVAILABLE)
-        creator = (
-            await session.get(User, link.created_by_user_id) if link.created_by_user_id else None
-        )
-        report = await assemble_report(
-            session,
-            family_id=link.family_id,
-            member_id=link.member_id,
-            sections=link_sections(link),
-            principal=LINK_PRINCIPAL,
-            reason="report-link view",
-            cond_ids=cond_ids,
-            include_tier2=bool(getattr(link, "include_tier2", False)),
-            window_days=link.window_days,
-            expires_at=expires,
-            # A stored zone that is not a valid IANA name falls back to UTC, like a blank one
-            # (hubs/zones.py user_zone): the link holder gets the report, never a 500.
-            measurement_tz=creator.timezone
-            if creator and creator.timezone and is_valid_timezone(creator.timezone)
-            else None,
-        )
-    link.access_count += 1
-    link.last_accessed_at = _now()
-    await record_audit(
-        session,
-        actor_type=LINK_PRINCIPAL.actor_type,
-        actor_id=LINK_PRINCIPAL.actor_id,
-        action=AuditAction.report_link_access,
-        family_id=link.family_id,
-        resource=str(link.member_id),
-        reason=str(link.id),
-    )
-    return report
-
-
 async def assemble_egress_report(
     session: AsyncSession,
     *,
@@ -668,7 +561,7 @@ async def assemble_egress_report(
     if scope.hub_ref:
         from app.services.hubs.share import hub_share_block
 
-        await lock_source_egress_families(session, family_id=family_id, sources=())
+        await lock_source_egress_families(session, family_id=family_id, sources=(), shared=True)
         await require_report_subject(session, family_id=family_id, member_id=member_id)
         member = await session.get(FamilyMember, member_id, populate_existing=True)
         if member is None or member.family_id != family_id:
@@ -750,7 +643,8 @@ async def assemble_report(
     reviewed mint reassembles at its receipt's issued instant, so crossing midnight does not
     move a window while an edited or backdated row inside it still changes the report."""
     as_of = as_of or _now()
-    await lock_source_egress_families(session, family_id=family_id, sources=())
+    # A caller that writes after this (a mint) holds the exclusive freeze already.
+    await lock_source_egress_families(session, family_id=family_id, sources=(), shared=True)
     # Outside every per-section catch: a denial can never become an empty report.
     await require_report_subject(session, family_id=family_id, member_id=member_id)
     await require_public_sources(
@@ -1053,7 +947,9 @@ async def assemble_report(
     )
 
     if needs_cipher:
-        async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:
+        async with open_family_cipher(
+            session, family_id, principal, reason=reason, for_write=False
+        ) as cipher:
             hydrate_member_names_with_cipher(cipher, member)
             if "documents" in want and drows:
                 hydrated_docs: list[Document] = []
@@ -2110,6 +2006,6 @@ async def collect_treatments(
     if principal is None:
         raise ValueError("collect_treatments needs either an open cipher or a principal")
     async with open_family_cipher(
-        session, family_id, principal, reason="read treatments for report"
+        session, family_id, principal, reason="read treatments for report", for_write=False
     ) as opened:
         return _build(opened)

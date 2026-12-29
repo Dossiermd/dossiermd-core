@@ -170,11 +170,7 @@ async def test_hub_link_is_hub_only(client):
     listed = (
         await client.get(f"/families/{fid}/members/{me}/report-links", headers=auth(token))
     ).json()
-    assert (
-        listed[0]["hub_ref"] == hub["id"]
-        and listed[0]["sections"] == []
-        and listed[0]["token"] is None
-    )
+    assert listed[0]["hub_ref"] == hub["id"] and listed[0]["sections"] == []
 
 
 @pytest.mark.asyncio
@@ -466,6 +462,7 @@ async def test_share_preview_matches_the_shared_payload(client, monkeypatch):
     from app.models.schedule import CalendarEvent, EventType
     from app.models.supplement import Supplement
     from app.security.envelope import FamilyCipher
+    from app.services.schedule import EventContent, _encrypt_into, effective_private
     from tests.hub_helpers import resolve_ctx
     from tests.test_hub_analysis import seed_labs
 
@@ -497,8 +494,12 @@ async def test_share_preview_matches_the_shared_payload(client, monkeypatch):
             record_id=private_record,
             title_ciphertext=b"",
         )
-        event.title_ciphertext = c.cipher.encrypt_str(
-            "Private retinopathy visit", context=event.aad_context("title_ciphertext")
+        title = "Private retinopathy visit"
+        _encrypt_into(
+            c.cipher,
+            event,
+            EventContent(title, None, None, "diabetic_eye_screening"),
+            private=await effective_private(c.session, event),
         )
         c.session.add(event)
         private_supp = await c.session.get(Supplement, private)

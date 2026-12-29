@@ -23,7 +23,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,10 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,16 +62,20 @@ import com.dossiermd.data.InsuranceClaimOut
 import com.dossiermd.data.MedicalExpenseOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadLoading
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.map
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.zipKnown
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import java.time.LocalTime
 import kotlin.coroutines.coroutineContext
@@ -493,14 +493,14 @@ private fun InboxItemForm(
                     ) { Text("Discard") }
                 }
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         }
     }
 
     editing?.let { p ->
-        val current = choices[p.proposal_id] ?: defaultProposalChoice(p)
+        val current = currentChoice(p, choices[p.proposal_id])
         AddEventDialog(
             // Empty list hides the person chips: the event goes to the "File to" person.
             members = emptyList(),
@@ -647,7 +647,7 @@ private fun ReadyItem(
         SectionCard("Appointments") {
             if (keepPrivate) MutedText(PRIVATE_PROPOSALS_NOTE)
             d.proposals.forEach { p ->
-                val savedChoice = choices[p.proposal_id] ?: defaultProposalChoice(p)
+                val savedChoice = currentChoice(p, choices[p.proposal_id])
                 val choice = if (keepPrivate) savedChoice.copy(action = "skip", eventId = null) else savedChoice
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(proposalKindLabel(p.kind), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -766,7 +766,6 @@ private fun AttachmentRow(
                     enabled = !busy,
                     onValueChange = onPassword,
                     label = { Text("Password") },
-                    placeholder = { Text("Not needed") },
                     supportingText = { Text("Only if the file itself is protected.") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),

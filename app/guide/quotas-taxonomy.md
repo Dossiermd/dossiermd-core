@@ -108,7 +108,8 @@ ICD-10 codes file, not the addenda/order; the SNOMED `sct2_Description` Snapshot
 queues that one-click import itself** (`enqueue_icd10_first_import` in the worker: on
 startup, and from the daily `catalog_release_check` in case startup raced the migrations).
 Once only — every import path writes the `icd10` `code_source_status` row first, so any row
-means it was tried (an offline server keeps its one error on the card); a blank
+means it was tried (an offline server keeps its one error on the card), except a first import still
+`running` with no progress for six hours (a stopped worker), which is queued again; a blank
 `DM_ICD10_CODES_URL` turns it off. Without it a fresh database offers only the curated set. SNOMED requires a `ref` since it's
 licensed. **New releases are watched, never auto-imported**: the daily
 `catalog_release_check` cron (`app/services/catalog_releases.py`) compares the release each import

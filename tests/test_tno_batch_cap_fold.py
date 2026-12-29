@@ -170,6 +170,7 @@ async def test_every_one_way_writer_outside_the_family_is_marked_outsider():
     outsiders = {
         "app/services/intake.py",
         "app/services/sharing.py",
+        "app/services/link_names.py",
         "app/services/inbound_mail/receive.py",
         "app/services/inbound_mail/process.py",
     }

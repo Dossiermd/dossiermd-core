@@ -37,7 +37,9 @@ concept, never N siloed modules.
   because safe". A flag with `crisis=True` also attaches `CRISIS_RESOURCES` — the Tier-0,
   country-keyed table served with the catalog, because "contact a crisis line" used to be
   printed in two band descriptions while the product named no line anywhere. **Never ship
-  that instruction without the means.** Twins: `web/src/lib/questionnaires.ts`
+  that instruction without the means.** A severe total shows its band's own `advice` with the
+  result, and those lines too only when the questionnaire's `category` is `mental_health` or
+  `substance_use`: any other severe band must carry `advice`. Twins: `web/src/lib/questionnaires.ts`
   `firedFlags`/`severityWithFlags`/`needsCrisisResources` ↔ Android `ui/Questionnaires.kt` ↔
   iOS `UI/Questionnaires.swift`, pinned by the twin tests.
 - **`app/models/assessment.py`** (`Assessment`) — a *completed*
@@ -60,14 +62,14 @@ concept, never N siloed modules.
 - **Clients** — the "Take" flow renders the **actual questionnaire** (each question +
   its options), not a "type your score" box. Web: `pages/AssessmentsPage.tsx`,
   `components/TakeAssessmentDialog.tsx` (interactive), `components/AssessmentsCard.tsx`
-  (person-page summary), nav in the **Track** group (flag `assessments`), route in
+  (person-page summary: each questionnaire's latest result, with its `AssessmentFlagCallout`), nav in the **Track** group (flag `assessments`), route in
   `App.tsx`. Android lockstep: `ui/AssessmentsScreen.kt` (screen + `TakeAssessmentDialog`
   + `AssessmentsPersonSection` + score chart via the shared `MeasurementChart`),
   `Dest.Assessments` in `AppRoot.kt`. **Shared client logic is a twin** —
   `web/src/lib/questionnaires.ts` ↔ Android `ui/Questionnaires.kt` (severity→colour map,
   live-preview score/band, `audienceHint`); scoring stays server-side, so these hold
   only presentation. Assessments **round-trip through the portable archive**
-  (`app/export/portable.py`, re-encrypted on import + an offline-viewer tab) and ride the
+  (`app/export/portable.py`, re-encrypted on import + an offline-viewer tab; `created_at` travels too, because it orders the results of one day) and ride the
   encrypted `backup` (`BACKUP_TABLES`); not in the older JSON export (like supplements/doses).
 - **Demographic surfacing is suggest-only.** `sex`/`min_age`/`max_age` on a definition
   are *hints* to surface the right instrument for a person — **never a hard gate**; any

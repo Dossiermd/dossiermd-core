@@ -20,14 +20,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Delete
 import com.dossiermd.ui.design.ChoicePill
 import com.dossiermd.ui.design.ConfirmDialog
@@ -61,6 +57,12 @@ import com.dossiermd.data.JournalEntryUpsert
 import com.dossiermd.data.JournalVisibilityUpdate
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.RecordOut
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.moodColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -129,11 +131,12 @@ internal const val JOURNAL_KEY_LOCKED = com.dossiermd.security.VaultCustody.JOUR
 
 /**
  * Whose key seals this person's journal text, or null when it is not sealed: the signed-in user's
- * own journal while it is not shared with the family. ONE rule for the typed entry (below) and the
- * dictated one (`VoiceApplyRequest.sealedJournal`). TWIN: web pages/JournalPage.tsx `sealAuthorUserId`.
+ * own journal, also while it is shared with the family (only ui/JournalShare.kt sends its words
+ * readable). ONE rule for the typed entry (below) and the dictated one
+ * (`VoiceApplyRequest.sealedJournal`). TWIN: web pages/JournalPage.tsx `sealAuthorUserId`.
  */
 internal fun journalSealAuthor(member: MemberDto?, userId: String): String? =
-    if (member != null && member.user_id == userId && member.journal_visibility != "family") userId else null
+    if (isJournalAuthor(member, userId)) userId else null
 
 /**
  * Whether the signed-in user may READ this person's journal: their own (rule 2), an
@@ -290,11 +293,11 @@ internal const val JOURNAL_UNREADABLE_DAY =
 
 /** A captured day's words, or null while its sealed text cannot be opened here. */
 internal fun capturedJournalDraft(q: QueuedWrite<JournalEntryUpsert>, userId: String): JournalDraft? {
-    val sealed = q.body.encrypted_text
-    val words = if (q.body.text.isNotEmpty() || sealed.isNullOrBlank()) q.body.text else {
+    val sealed = q.body.encrypted_text?.takeIf { it.isNotBlank() }
+    val words = if (q.body.text.isNotEmpty() || sealed == null) q.body.text else {
         com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed) ?: return null
     }
-    return JournalDraft(words, q.body.mood, q.body.tags, q.body.record_ids)
+    return JournalDraft(words, q.body.mood, q.body.tags, q.body.record_ids, sealed)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -342,7 +345,7 @@ fun JournalScreen(
                 .filter { it.kind == "journal_entry" && (it.confirmedId != null || isJournalConflict(it)) }.map { it.idempotencyKey }.toSet()
             val rows = repo.api.journalEntries(fid, memberId, start = since, end = todayIso) +
                 olderDays.flatMap { repo.api.journalEntries(fid, memberId, start = it, end = it) }
-            val entries = rows.distinctBy { it.id }.map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
+            val entries = rows.distinctBy { it.id }.map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, fid, memberId) }
             if (OfflineState.offline) JournalRead(entries) else JournalRead(entries, answered, olderDays.toSet())
         }
     } }
@@ -400,10 +403,10 @@ fun JournalScreen(
     // The person's records — linkable conditions + name resolution for linked ids.
     var recordsRetry by remember { mutableStateOf(0) }
     val recordsState by androidx.compose.runtime.key(fid, memberId, mayRead) { featureLoad(session, emptyList(), listOf(fid, memberId, refresh, recordsRetry, mayRead)) {
-        if (memberId == null || !mayRead) emptyList<RecordOut>() else repo.api.records(fid, memberId)
+        if (memberId == null || !mayRead) RecordsRead(emptyList(), complete = true) else readRecordsOrSaved(repo.api, fid, memberId)
     } }
     // Read-safe: the picker shows its own failure; saved links stay.
-    val records = (recordsState?.getOrNull()) ?: emptyList()
+    val records = recordsState?.getOrNull()?.rows ?: emptyList()
     fun recordName(id: String): String = records.firstOrNull { it.id == id }?.title ?: "Linked condition"
 
     val logged = entries.map { it.entry_date }.toSet()
@@ -422,6 +425,8 @@ fun JournalScreen(
     val dayContent = remember(dayEntry) { dayEntry?.toDraft() ?: JournalDraft() }
     val dayRevision = if (dayCapture != null) dayCapture.body.expected_updated_at else seenRevision(dayEntry)
     val sealAuthor = journalSealAuthor(activeMemberDto, session.me.id)
+    val shareContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val shareState = remember(session.me.id, fid, memberId) { JournalShareState() }
 
     // The save is the canonical keyed whole-day PUT: busy, a frozen retained attempt, error and
     // Retry in place. The offline receipt is DERIVED from the queue rather than from the moment
@@ -482,7 +487,7 @@ fun JournalScreen(
         if (!draftReady || draftUnopened() || memberId == null) flushDraft[0] = null
         else if (activeMemberDto != null) {
             flushDraft[0] = {
-                if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day)
+                if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day, fid, memberId)
                     ?.let { repo.keepJournalDraft(session.me.id, fid, memberId, day, it) }
             }
         }
@@ -610,7 +615,7 @@ fun JournalScreen(
             }
         }
         if (editable && !draftReady) {
-            CenteredLoader()
+            SectionLoading()
         } else if (editable) {
             val isToday = day == todayIso
             val moved = ready && !sending && !landing && !dayLocked && editor.moved(dayRevision)
@@ -631,7 +636,8 @@ fun JournalScreen(
                     value = editor.text,
                     onValueChange = { editor.text = it },
                     label = { Text("How was your day?") },
-                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 ClinicalTextError(editor.text)
                 // The editor is blank because the day is still loading or could not be read, not
@@ -732,7 +738,7 @@ fun JournalScreen(
                     ReadFactSection(recordsState.readFact(), "this person's conditions", onRetry = { recordsRetry++ }) {}
                 } else if (records.isEmpty()) {
                     Text(
-                        "No conditions recorded for this person yet.",
+                        if (recordsState?.getOrNull()?.complete == false) EMERGENCY_INCOMPLETE else "No conditions recorded for this person yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -813,14 +819,9 @@ fun JournalScreen(
                 val hasOtherContent = editor.mood != null || editor.tags.isNotEmpty() || editor.conditions.isNotEmpty()
                 fun save(replacesDamaged: Boolean) {
                     val rawText = editor.text.trim()
-                    val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
-                        com.dossiermd.security.VaultCustody.encryptJournalText(
-                            sealAuthor,
-                            day,
-                            rawText,
-                        )
-                    } else {
-                        null
+                    // Words that came sealed leave sealed, also from the journal of someone without a login.
+                    val sealedText = if (rawText.isEmpty()) null else editor.draft.sealed ?: sealAuthor?.let {
+                        com.dossiermd.security.VaultCustody.encryptJournalText(it, day, rawText, fid, memberId)
                     }
                     if (sealAuthor != null && rawText.isNotEmpty() && sealedText == null) {
                         error = JOURNAL_KEY_LOCKED
@@ -895,25 +896,15 @@ fun JournalScreen(
 
         if (mayShare && activeMemberDto != null) {
             JournalVisibilityCard(
-                current = activeMemberDto.journal_visibility,
-                author = isJournalAuthor(activeMemberDto, session.me.id),
-                onChange = { next ->
-                    scope.launch {
-                        runCatching {
-                            repo.api.setJournalVisibility(
-                                fid,
-                                activeMemberDto.id,
-                                JournalVisibilityUpdate(next),
-                            )
-                        }
-                            .onSuccess { refresh += 1 }
-                            .onFailure { error = friendlyWriteError(it, "Could not change who can see this.") }
-                    }
-                },
+                repo, shareContext, scope, shareState, fid, activeMemberDto,
+                unitName = session.me.units.firstOrNull { it.id == fid }?.name ?: "your family",
+                authorUserId = session.me.id.takeIf { isJournalAuthor(activeMemberDto, it) },
+                entries = syncedEntries,
+                onChanged = { refresh++ },
             )
         }
 
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { WriteError(it) }
 
         ExpandSection("History & mood insights") {
         // On-device mood insights.
@@ -974,7 +965,7 @@ fun JournalScreen(
                                 tone = Tone.CLAY,
                             ) { deleteChanged = false; toDelete = e },
                         ) {
-                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued) { deleteChanged = false; toDelete = e }
+                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued, session.me.id) { deleteChanged = false; toDelete = e }
                         }
                     }
                 }
@@ -1018,7 +1009,7 @@ fun JournalScreen(
                             }
                             val now = rows.firstOrNull { it.id == entry.id }
                             if (now != null) {
-                                toDelete = com.dossiermd.security.VaultCustody.decryptJournalEntry(now, familyId = fid)
+                                toDelete = com.dossiermd.security.VaultCustody.decryptJournalEntry(now, fid, memberId)
                                 deleteChanged = true
                                 throw refused
                             }
@@ -1109,6 +1100,7 @@ private fun JournalEntryRow(
     editable: Boolean,
     recordName: (String) -> String,
     queued: QueuedWrite<JournalEntryUpsert>? = null,
+    userId: String,
     onDelete: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1134,7 +1126,7 @@ private fun JournalEntryRow(
                 TextButton(onClick = onDelete) { Text("Delete") }
             }
         }
-        val note = unreadableNote(e)
+        val note = unreadableNote(e, userId)
         if (e.text.isNotBlank()) {
             Text(e.text, style = MaterialTheme.typography.bodyMedium)
         } else if (note != null) {
@@ -1170,40 +1162,6 @@ private fun JournalEntryRow(
                     Text("#$t", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
-    }
-}
-
-/**
- * Who can see this journal — shown to the AUTHOR only.
- * TWIN of web `components/JournalVisibilityCard.tsx`.
- *
- * The copy deliberately does NOT claim nobody else can read it: entries are encrypted under
- * the FAMILY key, so a recovery-phrase holder can restore a backup and read them. This is an
- * authorization boundary, not a cryptographic one — and the bug it fixed was copy that
- * overclaimed, so overclaiming differently would be no better.
- */
-@Composable
-private fun JournalVisibilityCard(current: String, author: Boolean = true, onChange: (String) -> Unit) {
-    val shared = current == "family"
-    SectionCard("Who can see this") {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MutedText(
-            if (!author) "Caregivers with editing access can read and write until this person claims their own account."
-            else if (shared) "Anyone in your family can read your entries. Only you can write them."
-            else "Only you can open this journal in the app."
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { onChange(if (shared) "private" else "family") }) {
-            Text(if (shared) "Make it private again" else "Share with my family")
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Sharing lets them read, never write. Whoever holds this family's recovery phrase " +
-                "can still restore a backup containing it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         }
     }
 }

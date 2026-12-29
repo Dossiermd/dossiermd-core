@@ -1,15 +1,14 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, LayoutDashboard, Pencil, Share2, Printer } from "lucide-react";
+import { ArrowLeft, LayoutDashboard, Pencil, Printer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { HubEditor } from "@/components/hubs/HubEditor";
 import { HubLifecycleActions } from "@/components/hubs/HubLifecycleActions";
 import { FavoriteHubButton } from "@/components/FavoriteHubButton";
-import { ReportShareDialog } from "@/components/ReportShareDialog";
 import { PageHeader } from "@/components/PageHeader";
-import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { RangeMenu } from "@/components/RangeMenu";
 import { WriteGate } from "@/components/WriteGate";
 import { HubGrid } from "@/components/hubs/HubGrid";
 import { makeInApp, tileKindFlag } from "@/components/hubs/HubRichTile";
@@ -160,25 +159,10 @@ export function HubPage() {
       {h.inherited_private && <p role="status" className="mb-3 text-sm text-muted-foreground">{HubCopy.blockedShare}</p>}
       <PageHeader
         title={h.title}
-        description={record ? `Linked to ${record.title}` : undefined}
+        description={record && record.title !== h.title ? `Linked to ${record.title}` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             <FavoriteHubButton hubId={h.id} />
-            {flag("reports") && member && !editing && !h.inherited_private && (
-              <WriteGate>
-                <ReportShareDialog
-                  familyId={familyId}
-                  member={member}
-                  hub={{ id: h.id, title: h.title, tiles: h.tiles, window: hubWindow, savedWindow: h.default_window }}
-                  trigger={
-                    <Button variant="outline">
-                      <Share2 className="mr-2 size-4" /> {HubCopy.share}
-                    </Button>
-                  }
-                />
-              </WriteGate>
-            )}
-
             {flag("reports") && !editing && !h.inherited_private && (
               <Button
                 variant="outline"
@@ -246,7 +230,7 @@ export function HubPage() {
       ) : (
         <>
           <div className="mb-4">
-            <TimeRangeChips value={range} onChange={setSel} />
+            <RangeMenu value={range} onChange={setSel} />
           </div>
           {visibility.readiness === "pending" ? <LoadingScreen /> : visibility.readiness === "error" ? (
             <LoadError title="Couldn't check whether this page is available. Try again." onRetry={() => void visibility.refetch()} />

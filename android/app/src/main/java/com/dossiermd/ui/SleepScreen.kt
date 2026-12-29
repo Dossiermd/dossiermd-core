@@ -34,16 +34,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,13 +69,17 @@ import com.dossiermd.data.SleepEntryOut
 import com.dossiermd.data.SleepEntryUpdate
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.toBody
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -882,10 +882,10 @@ val SLEEP_METRICS = listOf(
         axisLabel = "Awakenings (count)",
     ),
     SleepMetric(
-        "nocturia", "Nocturia", "", { it.nocturia?.toDouble() },
-        axisLabel = "Nocturia (count)",
+        "nocturia", "Times up to pee", "", { it.nocturia?.toDouble() },
+        axisLabel = "Times up to pee (count)",
     ),
-    SleepMetric("latency", "Latency", "min", { it.latency_min }, axisLabel = "Time to sleep (minutes)"),
+    SleepMetric("latency", "Time to fall asleep", "min", { it.latency_min }, axisLabel = "Time to fall asleep (minutes)"),
 )
 
 /** Average of a metric's non-null values over [entries], or null if none. */
@@ -1647,7 +1647,7 @@ private fun SleepNightDestination(
                 } else {
                     StatTile("Awakenings", entry.awakenings?.toString() ?: "—", Modifier.weight(1f))
                     StatTile("Sleep efficiency", timedEfficiency(entry)?.let { "${plainNum(Math.round(it * 10) / 10.0)}%" } ?: "—", Modifier.weight(1f))
-                    StatTile("Nocturia", entry.nocturia?.toString() ?: "—", Modifier.weight(1f))
+                    StatTile("Times up to pee", entry.nocturia?.toString() ?: "—", Modifier.weight(1f))
                 }
             }
         }
@@ -1674,7 +1674,7 @@ private fun sleepSubtitle(entry: SleepEntryOut): String {
     entry.latency_min?.let { parts.add("${plainNum(it)} min to sleep") }
     // A zero is the absence of a symptom, not a fact worth a chip.
     entry.awakenings?.takeIf { it > 0 }?.let { parts.add("$it awakening${if (it == 1) "" else "s"}") }
-    entry.nocturia?.takeIf { it > 0 }?.let { parts.add("$it× nocturia") }
+    entry.nocturia?.takeIf { it > 0 }?.let { parts.add("Up $it× in the night") }
     sleepSourceLabel(entry.source, entry.source_app)?.let { parts.add(it) }
     entry.journal?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
     return parts.joinToString(" · ")
@@ -1704,9 +1704,9 @@ internal fun SleepSummaryTiles(window: List<SleepEntryOut>) {
     val tiles = listOf(
         (if (summary.eligibleNights > 0) "Avg asleep time" else "Time in bed — asleep time not recorded") to fmtDuration(avgDuration),
         "Avg quality" to (avgQuality?.let { "%.1f/5".format(it) } ?: "—"),
-        "Time to sleep" to (avgLatency?.let { "%.0f min".format(it) } ?: "—"),
+        "Time to fall asleep" to (avgLatency?.let { "%.0f min".format(it) } ?: "—"),
         "Avg awakenings" to (avgAwakenings?.let { "%.1f".format(it) } ?: "—"),
-        "Avg nocturia" to (avgNocturia?.let { "%.1f".format(it) } ?: "—"),
+        "Avg times up to pee" to (avgNocturia?.let { "%.1f".format(it) } ?: "—"),
         // Distinct nights, not rows — a night logged twice must not read as two.
         "Nights logged" to "${distinctNights(window)}",
     )
@@ -1762,7 +1762,7 @@ private fun SleepOverviewCard(
                     // This card reports averages; distinguish its controls from the selected
                     // night's same-named facts when both panes are visible.
                     "awakenings" -> "Avg awakenings"
-                    "nocturia" -> "Avg nocturia"
+                    "nocturia" -> "Avg times up to pee"
                     else -> metric.label
                 }
             },
@@ -1778,7 +1778,7 @@ private fun SleepOverviewCard(
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                MutedText("${metric.label} · ${summary.eligibleNights} eligible asleep nights · ${summary.inBedNights} timed nights · ${distinctNights(window)} nights logged")
+                MutedText("${metric.label} · average of ${distinctNights(window.filter { metric.extract(it) != null })} of ${summary.nightsLogged} nights logged")
             }
             val points = window.sortedBy { it.night_of }.mapNotNull { e ->
                 val date = runCatching { java.time.LocalDate.parse(e.night_of).toEpochDay() }.getOrNull()
@@ -2241,7 +2241,7 @@ internal fun SleepEntryDialog(
                     value = nocturia,
                     enabled = !locked,
                     onValueChange = { nocturia = it.filter { c -> c.isDigit() }; changed = changed + "nocturia" },
-                    label = { Text("Nocturia") },
+                    label = { Text("Times up to pee") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),

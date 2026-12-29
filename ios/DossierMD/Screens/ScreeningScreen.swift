@@ -237,7 +237,7 @@ struct ScheduleScreeningDialog: View {
         guard !submit.editsLocked else { return }
         let body = EventCreate(member_id: writeOwner.subjectId, event_type: "screening", scheduled_for: date,
             title: def.label, recurrence_interval: def.intervalYears > 0 ? def.intervalYears : nil,
-            recurrence_unit: def.intervalYears > 0 ? "year" : nil, reminder_days_before: 30)
+            recurrence_unit: def.intervalYears > 0 ? "year" : nil, reminder_days_before: 30, screening_key: def.key)
         do { dispatch(try formWriteSnapshot(body, owner: writeOwner, submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Could not prepare this screening.")) }
     }
@@ -280,7 +280,7 @@ struct ScheduleScreeningDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+                        if submit.unconfirmed { leaving = true } else { onDismiss() }
                     }.disabled(submit.saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -293,7 +293,7 @@ struct ScheduleScreeningDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.

@@ -12,9 +12,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.ApiEnvironment
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import kotlinx.coroutines.launch
@@ -144,14 +147,10 @@ internal fun ReissueRecoveryDialog(
                 SigninCodeEntry(repo, owner, enabled = !busy)
                 // Beside, never replaced by, a later attempt's refusal.
                 if (familyId in unconfirmed) {
-                    Text(
-                        REISSUE_UNCONFIRMED_NOTICE,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    WriteError(REISSUE_UNCONFIRMED_NOTICE)
                 }
                 error?.let {
-                    Text(retries.errorMessage(it, retryNow, "reissue"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(retries.errorMessage(it, retryNow, "reissue"))
                 }
             }
         },

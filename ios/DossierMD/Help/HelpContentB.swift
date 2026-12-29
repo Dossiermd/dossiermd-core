@@ -185,10 +185,16 @@ private let remindersCalendar: [HelpArticle] = [
                     "discussions, AAA, dental and eye checks — and whether each is due, overdue, booked, " +
                     "or up to date based on your own calendar history."
             ),
+            .Heading("What counts"),
+            .Para(
+                "Only an event with the type Screening and an answer to \"Which screening?\" counts. Other " +
+                    "appointments never do, whatever their title. To record one you have already had, add it " +
+                    "to the calendar with its date, choose the screening, then mark it as attended."
+            ),
             .Heading("Schedule one"),
             .Para(
-                "Schedule creates an ordinary calendar event (with a 30-day reminder) that repeats on " +
-                    "the screening's usual recall interval — completing it rolls the series forward like " +
+                "Schedule creates a calendar event marked as that screening (with a 30-day reminder) that " +
+                    "repeats on the screening's usual recall interval — completing it rolls the series forward like " +
                     "any recurring event."
             ),
             .Heading("Family history"),
@@ -386,10 +392,9 @@ private let sharing: [HelpArticle] = [
             ),
             .Heading("What connecting shows"),
             .Para(
-                "Connecting shares no health records. Once the request is accepted, owners and admins in each " +
-                    "family can see the other family's list of people — names, sex, birth year, whether they have " +
-                    "died, and who holds the account — so relatives can be matched. Either family can disconnect " +
-                    "later, but what has already been seen can't be taken back."
+                "Connecting shares no health records. Neither family sees the other's people until one of them offers " +
+                    "to link a person: the other family then sees that person's name and birth year before it answers. " +
+                    "Either family can disconnect later, but what has already been seen can't be taken back."
             ),
             // Connection-code lifecycle/share copy: shared/src/help/content/sharing.tsx ↔
             // Android ui/help/HelpContent.kt; frozen share sentence: connection_codes_v1.json.
@@ -436,8 +441,9 @@ private let sharing: [HelpArticle] = [
             ),
             .Heading("What linking shows"),
             .Para(
-                "While your families are linked, your family tree shows everyone in their family — names, sex, " +
-                    "birth year, whether they've died and how they're related — and everyone with access to their " +
+                "While your families are linked, your family tree shows everyone in their family — sex, birth year, " +
+                    "whether they've died, how they're related, and their names unless only their own family can " +
+                    "read them — and everyone with access to their " +
                     "family sees everyone in yours. From families linked only through them, you see just the close " +
                     "blood relatives of people in your family, and families that their family is linked with, now or " +
                     "later, see the people in yours who are their close blood relatives. After linking, a condition " +
@@ -451,8 +457,8 @@ private let sharing: [HelpArticle] = [
             .Steps(
                 [
                     "On the Connections page, open the accepted connection and find the \"Linked people\" panel.",
-                    "Propose a link: pick one of your people, and the likely match on the other side (the app suggests one by name).",
-                    "The other family gets a notification and confirms with their matching person. Once both sides agree, the link is set.",
+                    "Propose a link: pick one of your people. The other family sees their name and birth year.",
+                    "The other family gets a notification, picks who that is among their own people, and confirms. Once both sides agree, the link is set.",
                 ]
             ),
             .Para(
@@ -480,7 +486,7 @@ private let sharing: [HelpArticle] = [
         body: [
             .Para(
                 "You can create a temporary link to any single document (a scan, a lab PDF, a report) that a " +
-                    "doctor can open without a DossierMD account. The file is decrypted only when the link is opened, " +
+                    "doctor can open without a DossierMD account. Your device encrypts the file before it is shared, " +
                     "every access is logged, and you can revoke the link at any time."
             ),
             .Heading("Create a link"),
@@ -488,8 +494,7 @@ private let sharing: [HelpArticle] = [
                 [
                     "On Documents, tap the share icon on the document's row.",
                     "Choose how long the link should stay valid (1 to 90 days).",
-                    "Optionally enter the recipient's email — the app will email them the link directly. The email does not include the password; give it to them by a text or a call.",
-                    "Create the link, then copy the link (and password) for your own records.",
+                    "Create the link, then copy it and send it to the recipient yourself. DossierMD does not email it for you.",
                 ]
             ),
             .Para("You may be asked to confirm it's you first, with your password or a passkey."),
@@ -541,10 +546,10 @@ private let sharing: [HelpArticle] = [
                     "Person: choose who the report is about.",
                     "Sections: tick what to include, and set how long the link stays valid.",
                     "Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.",
-                    "Delivery: create a protected link, print or save a PDF, or email the link to a care-team contact.",
+                    "Delivery: create a protected link, or print or save a PDF.",
                 ]
             ),
-            .Para("The email contains the link only. Send the password separately, by a text or a call."),
+            .Para("Copy the link and send it yourself. Give the password separately, by a text or a call."),
             .Callout(
                 .NOTE,
                 "Use the web app to review and share this report. You can still manage existing links here."
@@ -553,7 +558,7 @@ private let sharing: [HelpArticle] = [
             .Callout(
                 .WARNING,
                 "Report links are password-protected by default, and the password is shown only once. Copy it " +
-                    "before you close the dialog, then give it to the recipient by a text or a call. The email does not include it."
+                    "before you close the dialog, then give it to the recipient by a text or a call."
             ),
             .Heading("The hereditary section shares your relatives' data"),
             .Para(
@@ -640,22 +645,14 @@ private let sharing: [HelpArticle] = [
     HelpArticle(
         slug: "sharing-a-hub",
         category: "sharing",
-        title: "Sharing a hub with your clinician",
-        summary: "Send a password-protected, expiring link that shows a hub's tiles — kept up to date until it expires.",
-        keywords: ["share", "hub", "clinician", "doctor", "link", "appointment", "report"],
+        title: "Printing a hub for your clinician",
+        summary: "Print one hub, or save it as a PDF, for an appointment.",
+        keywords: ["print", "pdf", "hub", "clinician", "doctor", "appointment", "share"],
         body: [
-            .Steps([
-                "Open the hub and choose Share.",
-                "Check the list under \"Left out of the shared view\" — journals and anything marked private are never shared.",
-                "Set how long the link lasts and, optionally, who to email it to. Keep password protection on.",
-                "Create the link, then copy or share it. The link and its password are shown only once.",
-            ]),
-            .Bullets([
-                "The link shows the hub over its current window, with the data as it is when your clinician opens it.",
-                "A hub linked to a condition marked private can't be shared.",
-                "You can revoke a link at any time from the person's report links.",
-            ]),
-            .Callout(.NOTE, "On Android and iOS you share the link; printing a hub is available on the web."),
+            .Para("Open a hub in the web app and choose Print. You get that hub over the window you're looking at, ready to print or save as a PDF."),
+            .Para("A hub can't be shared as a link. To give a clinician a link, share a health report instead."),
+            .Heading("What is left out"),
+            .Para("Journals are never printed, and anything you've marked private is left out. The page lists what was left out on screen, not on paper. A hub linked to a condition you've marked private can't be printed, because its title could name the condition."),
             .Action("Open condition hubs", HelpRoutes.HUBS),
         ]
     ),
@@ -823,9 +820,14 @@ private let privacySecurity: [HelpArticle] = [
                 ]
             ),
             .Para(
-                "Each entry shows who acted — you, another member, or a background worker (like the search " +
-                    "indexer) — plus the action and when it happened. Background jobs run under their own identity, so " +
-                    "automated access is just as visible as your own."
+                "Each entry shows who acted — you, another member, someone from a connected family, or a background " +
+                    "worker (like the search indexer) — plus the action and when it happened. Background jobs run under " +
+                    "their own identity, so automated access is just as visible as your own."
+            ),
+            .Para(
+                "When someone from a connected family acts here, such as asking for an emergency report, the entry " +
+                    "starts with “Connected family” and that family's name. After the two families disconnect, it says " +
+                    "“Another family”."
             ),
             .Steps(
                 [
@@ -853,7 +855,7 @@ private let privacySecurity: [HelpArticle] = [
         ],
         body: [
             .Para(
-                "Two separate things control access to your data: your password (how you log in day to day) and your " +
+                "Two separate things control access to your data: your password (how you sign in day to day) and your " +
                     "recovery phrase (a separate way to recover your family's encryption key)."
             ),
             .Heading("Your recovery phrase"),
@@ -1388,7 +1390,7 @@ private let settingsAccount: [HelpArticle] = [
         slug: "members-and-seats",
         category: "settings-account",
         title: "Members, logins and invites",
-        summary: "Invite people to log in to your family, understand managed people versus logins, and read your limits.",
+        summary: "Invite people to sign in to your family, understand managed people versus logins, and read your limits.",
         keywords: [
             "invite", "login", "user", "member", "managed", "seat",
             "quota", "storage", "role", "owner", "admin",
@@ -1399,7 +1401,7 @@ private let settingsAccount: [HelpArticle] = [
                     "login — a child, a parent, a relative whose history you record. A login member is someone with " +
                     "their own account who can sign in and see the family."
             ),
-            .Heading("Invite someone to log in"),
+            .Heading("Invite someone to sign in"),
             .Steps(
                 [
                     "Open Users and choose Invite user (only owners and admins can do this).",

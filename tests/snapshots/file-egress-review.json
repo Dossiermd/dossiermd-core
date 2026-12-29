@@ -173,25 +173,12 @@
     ]
   },
   {
-    "reason": "capability/privacy revalidation; opaque scan refusal; snapshot or per-slice safe ZIP",
-    "routes": [
-      "POST /capabilities/document/content"
-    ],
-    "edges": [
-      "app.api.public.document_content_action -> read_collection_through_link",
-      "app.api.public.document_content_action -> read_through_link",
-      "app.api.public.document_content_action -> response-shape:Response:49f5179dd4117725",
-      "app.api.public.document_content_action -> response-shape:StreamingResponse:39b2c68c94a33fdc"
-    ]
-  },
-  {
     "reason": "JSON or status metadata only; no file bytes",
     "routes": [
       "POST /capabilities/document/meta"
     ],
     "edges": [
-      "app.api.capabilities._sealed_document_meta -> response-shape:JSONResponse:34992ab3d7569981",
-      "app.api.public.document_meta_action -> response-shape:JSONResponse:5a7f83c7b54e6b52"
+      "app.api.capabilities.document_meta -> response-shape:JSONResponse:34992ab3d7569981"
     ]
   },
   {
@@ -234,19 +221,10 @@
   {
     "reason": "JSON or status metadata only; no file bytes",
     "routes": [
-      "POST /capabilities/report/content"
-    ],
-    "edges": [
-      "app.api.public.report_content_action -> response-shape:JSONResponse:b4a5db835d62c4fc"
-    ]
-  },
-  {
-    "reason": "JSON or status metadata only; no file bytes",
-    "routes": [
       "POST /capabilities/report/meta"
     ],
     "edges": [
-      "app.api.public.report_meta_action -> response-shape:JSONResponse:5a7f83c7b54e6b52"
+      "app.api.capabilities.report_meta -> response-shape:JSONResponse:34992ab3d7569981"
     ]
   },
   {
@@ -406,7 +384,7 @@
     ],
     "edges": [
       "app.api.data._ready_artifact_response -> load_artifact",
-      "app.api.data._ready_artifact_response -> response-shape:StreamingResponse:018a8f48dbad06a7",
+      "app.api.data._stream_spooled_zip -> response-shape:StreamingResponse:e422e8cb9a5a1524",
       "app.api.data.download_export -> response:app.services.recent_auth.AdmittedEgressResponse",
       "app.services.recent_auth.AdmittedEgressResponse -> response-shape:JSONResponse:6e8fb984472976f0"
     ]

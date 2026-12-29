@@ -7,14 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import com.dossiermd.ui.design.EditorDialog
 import com.dossiermd.ui.design.EditorPresentation
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.dossiermd.ui.theme.Tone
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.FamilyMemberCreate
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.RelationshipCreate
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
 
 private val SEXES = listOf("female", "male", "intersex", "unknown").map { it to it.replaceFirstChar { c -> c.uppercase() } }
 
@@ -89,7 +89,7 @@ internal fun AddMemberDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -337,7 +337,7 @@ internal fun AddRelationshipDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {

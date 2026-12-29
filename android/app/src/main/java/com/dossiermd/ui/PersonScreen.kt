@@ -29,20 +29,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,7 +87,12 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readableWhenDisabled
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
 import com.dossiermd.ui.theme.goalMetFill
@@ -139,6 +141,7 @@ fun PersonScreen(
     // (calling [onBack]) instead of the profile's own Back.
     contextBackLabel: String? = null,
     onSelectPerson: (String) -> Unit = {},
+    onBackToPeople: () -> Unit = onBack,
     onSpeakEntry: (String) -> Unit = {},
     onOpenMetric: ((String, String) -> Unit)? = null,
     onOpenTimeline: ((String) -> Unit)? = null,
@@ -163,6 +166,20 @@ fun PersonScreen(
         var documentAuthorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
         var documentAuthorizationGeneration by remember { mutableStateOf(0) }
         val rejection = documentAuthorizationFailure
+        // DossierMD's own answer outranks whatever is on screen or saved. TWIN: iOS PersonScreen.notFound ↔ web PersonPage.
+        val refused = repo.refusedPeople()?.collectAsState()?.value?.get(session.me.id to fid)?.containsKey(memberId) == true
+        var notFound by remember { mutableStateOf(false) }
+        // Out here because the page is replaced as soon as the person is deleted.
+        var deletionRequestId by remember { mutableStateOf<String?>(null) }
+        deletionRequestId?.let { requestId ->
+            ErasureStatusDialog(
+                requestId,
+                pendingTitle = "This person is being deleted",
+                completedTitle = "This person has been deleted",
+                load = repo.api::erasureRequest,
+                onDismiss = { deletionRequestId = null; onBack() },
+            )
+        }
         if (rejection != null) {
             ScreenColumn(
                 "Person",
@@ -174,6 +191,17 @@ fun PersonScreen(
                     error = rejection.first,
                     attemptedAt = rejection.second,
                     onRetry = { documentAuthorizationFailure = null },
+                )
+            }
+        } else if (refused || notFound) {
+            // Asked again on every visit: they may have been let back in.
+            val again by load(refused) { repo.api.member(fid, memberId) }
+            LaunchedEffect(again) { if (again?.isSuccess == true) notFound = false }
+            ScreenColumn("Person") {
+                ListReadEmpty(
+                    "Person not found",
+                    "They may have been removed, or belong to another family.",
+                    secondary = "Back to people" to onBackToPeople,
                 )
             }
         } else {
@@ -209,7 +237,6 @@ fun PersonScreen(
     var claimSelfOpen by remember { mutableStateOf(false) }
     var moveOutOpen by remember { mutableStateOf(false) }
     var leaveOpen by remember { mutableStateOf(false) }
-    var deletionRequestId by remember { mutableStateOf<String?>(null) }
     var intakeWizardOpen by remember { mutableStateOf(false) }
     var intakeDraftRevision by remember { mutableStateOf(0) }
     var intakeLinkOpen by remember { mutableStateOf(false) }
@@ -222,6 +249,7 @@ fun PersonScreen(
     var relRefresh by remember { mutableStateOf(0) }
     val observedMember by load(memberId to memberRefresh) { withReadObservation { repo.api.member(fid, memberId) } }
     val member = observedMember?.map { it.value }
+    LaunchedEffect(member) { if (OfflinePolicy.isPersonRefusal(member?.exceptionOrNull())) notFound = true }
     val members by load(fid to relRefresh) { repo.api.members(fid) }
 
     val m = member?.getOrNull()
@@ -437,7 +465,6 @@ fun PersonScreen(
                     // The regimen screen opens its own add form when it sees this key
                     // (ConsumeQuickAdd("medication") in SupplementsScreen).
                     onAddMedication = { PendingAdd.target = "medication"; onOpenMedications(memberId) },
-                    onLogReading = { onLogReading(memberId) },
                     onOpenMetric = { metric -> onOpenMetric?.invoke(memberId, metric) ?: onOpenMeasurements(memberId) },
                     onOpenLabs = { onOpenLabs(memberId) },
                     labsEnabled = session.flag("labs"),
@@ -488,7 +515,7 @@ fun PersonScreen(
             DoctorSharingFlow(
                 repo = repo,
                 session = session,
-                preset = DoctorSharingPreset(memberId, null, emptyList(), null, null),
+                preset = DoctorSharingPreset(memberId, null, emptyList(), null),
                 onDismiss = { shareReportOpen = false },
                 onReadFailure = onDocumentReadFailure,
             )
@@ -587,7 +614,7 @@ fun PersonScreen(
                             enabled = !memberWrite.busy, keyboardType = KeyboardType.NumberPassword)
                         ReauthPasskeyNote(removeReauth)
                         SigninCodeEntry(repo, removeOwner, enabled = !memberWrite.busy, showFactor = false)
-                        memberWrite.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        memberWrite.error?.let { WriteError(it) }
                     }
                 },
                 dismissButton = {
@@ -595,7 +622,7 @@ fun PersonScreen(
                 },
                 confirmButton = { Button(
                     enabled = !removeBusy && removePassword.isNotBlank() && (!removeTotpOn || removeCode.isNotBlank()),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dossiermd.ui.theme.toneTint(com.dossiermd.ui.theme.Tone.CLAY), contentColor = MaterialTheme.colorScheme.onSurface),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dossiermd.ui.theme.toneTint(com.dossiermd.ui.theme.Tone.CLAY), contentColor = MaterialTheme.colorScheme.onSurface).readableWhenDisabled(),
                     onClick = {
                     memberWrite.run("Couldn't remove this person.", write = {
                         try {
@@ -623,16 +650,6 @@ fun PersonScreen(
                         deadlineMs = removeReauth.writeDeadlineMs)
                     },
                 ) { Text(if (memberWrite.busy) "Remove person…" else "Remove person") } },
-            )
-        }
-
-        deletionRequestId?.let { requestId ->
-            ErasureStatusDialog(
-                requestId,
-                pendingTitle = "This person is being deleted",
-                completedTitle = "This person has been deleted",
-                load = repo.api::erasureRequest,
-                onDismiss = { deletionRequestId = null; onBack() },
             )
         }
 
@@ -859,7 +876,6 @@ private fun PersonHealthSections(
     onOpenNutrition: () -> Unit,
     onOpenExercise: () -> Unit,
     onOpenMeasurements: () -> Unit,
-    onLogReading: () -> Unit,
     onOpenLabs: () -> Unit,
     labsEnabled: Boolean,
     // The person's Growth screen, when reachable (a known child's BMI note links there).
@@ -940,11 +956,13 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val records = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value
+    val recordsRead = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId) }.value
     } else {
-        allRecords?.map { it.value }
+        allRecords?.map { RecordsRead(it.value, complete = true, live = it.observation.failure == null) }
     }
+    val records = recordsRead?.map { it.rows }
+    val recordsIncomplete = recordsRead?.getOrNull()?.complete == false
     val contacts = if (profile) {
         featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
             withReadObservation { repo.api.careProviderHistory(fid, memberId) }
@@ -1066,11 +1084,12 @@ private fun PersonHealthSections(
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(records, empty = "No records recorded.", onRetry = { recRefresh++ }) { list ->
+            ListState(records, empty = if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records recorded.", onRetry = { recRefresh++ }) { list ->
                 val general = list.filter { it.record_type !in dedicatedTypes || it.ended_on != null }
                 if (general.isEmpty()) {
-                    MutedText("No records yet.")
+                    MutedText(if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records yet.")
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     general.sortedByDescending { recordSortKey(it) }.forEach { r ->
                         RecordRow(r, onClick = if (editable) ({ editRecord = r }) else null, onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         // The hub the server linked to this condition (templates match server-side).
@@ -1112,13 +1131,14 @@ private fun PersonHealthSections(
             }
             // A failed read here used to say "None recorded." about ALLERGIES — the one empty state
             // in the app that can get someone hurt, and the one that must never be guessed.
-            val none = noAllergiesText(memberId)
+            val none = noAllergiesText(memberId, complete = !recordsIncomplete)
             ListState(records, empty = none, onRetry = { recRefresh++ }) { list ->
                 val allergies = list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
                     .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }
                 if (allergies.isEmpty()) {
                     MutedText(none)
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     allergies.forEach { r ->
                         UnderstandRecordAction(understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         val sev = r.details?.get("severity")
@@ -1156,7 +1176,8 @@ private fun PersonHealthSections(
             repo = repo,
             fid = fid,
             memberId = memberId,
-            records = records,
+            // A copy that may lack an incident is an unread one here, never "None".
+            records = if (recordsIncomplete) Result.failure(com.dossiermd.data.offline.IncompleteSavedCopyException()) else records,
             medications = medications,
             onRetryRecords = { recRefresh++ },
             onRetryMedications = { medsRefresh++ },
@@ -1230,11 +1251,20 @@ private fun PersonHealthSections(
 
     if (vitals) {
     measurements?.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
-        SectionCard("Snapshot") {
-            MutedText("Most recent metrics — tap to open the full chart.")
+        // The metrics the cards at the top of this tab show already.
+        val shownAbove = remember(it, panels, metricRanges, me, measurementDays, labsEnabled) {
+            personVitalStories(it, if (labsEnabled) panels?.getOrNull() else null, metricRanges?.getOrNull(), me, measurementDays)
+                .map { story -> story.key }.toSet()
+        }
+        // A favourite stays: its star is the only way to take it off on this page.
+        val others = it.filter { m ->
+            measurementComputationKey(m) !in shownAbove || isMetricFavorite(metricRanges?.getOrNull(), m.metric_type, m.custom_metric)
+        }
+        if (others.isNotEmpty()) SectionCard("More readings") {
+            MutedText("Tap one to open its chart.")
             WriteError(favoriteWrite.error)
             MeasurementSparklines(
-                it,
+                others,
                 me = me,
                 repo = repo,
                 familyId = fid,
@@ -1253,17 +1283,11 @@ private fun PersonHealthSections(
         BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
-    ExpandSection("Measurements", defaultOpen = true) {
+    // Closed at first: it draws the metrics above once more. Logging is the bar at the bottom.
+    ExpandSection("Charts and recent readings") {
         SectionCard("Measurements") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (editable) {
-                    OutlinedButton(onClick = onLogReading, modifier = Modifier.weight(1f)) {
-                        Text("Log a reading")
-                    }
-                }
-                OutlinedButton(onClick = onOpenMeasurements, modifier = Modifier.weight(1f)) {
-                    Text("Open")
-                }
+            OutlinedButton(onClick = onOpenMeasurements, modifier = Modifier.fillMaxWidth()) {
+                Text("Open all measurements")
             }
             ListState(measurements, empty = "No measurements yet.", onRetry = { measRefresh++ }) {
                 MeasurementsBody(
@@ -1323,14 +1347,13 @@ private fun PersonHealthSections(
     if (meds) DosesSection(repo, fid, memberId, editable, memberName = memberName)
 
     if (profile) {
-    AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
+    if (!session.knownOff("assessments")) AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
 
     SocialHistorySection(repo, fid, memberId, editable)
 
-    // Weight goals are adults-only and never offered for deceased members (children get growth percentiles).
-    val weightGoalAge = memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn)
-    if (!isDeceased && minor != true && (weightGoalAge == null || weightGoalAge >= 18)) {
-        WeightGoalSection(repo, fid, memberId, editable)
+    // Weight goals are adults-only (children get growth percentiles; the server enforces it too).
+    if (minor == false) {
+        WeightGoalSection(repo, fid, memberId, editable, isDeceased = isDeceased)
     }
 
     }
@@ -1357,6 +1380,7 @@ private fun PersonHealthSections(
                 refresh = labRefresh,
                 session = session,
             )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             list.sortedByDescending { it.collected_on }.forEach { p ->
                 LabPanelRow(
                     panel = p,
@@ -1543,9 +1567,7 @@ private fun PersonHealthSections(
     val recordList = records?.getOrNull().orEmpty()
     // Twin: web PersonDocumentsCard — the library's own labels, this person only.
     val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
-    val effectiveConditions =
-        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
+    val effectiveConditions = keptConditionSelection(docConditionIds, recordsRead, conditions)
     if (docs) {
     SectionCard("Documents") {
         // Read-safe: the card says which half failed and claims none only from both.
@@ -1731,14 +1753,14 @@ private fun CaregiverSection(
             )
         }
 
-        // Latest function screen per instrument the catalog offers (sorted so the newest
-        // taken_on wins). TWIN: web caregiverScreens.
+        // Latest function screen per instrument the catalog offers (the list is newest-first,
+        // two takes of one day included). TWIN: web caregiverScreens.
         val screens = zipKnown(catalog.readFact(), assessments.readFact()) { offered, taken ->
             val instruments = caregiverScreens(offered.questionnaires)
             val screenKeys = instruments.map { it.first }
             val latest = taken
                 .filter { it.questionnaire_key in screenKeys }
-                .sortedBy { it.taken_on }
+                .distinctBy { it.questionnaire_key }
                 .associateBy { it.questionnaire_key }
             instruments.mapNotNull { (key, label) -> latest[key]?.let { label to it } }
         }
@@ -2111,9 +2133,8 @@ internal fun MeasurementsBody(
             // indistinguishable here too (the Measurements screen's `recentReadingLine`),
             // with the same unknown-provenance rule as the recent list and data table.
             subtitle = recentReadingLine(m) +
-                (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else "") +
-                (if (editable) " · tap to delete" else ""),
-            onClick = if (editable) ({ onDeleteReading(m) }) else null,
+                (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else ""),
+            trailing = if (editable) ({ RowDeleteButton("Delete ${m.display()} of ${fmtInstant(measuredMillis(m.measured_at))}") { onDeleteReading(m) } }) else null,
             below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
         )
     }
@@ -2328,13 +2349,13 @@ fun MeasurementChart(
         if (hardWindow == null) points else points.filter { m -> measurementInstant(m.measured_at)?.let(hardWindow::contains) == true }
     }
     val formatContext = DateFormatPrefs.context
-    // Cumulative metrics (steps, calories…) collapse to one synthetic reading per local
+    // Cumulative metrics (steps, calories…) collapse to one synthetic reading per account
     // day (the day's sum), so the chart shows daily totals as bars, not raw readings.
-    val prepared = remember(memberPoints, cumulative, hardWindow?.tz) {
+    val prepared = remember(memberPoints, cumulative, hardWindow?.tz, formatContext) {
         if (!cumulative) {
             memberPoints
         } else {
-            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone()
+            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone(formatContext)
             val dayOf = { m: MeasurementOut ->
                 java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
             }
@@ -2372,7 +2393,7 @@ fun MeasurementChart(
     val sparse = appliesSparseDomain(sorted.size, domain)
     val window = chartWindow(
         dataMin, dataMax, sorted.size, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), hardWindow,
-        if (dateOnly) displayZone(formatContext) else java.time.ZoneOffset.UTC,
+        displayZone(formatContext),
     )
     val winMin = window.min
     val winMax = window.max
@@ -2715,6 +2736,12 @@ fun MeasurementChart(
         // TWIN: web MeasurementChart.tsx / iOS MeasurementChart.swift.
         val bucketGap = when (grain) { Grain.DAY -> 129_600_000L; Grain.HOUR -> 5_400_000L; else -> null }
         val gapThreshold = chartGapThreshold(ts, breakGapMs ?: bucketGap)
+        // Marks are sized in dp: raw pixels are a third of the size on a phone's dense screen.
+        val lineW = (if (discrete) 2.dp else 3.dp).toPx()
+        val markR = 5.dp.toPx()
+        val selectedR = 7.dp.toPx()
+        val edgeW = 5.dp.toPx()
+        val edgeH = 9.dp.toPx()
         // Bucketed series: shade each bucket's EXACT min–max behind the mean line, so a wide
         // window shows every excursion the mean smooths away. One ribbon PER CONTIGUOUS RUN
         // (bandRuns, same gap threshold as the line): a ribbon drawn straight across a gap would
@@ -2782,7 +2809,7 @@ fun MeasurementChart(
             val laneDetail = laneDetailFor((winMax - winMin).toDouble() / CHART_DAY)
             val dayW = (px(winMin + CHART_DAY) - px(winMin) - 1f).coerceAtLeast(1f)
             val stripTop = plotBottom + bottomPadPx - laneTotalPx - topPadPx
-            regimenLanes.forEachIndexed { i, lane ->
+            lanesInView(regimenLanes, winMin, winMax).forEachIndexed { i, lane ->
                 val barY = stripTop + laneGapPx + i * laneHPx + 7f
                 lane.spans.forEach { sp ->
                     val end = sp.end ?: winMax
@@ -2893,7 +2920,7 @@ fun MeasurementChart(
                     if (prev2 == null || t - prev2!! > gapThreshold) path2.moveTo(x, y) else path2.lineTo(x, y)
                     prev2 = t
                 }
-                drawPath(path2, color = axisColor, style = Stroke(width = if (discrete) 2f else 3f))
+                drawPath(path2, color = axisColor, style = Stroke(width = lineW))
             }
             // Soft area fill under the line (the editorial chart, matching web MeasurementChart)
             // — replaced by the bucket ribbon above when the series is bucketed.
@@ -2918,32 +2945,21 @@ fun MeasurementChart(
                 }
             }
             // A discrete series gets a thin connector: it shows order, not a trajectory.
-            drawPath(path, color = lineColor, style = Stroke(width = if (discrete) 2f else 3f))
+            drawPath(path, color = lineColor, style = Stroke(width = lineW))
             // Every reading is its own event, so every reading gets a marker — and on a sparse
-            // chart the one to four markers ARE the data.
-            if (markAll) {
-                pts.forEach { p ->
-                    drawCircle(
-                        lineColor,
-                        radius = 5f,
-                        center = androidx.compose.ui.geometry.Offset(
-                            px(measuredMillis(p.measured_at)),
-                            py(p.value),
-                        ),
-                    )
-                }
-                // A BP reading is two points: without its own marker a single reading drew only
-                // the systolic dot. Twin: web / iOS.
-                if (paired) {
-                    pts.forEach { p ->
-                        p.value2?.let { v2 ->
-                            drawCircle(
-                                axisColor,
-                                radius = 5f,
-                                center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), py(v2)),
-                            )
-                        }
-                    }
+            // chart the one to four markers ARE the data. Otherwise the latest gets one (the
+            // editorial look; tap selection still highlights any point), and so does a reading
+            // with a gap on both sides: no line reaches it, so without a marker it is not drawn
+            // at all. A BP reading is two points, and the second needs its own.
+            val marked = if (markAll) pts.indices.toList() else (isolatedPoints(ts, gapThreshold) + pts.lastIndex).distinct()
+            marked.forEach { i ->
+                drawCircle(lineColor, radius = markR, center = androidx.compose.ui.geometry.Offset(px(ts[i]), py(pts[i].value)))
+            }
+            if (paired) {
+                val seconds = pts.mapNotNull { p -> p.value2?.let { measuredMillis(p.measured_at) to it } }
+                val marked2 = if (markAll) seconds.indices.toList() else isolatedPoints(seconds.map { it.first }, gapThreshold)
+                marked2.forEach { i ->
+                    drawCircle(axisColor, radius = markR, center = androidx.compose.ui.geometry.Offset(px(seconds[i].first), py(seconds[i].second)))
                 }
             }
             // Trailing 7-day moving average overlay (smooths day-to-day noise).
@@ -2961,17 +2977,7 @@ fun MeasurementChart(
                 drawPath(
                     trend,
                     color = trendColor,
-                    style = Stroke(width = 3f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
-                )
-            }
-            // Only the latest point gets a marker (the editorial look) — tap selection still
-            // highlights any point below. Skipped when every reading is already marked above, so
-            // the newest is drawn once (as web and iOS do).
-            if (!markAll) pts.lastOrNull()?.let { p ->
-                drawCircle(
-                    lineColor,
-                    radius = 5f,
-                    center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), py(p.value)),
+                    style = Stroke(width = 3.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 8.dp.toPx()))),
                 )
             }
         }
@@ -2986,12 +2992,12 @@ fun MeasurementChart(
                 val tri = Path().apply {
                     if (v > max) {
                         moveTo(x, topPadPx)
-                        lineTo(x - 5f, topPadPx + 9f)
-                        lineTo(x + 5f, topPadPx + 9f)
+                        lineTo(x - edgeW, topPadPx + edgeH)
+                        lineTo(x + edgeW, topPadPx + edgeH)
                     } else {
                         moveTo(x, plotBottom)
-                        lineTo(x - 5f, plotBottom - 9f)
-                        lineTo(x + 5f, plotBottom - 9f)
+                        lineTo(x - edgeW, plotBottom - edgeH)
+                        lineTo(x + edgeW, plotBottom - edgeH)
                     }
                     close()
                 }
@@ -3009,7 +3015,7 @@ fun MeasurementChart(
         selected?.let { pts.getOrNull(it) }?.let { p ->
             drawCircle(
                 lineColor,
-                radius = 7f,
+                radius = selectedR,
                 center = androidx.compose.ui.geometry.Offset(
                     px(measuredMillis(p.measured_at)), pyc(p.value),
                 ),
@@ -3017,7 +3023,7 @@ fun MeasurementChart(
             p.value2?.takeIf { paired }?.let { v2 ->
                 drawCircle(
                     axisColor,
-                    radius = 7f,
+                    radius = selectedR,
                     center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), pyc(v2)),
                 )
             }
@@ -3122,7 +3128,7 @@ internal fun chartWindow(
     domain: ChartDomain?,
     lastNoteMs: Long? = null,
     measurementWindow: MeasurementWindow? = null,
-    // The zone whose days a custom range or preset counts: UTC, or the account's for whole-day points.
+    // The zone whose days a custom range or preset counts; the chart passes the account's.
     dayZone: java.time.ZoneId = java.time.ZoneOffset.UTC,
 ): ChartWindow {
     if (zoom != null) return ChartWindow(zoom.first, zoom.second)
@@ -3189,6 +3195,12 @@ internal fun appliesSparseDomain(count: Int, domain: ChartDomain?): Boolean =
  *  MeasurementChart `markEvery`. */
 internal fun markEveryReading(discrete: Boolean, sparse: Boolean, ranged: Boolean = false): Boolean =
     discrete || sparse || ranged
+
+/** The points of [times] (ascending) with no neighbour within [gap] on either side: the line,
+ *  which breaks at every gap, draws nothing through them. Twin: iOS and web `isolatedPoints`. */
+internal fun isolatedPoints(times: List<Long>, gap: Long): List<Int> = times.indices.filter { i ->
+    (i == 0 || times[i] - times[i - 1] > gap) && (i == times.lastIndex || times[i + 1] - times[i] > gap)
+}
 
 /** One reading's own range as the chart draws it: a whisker at [t]. */
 internal data class ChartPointRange(val id: String, val t: Long, val low: Double?, val high: Double?)
@@ -3571,7 +3583,7 @@ private fun GiveLoginAccessDialog(
     val close = { if (write.snapshot == null) { email = ""; invite = null }; onDismiss() }
     val requestClose = {
         if (!write.busy) {
-            if (write.snapshot != null) leaving = true else close()
+            if (write.unconfirmed) leaving = true else close()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; close() })
@@ -3631,10 +3643,10 @@ private fun GiveLoginAccessDialog(
 // The share picker, review and delivery live in the ONE DoctorSharingFlow (DoctorSharingFlow.kt).
 
 /** The show-once URL + password of a just-minted report link — copy or OS-share. Rendered by the
- *  canonical DoctorSharingFlow for person, document and hub shares (one concept, one component). The token is
+ *  canonical DoctorSharingFlow for person and document shares (one concept, one component). The token is
  *  hashed at rest and the password exists once, so this is the only time either is shown. */
 @Composable
-internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
+internal fun CreatedReportLink(link: com.dossiermd.data.OutwardShares.SealedLink, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
@@ -3647,21 +3659,17 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
         }
         runCatching { context.startActivity(android.content.Intent.createChooser(send, chooserTitle)) }
     }
-    link.url?.let { url ->
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        MutedText(
-            "New link — copy or share it now. For security it's shown only once; " +
-                "if lost, revoke it and create a new one." +
-                if (link.emailed) " A copy was emailed to the recipient." else "",
-        )
-        RowItem(
-            title = url,
-            subtitle = "Tap to copy link",
-            onClick = { copy("report link", url, "Link copied", sensitive = true) },
-        )
-        TextButton(onClick = { shareUrl(url) }) { Text("Share") }
-    }
-    if (link.emailed && link.password_protected) MutedText(SHARE_PASSWORD_EMAIL_NOTE)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    MutedText(
+        "New link — copy or share it now. For security it's shown only once; " +
+            "if lost, revoke it and create a new one.",
+    )
+    RowItem(
+        title = link.url,
+        subtitle = "Tap to copy link",
+        onClick = { copy("report link", link.url, "Link copied", sensitive = true) },
+    )
+    TextButton(onClick = { shareUrl(link.url) }) { Text("Share") }
     link.password?.let { pw ->
         RowItem(
             title = pw,
@@ -3917,10 +3925,11 @@ internal fun DosesBody(
                 fmtDate(d.taken_at),
                 d.source.takeIf { it.isNotBlank() && it != "manual" },
                 d.notes,
-            ).joinToString(" · ") + if (onDelete != null && tag == null) " · tap to delete" else "",
-            onClick = if (tag != null) null else onDelete?.let { del -> { del(d) } },
-            trailing = if (tag == null) null else {
-                { StatusTag(tag.first, tag.second) }
+            ).joinToString(" · "),
+            trailing = when {
+                tag != null -> ({ StatusTag(tag.first, tag.second) })
+                onDelete != null -> ({ RowDeleteButton("Delete ${d.name.ifBlank { "dose" }} of ${fmtDate(d.taken_at)}") { onDelete(d) } })
+                else -> null
             },
         )
     }

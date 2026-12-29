@@ -197,7 +197,11 @@ internal fun regimenDoseRows(
         val scheduleContext = if (schedule.size <= 1) context else listOf(context.takeIf { it.isNotBlank() },
             "Reminders ${schedule.joinToString(", ")}").filterNotNull().joinToString(" · ")
         val status = if (!intakesKnown) "Might already be taken" else when {
-            remaining > 1 -> "$remaining doses due"; remaining == 1 -> "Due"; else -> "As needed"
+            remaining > 1 -> "$remaining doses due"
+            // Beside a dose already taken, a bare "Due" does not say which one is left.
+            remaining == 1 && (target ?: 0) > 1 -> "1 of $target doses due"
+            remaining == 1 -> "Due"
+            else -> "As needed"
         }
         rows += RegimenDoseRow("due:${regimen.id}", regimen, title, scheduleContext,
             if (schedule.size == 1) schedule.single() else "",

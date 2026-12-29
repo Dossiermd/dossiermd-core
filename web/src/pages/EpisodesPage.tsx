@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -14,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -254,6 +254,7 @@ export function EpisodesPage() {
 
           <SectionCard label="Frequency (last 6 months)">
             {!complete ? <HistoryTotalsUnavailable /> : <>
+            <p className="mb-2 text-xs text-muted-foreground" aria-hidden>Episodes per month</p>
             <div className="flex items-end gap-2" aria-hidden>
               {monthly.map((m) => {
                 const max = Math.max(1, ...monthly.map((x) => x.count));
@@ -477,10 +478,10 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
   const valid = kind.trim() !== "" && date !== "" && (ongoing || (parseNumber(durationH) != null && parseNumber(durationH)! > 0));
 
   return (
-    <Dialog
+    <GuardedDialog
       open={open}
+      writes={[save]}
       onOpenChange={(o) => {
-        if (save.busy) return;
         setOpen(o);
         if (!o && !save.snapshot) reset();
       }}
@@ -610,6 +611,6 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
       
 <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
 </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

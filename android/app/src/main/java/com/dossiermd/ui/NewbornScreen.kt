@@ -18,10 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +42,10 @@ import com.dossiermd.data.NewbornLogOut
 import com.dossiermd.data.NewbornLogUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -71,13 +72,9 @@ val SIDE_LABEL = mapOf("left" to "Left", "right" to "Right", "both" to "Both sid
 
 val DIAPER_LABEL = mapOf("wet" to "Wet", "dirty" to "Dirty", "both" to "Wet + dirty")
 
-/** Local DEVICE-day YYYY-MM-DD key for a timestamp — day grouping follows the device
- *  day, matching how a parent thinks about "today's feeds". TWIN: web `newbornDayKey`. */
-fun newbornDayKey(iso: String): String =
-    java.time.Instant.ofEpochMilli(measuredMillis(iso))
-        .atZone(java.time.ZoneId.systemDefault())
-        .toLocalDate()
-        .toString()
+/** YYYY-MM-DD key for a timestamp: the day it falls on in the account's zone, the one the
+ *  entry's own time is shown in. TWIN: web `newbornDayKey`. */
+fun newbornDayKey(iso: String): String = accountDay(measuredMillis(iso)).toString()
 
 /** One line per entry, e.g. "Nursing · Left · 25 m" / "Bottle · 90 ml" / "Nappy · Wet".
  *  TWIN: web `newbornEntryLine`. */
@@ -194,7 +191,7 @@ fun NewbornScreen(
 
     if (memberId == null) {
         ScreenColumn("Newborn log", eyebrow = "Track · Life stages") {
-            ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { CenteredLoader() }
+            ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { SectionLoading() }
         }
         return
     }
@@ -273,7 +270,7 @@ private fun NewbornContent(
                 // One failure belongs to ONE action: the other quick logs stay tappable.
                 writes.failures().forEach { failure ->
                     if (bottleOpen && failure.key == BOTTLE_ACTION) return@forEach
-                    Text("${failure.label} — ${failure.error}", color = MaterialTheme.colorScheme.error)
+                    WriteError("${failure.label} — ${failure.error}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { writes.retry(failure.key) }, enabled = !failure.busy) {
                             Text(if (failure.busy) "Saving…" else "Retry")
@@ -399,7 +396,7 @@ private fun NewbornContent(
 
         val readFailed = logs?.isFailure == true
         if (logs == null) {
-            CenteredLoader()
+            SectionLoading()
         } else if (readFailed && all.isEmpty()) {
             MutedText("Couldn't load — pull again later.")
         } else {
@@ -556,14 +553,15 @@ private fun BottleDialog(
     val locked = write.editsLocked
     val parsed = parseNumber(volume)
     val valid = parsed != null && parsed > 0
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     FormDialog(
-        onDismissRequest = { if (!write.busy) onDismiss() },
+        onDismissRequest = close,
         confirmButton = {
             TextButton(enabled = !locked && valid, onClick = { onLog(parsed!!, kind) }) {
                 Text(if (write.busy) "Saving…" else "Log")
             }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
         title = { Text("Log a bottle or pumping session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

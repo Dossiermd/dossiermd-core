@@ -22,40 +22,6 @@ from app.config import get_settings
 from app.worker.main import WorkerSettings, on_startup
 
 
-@pytest.mark.security_foundation
-@pytest.mark.parametrize("code", ["parser_busy", "parser_unavailable"])
-async def test_legacy_document_job_retries_candidate_refusal(client, monkeypatch, code):
-    import uuid
-
-    from arq.worker import Retry
-
-    import app.db as db
-    from app.models.document import Document, ParseStatus
-    from app.services import parser_algorithms
-    from app.worker import main
-    from parser_runner.contract import ParserCode, ParserFailure
-    from tests.device_transport import open_families_on_the_server
-    from tests.test_ai_queue import _register, _upload_txt
-
-    open_families_on_the_server(monkeypatch.setattr)
-
-    token, unit_id = await _register(client, "legacy-candidate-retry@example.com")
-    doc_id = await _upload_txt(client, token, unit_id)
-    monkeypatch.setattr(main, "SessionLocal", db.SessionLocal)
-    original = parser_algorithms.extract_candidates_isolated
-
-    async def busy(*args, **kwargs):
-        raise ParserFailure(ParserCode(code))
-
-    monkeypatch.setattr(parser_algorithms, "extract_candidates_isolated", busy)
-    with pytest.raises(Retry):
-        await main.parse_document_job({"job_try": 1}, doc_id)
-    monkeypatch.setattr(parser_algorithms, "extract_candidates_isolated", original)
-    assert await main.parse_document_job({"job_try": 2}, doc_id) == "parsed"
-    async with db.SessionLocal() as session:
-        assert (await session.get(Document, uuid.UUID(doc_id))).parse_status == ParseStatus.parsed
-
-
 def test_on_startup_is_registered_on_the_worker(monkeypatch) -> None:
     from app.worker import main as worker
 

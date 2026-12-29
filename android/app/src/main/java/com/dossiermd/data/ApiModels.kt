@@ -574,12 +574,16 @@ data class Me(
     val mfa_enrolled: Boolean? = null,
     // Families this person owns whose recovery phrase nobody holds. Null in an old snapshot.
     val recovery_phrase_needed: List<String>? = null,
+    // Families this person owns whose current keys a 72-hour recovery gave to a device. Null in an old snapshot.
+    val keys_released: List<KeysReleasedOut>? = null,
     // When a held password reset takes effect; null = none waiting.
     val reset_hold_release_at: String? = null,
     // What is held: "reset" | "recovery" | "recovery_ready" (a 72-hour recovery whose keys were
     // released). Null = none, or an older server (a release time alone then means "reset").
     val reset_hold_kind: String? = null,
 )
+
+data class KeysReleasedOut(val family_id: String, val released_at: String, val can_change: Boolean)
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.
 data class SecurityActivityOut(
@@ -1773,6 +1777,8 @@ data class ImportRunListOut(
 data class MeasurementBatch(
     val source: String = "health_app",
     val source_id: String? = null,
+    /** Leave out what is already stored, whoever sent it, instead of adding it again. Needs the family's keys. */
+    val keep_stored: Boolean = false,
     val measurements: List<MeasurementCreate>,
 )
 
@@ -1848,6 +1854,7 @@ data class EventOut(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val created_at: String? = null,
     // Server-resolved: this event OR its linked record/document/supplement/treatment is "Keep
     // private". Glanceable surfaces show a neutral title for it. Absent on older servers.
@@ -1941,7 +1948,8 @@ data class TreeRepresentation(
 
 data class ConnectedTreeNode(
     val logical_id: String,
-    val display_name: String,
+    // Null for another family's person whose name only that family can read.
+    val display_name: String? = null,
     val sex: String? = null,
     val birth_year: Int? = null,
     val is_deceased: Boolean = false,
@@ -2414,6 +2422,7 @@ data class EventCreate(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 
@@ -2501,7 +2510,10 @@ data class MemberLinkOut(
     val status: String, // pending | confirmed | removed
     val a_family_id: String,
     val a_member_id: String,
-    val a_member_name: String = "",
+    // Null when it can't be read here, or before an admin has answered the offer.
+    val a_member_name: String? = null,
+    // Only for the other family's person, to tell namesakes apart.
+    val a_member_birth_year: Int? = null,
     val b_family_id: String,
     val b_member_id: String? = null,
     val b_member_name: String? = null,
@@ -2509,16 +2521,7 @@ data class MemberLinkOut(
     val suggested_member_name: String? = null,
 )
 
-data class LinkCandidateOut(
-    val id: String,
-    val display_name: String,
-    val sex: String? = null,
-    val birth_year: Int? = null,
-    val is_deceased: Boolean = false,
-    val is_self: Boolean = false,
-)
-
-data class MemberLinkPropose(val member_id: String, val suggested_member_id: String? = null)
+data class MemberLinkPropose(val member_id: String)
 data class MemberLinkConfirm(val member_id: String)
 
 // --- break-glass emergency access (per accepted connection) ---
@@ -2626,8 +2629,7 @@ data class BreakGlassRequestOut(
     val veto_deadline: String,
     val released_at: String? = null,
     val created_at: String,
-    val url: String? = null,
-    // ADR-0061: a device-held family's release carries the wrapped shares instead of a url.
+    // ADR-0061: the wrapped shares; the link is built from them on this device.
     val emergency: EmergencyReleaseOut? = null,
 )
 
@@ -2643,7 +2645,16 @@ data class ChangeEmailRequest(
 
 // A password-never-sent account proves its current password without sending it
 // (`security/OpaqueAccount.kt`). TWIN: web api.gen.ts `OpaqueProofStartIn` … `OpaqueRebindRequest`.
-data class OpaqueProofStartIn(val ke1: String, val blinded_element: String? = null)
+/** `preauth_nonce` + `attempt_grant`: a mailed sign-in code's admission. It goes with this step,
+ *  the one that waits, never with the form that carries the proof. */
+data class OpaqueProofStartIn(
+    val ke1: String,
+    val blinded_element: String? = null,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
+) {
+    override fun toString() = "OpaqueProofStartIn([redacted])"
+}
 data class OpaqueProofStartOut(
     val ceremony_id: String,
     val ke2: String,
@@ -3593,6 +3604,10 @@ data class WorkoutSessionCreate(
     val exercises: List<WorkoutExerciseDto> = emptyList(),
     val route: List<RoutePoint>? = null,
     val source_app: String? = null,
+    // Create only, and only from the health store (source "health_app").
+    val distance_m: Double? = null,
+    val calories: Double? = null,
+    val external_id: String? = null,
 )
 
 /** One GPS fix on a cardio route (Tier-1). t = epoch seconds; ele metres; hr/cad optional. */
@@ -3775,15 +3790,7 @@ data class SharingPolicyUpdate(
 
 data class ShareLinkOut(
     val id: String,
-    // token/url are returned only in the create response; the list endpoint
-    // omits them (tokens are hashed at rest).
-    val token: String? = null,
-    val url: String? = null,
-    // The generated one-time password is returned ONCE, in the create response.
-    val password: String? = null,
     val password_protected: Boolean = false,
-    // True when the link was emailed to recipient_email by the server.
-    val emailed: Boolean = false,
     val expires_at: String,
     val created_at: String,
     val last_accessed_at: String? = null,
@@ -3851,12 +3858,6 @@ data class SearchResults(
     val query: String = "",
     val hits: List<SearchHit> = emptyList(),
     val truncated: Boolean = false,
-)
-
-data class ShareLinkCreate(
-    val expires_in_days: Int = 14,
-    val password_protect: Boolean = true,
-    val recipient_email: String? = null,
 )
 
 // --- device-sealed outward sharing (ADR-0061) -------------------------------
@@ -4042,6 +4043,10 @@ data class SupplementOut(
     // doses per dose day (the schedule's slot count; null only for as_needed).
     val taken_today: Boolean = false,
     val doses_today: Int = 0,
+    // The times of today's reminders that a dose in doses_today was logged from.
+    val answered_times: List<String> = emptyList(),
+    // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
+    val reminder_times_by_day: Map<String, List<String>> = emptyMap(),
     val target_per_day: Int? = null,
     // adherence_30d = doses taken / the doses the SCHEDULE expected over the days the regimen was
     // active (schedule-aware: a skipped day expects nothing). Its null means TWO different things
@@ -4280,6 +4285,9 @@ data class SupplementIntakeCreate(
     val taken_at: String? = null,
     // Free-text dose taken when it differed from the regimen (e.g. "10 mg").
     val dose: String? = null,
+    // The reminder this dose answers: its clock time and its day.
+    val reminder_time: String? = null,
+    val reminder_on: String? = null,
 )
 
 data class SupplementCatalogItemOut(
@@ -4336,15 +4344,7 @@ data class HereditaryRiskOut(
  *  measurements, labs, hereditary, supplements, documents. Empty list = all. */
 data class ReportLinkOut(
     val id: String,
-    // token/url are returned only in the create response; the list endpoint
-    // omits them (tokens are hashed at rest).
-    val token: String? = null,
-    val url: String? = null,
-    // The generated one-time password is returned ONCE, in the create response.
-    val password: String? = null,
     val password_protected: Boolean = false,
-    // True when the link was emailed to recipient_email by the server.
-    val emailed: Boolean = false,
     val sections: List<String> = emptyList(),
     val member_id: String? = null,
     val expires_at: String,
@@ -4360,25 +4360,6 @@ data class ReportLinkOut(
     // Whether THIS caller may revoke it: its creator, or an owner/admin. Null from an
     // older server, which let any member revoke.
     val can_revoke: Boolean? = null,
-)
-
-data class ReportLinkCreate(
-    // null = omitted = the server's safe defaults; [] is refused. Hub links send [].
-    val sections: List<String>? = null,
-    // Optional: scope the report to specific condition record ids (only those conditions
-    // + their linked documents). Empty = whole profile.
-    val condition_ids: List<String> = emptyList(),
-    val expires_in_days: Int = 14,
-    val password_protect: Boolean = true,
-    val recipient_email: String? = null,
-    // Lookback window (days) for the diary-style sections (nutrition/exercise/sleep);
-    // null = each section's server-side default.
-    val window_days: Int? = null,
-    val hub_ref: String? = null,
-    // The receipt from previewReport for exactly this scope; without a current one
-    // the server answers 409 report_review_required / report_changed. Never queued or vaulted.
-    val review_token: String? = null,
-    val label: String? = null,
 )
 
 // What a review previews and a mint repeats. TWIN: iOS ReportPreviewRequest.
@@ -4446,39 +4427,15 @@ data class ReportScheduleOut(
     val last_run_at: String? = null,
     val last_status: String? = null,
     val created_at: String,
-    // ADR-0061: a sealed schedule (device password) and its prepared run's build time.
-    val sealed: Boolean = false,
+    // When the prepared run was built (ADR-0061).
     val prepared_as_of: String? = null,
 )
-
-// TWIN: iOS Data/ApiModelsSharing.swift ReportScheduleCreated.
-// The flat wire object reuses the schedule decoder so new fields cannot drift.
-@com.google.gson.annotations.JsonAdapter(ReportScheduleCreatedAdapter::class)
-data class ReportScheduleCreated(
-    @Transient val schedule: ReportScheduleOut,
-    val password: String?,
-)
-
-class ReportScheduleCreatedAdapter : com.google.gson.JsonDeserializer<ReportScheduleCreated>,
-    com.google.gson.JsonSerializer<ReportScheduleCreated> {
-    override fun deserialize(json: com.google.gson.JsonElement, type: java.lang.reflect.Type,
-        context: com.google.gson.JsonDeserializationContext): ReportScheduleCreated =
-        ReportScheduleCreated(context.deserialize(json, ReportScheduleOut::class.java),
-            json.asJsonObject.get("password")?.takeUnless { it.isJsonNull }?.asString)
-
-    override fun serialize(src: ReportScheduleCreated, type: java.lang.reflect.Type,
-        context: com.google.gson.JsonSerializationContext): com.google.gson.JsonElement =
-        context.serialize(src.schedule).asJsonObject.apply { add("password", context.serialize(src.password)) }
-}
-
-data class ReportSchedulePasswordOut(val password: String)
 
 data class ReportScheduleCreate(
     val template_id: String,
     val recipient_email: String,
     val cadence: String,
-    val shows_password: Boolean = false,
-    // ADR-0061: no `sealed_keys` here — a sealed schedule's keys are bound to its id, so they
+    // ADR-0061: no `sealed_keys` here — a schedule's keys are bound to its id, so they
     // are sent by the update after the create (the server refuses them on create).
 )
 
@@ -4784,6 +4741,9 @@ data class JournalEntryOut(
     val updated_at: String? = null,
     // "damaged" | "locked": the saved entry can't be opened, so everything it says is missing here.
     val unreadable: String? = null,
+    // Set by `VaultCustody.decryptJournalEntry` from inside the seal, never taken from the server: the
+    // words were sealed for this journal. TWIN: web `sealed_elsewhere` (its opposite).
+    @Transient val words_from_here: Boolean = false,
 )
 
 // Author-only: open this person's journal to the family, or close it again. Sharing
@@ -4796,6 +4756,18 @@ data class JournalVisibilityOut(
     val member_id: String,
     val journal_visibility: String,
 )
+
+// One own entry's words in their other form: exactly one of the two is sent (ui/JournalShare.kt).
+data class JournalWordsItem(
+    val id: String,
+    val expected_updated_at: String,
+    val text: String? = null,
+    val encrypted_text: String? = null,
+)
+
+data class JournalWordsUpdate(val entries: List<JournalWordsItem>)
+
+data class JournalWordsOut(val skipped_ids: List<String> = emptyList())
 
 data class JournalEntryUpsert(
     val member_id: String,
@@ -5660,7 +5632,7 @@ data class InboxPartOut(
 
 data class InboxProposalOut(
     val proposal_id: String,
-    val kind: String, // new | reschedule | cancel
+    val kind: String, // new | reschedule | cancel | cancel_series
     val date: String, // YYYY-MM-DD
     val time: String? = null, // HH:MM
     val end_time: String? = null,
@@ -5709,7 +5681,7 @@ data class InboxFilePart(
 @com.google.gson.annotations.JsonAdapter(InboxFileAppointmentAdapter::class)
 data class InboxFileAppointment(
     val proposal_id: String,
-    val action: String, // add | update | cancel | skip
+    val action: String, // add | update | cancel | cancel_series | skip
     val event_id: String? = null,
     val date: String? = null,
     val time: String? = null,
@@ -6153,20 +6125,6 @@ data class HubDataOut(
     val tiles: List<TileResult> = emptyList(),
 )
 
-data class DroppedItem(
-    val tile_id: String,
-    val tile_title: String? = null,
-    val series_label: String? = null,
-    val reason: String,
-)
-
-data class HubSharePreviewOut(
-    val blocked: Boolean = false,
-    val included: List<String> = emptyList(),
-    val dropped: List<DroppedItem> = emptyList(),
-    val tiles: List<HubTile> = emptyList(),
-)
-
 // Measurement reference ↔ iOS ApiModelsMeasurements.swift; source: measurement_reference.py.
 data class AffineUnitOut(val scale: Double, val offset: Double)
 data class MeasurementBoundsOut(
@@ -6222,6 +6180,8 @@ class ResetHoldCancelRequest(val current_password:String?=null,val passkey_handl
     val preauth_nonce:String?=null,val attempt_grant:String?=null) {
     override fun toString()="ResetHoldCancelRequest([redacted])"
 }
+/** `keys_released`: a recovery had already handed out the family keys. TWIN: iOS Data/ApiModelsCore.swift. */
+data class ResetHoldCancelOut(val keys_released: Boolean)
 class StepUpPasskeyBeginOut(val handle:String,val options:com.google.gson.JsonObject)
 
 
@@ -6409,6 +6369,12 @@ data class DemoVaultBundleOut(
     val priv_vault_private_seed: String? = null,
 )
 
+data class PendingFamilyKeyOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val code: String,
+)
+
 data class VaultKeysOut(
     val user_id: String,
     val has_secret_key: Boolean,
@@ -6417,6 +6383,8 @@ data class VaultKeysOut(
     val wrapped_user_keys: String? = null,
     val wrapped_vk_journal: String? = null,
     val family_keys: List<FamilyMemberKeyOut>? = null,
+    /** Families whose key an owner still has to share with this login. */
+    val pending_family_keys: List<PendingFamilyKeyOut>? = null,
     val demo_bundles: List<DemoVaultBundleOut>? = null,
     val vault_epoch: Map<String, Any?>,
 )

@@ -32,8 +32,12 @@ import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.LazyCardRow
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.google.gson.GsonBuilder
@@ -451,7 +455,7 @@ private fun AuditResults(
             MutedText("Exports all entries matching these filters through ${fmtDateTime(requestTarget.filter.end)} as JSON, including older pages.")
             MutedText("The file includes actor names, resource references and recorded reasons.")
             if (exporting) MutedText("Preparing export…")
-            exportError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            exportError?.let { WriteError(it) }
             }
         },
         dismissButton = {

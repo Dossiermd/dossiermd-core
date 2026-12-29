@@ -24,15 +24,16 @@ private func ageYears(_ birthDate: String?) -> Int? {
     guard let birthDate, !birthDate.isEmpty else { return nil }
     let parts = birthDate.split(separator: "-").compactMap { Int($0) }
     guard parts.count == 3 else { return nil }
-    let t = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-    guard let ty = t.year, let tm = t.month, let td = t.day else { return nil }
-    var a = ty - parts[0]
-    if tm < parts[1] || (tm == parts[1] && td < parts[2]) { a -= 1 }
+    let now = LocalDate.now()
+    var a = now.year - parts[0]
+    if now.month < parts[1] || (now.month == parts[1] && now.day < parts[2]) { a -= 1 }
     return a
 }
 
 private func greeting() -> String {
-    let h = Calendar.current.component(.hour, from: Date())
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = displayZone()
+    let h = calendar.component(.hour, from: Date())
     if h < 12 { return "Good morning" }
     return h < 18 ? "Good afternoon" : "Good evening"
 }
@@ -95,6 +96,7 @@ private struct MeScreenContent: View {
     // SupplementsRefresh: a dose logged from the quick-add sheet (or a realtime change) updates
     // "n/target today" here too — android MeScreen reloads the same way, web invalidates
     // ["supplements"].
+    @ObservedObject private var offline = OfflineState.shared
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @ObservedObject private var doseLog = DoseLogState.shared
     @ObservedObject private var privateOmitted = PrivateOmitted.shared
@@ -104,7 +106,7 @@ private struct MeScreenContent: View {
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var meds: LoadState<[SupplementOut]> = .loading
     @State private var supps: LoadState<[SupplementOut]> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     @State private var hubRecords: LoadState<[HubSummaryOut]> = .loading
     @ObservedObject private var hubFavorites = HubShortcutFavorites.shared
     @ObservedObject private var recordsRefresh = RecordExplanationsRefresh.shared
@@ -191,8 +193,8 @@ private struct MeScreenContent: View {
             return try await repo.api.supplements(fid, memberId: meId, kind: "supplement")
         }
         .loadTask(id: "\(meId)|rec|\(readRefresh)", session: session, flags: [], into: $records) {
-            guard !meId.isEmpty else { return [] }
-            return try await repo.api.records(fid, memberId: meId)
+            guard !meId.isEmpty else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await readRecordsOrSaved(repo.api, fid, memberId: meId)
         }
         .loadTask(id: "\(fid)|\(hubFavorites.favorites(session))|\(session.flag("condition_hubs"))|\(recordsRefresh.version)|\(hubsRefresh.layout)|\(shortcutsRefresh.version)", into: $hubRecords) {
             guard session.flag("condition_hubs"), !hubFavorites.favorites(session).isEmpty else { return [] }
@@ -258,8 +260,9 @@ private struct MeScreenContent: View {
             Dictionary((activeMeds + activeSupps).map { ($0.id, dosesOnScheduleDay($0, intakes, today()).count) }, uniquingKeysWith: { first, _ in first })
         }
         let pendingIds = Set(intakes.filter { $0.id.hasPrefix("pending:") }.map(\.supplement_id))
-        let allergiesRead = records.map { list in
-            list.filter { ($0.record_type == "allergy" || $0.record_type == "intolerance") && $0.ended_on == nil }
+        let recordsIncomplete = records.value?.complete == false
+        let allergiesRead = records.map { read in
+            read.rows.filter { ($0.record_type == "allergy" || $0.record_type == "intolerance") && $0.ended_on == nil }
         }
         let todayIso = today()
         let upcomingRead = events.map { list in
@@ -274,9 +277,12 @@ private struct MeScreenContent: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Group {
                         UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
-                        RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
-                        MfaPromptCard(me: session.me, onSetUp: onOpenProtection,
-                            onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                        // Both lead to a form that needs a connection.
+                        if !offline.offline {
+                            RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
+                            MfaPromptCard(me: session.me, onSetUp: onOpenProtection,
+                                onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                        }
                         if firstStepsWanted(session), let done = firstStepsDone.value {
                             FirstStepsCard(session: session, done: done, onStep: onFirstStep,
                                 onHide: { vm.markOnboarding(FIRST_STEPS_KEY, "skipped") })
@@ -361,7 +367,7 @@ private struct MeScreenContent: View {
                     HStack(alignment: .top, spacing: 8) {
                         StatCard(
                             label: "Allergies",
-                            value: countOrDash(allergiesRead),
+                            value: recordsIncomplete ? "—" : countOrDash(allergiesRead),
                             icon: "exclamationmark.triangle",
                             onClick: { onOpenAllergies(meId) }
                         )
@@ -449,7 +455,7 @@ private struct MeScreenContent: View {
                     ) {
                         // "None recorded." about an allergy is said only from a read that landed.
                         ReadFactSection(allergiesRead, subject: "your allergies", onRetry: { readRefresh += 1 }) { allergies in
-                            if allergies.isEmpty { MutedText(noAllergiesText(meId)) }
+                            if recordsIncomplete || allergies.isEmpty { MutedText(noAllergiesText(meId, complete: !recordsIncomplete)) }
                             ForEach(allergies.sorted {
                                 allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"])
                             }) { r in

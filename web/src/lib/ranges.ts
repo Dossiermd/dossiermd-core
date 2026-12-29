@@ -96,6 +96,22 @@ export function shouldPrefillFromSuggestion(override: MetricRange | null | undef
 }
 
 /**
+ * The weight range a saved weight goal writes: the goal's target beside the person's own low and
+ * high, which stay in the unit they were set in. Null when the target has no value in that unit:
+ * then nothing is written, because the save replaces the whole range.
+ * TWIN: Android ui/Ranges.kt ↔ iOS UI/Metrics.swift.
+ */
+export function weightTargetRange(
+  mine: Pick<MetricRange, "low" | "high" | "unit"> | undefined,
+  target: number,
+  unit: string,
+): { unit: string; low: number | null; high: number | null; target: number } | null {
+  if (mine?.low == null && mine?.high == null) return { unit, low: null, high: null, target };
+  const converted = mine.unit ? metricValueOrNull("weight", target, unit, mine.unit) : null;
+  return converted === null ? null : { unit: mine.unit!, low: mine.low, high: mine.high, target: converted };
+}
+
+/**
  * The body of "Use suggested range": for every component the person has NOT set, the
  * suggestion's value exactly as received (in the suggestion's own, canonical unit); every
  * component they HAVE set (target included) is kept, converted into that unit. Null when the

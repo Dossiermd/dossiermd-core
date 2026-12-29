@@ -237,7 +237,10 @@ export const articles: HelpArticle[] = [
           Dose times are clock times in <strong>the schedule's time zone</strong>. A new schedule
           takes yours — the one set in Settings → Profile, or your device's if you haven't set one —
           and keeps it: editing the item later, on any device or by anyone in your family, doesn't
-          move its reminders. The schedule editor shows which zone the times are in. An 08:00
+          move its reminders. The schedule editor shows which zone the times are in. If you
+          have moved, tap <strong>Use … time</strong> there and save: the times stay the same, on
+          your clock, for everyone who gets the reminders. Doses you already logged keep their day, so
+          check which of today's are marked as taken. An 08:00
           reminder appears around 08:00 there — never earlier in the day.
         </p>
         <Callout kind="note">
@@ -262,9 +265,9 @@ export const articles: HelpArticle[] = [
         </ul>
         <h2>Reminders and logging are decoupled</h2>
         <p>
-          A reminder is just a prompt — it doesn't record anything by itself. Once you've
-          <strong> logged the day's doses</strong>, that day's reminders are considered handled and
-          clear automatically. You can also mark a supplement reminder done straight from the
+          A reminder is just a prompt — it doesn't record anything by itself. Each
+          <strong> dose you log</strong> clears that day's earliest reminder, so a dose you've
+          already taken isn't reminded again. You can also mark a supplement reminder done straight from the
           calendar, which logs a dose for that day.
         </p>
         <Callout kind="note">

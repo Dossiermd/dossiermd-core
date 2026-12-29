@@ -45,6 +45,9 @@ PRIMITIVE_ENCRYPTION = {
     "app.security.envelope.encrypt_with_file_dek": (
         "random per-file DEK over the stored bytes; the DEK is wrapped by the family primitive"
     ),
+    "app.security.artifact_stream.seal_stream": (
+        "random per-artifact DEK over an export file in frames; `_encrypt_tno_artifact` wraps it"
+    ),
     "app.security.envelope.encrypt_journal_prose": (
         "client-side reference for the client-only VK_Journal slot; the server never holds it"
     ),
@@ -150,6 +153,11 @@ SPECIAL_WRITERS = {
     # family's own keys.
     "app.api.connections._preserve_other_unit_members": (
         "tests/test_disconnect_keep.py::test_kept_people_have_a_name_and_a_sealing_family_never_stores_it_in_clear",
+    ),
+    # A linked person's name, sealed one-way to the other family (an outsider's write).
+    "app.services.link_names.seal_link_name": (
+        "tests/test_link_names.py::test_both_families_see_who_is_linked",
+        "tests/test_link_names.py::test_the_name_survives_the_fold",
     ),
     "app.api.opaque_auth.opaque_register_finish": (
         "tests/test_tno_opaque_auth.py::test_opaque_signup_login_and_vault_grant_roundtrip",

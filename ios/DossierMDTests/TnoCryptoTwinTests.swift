@@ -69,6 +69,7 @@ final class TnoCryptoTwinTests: XCTestCase {
             let user_id: String; let vk_journal: String; let wrap_nonce: String
             let wrapped_vk_journal: String; let fallback_vk_journal: String
             let entry_date: String; let entry_nonce: String; let plaintext: String; let encrypted_text: String
+            let family_id: String; let member_id: String; let sealed_without_place: String
             struct EditedBefore: Decodable { let family_id: String; let entry_id: String; let encrypted_text: String }
             let edited_before: EditedBefore
         }
@@ -388,6 +389,8 @@ final class TnoCryptoTwinTests: XCTestCase {
             text: f.journal_v4.plaintext,
             authorUserId: f.journal_v4.user_id,
             entryDateIso: f.journal_v4.entry_date,
+            familyId: f.journal_v4.family_id.uppercased(),
+            memberId: f.journal_v4.member_id,
             detNonce: try TnoCrypto.hexToBytes(f.journal_v4.entry_nonce)
         )
         XCTAssertEqual(encJ, f.journal_v4.encrypted_text)
@@ -398,17 +401,37 @@ final class TnoCryptoTwinTests: XCTestCase {
                 authorUserId: f.journal_v4.user_id,
                 entryDateIso: f.journal_v4.entry_date
             ),
-            f.journal_v4.plaintext
+            TnoCrypto.OpenedJournal(text: f.journal_v4.plaintext, familyId: f.journal_v4.family_id, memberId: f.journal_v4.member_id)
         )
+        // Words sealed before the place was written: it is unknown, whatever family the server names.
+        XCTAssertEqual(
+            try TnoCrypto.decryptJournalProse(
+                vkJournal: vkJ, encryptedTextB64: f.journal_v4.sealed_without_place, authorUserId: f.journal_v4.user_id,
+                entryDateIso: f.journal_v4.entry_date, familyId: f.journal_v4.family_id, entryId: "e1"
+            ),
+            TnoCrypto.OpenedJournal(text: f.journal_v4.plaintext, familyId: nil, memberId: nil)
+        )
+        // The words can't claim a place, and an id can't leave it out or break it.
+        func seal(_ family: String, _ member: String) throws -> String {
+            try TnoCrypto.encryptJournalProse(vkJournal: vkJ, text: "family:x|member:y\nmine", authorUserId: "u1", entryDateIso: "2026-11-30", familyId: family, memberId: member)
+        }
+        XCTAssertEqual(
+            try TnoCrypto.decryptJournalProse(vkJournal: vkJ, encryptedTextB64: try seal("f1", "p1"), authorUserId: "u1", entryDateIso: "2026-11-30"),
+            TnoCrypto.OpenedJournal(text: "family:x|member:y\nmine", familyId: "f1", memberId: "p1")
+        )
+        for (family, member) in [("", "p1"), ("f1", " "), ("f1|member:p2\n", "p1"), ("f1|member:p2\nx", "p1"), ("f1", "p1\r\nx")] { XCTAssertThrowsError(try seal(family, member)) }
         // An entry that an earlier version edited opens for its own family and entry only.
         let edited = f.journal_v4.edited_before
-        func openEdited(_ familyId: String?, _ entryId: String?) -> String? {
+        func openEdited(_ familyId: String?, _ entryId: String?) -> TnoCrypto.OpenedJournal? {
             try? TnoCrypto.decryptJournalProse(
                 vkJournal: vkJ, encryptedTextB64: edited.encrypted_text, authorUserId: f.journal_v4.user_id,
                 entryDateIso: f.journal_v4.entry_date, familyId: familyId, entryId: entryId
             )
         }
-        XCTAssertEqual(openEdited(edited.family_id, edited.entry_id), f.journal_v4.plaintext)
+        XCTAssertEqual(
+            openEdited(edited.family_id, edited.entry_id),
+            TnoCrypto.OpenedJournal(text: f.journal_v4.plaintext, familyId: edited.family_id, memberId: nil)
+        )
         XCTAssertNil(openEdited(edited.family_id, edited.family_id))
         XCTAssertNil(openEdited(edited.entry_id, edited.entry_id))
         XCTAssertNil(openEdited(nil, nil))
@@ -460,9 +483,11 @@ final class TnoCryptoTwinTests: XCTestCase {
         defer {
             VaultCustody.clearAll()
             VaultCustody.resetPinsForTest()
+            VaultUnlockPrompt.shared.clear()
         }
         VaultCustody.clearAll()
         VaultCustody.resetPinsForTest()
+        VaultUnlockPrompt.shared.clear()
 
         let fid = "11111111-2222-3333-4444-555555555555"
         let uid = "00000000-0000-0000-0000-000000000001"
@@ -514,12 +539,20 @@ final class TnoCryptoTwinTests: XCTestCase {
             vault_epoch: epochJSONValue(vkEpoch)
         )
 
+        /// The family's copy is refused, nothing of it is held, and the family is named.
+        func assertRefused(_ keys: VaultKeysOut, _ what: String) throws {
+            XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(keys, muk: muk), 0, what)
+            XCTAssertFalse(VaultCustody.hasBundle(fid), what)
+            XCTAssertEqual(VaultUnlockPrompt.shared.blockOf(fid), .unreadable, what)
+            VaultUnlockPrompt.shared.clear()
+        }
+
         // Missing signature rejected
         var missingSigFk = baseFk
         missingSigFk.signature = nil
         var missingSigVk = baseVk
         missingSigVk.family_keys = [missingSigFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(missingSigVk, muk: muk))
+        try assertRefused(missingSigVk, "missing signature")
 
         // Spoofed self-signed signer_pub_user_sign rejected (strictly pinned to ownEdPub)
         let rogueSeed = Data((0..<32).map { UInt8($0 + 99) })
@@ -530,7 +563,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         spoofedFk.signature = TnoCrypto.b64uEncode(rogueSig)
         var spoofedVk = baseVk
         spoofedVk.family_keys = [spoofedFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(spoofedVk, muk: muk))
+        try assertRefused(spoofedVk, "spoofed signer")
 
         // Mismatched fk.pub_vault rejected
         let wrongPvPub = try TnoCrypto.xwingKeygenDerand(Data(repeating: 0x5a, count: 32)).publicKey
@@ -538,7 +571,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         badPvFk.pub_vault = TnoCrypto.b64uEncode(wrongPvPub)
         var badPvVk = baseVk
         badPvVk.family_keys = [badPvFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(badPvVk, muk: muk))
+        try assertRefused(badPvVk, "mismatched pub_vault")
 
         // Empty family_keys with MUK still unlocks VK_Journal
         var emptyFamVk = baseVk
@@ -548,7 +581,7 @@ final class TnoCryptoTwinTests: XCTestCase {
 
         // Valid unlock + Mode B export/lock/restore + offline 0x04 projectJournal
         XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(baseVk, muk: muk, appLockEnabled: true), 1)
-        let encryptedProse = try XCTUnwrap(VaultCustody.encryptJournalText(authorUserId: uid, entryDateIso: "2026-11-30", plaintext: "Offline 0x04 diary note"))
+        let encryptedProse = try XCTUnwrap(VaultCustody.encryptJournalText(authorUserId: uid, entryDateIso: "2026-11-30", plaintext: "Offline 0x04 diary note", familyId: "f1", memberId: "p1"))
         let exported = try XCTUnwrap(VaultCustody.exportForAppLock())
         VaultCustody.lockInMemory()
         XCTAssertFalse(VaultCustody.hasBundle(fid))
@@ -1440,7 +1473,7 @@ final class TnoCryptoTwinTests: XCTestCase {
                 case "/auth/vault-keys":
                     return (200, "application/json", Data(#"{"user_id":"u-1","has_secret_key":\#(secretKey),"vault_epoch":{}}"#.utf8))
                 case "/me":
-                    return (200, "application/json", Data(#"{"id":"u-1","email":"robert@example.test","display_name":"Robert"}"#.utf8))
+                    return (200, "application/json", Data(#"{"id":"u-1","email":"robert@example.test","display_name":"Robert","units":[]}"#.utf8))
                 case "/auth/opaque/reauth/start":
                     // Not a KE2 this password can finish: the device reads it as a wrong password.
                     let ke2 = TnoCrypto.b64uEncode(Data(repeating: 7, count: TnoCrypto.opaqueKe2Len))
@@ -1468,10 +1501,18 @@ final class TnoCryptoTwinTests: XCTestCase {
         await assertWrongPassword("2FA setup") { _ = try await api.twofaSetup(TwoFASetupRequest(current_password: secret)) }
         await assertWrongPassword("2FA disable") { _ = try await api.twofaDisable(TwoFACodeRequest(code: "123456", current_password: secret)) }
         await assertWrongPassword("password step-up") { _ = try await api.stepUp(StepUpRequest(family_id: fid, current_password: secret)) }
-        await assertWrongPassword("reset-hold cancel") { try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
+        await assertWrongPassword("reset-hold cancel") { _ = try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
         await assertWrongPassword("recovery phrase reissue") { _ = try await api.reissueRecoveryPhrase(fid, RecoveryReissueRequest(password: secret)) }
         await assertWrongPassword("erase family") { _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE")) }
         await assertWrongPassword("delete person") { _ = try await api.deleteMember(fid, "member-1", MemberDeleteRequest(password: secret)) }
+
+        // A mailed sign-in code's grant goes with the step that waits. TWIN: Android OpaquePasswordProofTest.kt.
+        await assertWrongPassword("erase family with a mailed code") {
+            _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE", preauth_nonce: "nonce-1", attempt_grant: "grant-1"))
+        }
+        let start = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(XCTUnwrap(TnoStubURLProtocol.captured.last).bodyText.utf8)) as? [String: Any])
+        XCTAssertEqual(start["preauth_nonce"] as? String, "nonce-1")
+        XCTAssertEqual(start["attempt_grant"] as? String, "grant-1")
 
         func assertRefused(_ name: String, _ copy: String, secretKey: Bool = false, _ send: () async throws -> Void) async {
             server(secretKey: secretKey)
@@ -1504,12 +1545,14 @@ final class TnoCryptoTwinTests: XCTestCase {
     /// empty one (step-up, cancelling a held reset). TWIN: Android OpaquePasswordProofTest.kt.
     func testTheProofReplacesThePasswordField() throws {
         let proof = OpaqueAccount.Proof(ceremonyId: "reauth-1", ke3: "a2Uz")
-        let leave = try OpaqueAccount.provenBody(Data(#"{"password":"secret","retention":"keep"}"#.utf8), proof: proof, omit: false)
+        let leave = try OpaqueAccount.provenBody(Data(#"{"password":"secret","retention":"keep","preauth_nonce":"n","attempt_grant":"g"}"#.utf8), proof: proof, omit: false)
         let left = try XCTUnwrap(try JSONSerialization.jsonObject(with: leave) as? [String: Any])
         XCTAssertEqual(left["password"] as? String, "")
         XCTAssertEqual(left["retention"] as? String, "keep")
         XCTAssertEqual(left["opaque_ceremony_id"] as? String, "reauth-1")
         XCTAssertEqual(left["opaque_ke3"] as? String, "a2Uz")
+        XCTAssertNil(left["preauth_nonce"])  // the start of the proof spent the mailed code
+        XCTAssertNil(left["attempt_grant"])
         let stepUp = try OpaqueAccount.provenBody(Data(#"{"current_password":"secret","family_id":"f"}"#.utf8), proof: proof, omit: true)
         let up = try XCTUnwrap(try JSONSerialization.jsonObject(with: stepUp) as? [String: Any])
         XCTAssertNil(up["current_password"])
@@ -1693,10 +1736,10 @@ final class TnoCryptoTwinTests: XCTestCase {
         let plain = JournalEntryUpsert(member_id: "mem-1", entry_date: day, text: "Dictated private note", mood: 4, tags: [], record_ids: [])
 
         // No key on the device: refuse, never plain.
-        XCTAssertThrowsError(try DossierMDRepository.sealedJournalBody(plain, authorUserId: uid))
+        XCTAssertThrowsError(try DossierMDRepository.sealedJournalBody(plain, familyId: "f1", authorUserId: uid))
 
         VaultCustody.storeJournalKey(uid, vkJournal: Data((0..<32).map { UInt8($0 + 7) }))
-        let sealed = try DossierMDRepository.sealedJournalBody(plain, authorUserId: uid)
+        let sealed = try DossierMDRepository.sealedJournalBody(plain, familyId: "f1", authorUserId: uid)
         XCTAssertEqual(sealed.text, "")
         let blob = try XCTUnwrap(sealed.encrypted_text)
         XCTAssertFalse(blob.contains("Dictated"))
@@ -1708,8 +1751,8 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertNil(VaultCustody.decryptJournalText(authorUserId: uid, entryDateIso: "2026-12-01", encryptedTextB64: blob))
 
         // No author to seal for (a family-visible or someone else's journal), or already sealed: unchanged.
-        XCTAssertEqual(try DossierMDRepository.sealedJournalBody(plain, authorUserId: nil), plain)
-        XCTAssertEqual(try DossierMDRepository.sealedJournalBody(sealed, authorUserId: uid), sealed)
+        XCTAssertEqual(try DossierMDRepository.sealedJournalBody(plain, familyId: "f1", authorUserId: nil), plain)
+        XCTAssertEqual(try DossierMDRepository.sealedJournalBody(sealed, familyId: "f1", authorUserId: uid), sealed)
     }
 
     /// A voice-dictated note for the author's private journal leaves sealed exactly as a
@@ -1729,7 +1772,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         }
         // The one seal rule, shared with the journal screen.
         XCTAssertEqual(journalSealAuthor(members[0], uid), uid)
-        XCTAssertNil(journalSealAuthor(members[1], uid), "a family-visible journal is not sealed")
+        XCTAssertEqual(journalSealAuthor(members[1], uid), uid, "every save stays sealed while the journal is shared")
         XCTAssertNil(journalSealAuthor(members[2], uid), "another person's journal is not sealed with my key")
         XCTAssertEqual(voiceJournalSealAuthor(row("m-self"), members: members, userId: uid, selfMemberId: "m-self"), uid)
         XCTAssertNil(voiceJournalSealAuthor(row("m-child"), members: members, userId: uid, selfMemberId: "m-self"))
@@ -1743,12 +1786,12 @@ final class TnoCryptoTwinTests: XCTestCase {
 
         // No key on the device: refused with the journal screen's message, nothing to send.
         XCTAssertEqual(JOURNAL_KEY_LOCKED, "Private diary encryption key is locked — sign in again to save private notes.")
-        XCTAssertThrowsError(try note.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "2026-11-30T21:00:00Z")) {
+        XCTAssertThrowsError(try note.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "2026-11-30T21:00:00Z", familyId: "f1")) {
             XCTAssertTrue($0 is JournalKeyLocked)
         }
 
         VaultCustody.storeJournalKey(uid, vkJournal: Data((0..<32).map { UInt8($0 + 7) }))
-        let sealed = try note.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "2026-11-30T21:00:00Z")
+        let sealed = try note.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "2026-11-30T21:00:00Z", familyId: "f1")
         XCTAssertNil(sealed.journal_text, "the dictated note was still sent in plain")
         let wire = String(decoding: try JSONEncoder().encode(sealed), as: UTF8.self)
         XCTAssertFalse(wire.contains("felt tired"), "the dictated note is readable on the wire")
@@ -1764,14 +1807,14 @@ final class TnoCryptoTwinTests: XCTestCase {
         // A row with its own time keeps it; a journal that is not sealed, and other kinds, are untouched.
         var timed = note
         timed.occurred_at = "2026-11-29T08:00:00Z"
-        XCTAssertEqual(try timed.sealedJournal(sealAuthorUserId: uid, entryDayIso: "2026-11-29", occurredAtIso: "x").occurred_at, "2026-11-29T08:00:00Z")
-        XCTAssertEqual(try note.sealedJournal(sealAuthorUserId: nil, entryDayIso: day, occurredAtIso: "x"), note)
+        XCTAssertEqual(try timed.sealedJournal(sealAuthorUserId: uid, entryDayIso: "2026-11-29", occurredAtIso: "x", familyId: "f1").occurred_at, "2026-11-29T08:00:00Z")
+        XCTAssertEqual(try note.sealedJournal(sealAuthorUserId: nil, entryDayIso: day, occurredAtIso: "x", familyId: "f1"), note)
         var symptom = note
         symptom.kind = "symptom"
-        XCTAssertEqual(try symptom.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "x"), symptom)
+        XCTAssertEqual(try symptom.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "x", familyId: "f1"), symptom)
         var moodOnly = note
         moodOnly.journal_text = nil
-        XCTAssertEqual(try moodOnly.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "x"), moodOnly)
+        XCTAssertEqual(try moodOnly.sealedJournal(sealAuthorUserId: uid, entryDayIso: day, occurredAtIso: "x", familyId: "f1"), moodOnly)
 
         // The day a row lands on: its own date, else today in the parse's zone.
         let utc = TimeZone(identifier: "UTC")!
@@ -1829,7 +1872,7 @@ final class TnoCryptoTwinTests: XCTestCase {
 
         VaultCustody.storeJournalKey(uid, vkJournal: Data((0..<32).map { UInt8($0 + 7) }))
         let earlier = try XCTUnwrap(VaultCustody.encryptJournalText(
-            authorUserId: uid, entryDateIso: day, plaintext: "Morning walk."
+            authorUserId: uid, entryDateIso: day, plaintext: "Morning walk.", familyId: fid, memberId: "m-self"
         ))
         let stored = try entry(sealed: earlier)
 
@@ -1876,7 +1919,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         // The day's prose is sealed under a key this device does not hold: nothing is sealed.
         let foreign = try TnoCrypto.encryptJournalProse(
             vkJournal: Data(repeating: 0x55, count: 32), text: "Written on another device",
-            authorUserId: uid, entryDateIso: day
+            authorUserId: uid, entryDateIso: day, familyId: fid, memberId: "m-self"
         )
         let locked = try entry(sealed: foreign)
         do {
@@ -1884,6 +1927,18 @@ final class TnoCryptoTwinTests: XCTestCase {
             XCTFail("a note was sealed over prose this device could not open")
         } catch is JournalDayUnread {
             // expected
+        }
+
+        // Words sealed for another journal: sealing the whole day again would make them look written here.
+        for (family, member) in [("another-family", "m-self"), (fid, "m-other")] {
+            let elsewhere = try entry(sealed: try XCTUnwrap(VaultCustody.encryptJournalText(
+                authorUserId: uid, entryDateIso: day, plaintext: "from elsewhere", familyId: family, memberId: member)))
+            do {
+                _ = try await sealDictatedNotes([note("felt tired")], sealAuthors: [uid], entryDays: [day], familyId: fid, occurredAtIso: at) { _, _ in elsewhere }
+                XCTFail("words from another journal were sealed again")
+            } catch let refused as LocalWriteRefusal {
+                XCTAssertEqual(refused.message, JournalElsewhereCopy.DICTATED)
+            }
         }
 
         // A damaged entry: trying again can't help, so the message doesn't say so.
@@ -2192,6 +2247,33 @@ final class TnoCryptoTwinTests: XCTestCase {
                 ).flags
             }
             XCTAssertEqual(flags, [0x00, 0x02], sentPath)
+        }
+
+        // 5. A streamed answer (the assistant) is asked again the same way, once per code.
+        let streamPath = "/families/\(fid)/assistant/chat/stream"
+        for answers in [true, false] {
+            TnoStubURLProtocol.reset()
+            var sent = 0
+            TnoStubURLProtocol.handler = { _ in
+                sent += 1
+                return sent == 2 && answers
+                    ? (200, "text/event-stream", Data("data: {}\n\n".utf8))
+                    : (428, "application/json", refusal("vault_private_key_required"))
+            }
+            do {
+                _ = try await api.assistantChatStream(fid, AssistantChatRequest(question: "Fixture"))
+                XCTAssertTrue(answers, "expected the 428 to stand after one retry")
+            } catch let err as ApiError {
+                XCTAssertFalse(answers)
+                XCTAssertEqual(err.status, 428)
+            }
+            let flags = try TnoStubURLProtocol.captured.map {
+                try openVaultGrantForTest(
+                    try XCTUnwrap($0.headers["X-Vault-Grant"]),
+                    epochKp: epochKp, bearerToken: bearer, method: "POST", path: streamPath
+                ).flags
+            }
+            XCTAssertEqual(flags, [0x00, 0x01], streamPath)
         }
     }
 

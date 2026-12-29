@@ -28,6 +28,7 @@ import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
+import { watchOneRefetch } from "@/test/ownEcho";
 import type { Measurement, MeasurementAnnotation, Member, Unit } from "@/lib/types";
 import { metricDefinition, metricValueOrNull } from "@/lib/units";
 import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, setUserTimeZone, today, zonedHhmm } from "@/lib/utils";
@@ -978,7 +979,7 @@ describe("MeasurementsPage chart-note time input", () => {
     const weight = reading(1, 1, { custom_metric: null, metric_type: "weight", value: 80, unit: "kg" });
     serve([weight]);
     const create = vi.spyOn(api, "createAnnotation").mockResolvedValue({} as Awaited<ReturnType<typeof api.createAnnotation>>);
-    renderSeries([weight], { metric: "weight" });
+    const onceOnly = watchOneRefetch(renderSeries([weight], { metric: "weight" }), "fam_demo", "measurement-annotations");
     setUserFormatPreferences({ country: "NZ", timezone: "Pacific/Auckland" }, { locale: "en-US", timezone: "UTC" });
     try {
       fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
@@ -990,6 +991,7 @@ describe("MeasurementsPage chart-note time input", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(() => expect(create).toHaveBeenCalled());
       expect(create.mock.calls[0][1].at).toBe("2026-07-01T13:30:00.000Z");
+      await onceOnly();
     } finally {
       clearUserFormatPreferences();
     }
@@ -1023,6 +1025,21 @@ describe("MeasurementsPage prototype-name custom series", () => {
     expect(screen.queryByText(/Something went wrong/i)).toBeNull();
     expect(screen.getAllByText("Constructor").length).toBeGreaterThan(0);
   });
+});
+
+it("asks before it deletes a chart note", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1));
+  serve(rows);
+  const note = { id: "note-1", member_id: "mem_self", metric_type: "other", custom_metric: "mood",
+    label: "New job", noted_at: rows[0].measured_at } as unknown as MeasurementAnnotation;
+  const remove = vi.spyOn(api, "deleteAnnotation").mockResolvedValue(undefined as never);
+  const onceOnly = watchOneRefetch(renderSeries(rows, { annotations: [note] }), "fam_demo", "measurement-annotations");
+  fireEvent.click(await screen.findByRole("button", { name: /delete.*note|remove.*note/i }));
+  const dialog = await screen.findByRole("dialog");
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("fam_demo", "note-1"));
+  await onceOnly();
 });
 
 // The active metric is chosen implicitly as "the series with the newest reading" when
@@ -1274,7 +1291,7 @@ describe("MeasurementsPage metric latch on delete", () => {
         // (mocked) write call itself, before its response.
         vi.spyOn(mutationLog(), "push").mockImplementation((...items) => {
           const n = Array.prototype.push.apply(mutationLog(), items);
-          handleFamilyEvent(qc, "fam_demo", "measurements");
+          handleFamilyEvent(qc, "fam_demo", "measurements", true);
           return n;
         });
       }
@@ -1289,7 +1306,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       const calls = serveCounting([bpNew, bpOld, weight]);
       const { qc, base } = await openAndDelete(calls);
       await waitFor(() => expect(getsAfterDelete(calls, base).size).toBeGreaterThan(0));
-      handleFamilyEvent(qc, "fam_demo", "measurements");
+      handleFamilyEvent(qc, "fam_demo", "measurements", true);
       await settle(calls);
       const gets = getsAfterDelete(calls, base);
       expect(refetchedTwice(gets)).toEqual({});
@@ -1310,7 +1327,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       const calls = serveCounting([bpNew, bpOld, weight]);
       const { qc, base } = await openAndDelete(calls);
       await waitFor(() => expect(getsAfterDelete(calls, base).size).toBeGreaterThan(0));
-      handleFamilyEvent(qc, "fam_demo", "measurements");
+      handleFamilyEvent(qc, "fam_demo", "measurements", true);
       await settle(calls);
       expect(indexCount(getsAfterDelete(calls, base))).toBe(1);
       handleFamilyEvent(qc, "fam_demo", "measurements");

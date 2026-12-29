@@ -9,7 +9,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +36,7 @@ import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.RecordOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
@@ -80,7 +80,10 @@ internal suspend fun resolveHubFavorites(
                 val resolved = api.hub(familyId, id)
                 if (resolved.id != id) aliases[id] = resolved.id
             } catch (e: HttpException) {
-                if (e.code() != 404) throw e // A removed condition is stale; refusals stay failures.
+                // A removed condition is stale, and a private hub can't be told without the private key
+                // (a device that holds it has already sent it): the star stays saved as it is.
+                // Other refusals stay failures.
+                if (e.code() != 404 && !(e.code() == 428 && httpDetailCode(e) == "vault_private_key_required")) throw e
             }
         }
     }
@@ -192,6 +195,10 @@ internal fun HubShortcutSync(repo: DossierMDRepository, session: Session?) {
     }
 }
 
+/** Why the star didn't work, and how to try again where only a retry helps. */
+internal data class ShortcutProblem(val message: String, val retry: (() -> Unit)? = null)
+
+/** [onProblem] takes the message out of the button, for a page whose header has no room for a sentence. */
 @Composable
 internal fun FavoriteHubButton(
     repo: DossierMDRepository,
@@ -200,6 +207,7 @@ internal fun FavoriteHubButton(
     legacyRecordId: String? = null,
     memberId: String? = null,
     onProfileUpdated: (Me) -> Unit = LocalHubProfileUpdated.current,
+    onProblem: ((ShortcutProblem?) -> Unit)? = null,
 ) {
     val ids = HubShortcutFavorites.favorites(session)
     LaunchedEffect(session.me.id, session.activeFamilyId, session.me.favorite_hubs) { HubShortcutFavorites.sync(session) }
@@ -222,6 +230,11 @@ internal fun FavoriteHubButton(
     val favorite = recordId in ids || ids.any { it in aliases }
     val label = if (favorite) "Remove from shortcuts" else "Add to shortcuts"
     val write = rememberFormWrite(listOf(repo, session.me.id, session.activeFamilyId, recordId))
+    val aliasFailed = aliasRead?.isFailure == true && unresolvedLegacyPin
+    if (onProblem != null) LaunchedEffect(write.error, aliasFailed) {
+        onProblem(write.error?.let { ShortcutProblem(it) }
+            ?: if (aliasFailed) ShortcutProblem("Couldn't load this shortcut's hub.") { retry++ } else null)
+    }
     Column {
         IconToggleButton(checked = favorite, enabled = !write.busy && !HubShortcutFavorites.busy && !OfflineState.offline && !unresolvedLegacyPin,
             onCheckedChange = {
@@ -238,8 +251,9 @@ internal fun FavoriteHubButton(
         ) {
             Icon(if (favorite) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = null)
         }
+        if (onProblem != null) return@Column
         write.error?.let { MutedText(it) }
-        if (aliasRead?.isFailure == true && unresolvedLegacyPin) {
+        if (aliasFailed) {
             MutedText("Couldn't load this shortcut's hub.")
             TextButton(onClick = { retry++ }) { Text("Try again") }
         }

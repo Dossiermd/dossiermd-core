@@ -12,7 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 /** Mandatory account-wide acknowledgement; twin of web/components/DisclaimerGate.tsx.
  * Full clinical wording is intentionally retained. Only the server receipt closes the gate.
@@ -95,7 +98,7 @@ internal fun DisclaimerDialog(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                write.error?.let { Text("Your acknowledgement could not be confirmed. $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                write.error?.let { WriteError("Your acknowledgement could not be confirmed. $it") }
             }
         },
         confirmButton = {

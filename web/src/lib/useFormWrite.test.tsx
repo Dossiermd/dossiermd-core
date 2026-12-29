@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { adoptRetainedWriteScope, LocalWriteRefusal, useFormWrite, type CapabilityWriteOwner, type WriteAck, type WriteOwner } from "@/lib/useFormWrite";
+import { adoptRetainedWriteScope, isEventMoved, LocalWriteRefusal, PartialWriteRefusal, useFormWrite, type CapabilityWriteOwner, type WriteAck, type WriteOwner } from "@/lib/useFormWrite";
+import moved from "../../../tests/fixtures/event_moved_v1.json";
 
 const session = vi.hoisted(() => ({ epoch: 1 }));
 vi.mock("@/lib/api", () => ({
@@ -315,6 +316,50 @@ describe("useFormWrite", () => {
     await act(async () => { await result.current.retry(); });
     expect(send.mock.calls[1][0]).toBe(snapshot);
     expect(result.current.failureRevision).toBe(2);
+  });
+
+  // TWIN: Android FormWriteDeadlineTest / iOS WriteSubmitTests `onlyAnAttemptThatMayBeStoredIsUnconfirmed`.
+  it.each([403, 409, 422])("is unconfirmed only while the attempt may be stored (%s)", async (status) => {
+    const refused = new ApiError(status, "refused", undefined, true);
+    const send = vi.fn().mockRejectedValueOnce(refused).mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(refused);
+    const { result } = setup(send);
+    expect(result.current.unconfirmed).toBe(false);
+    let sent!: Promise<void>;
+    act(() => { sent = result.current.submit(body()); });
+    expect(result.current.unconfirmed).toBe(true);
+    await act(() => sent);
+    expect(result.current).toMatchObject({ phase: "failed", unconfirmed: false });
+    if (status === 409) return; // a spent key is never sent again
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.unconfirmed).toBe(true);
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.unconfirmed).toBe(true); // a refusal says nothing about the lost answer
+  });
+
+  it("stays unconfirmed when the Retry of a partly stored attempt is refused", async () => {
+    const { result } = setup(vi.fn().mockRejectedValueOnce(new PartialWriteRefusal("part"))
+      .mockRejectedValue(new ApiError(429, "refused", undefined, true)));
+    await act(async () => { await result.current.submit(body()); });
+    expect(result.current.unconfirmed).toBe(true);
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.unconfirmed).toBe(true);
+    act(() => { result.current.clear(); });
+    expect(result.current.unconfirmed).toBe(false);
+  });
+
+  it("shows the shared copy for a moved event, which proves that a lost attempt stored nothing", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error("lost"))
+      .mockRejectedValueOnce(new ApiError(moved.status, "moved", moved.detail, true));
+    const { result } = setup(send);
+    await act(async () => { await result.current.submit(body()); });
+    expect(result.current.phase).toBe("unknown");
+    await act(async () => { await result.current.retry(); });
+    expect(result.current).toMatchObject({ phase: "failed", error: moved.detail.message, canRetry: false, unconfirmed: false });
+    act(() => { result.current.startNewAfterReview(); });
+    expect(result.current.snapshot).toBeNull();
+    // Only DossierMD's own answer with this code: a gateway's page says nothing about the write.
+    expect(isEventMoved(new ApiError(409, "moved", moved.detail))).toBe(false);
+    expect(isEventMoved(new ApiError(409, "spent", undefined, true))).toBe(false);
   });
 
   it.each([404, 409])("spent_key_requires_deliberate_new_attempt (%s)", async (status) => {

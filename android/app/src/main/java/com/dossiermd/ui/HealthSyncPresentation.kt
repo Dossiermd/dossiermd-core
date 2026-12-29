@@ -15,6 +15,7 @@ import java.time.Instant
 internal data class HealthSyncPresentation(
     val account: String, val family: String, val member: String,
     val count: Int, val incremental: Boolean, val completedAt: Instant, val nights: Int = 0,
+    val moreToSend: Boolean = false,
 ) {
     fun matches(session: Session): Boolean = account == session.me.id && family == session.activeFamilyId && member == session.selfMemberId
 }
@@ -39,7 +40,7 @@ internal fun HealthSyncHero(
                 val nightsOnly = receipt.count == 0 && receipt.nights > 0
                 Text((if (nightsOnly) receipt.nights else receipt.count).toString(), style = MaterialTheme.typography.headlineLarge)
                 Text(if (nightsOnly) "Sleep sessions filed in last sync" else "Readings filed in last sync", style = MaterialTheme.typography.bodySmall)
-                Text("${if (receipt.incremental) "Incremental" else "Full import"} · completed ${fmtDateTime(receipt.completedAt.toString())}", style = MaterialTheme.typography.bodySmall)
+                Text("${if (receipt.moreToSend) "Older data still to come" else if (receipt.incremental) "Incremental" else "Full import"} · ${if (receipt.moreToSend) "synced" else "completed"} ${fmtDateTime(receipt.completedAt.toString())}", style = MaterialTheme.typography.bodySmall)
             } else if (total != null) {
                 Text(total.toString(), style = MaterialTheme.typography.headlineLarge)
                 Text("Total readings encrypted and filed", style = MaterialTheme.typography.bodySmall)
@@ -94,6 +95,22 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
     )
     return if (clauses.isEmpty()) synced else "$synced (${clauses.joinToString("; ")})"
 }
+
+/** Names what DossierMD refused, with its reason, or is empty. It would be refused again, so no sync waits for it. */
+internal fun healthRefusedNote(result: com.dossiermd.data.HealthSyncResult): String {
+    if (result.refused.isEmpty()) return ""
+    val named = result.refused.take(3).joinToString("; ") { "${it.what} on ${fmtDate(it.day)}: ${it.reason.trimEnd('.')}" }
+    val more = (result.refused.size - 3).takeIf { it > 0 }?.let { "; and $it more" }.orEmpty()
+    return " Not accepted: $named$more."
+}
+
+/** Says that the import has not come to its end, or is empty. */
+internal fun healthMoreNote(result: com.dossiermd.data.HealthSyncResult): String =
+    if (result.moreToSend) " Older data is still to come with the next sync." else ""
+
+/** What a "Re-import" says. No later sync finishes one that missed something. Twin: iOS `healthReimportMessage`. */
+internal fun healthReimportMessage(result: com.dossiermd.data.HealthSyncResult): String =
+    "Re-imported ${healthSyncFigure(result)}." + (if (result.complete) "" else " Re-import again to get the rest.") + healthRefusedNote(result)
 
 /**
  * True when a sync has something for [healthSyncFigure] to report: readings the server took, readings

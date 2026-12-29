@@ -32,6 +32,7 @@ from app.services.inbound_mail.constants import AI_TEXT_MAX
 from app.services.inbound_mail.trust import classify as real_classify
 from app.services.inbound_mail.types import Proposal
 from app.services.malware import MalwareFound, ScannerUnavailable
+from parser_runner.contract import ParserCode, ParserFailure
 from tests.inbound_mail_fixtures import (
     forward_with_text_attachment,
     ics_request,
@@ -104,6 +105,44 @@ async def test_trusted_forward_with_labs_becomes_ready(client, monkeypatch):
     assert [(n.kind, n.user_id, str(n.member_id)) for n in notes] == [
         ("inbox", ctx.user_id, ctx.self_id)
     ]
+
+
+@pytest.mark.asyncio
+async def test_an_attachment_with_one_very_long_line_only_loses_its_lab_hint(client, monkeypatch):
+    ctx = await setup_account(client, monkeypatch, "proc-long-line@example.com")
+    await trust(ctx.user_id, SENDER)
+    patch_trust(monkeypatch)
+    raw = forward_with_text_attachment(sender=SENDER, filename="results.txt", text=LAB_TEXT)
+    mail = BytesParser(policy=policy.default).parsebytes(raw)
+    mail.add_attachment(b"A" * 70_000, maintype="text", subtype="plain", filename="long.txt")
+    assert (await deliver(mail.as_bytes(), ctx.address)).accepted == 1
+    assert await drain() == 1
+
+    msg = await only_item(ctx.user_id)
+    assert msg.status == InboundStatus.ready
+    hints = {p.filename: p.lab_hint for p in (await summary_of(msg.id)).parts}
+    assert (hints["results.txt"], hints["long.txt"]) == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_lab_hint_past_the_readers_limits_never_fails_the_email(client, monkeypatch):
+    ctx = await setup_account(client, monkeypatch, "proc-hint-limit@example.com")
+    await trust(ctx.user_id, SENDER)
+    patch_trust(monkeypatch)
+
+    async def limited(*args, **kwargs):
+        raise ParserFailure(ParserCode.input_limit_exceeded)
+
+    monkeypatch.setattr(inbound_process, "extract_candidates_isolated", limited)
+    raw = forward_with_text_attachment(sender=SENDER, filename="results.txt", text=LAB_TEXT)
+    assert (await deliver(raw, ctx.address)).accepted == 1
+    assert await drain() == 1
+    # A reader killed for memory reports the same code, so the first attempts try again.
+    assert (await only_item(ctx.user_id)).status != InboundStatus.ready
+    later = datetime.datetime.now(datetime.UTC)
+    assert await drain(later + datetime.timedelta(hours=1)) == 2  # both retries are due by then
+    msg = await only_item(ctx.user_id)
+    assert (msg.status, msg.lab_hint_count) == (InboundStatus.ready, 0)
 
 
 @pytest.mark.asyncio
@@ -292,6 +331,12 @@ def test_concordant_text_proposals_yield_to_ics(ics_time, text_time, text_day, c
     kept = inbound_process._prefer_ics_proposals([text, ics])
     assert kept == ([ics] if concordant else [text, ics])
     assert kept[-1] is ics  # Preserve the complete proposal, including UID/provenance.
+    # The same invite inline and as a file is one proposal.
+    assert inbound_process._prefer_ics_proposals([ics, replace(ics, proposal_id="ics:3:0")]) == [
+        ics
+    ]
+    corrected = replace(ics, proposal_id="ics:3:0", location="Clinic D")
+    assert inbound_process._prefer_ics_proposals([ics, corrected]) == [ics, corrected]
 
 
 @pytest.mark.asyncio

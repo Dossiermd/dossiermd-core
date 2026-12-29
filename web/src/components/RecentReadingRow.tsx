@@ -44,15 +44,11 @@ export function RecentReadingRow({
   const source = measurementSourceLabel(m);
   const status = readingStatus(m, policy);
   const inRange = status === null ? null : status === "normal";
-  const readingDescId = `reading-desc-${m.id}`;
   return (
     <div className="flex items-center justify-between gap-3 border-b border-border py-2.5">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <p id={readingDescId} className="text-sm font-semibold tabular-nums">
-            {formatReading(m)}
-            <span className="sr-only"> on {formatDateTime(m.measured_at)}</span>
-          </p>
+          <p className="text-sm font-semibold tabular-nums">{formatReading(m)}</p>
           {source && <Badge variant="outline" className="font-normal">
             {source}
           </Badge>}
@@ -68,17 +64,23 @@ export function RecentReadingRow({
         {inRange != null && status && (
           <span
             title={rangeVerdictLabel(status)}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-foreground"
           >
-            <Dot tone={inRange ? "sage" : "ochre"} />
-            <span className={inRange ? "text-sage" : "text-ochre"}>{rangeVerdictLabel(status)}</span>
+            <Dot tone={inRange ? "sage" : "ochre"} aria-hidden="true" />
+            <span>{rangeVerdictLabel(status)}</span>
           </span>
         )}
         {(onEdit || onDelete) && (
           <WriteGate>
             {onEdit && (
-              <Button variant="ghost" size="icon" aria-label="Edit measurement" aria-describedby={readingDescId} onClick={onEdit}>
-                <Pencil />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit measurement"
+                title={`Edit ${formatReading(m)} from ${formatDateTime(m.measured_at)}`}
+                onClick={onEdit}
+              >
+                <Pencil aria-hidden="true" />
               </Button>
             )}
             {onDelete && (
@@ -86,11 +88,11 @@ export function RecentReadingRow({
                 variant="ghost"
                 size="icon"
                 aria-label="Delete measurement"
-                aria-describedby={readingDescId}
+                title={`Delete ${formatReading(m)} from ${formatDateTime(m.measured_at)}`}
                 disabled={deleting}
                 onClick={onDelete}
               >
-                <Trash2 />
+                <Trash2 aria-hidden="true" />
               </Button>
             )}
           </WriteGate>

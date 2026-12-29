@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,9 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,7 +71,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readableWhenDisabled
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.SheetShape
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -138,7 +140,7 @@ internal fun BiometricLockScreen(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             vm.lockError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             // Without this the post-fingerprint session restore looked identical to "nothing
             // happened" — a static screen with a dead button.
@@ -337,7 +339,7 @@ internal fun PinLockScreen(vm: MainViewModel) {
                 keyboardActions = KeyboardActions(onDone = { submit() }),
             )
             vm.pinError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             UnlockProgress(vm.unlocking)
             Button(onClick = submit, enabled = canSubmit, shape = RoundedCornerShape(12.dp)) { Text("Unlock") }
@@ -589,7 +591,7 @@ private fun SignInForm(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground).readableWhenDisabled(),
                     ) { Text("Create account", style = MaterialTheme.typography.titleMedium) }
                     TextButton(onClick = { onOpen(SignInStep.OTHER_WAYS) }, modifier = Modifier.fillMaxWidth()) { Text(OTHER_WAYS_TO_SIGN_IN) }
                 }
@@ -737,7 +739,7 @@ internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) 
                         "a duress PIN is armed.",
                 )
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
                 Spacer(Modifier.height(4.dp))
             }

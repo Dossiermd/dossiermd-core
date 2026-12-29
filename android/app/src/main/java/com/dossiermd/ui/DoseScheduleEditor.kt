@@ -31,12 +31,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +55,9 @@ import com.dossiermd.data.DoseScheduleDto
 import com.dossiermd.data.DoseSlotDto
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.DropdownMenu
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 
 /**
  * The one "when do I take this" editor, used by the add AND edit dialogs for medications AND
@@ -104,6 +104,7 @@ fun DoseScheduleEditor(
 
         if (value.pattern != "as_needed") {
             TimesSection(value, enabled, originalSchedule, refusal, onRefusalResolved, onChange)
+            val own = resolvedTimeZone()
             // The whole row is the switch, so TalkBack reads the label, the zone and the state
             // as one control.
             Row(
@@ -119,12 +120,21 @@ fun DoseScheduleEditor(
                     Text("Remind me at these times", style = MaterialTheme.typography.bodyMedium)
                     // The zone the times are in: an edited schedule keeps its own.
                     Text(
-                        scheduleZoneLine(value, resolvedTimeZone()),
+                        scheduleZoneLine(value, own),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(checked = value.remind, onCheckedChange = null, enabled = enabled)
+            }
+            if (scheduleZone(value, own) != own) {
+                OutlinedButton(enabled = enabled, modifier = Modifier.heightIn(min = 44.dp),
+                    onClick = { onChange(setZone(value, own)) }) {
+                    Text(adoptZoneLabel(own))
+                }
+                Text(adoptZoneHint(own), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

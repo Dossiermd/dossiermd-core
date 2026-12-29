@@ -785,9 +785,14 @@ async def _intake_creation_state(family_id: str, member_id: str) -> dict:
                 CalendarEvent,
                 Assessment,
                 IntakeSubmission,
-                AuditLog,
             )
         }
+        # The log of the family keys a refused request opened is kept.
+        counts["audit"] = await session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.family_id == fid, AuditLog.action != AuditAction.key_unwrap)
+        )
         person = await session.get(FamilyMember, uuid.UUID(member_id))
         counts["person"] = (person.sex, person.birth_date, person.birth_year, person.blood_type)
         counts["submissions"] = list(

@@ -72,9 +72,9 @@ final class HelpContentTests: XCTestCase {
             "Person: choose who the report is about.",
             "Sections: tick what to include, and set how long the link stays valid.",
             "Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.",
-            "Delivery: create a protected link, print or save a PDF, or email the link to a care-team contact.",
+            "Delivery: create a protected link, or print or save a PDF.",
         ])
-        XCTAssertTrue(text.contains("The email contains the link only. Send the password separately, by a text or a call."))
+        XCTAssertTrue(text.contains("Copy the link and send it yourself. Give the password separately, by a text or a call."))
         XCTAssertTrue(text.contains("Use the web app to review and share this report. You can still manage existing links here."))
         let kinds = article.body.flatMap { block -> [String] in
             if case let .Bullets(items) = block { return items }; return []

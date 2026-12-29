@@ -9,8 +9,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import and_, case, event, func, inspect, or_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.context import audit_request_context
@@ -543,12 +544,14 @@ def audit_entry_fields(row: AuditLog) -> AuditFields:
 
 # Key under which the per-request key_unwrap aggregation buffer lives on ``session.info``.
 # The buffer is *opt-in*: it exists only after ``activate_key_unwrap_aggregation`` is
-# called for a live request (see ``app.deps.get_current_user``). A fresh request gets a
-# fresh session (``app.db.get_session``) and therefore a fresh ``session.info``, so the
+# called for a live request (see ``app.db.request_session``). A fresh request gets a
+# fresh session and therefore a fresh ``session.info``, so the
 # buffer is naturally request-scoped and can't leak across requests — no teardown needed.
 # Worker jobs / CLI never activate it, so their boundary opens keep writing one audit row
 # each (per-op attribution, which workers rely on).
 _KEY_UNWRAP_BUFFER = "mm_key_unwrap_agg"
+# Those rows, until they are committed (``save_rolled_back_key_unwraps``).
+_KEY_UNWRAP_ROWS = "mm_key_unwrap_rows"
 
 
 def activate_key_unwrap_aggregation(session: AsyncSession) -> None:
@@ -558,9 +561,27 @@ def activate_key_unwrap_aggregation(session: AsyncSession) -> None:
     across records/measurements/labs/…). Without this, each open writes its own
     ``key_unwrap`` row and the audit log is dominated by that read-path noise. With the
     buffer active, ``record_audit`` folds all of a request's unwraps of the same
-    ``(family, actor)`` into ONE row whose reason carries the count ("N key unwraps").
+    ``(family, actor)`` into ONE row per transaction, whose reason carries the count ("N key
+    unwraps").
     The count is preserved — the trail is aggregated, never dropped."""
     session.info.setdefault(_KEY_UNWRAP_BUFFER, {})
+
+
+def _rolled_back(row: AuditLog) -> bool:
+    """The row was added and its transaction or savepoint was undone; a committed row is not."""
+    return bool(inspect(row).transient)
+
+
+# Not ``after_soft_rollback``: a savepoint that a failed flush undid ends without that event.
+@event.listens_for(Session, "after_transaction_end")
+def _recount_after_savepoint(session: Session, ended: SessionTransaction) -> None:
+    """A savepoint rollback sets a surviving row back to its older count: write the full one."""
+    if not ended.nested:
+        return
+    for row, count, evidence, root in session.info.get(_KEY_UNWRAP_BUFFER, {}).values():
+        if root is session.get_transaction() and not _rolled_back(row):
+            row.reason = _unwrap_reason(count)
+            row.evidence_ids = sorted(evidence)
 
 
 async def record_audit(
@@ -574,15 +595,21 @@ async def record_audit(
     reason: str | None = None,
     details: AuditDetails | None = None,
     subject_key: str | None = None,
+    actor_family_id: uuid.UUID | None = None,
 ) -> AuditLog:
     """Append an audit row. The caller's transaction commits it.
+
+    ``actor_family_id`` is the family a person of a connected family acts for; it is kept only
+    when it differs from ``family_id``.
 
     The request's address and client come from ``app.audit.context``, and ``sink_pending`` marks
     the row for the off-database copy. ``subject_key`` is kept only on ``login_failed``.
 
     When a request has activated ``key_unwrap`` aggregation, repeated ``key_unwrap`` rows
     for the same ``(family, actor)`` are folded into a single row (count in the reason)
-    instead of one row per boundary open."""
+    instead of one row per boundary open. A committed row never changes: the off-database copy
+    may already hold it, so the next open starts a new row. A row lost to a rollback passes its
+    count on to the next one (``save_lost_key_unwraps`` at the latest)."""
     fields = sanitize_audit_fields(action, resource, reason, details=details)
     evidence = audit_request_context()
     sink_pending = get_settings().audit_sink_enabled
@@ -590,12 +617,19 @@ async def record_audit(
     if buf is not None and action is AuditAction.key_unwrap:
         # Aggregate onto one pending row per (family, actor) for this request. The row is
         # added to (and committed by) the request session; subsequent opens bump the
-        # count in place. A savepoint rollback can expunge the row while leaving its
-        # buffer entry behind; the next open starts a fresh row and count in that case.
+        # count in place. A commit ends the row's transaction, and the next open starts a
+        # fresh row and count. A rollback removes the row but not its buffer entry; the next
+        # open starts a fresh row that carries the lost count on.
         key = (family_id, actor_type, actor_id)
         increment = details.count if details is not None and details.count is not None else 1
         entry = buf.get(key)
-        if entry is None or entry[0] not in session:
+        if (
+            entry is None
+            or entry[0] not in session
+            or entry[3] is not session.sync_session.get_transaction()
+        ):
+            if entry is not None and _rolled_back(entry[0]):
+                increment += entry[1]
             row: AuditLog = AuditLog(
                 actor_type=actor_type,
                 actor_id=actor_id,
@@ -610,7 +644,12 @@ async def record_audit(
                 sink_pending=sink_pending,
             )
             session.add(row)
-            buf[key] = [row, increment, set(fields.evidence_ids)]
+            buf[key] = [
+                row,
+                increment,
+                set(fields.evidence_ids),
+                session.sync_session.get_transaction(),
+            ]
         else:
             # The count and the evidence IDs come from the buffer, never from the row: a replayed
             # create expires every loaded row, and reading one here would lazy-load it.
@@ -619,7 +658,7 @@ async def record_audit(
                 raise ValueError("Too many audit evidence IDs.")
             count = entry[1] + increment
             AuditDetails(count=count)
-            entry[1:] = [count, merged]
+            entry[1:3] = [count, merged]
             entry[0].reason = _unwrap_reason(count)
             entry[0].evidence_ids = sorted(merged)
         row = buf[key][0]
@@ -630,6 +669,7 @@ async def record_audit(
         actor_id=actor_id,
         action=action,
         family_id=family_id,
+        actor_family_id=actor_family_id if actor_family_id != family_id else None,
         resource=fields.resource,
         reason=fields.reason,
         evidence_ids=list(fields.evidence_ids),
@@ -640,4 +680,59 @@ async def record_audit(
         sink_pending=sink_pending,
     )
     session.add(row)
+    if action is AuditAction.key_unwrap:
+        # When the key was opened, which the database default would lose if the row is saved again.
+        row.created_at = datetime.datetime.now(datetime.UTC)
+        session.info.setdefault(_KEY_UNWRAP_ROWS, []).append(row)
     return row
+
+
+@event.listens_for(Session, "after_commit")
+def _forget_committed_key_unwraps(session: Session) -> None:
+    rows = session.info.get(_KEY_UNWRAP_ROWS)
+    if rows and not session.in_nested_transaction():  # a released savepoint isn't committed yet
+        rows[:] = [row for row in rows if _rolled_back(row)]
+
+
+def save_rolled_back_key_unwraps(session: Session) -> None:
+    """Commit the ``key_unwrap`` rows of a job or CLI session that no commit kept: the keys were
+    opened, whatever became of the work. Ends the open transaction, so only a closing session
+    calls it (``app.db.RestoreGuardedSession``)."""
+    if not session.info.get(_KEY_UNWRAP_ROWS):
+        return
+    # As closing does: the caller may still read what this session loaded, so don't expire it.
+    session.expunge_all()
+    session.rollback()
+    lost = [row for row in session.info.pop(_KEY_UNWRAP_ROWS) if _rolled_back(row)]
+    if lost:
+        session.add_all(lost)
+        session.commit()
+
+
+async def save_lost_key_unwraps(session: AsyncSession) -> None:
+    """Write again, and commit, the ``key_unwrap`` counts whose row a rollback removed: the keys
+    were opened, whatever became of the request. Call it with no transaction open. It does
+    nothing, and starts no transaction, when no count was lost."""
+    buf = session.info.get(_KEY_UNWRAP_BUFFER, {})
+    lost = [key for key, entry in buf.items() if _rolled_back(entry[0])]
+    for family_id, actor_type, actor_id in lost:
+        await record_audit(
+            session,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            action=AuditAction.key_unwrap,
+            family_id=family_id,
+            details=AuditDetails(count=0),  # record_audit carries the lost count on
+        )
+    if lost:
+        await session.commit()
+
+
+async def rollback_keeping_key_unwraps(session: AsyncSession) -> None:
+    """Roll the request back, but keep its log of the family keys it opened, at once.
+
+    For a request that ends its transaction early, to hold no connection during a long wait.
+    Any other rollback needs no call: the end of the request saves the lost counts
+    (``app.db.request_session``)."""
+    await session.rollback()
+    await save_lost_key_unwraps(session)

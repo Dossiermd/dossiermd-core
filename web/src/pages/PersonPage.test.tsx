@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, NetworkError } from "@/lib/api";
@@ -88,7 +88,7 @@ vi.mock("@/lib/api", async (original) => {
     ...actual,
     api: {
       ...actual.api,
-      featureFlags: vi.fn().mockResolvedValue({genetics: true, documents: true, family_history: true, labs: true, reports: true}),
+      featureFlags: vi.fn().mockResolvedValue({genetics: true, documents: true, family_history: true, labs: true, reports: true, assessments: true}),
       getMember: vi.fn(),
       listMembers: vi.fn(),
       listMemberships: vi.fn(),
@@ -264,7 +264,7 @@ describe("person section disclosure", () => {
     expect(within(region).getByText(content, { exact: false })).toBe(body);
   });
 
-  it.each(["Records", "Allergies", "Measurements", "Medications"])("lets %s collapse and opens it from the section nav", async (title) => {
+  it.each(["Records", "Allergies", "Measurements", "Medications", "Assessments"])("lets %s collapse and opens it from the section nav", async (title) => {
     page();
     const region = await screen.findByRole("region", { name: title });
     const toggle = within(region).getByRole("button", { name: title });
@@ -366,6 +366,84 @@ describe("person actions", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(entry));
+  });
+
+  it("keeps an open dialog when a live refresh would hide it, and reads the person again once it closes", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Share with a doctor" }));
+    await screen.findByRole("dialog", { name: "Share with a doctor" });
+    // A connected family confirms a link to Robin meanwhile.
+    vi.mocked(api.getMember).mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
+    await act(async () => client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    expect(screen.getByRole("dialog", { name: "Share with a doctor" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
+  it("keeps a dialog that opened while the person was being read again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    const share = await screen.findByRole("button", { name: "Share with a doctor" });
+    let answer: (member: Member) => void = () => {};
+    vi.mocked(api.getMember).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }))
+      .mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
+    act(() => void client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    await user.click(share);
+    const dialog = await screen.findByRole("dialog", { name: "Share with a doctor" });
+    await act(async () => answer({ ...robin, linked_unit_name: "Smith" }));
+    expect(screen.getByRole("dialog", { name: "Share with a doctor" })).toBe(dialog);
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
+  it("keeps a record being added when the person becomes linked meanwhile", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add record" }));
+    const dialog = await screen.findByRole("dialog");
+    vi.mocked(api.getMember).mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
+    await act(async () => client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
+  it("loads another person when Back is pressed over an open dialog", async () => {
+    vi.mocked(api.getMember).mockImplementation(async (_f, id) => id === "m1" ? robin : { ...robin, id, display_name: "Sam" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let go: ReturnType<typeof useNavigate> = () => {};
+    const Nav = () => { go = useNavigate(); return null; };
+    render(<QueryClientProvider client={client}><UnitProvider><FeatureFlagProvider><MemoryRouter initialEntries={["/people/m1"]}><RouteFocusProvider><Nav />
+      <LeaveFamilyResultProvider><Routes><Route path="/people/:memberId" element={<PersonPage />} /></Routes></LeaveFamilyResultProvider>
+    </RouteFocusProvider></MemoryRouter></FeatureFlagProvider></UnitProvider></QueryClientProvider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Share with a doctor" }));
+    await screen.findByRole("dialog");
+    act(() => go("/people/m2"));
+    expect(await screen.findByRole("heading", { name: "Sam", hidden: true })).toBeTruthy();
+  });
+
+  it("doesn't call a person missing while their own removal is still answering", async () => {
+    let answer: (accepted: { request_id: string }) => void = () => {};
+    vi.mocked(api.deleteMember).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove person" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Remove Robin?" }));
+    await user.type(dialog.getByLabelText("Your password"), "password123");
+    await user.click(dialog.getByRole("button", { name: "Remove person" }));
+    vi.mocked(api.getMember).mockRejectedValue(new ApiError(404, "Member not found"));
+    await act(async () => client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    expect(screen.queryByText("Person not found")).toBeNull();
+    await act(async () => answer({ request_id: "r1" }));
+    expect(await screen.findByText("People list")).toBeTruthy();
+    expect(screen.queryByText("Person not found")).toBeNull();
   });
 
   // Twin: Android PersonShellParityTest.cancellingRemovePersonReturnsFocusToManageWithoutWriting;

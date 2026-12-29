@@ -562,6 +562,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/documents.py": "record-document link admission",
     "app/api/measurement.py": "closed per-family admission on /measurements/latest and /measurements/index",
     "app/services/measurement_index.py": "opens and decrypts readings off the event loop, cancellation-safe",
+    "app/api/journal.py": "closed per-family budget on saving journal words in their other form",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",
     "app/api/public.py": "capability_work, share-password KDF and cancellation-safe work",
     "app/api/capabilities.py": "capability content routes map FamilyBusy to the work lease's 503 (work_busy)",
@@ -579,6 +580,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
         "ADR-0061: closed per-login budget on the emergency contact-key read "
         "(tests/test_outward_admission_pg.py)"
     ),
+    "app/export/portable.py": "staging an archive's readings finishes its thread",
     "app/export/archive_crypto.py": "admitted archive passphrase derive",
     "app/api/data.py": "archive key before the ZIP build slot",
     "app/services/export_jobs.py": "one ZIP build slot around build and store",

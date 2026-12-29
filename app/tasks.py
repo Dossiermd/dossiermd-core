@@ -15,6 +15,7 @@ Pick the implementation once at startup (``app/main.py``); inject it via
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Callable
@@ -29,10 +30,11 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.document import Document
 from app.models.record import MedicalRecord
+from app.realtime import publish_change
 from app.security.locks import transaction_scopes
 from app.security.principal import Principal
 from app.services.malware import MalwareScanner
-from app.services.propagation import propagate_record
+from app.services.propagation import family_history_alerted, propagate_record
 
 # Worker runs propagation as this principal; the originating user is still
 # recorded as the share's author (so account-closure revocation works).
@@ -240,12 +242,21 @@ async def run_committed_followups(
                             redis=pool,
                             in_process=pool is None,
                         ):
-                            await propagate_record(
+                            created = await propagate_record(
                                 followup,
                                 record,
                                 PROPAGATION_PRINCIPAL,
                                 shared_by_user_id=entry.actor_id,
                             )
+                        # Published by the producer, as for a share refresh above.
+                        changes: set[tuple[uuid.UUID, str]] = {
+                            (fid, "notifications")
+                            for fid in await family_history_alerted(followup, record.id)
+                        }
+                        if created:
+                            changes.add((record.family_id, "shares"))
+                            changes.update((s.recipient_family_id, "shares") for s in created)
+                        session.info.setdefault(PROPAGATED_CHANGES, set()).update(changes)
                 await followup.commit()
                 await run_committed_followups(followup, session_factory)
         except Exception as exc:
@@ -253,11 +264,19 @@ async def run_committed_followups(
 
 
 REFRESHED_SHARE_FAMILIES = "refreshed_share_families"
+PROPAGATED_CHANGES = "propagated_changes"
 
 
 def take_refreshed_share_families(session: AsyncSession) -> frozenset[uuid.UUID]:
     """Families whose shares an inline follow-up just refreshed (each returned once)."""
     return frozenset(session.info.pop(REFRESHED_SHARE_FAMILIES, set()))
+
+
+async def publish_propagated_families(redis: Any, session: AsyncSession) -> None:
+    """Tell the families an inline propagation just alerted or shared with (each once); the
+    worker path publishes from its job."""
+    for family_id, resource in sorted(session.info.pop(PROPAGATED_CHANGES, set())):
+        await publish_change(redis, family_id, resource)
 
 
 async def run_record_share_refresh(
@@ -507,6 +526,75 @@ class ArqDispatcher(InlineDispatcher):
         except Exception:
             logger.warning("erasure wake enqueue failed; running inline")
             await super().wake_erasure()
+
+
+class HeldKeysDispatcher(InlineDispatcher):
+    """For an operator command, which holds the family's keys while it runs and then exits.
+
+    The command commits, then calls ``scan_files``, which opens each file with those keys: a
+    sealed ticket can be opened only by the worker, or would be lost with the process."""
+
+    #: Seconds to wait before each round over the files the scanner did not answer for.
+    ROUNDS = (0, 5, 15)
+    #: A scanner that is down stops a round after this many files in a row without an answer.
+    SILENT_AFTER = 5
+
+    def __init__(self) -> None:
+        #: The files that have no verdict yet.
+        self.unscanned: dict[tuple[str, uuid.UUID], MalwareScanner] = {}
+
+    async def scan_file(
+        self, session: AsyncSession, kind: str, file_id: uuid.UUID, *, scanner: MalwareScanner
+    ) -> None:
+        session.info.get("pending_file_deks", {}).pop(file_id, None)
+        self.unscanned[kind, file_id] = scanner
+
+    async def scan_files(self, session_factory: Callable[[], AsyncSession]) -> None:
+        """Scan the committed files. ``unscanned`` is right at any moment, also when stopped."""
+        for wait in self.ROUNDS:
+            if not self.unscanned:
+                return
+            await asyncio.sleep(wait)
+            silent = 0
+            for file, scanner in list(self.unscanned.items()):
+                if await self._scan(session_factory, *file, scanner):
+                    del self.unscanned[file]
+                    silent = 0
+                else:  # goes behind the files that were not tried yet
+                    self.unscanned[file] = self.unscanned.pop(file)
+                    silent += 1
+                if silent == self.SILENT_AFTER:
+                    break
+
+    async def _scan(
+        self,
+        session_factory: Callable[[], AsyncSession],
+        kind: str,
+        file_id: uuid.UUID,
+        scanner: MalwareScanner,
+    ) -> bool:
+        from app.models.document import ScanStatus
+        from app.models.family import FamilyMember
+        from app.services.file_scan import ScanKind, scan_stored_file
+
+        try:
+            async with session_factory() as session:
+                outcome = await scan_stored_file(
+                    session, cast(ScanKind, kind), file_id, scanner=scanner, dispatcher=self
+                )
+                if outcome == "gone":  # deleted, or only changed while it was scanned
+                    status = (
+                        select(Document.scan_status).where(Document.id == file_id)
+                        if kind == "document"
+                        else select(FamilyMember.photo_scan_status).where(
+                            FamilyMember.id == file_id
+                        )
+                    )
+                    return await session.scalar(status) is not ScanStatus.pending
+        except Exception as exc:  # noqa: BLE001 - one file never stops the others
+            logger.warning("scan of an imported file failed (%s)", type(exc).__name__)
+            return False
+        return outcome not in ("unreachable", "locked")
 
 
 async def dispatch_document_parse(

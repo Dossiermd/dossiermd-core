@@ -149,6 +149,10 @@ SECOPS_PG_NODES = frozenset(
         "tests/test_secops_queries.py::"
         "test_wide_console_reads_carry_a_statement_timeout_on_postgres",
         "tests/test_secops_response_pg.py::test_a_first_plant_racing_the_secure_is_still_ended",
+        "tests/test_secops_response_pg.py::test_an_emergency_link_released_while_the_account_is_secured_is_ended",
+        "tests/test_secops_response_pg.py::test_an_emergency_grant_created_while_the_account_is_secured_is_ended",
+        "tests/test_secops_response_pg.py::test_an_emergency_request_made_while_the_account_is_secured_is_cancelled",
+        "tests/test_secops_response_pg.py::test_a_release_to_another_admin_during_the_cancel_loses_its_link",
         "tests/test_secops_response_pg.py::test_planted_access_ends_on_postgres",
         "tests/test_secops_response_pg.py::"
         "test_planted_access_waits_on_the_family_lock_with_the_user_row_free",

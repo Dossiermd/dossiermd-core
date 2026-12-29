@@ -22,12 +22,8 @@ import com.dossiermd.ui.design.LocalScreenBack
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +46,10 @@ import com.dossiermd.data.SupportMessageCreate
 import com.dossiermd.data.SupportMessageOut
 import com.dossiermd.data.SupportTicketCreate
 import com.dossiermd.data.SupportTicketOut
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint
@@ -283,7 +283,7 @@ private fun NewTicketDialog(
                 )
                 MutedText(SUPPORT_PRIVACY_NOTE)
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         },
@@ -371,7 +371,7 @@ private fun ScopedSupportTicketScreen(
                         // A failed reply's error stays visible even after the refetch swapped the
                         // composer for this notice (e.g. the ticket was closed under us — 409).
                         error?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            WriteError(it)
                         }
                         MutedText("This ticket is closed — open a new one if you need more help.")
                     } else if (canWrite) {
@@ -389,7 +389,7 @@ private fun ScopedSupportTicketScreen(
                             )
                             MutedText(SUPPORT_PRIVACY_NOTE)
                             error?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                WriteError(it)
                             }
                             Button(
                                 enabled = reply.isNotBlank() && !sending && !closeWrite.busy,

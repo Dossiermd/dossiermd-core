@@ -28,6 +28,14 @@ export type FormWriteHandle<B, R, O extends WriteScope = WriteOwner> = {
   failure: unknown;
   busy: boolean;
   editsLocked: boolean;
+  /** The held attempt may have stored something: its answer is still due or never came, or only part
+   * of it was refused. Leaving the form asks first (components/LeaveFormDialog.tsx); after a refusal
+   * that stored nothing it closes at once. TWIN: Android FormWriteState.unconfirmed / iOS
+   * CreateSubmit.unconfirmed. */
+  unconfirmed: boolean;
+  /** The same about the attempt that waits, hidden, for another person or endpoint of this form.
+   * A form asks it about the ones it was itself switched away from. */
+  waitsUnconfirmed(part: Partial<Pick<WriteOwner, "subjectId" | "endpoint">>): boolean;
   canRetry: boolean;
   submit(body: B, captured?: WriteSnapshot<B, O>): Promise<void>;
   retry(): Promise<void>;
@@ -89,6 +97,14 @@ export function uploadRefusalCode(failure: unknown): string | null {
 const RETRY_HORIZON_MS = 6 * 86_400_000;
 const UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here.";
 const SPENT = "This attempt can't be retried. Check your saved history before starting a new entry.";
+/** The server's 409 `event_moved`: the event now has another date, so its answer was not taken.
+ * TWIN: Android ui/FormWriteState.kt / iOS UI/WriteSubmit.swift `EVENT_MOVED`
+ * (tests/fixtures/event_moved_v1.json). */
+export const EVENT_MOVED = "This event has moved to another date, so nothing was saved. Refresh to see it.";
+export function isEventMoved(failure: unknown): boolean {
+  return failure instanceof ApiError && failure.isApiResponse && failure.status === 409
+    && (failure.detail as { code?: unknown } | null | undefined)?.code === "event_moved";
+}
 const EXPIRED = "This attempt is too old to retry safely. Check your saved history before starting a new entry.";
 const realClock: WriteClock = { wallMs: () => Date.now(), monotonicMs: () => performance.now() };
 
@@ -97,7 +113,7 @@ function empty<B, R, O extends WriteScope>(): WriteState<B, R, O> {
   return { phase: "editing", snapshot: null, error: null, fieldErrors: null, result: null, failureRevision: 0 };
 }
 /** A hidden owner's unresolved attempt, with the recovery facts its Retry needs. */
-type Parked<B, R, O extends WriteScope> = { state: WriteState<B, R, O>; uncertain: boolean; correctable: boolean; failure: unknown; lastWall: number | null };
+type Parked<B, R, O extends WriteScope> = { state: WriteState<B, R, O>; uncertain: boolean; partlyStored: boolean; correctable: boolean; failure: unknown; lastWall: number | null };
 function isCapability(owner: WriteScope): owner is CapabilityWriteOwner {
   return "realm" in owner && owner.realm === "capability";
 }
@@ -194,7 +210,9 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   latest.current = options;
   const scope = useRef({
     owner: { ...options.owner }, version: 0, busy: false, mounted: true,
-    uncertain: false, correctable: false, failure: null as unknown, lastWall: null as number | null,
+    uncertain: false, correctable: false, failure: null as unknown,
+    /** Part of the attempt was stored; a later refusal of its Retry does not undo that. */
+    partlyStored: false, lastWall: null as number | null,
   });
 
   const publish = (next: WriteState<B, R, O>) => {
@@ -204,7 +222,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   const clear = useCallback(() => {
     const s = scope.current;
     s.version++;
-    s.busy = s.uncertain = s.correctable = false;
+    s.busy = s.uncertain = s.partlyStored = s.correctable = false;
     s.failure = s.lastWall = null;
     key.reset();
     const next = empty<B, R, O>();
@@ -228,14 +246,14 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     const inFlight = s.busy;
     lotFor(owner).set(parkKey(owner), {
       state: inFlight ? { ...shown, phase: "unknown", error: UNKNOWN, failureRevision: shown.failureRevision + 1 } : shown,
-      uncertain: s.uncertain || inFlight, correctable: s.correctable && !inFlight, failure: s.failure, lastWall: s.lastWall,
+      uncertain: s.uncertain || inFlight, partlyStored: s.partlyStored, correctable: s.correctable && !inFlight, failure: s.failure, lastWall: s.lastWall,
     });
   };
   const restore = (owner: WriteScope): boolean => {
     const lot = lotFor(owner), restored = lot.get(parkKey(owner));
     if (!restored) return false;
     lot.delete(parkKey(owner));
-    Object.assign(scope.current, { uncertain: restored.uncertain, correctable: restored.correctable, failure: restored.failure, lastWall: restored.lastWall });
+    Object.assign(scope.current, { uncertain: restored.uncertain, partlyStored: restored.partlyStored, correctable: restored.correctable, failure: restored.failure, lastWall: restored.lastWall });
     publish(restored.state);
     return true;
   };
@@ -263,7 +281,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       parked.current.clear();
       scope.current.mounted = false;
       scope.current.version++;
-      scope.current.busy = scope.current.uncertain = scope.current.correctable = false;
+      scope.current.busy = scope.current.uncertain = scope.current.partlyStored = scope.current.correctable = false;
       scope.current.failure = scope.current.lastWall = null;
       data.current = empty<B, R, O>();
       key.reset();
@@ -313,6 +331,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       // though a lost earlier answer still keeps the attempt uncertain.
       const status = (failure as { status?: unknown } | null)?.status;
       const spent = dropsCreateKey(failure);
+      s.partlyStored ||= failure instanceof PartialWriteRefusal;
       s.uncertain ||= createOutcomeUnknown(failure) && !latest.current.correctable?.(failure);
       // A sharing proof declined or refused (always a 428): nothing was stored, the form stays as
       // typed and Retry sends the same key.
@@ -325,7 +344,10 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       // reaching the review proves that no attempt under the key stored anything, a lost one
       // included. TWIN: Android FormWriteState / iOS CreateSubmit.end.
       const duplicate = isDuplicateRefusal(failure);
-      if (duplicate) s.uncertain = false;
+      // The server reads its receipt before it checks the date, so a moved event also proves that
+      // nothing was stored under this key.
+      const moved = isEventMoved(failure);
+      if (duplicate || moved) s.uncertain = false;
       const correctable = status === 422 || proofNeeded || quota || duplicate || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
@@ -335,7 +357,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const explanation = s.uncertain ? null
         : failure instanceof LocalWriteRefusal || failure instanceof PartialWriteRefusal ? failure.message
           : latest.current.failureMessage?.(failure);
-      const error = proofNeeded && !s.uncertain ? (failure as Error).message
+      const error = moved ? EVENT_MOVED : proofNeeded && !s.uncertain ? (failure as Error).message
         : (quota || duplicate) && !s.uncertain ? explanation ?? (failure as Error).message
           // What the form itself names as correctable needs no "please retry" after it.
           : explanation && status === 409 && correctable ? explanation
@@ -347,7 +369,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     }
     if (!current(snapshot, version)) return;
     s.version++;
-    s.busy = s.uncertain = s.correctable = false;
+    s.busy = s.uncertain = s.partlyStored = s.correctable = false;
     s.failure = s.lastWall = null;
     key.reset();
     publish({ ...data.current, phase: ack.outcome, snapshot: null, error: null, fieldErrors: null,
@@ -367,6 +389,11 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     failure: displayed.phase === "failed" || displayed.phase === "unknown" ? scope.current.failure : null,
     busy: scope.current.busy,
     editsLocked: scope.current.busy || (displayed.snapshot !== null && !scope.current.correctable),
+    unconfirmed: displayed.snapshot !== null && (scope.current.busy || scope.current.uncertain || scope.current.partlyStored),
+    waitsUnconfirmed(part) {
+      const owner = { ...scope.current.owner, ...part }, waiting = lotFor(owner).get(parkKey(owner));
+      return !!waiting && (waiting.uncertain || waiting.partlyStored);
+    },
     canRetry: displayed.snapshot !== null && displayed.phase !== "parked" && displayed.phase !== "editing" && !dropsCreateKey(scope.current.failure),
     async submit(body, captured) {
       const s = scope.current;

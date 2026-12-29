@@ -102,6 +102,9 @@ struct EventDetailDialog: View {
         self.onDismiss = onDismiss
     }
 
+    /// An attempt that may still be saved or sent. A moved event was refused with nothing saved.
+    private var unresolved: Bool { write?.unconfirmed == true }
+
     var body: some View {
         let scheduled = e.status == "scheduled"
         let past = scheduled && e.scheduled_for < today
@@ -205,14 +208,14 @@ struct EventDetailDialog: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Close") {
-                        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+                        if unresolved { leaving = true } else { onDismiss() }
                     }
                     .disabled(busy || write?.saving == true)
                 }
             }
         }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(busy || write?.snapshot != nil)
+        .interactiveDismissDisabled(busy || unresolved)
         .leaveFormPrompt($leaving, onLeave: onDismiss)
     }
 }

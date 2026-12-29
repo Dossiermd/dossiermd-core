@@ -11,13 +11,14 @@ from __future__ import annotations
 import datetime
 import json
 import uuid
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.family import FamilyMember, JournalVisibility
 from app.models.journal import JournalEntry
@@ -313,7 +314,9 @@ async def list_journal_entries(
     if not rows:
         return []
     out: list[tuple[JournalEntry, dict]] = []
-    async with open_family_cipher(session, family_id, principal, reason="read journal") as cipher:
+    async with open_family_cipher(
+        session, family_id, principal, reason="read journal", for_write=False
+    ) as cipher:
         for entry in rows:
             try:
                 out.append((entry, decrypt_journal(cipher, entry)))
@@ -448,6 +451,78 @@ async def upsert_journal_entry(
         )
     stamp_revision(entry)
     return entry
+
+
+class JournalWords(NamedTuple):
+    """One saved entry's words in their other form: plain while the journal is shared with the
+    family, sealed by the author's device while it is private."""
+
+    entry_id: uuid.UUID
+    expected_updated_at: datetime.datetime
+    text: str | None
+    encrypted_text: str | None
+
+
+async def swap_journal_words(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    author_id: uuid.UUID,
+    words: list[JournalWords],
+    principal: Principal,
+) -> list[uuid.UUID]:
+    """Store the same words in the other form and return the entries left as they were: changed
+    since, unreadable, or already in that form. Call under the family crypto lock, after the
+    access and visibility checks.
+
+    Mood, tags, links and the revision stay: the entry says what it said before, so an open
+    editor or a queued phone edit must not be refused over it."""
+    rows = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(JournalEntry)
+                .where(
+                    JournalEntry.family_id == family_id,
+                    JournalEntry.member_id == member_id,
+                    JournalEntry.id.in_([w.entry_id for w in words]),
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    }
+    kept: list[uuid.UUID] = []
+    async with open_family_cipher(session, family_id, principal, reason="write journal") as cipher:
+        for item in words:
+            entry = rows.get(item.entry_id)
+            if entry is None or not same_revision(entry.updated_at, item.expected_updated_at):
+                kept.append(item.entry_id)
+                continue
+            try:
+                payload = decrypt_journal(cipher, entry)
+            except Exception as exc:
+                if unreadable_reason(cipher, entry, exc) is None:
+                    raise
+                kept.append(item.entry_id)
+                continue
+            if bool(payload.get("encrypted_text")) == (item.encrypted_text is not None):
+                kept.append(item.entry_id)
+                continue
+            payload.pop("encrypted_text", None)
+            payload.pop("author_user_id", None)
+            payload["text"] = item.text or ""
+            if item.encrypted_text is not None:
+                payload["encrypted_text"] = item.encrypted_text
+                payload["author_user_id"] = str(author_id)
+            entry.payload_ciphertext = cipher.encrypt_str(
+                json.dumps(payload),
+                context=entry.aad_context("payload_ciphertext"),
+                private=cipher.strict_versioned,
+            )
+            # Written as it was, or the column's own now() would move the revision.
+            flag_modified(entry, "updated_at")
+    return kept
 
 
 async def satisfied_journal_days(

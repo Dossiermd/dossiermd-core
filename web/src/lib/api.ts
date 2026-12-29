@@ -4,8 +4,9 @@ import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
 import { authResponseRetry, CHANGE_NOT_SAVED, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
+import { eventOrigin } from "@/lib/eventOrigin";
 import { markOffline, markOnline } from "@/lib/offlineState";
-import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
+import { clearPrivateOmitted, notePrivateOmitted, privateKeyArrivals, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
 import { clientSignalHeaders, isClientUpgradeRequired, isVaultKeyEpochMismatch, SERVER_NEEDS_NEWER_APP, tnoModeOf, VAULT_KEY_EPOCH_CODE, VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
 import { markUpgradeRequired } from "@/lib/clientUpgrade";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
@@ -32,7 +33,7 @@ import {
   cacheVaultEpoch,
   cacheVaultEpochFromHeader,
   canSealVaultGrantSync,
-  decryptClientJournalText,
+  journalWrittenHere,
   ensureServerKeysPinned,
   familyIdFromApiPath,
   finishOpaqueLoginClient,
@@ -45,6 +46,7 @@ import {
   parseSignedEpoch,
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
+  openClientJournalText,
   requireClientJournalCiphertext,
   resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
@@ -89,7 +91,7 @@ import type {
   HubUpdate,
 } from "@/lib/hubTypes";
 
-import { JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
+import { JOURNAL_ELSEWHERE_COPY, JOURNAL_SHARE_PREFIX, JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import type {
   AssistantCitation,
@@ -124,7 +126,6 @@ import type {
   LabPanel,
   LabTrendPoint,
   TravelCatalog,
-  LinkCandidate,
   Me,
   UnitUsage,
   Measurement,
@@ -283,7 +284,9 @@ const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, "mm_share_recipients", VAUL
 // `dm:outward:approval-seq:` (lib/outwardFlows.ts APPROVAL_SEQ_PREFIX) keys carry a user id and an
 // emergency grant id; `dm:outward:key-epoch:` (KEY_EPOCH_PREFIX) the same pair.
 // `mm-active-member:` (providers/ActiveMemberProvider.tsx) keys pair a family id with a person id.
+// `dm-journal-share:` (lib/journalWords.ts) keys name a login, a family and a person.
 const LOCAL_PHI_PREFIXES = [
+  JOURNAL_SHARE_PREFIX,
   "journal-draft:",
   `${ASSESSMENT_DRAFT_PREFIX}:`,
   "mm-regimen-overlay:",
@@ -471,7 +474,7 @@ export async function mintEventStreamUrl(signal?: AbortSignal): Promise<string |
       read: true,
       signal,
     });
-    return `${BASE}/events?ticket=${encodeURIComponent(ticket)}`;
+    return `${BASE}/events?ticket=${encodeURIComponent(ticket)}&origin=${eventOrigin()}`;
   } catch (e) {
     if (isSessionRejected(e)) return null;
     throw e;
@@ -1055,8 +1058,10 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? (isForm || isBinary || raw ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   const signal = deadlineSignal(timeoutMs, opts.browserSignal ?? opts.signal);
   // The session this call carries: a 401 may only refresh or end the session it was sent for.
+  const keysAtSend = privateKeyArrivals();
   let sent: SessionOwner = null;
   if (auth) {
+    if (method !== "GET") headers["X-Event-Origin"] = eventOrigin();
     const tokens = browserSession.snapshot();
     if (tokens) {
       headers["authorization"] = `Bearer ${tokens.access_token}`;
@@ -1189,7 +1194,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     opts.responseHeaders?.(res.headers);
     const hubId = path.endsWith("/hub-data") ? (body as { hub_id?: string | null }).hub_id : undefined;
     if (method === "GET" || hubId) {
-      notePrivateOmitted(path, res.headers?.get?.(PRIVATE_OMITTED_HEADER) === "1", hubId ?? undefined);
+      notePrivateOmitted(path, res.headers?.get?.(PRIVATE_OMITTED_HEADER) === "1", hubId ?? undefined, keysAtSend);
     }
     return data;
   } catch (e) {
@@ -1753,6 +1758,8 @@ export const api = {
     round: () => Promise<T>,
     /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
     prompt?: () => Promise<void>,
+    /** Aborted when the person leaves the page: a round that fails then drops the key. */
+    signal?: AbortSignal,
   ): Promise<T> => {
     let release = () => {};
     try {
@@ -1760,7 +1767,7 @@ export const api = {
         await prompt?.();
         release = holdForVaultOpening();
         return round();
-      });
+      }, signal);
       if (muk) await unlockAfterOpaqueSignin(muk);
       else if (lapsed) throw await abandonSignin(null);
       return result;
@@ -1908,7 +1915,7 @@ export const api = {
   rescueAccount: (token: string) =>
     request<Schemas["AccountRescueOut"]>("/auth/rescue", { method: "POST", body: { token }, auth: false, retry: false }),
   // Cancelling needs the current password or a passkey made before the reset was requested.
-  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<void>("/auth/reset-hold", { method: "DELETE", body }),
+  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<Schemas["ResetHoldCancelOut"]>("/auth/reset-hold", { method: "DELETE", body }),
   securityActivity: (params: { limit?: number; before?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.limit !== undefined) query.set("limit", String(params.limit));
@@ -2140,28 +2147,6 @@ export const api = {
   // --- physician report share links (time-boxed, section-scoped public report) ---
   listReportLinks: (familyId: string, memberId: string) =>
     request<ReportShareLink[]>(`/families/${seg(familyId)}/members/${seg(memberId)}/report-links`),
-  createReportLink: (
-    familyId: string,
-    memberId: string,
-    body: {
-      sections: ReportSection[];
-      expires_in_days: number;
-      password_protect?: boolean;
-      recipient_email?: string | null;
-      condition_ids?: string[];
-      hub_ref?: string | null;
-      window_days?: number | null;
-      // The receipt from previewReport for exactly this scope (409 without one).
-      review_token?: string;
-      label?: string | null;
-    },
-    opts?: CreateOptions,
-  ) =>
-    request<ReportShareLink>(`/families/${seg(familyId)}/members/${seg(memberId)}/report-links`, {
-      method: "POST",
-      body,
-      headers: idempotencyHeader(opts),
-    }),
   // What the doctor will see + a ten-minute review receipt; creates nothing.
   // The receipt lives only in component memory — never a URL, cache, storage or queue.
   previewReport: (familyId: string, memberId: string, body: ReportPreviewRequest) =>
@@ -2321,20 +2306,14 @@ export const api = {
       template_id: string;
       recipient_email: string;
       cadence: ReportCadence;
-      shows_password?: boolean;
     },
     opts?: CreateOptions,
   ) =>
-    request<Schemas["ReportScheduleCreated"]>(`/families/${seg(familyId)}/report-schedules`, {
+    request<ReportSchedule>(`/families/${seg(familyId)}/report-schedules`, {
       method: "POST",
       body,
       headers: idempotencyHeader(opts),
     }),
-  replaceReportSchedulePassword: (familyId: string, scheduleId: string) =>
-    request<Schemas["ReportSchedulePasswordOut"]>(
-      `/families/${seg(familyId)}/report-schedules/${seg(scheduleId)}/password`,
-      { method: "POST" },
-    ),
   updateReportSchedule: (
     familyId: string,
     scheduleId: string,
@@ -2352,12 +2331,6 @@ export const api = {
   getSharedReportMeta: (handle: CapabilityHandle) =>
     request<ReportShareMeta>("/capabilities/report/meta", {
       method: "POST", body: {}, auth: false, read: true, headers: capability(handle),
-    }),
-  // Public, no-auth read of an opened report (404 when the link is gone, 401 when a password
-  // is required/incorrect). The password rides its header, never a URL.
-  getSharedReport: (handle: CapabilityHandle, password?: string) =>
-    request<Report>("/capabilities/report/content", {
-      method: "POST", body: {}, auth: false, read: true, headers: capability(handle, password),
     }),
   // Public, no-auth read of a device-sealed report's envelope. A password-protected copy is
   // opened with `auth` (derived from the password on this device), never the password itself.
@@ -2709,16 +2682,19 @@ export const api = {
     );
     return Promise.all(
       rows.map(async (row) => {
+        // Only an open seal says where the words were written, never the server's answer.
+        const sealed_elsewhere = Boolean(row.encrypted_text);
         if (!row.text && row.encrypted_text && row.author_user_id) {
-          const decrypted = await decryptClientJournalText(
+          const opened = await openClientJournalText(
             row.author_user_id,
             row.entry_date,
             row.encrypted_text,
             { familyId, entryId: row.id },
           );
-          if (decrypted !== null) return { ...row, text: decrypted };
+          if (opened)
+            return { ...row, text: opened.text, sealed_elsewhere: !journalWrittenHere(opened, { familyId, memberId }) };
         }
-        return row;
+        return { ...row, sealed_elsewhere };
       }),
     );
   },
@@ -2744,6 +2720,7 @@ export const api = {
         opts.sealAuthorUserId,
         body.entry_date,
         body.text,
+        { familyId, memberId: body.member_id },
       );
       wireBody = { ...body, text: "", encrypted_text: sealed };
     }
@@ -2768,6 +2745,12 @@ export const api = {
     request<{ member_id: string; journal_visibility: JournalVisibility }>(
       `/families/${seg(familyId)}/members/${seg(memberId)}/journal-visibility`,
       { method: "PATCH", body: { journal_visibility: visibility } },
+    ),
+  /** The words of the signed-in person's own entries in their other form (lib/journalWords.ts). */
+  saveJournalWords: (familyId: string, memberId: string, entries: Schemas["JournalWordsItem"][]) =>
+    request<Schemas["JournalWordsOut"]>(
+      `/families/${seg(familyId)}/members/${seg(memberId)}/journal-words`,
+      { method: "POST", body: { entries } },
     ),
   // --- lifestyle: social history + weight goal (one row per person each) ---
   getSocialHistory: (familyId: string, memberId: string) =>
@@ -3523,7 +3506,8 @@ export const api = {
     id: string,
     // `dose` records a different dose than the regimen's; `taken_at` an ISO time
     // other than now. Both optional — {} logs the standard dose as-prescribed.
-    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string },
+    // `reminder_time` and `reminder_on` name the reminder the dose answers.
+    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string; reminder_time?: string; reminder_on?: string },
     opts?: CreateOptions,
   ) =>
     request<SupplementIntake>(`/families/${seg(familyId)}/supplements/${seg(id)}/log`, {
@@ -3872,17 +3856,6 @@ export const api = {
   },
   listShareLinks: (familyId: string, documentId: string) =>
     request<ShareLink[]>(`/families/${seg(familyId)}/documents/${seg(documentId)}/share-links`),
-  createShareLink: (
-    familyId: string,
-    documentId: string,
-    body: { expires_in_days: number; password_protect?: boolean; recipient_email?: string | null },
-    opts?: CreateOptions,
-  ) =>
-    request<ShareLink>(`/families/${seg(familyId)}/documents/${seg(documentId)}/share-links`, {
-      method: "POST",
-      body,
-      headers: idempotencyHeader(opts),
-    }),
   revokeShareLink: (familyId: string, linkId: string) =>
     request<void>(`/families/${seg(familyId)}/document-share-links/${seg(linkId)}`, { method: "DELETE" }),
   // Central "Sharing & access" dashboard: every active outbound grant in one list.
@@ -3895,21 +3868,9 @@ export const api = {
   revokeRecordShare: (familyId: string, sharedId: string) =>
     request<void>(`/families/${seg(familyId)}/shares/${seg(sharedId)}/revoke`, { method: "POST" }),
   // Public, no-auth metadata for an opened document/collection link (drives the viewer gate).
-  getShareMeta: (handle: CapabilityHandle, password?: string) =>
+  getShareMeta: (handle: CapabilityHandle) =>
     request<ShareLinkMeta>("/capabilities/document/meta", {
-      method: "POST", body: {}, auth: false, read: true, headers: capability(handle, password),
-    }),
-  // Public, no-auth POST of the shared file (or collection .zip). Returns the raw Response so
-  // the viewer can make a revocable blob URL; never a token-bearing src/href. 401 if the
-  // password is required/incorrect.
-  fetchSharedFile: (handle: CapabilityHandle, password?: string) =>
-    request<Response>("/capabilities/document/content", {
-      method: "POST",
-      body: { download: false },
-      auth: false,
-      raw: true,
-      read: true,
-      headers: capability(handle, password),
+      method: "POST", body: {}, auth: false, read: true, headers: capability(handle),
     }),
   // Public, no-auth read of one device-sealed document envelope (`index` picks a collection's file).
   getSealedDocument: async (handle: CapabilityHandle, index: number, auth?: string): Promise<Uint8Array> => {
@@ -3921,17 +3882,6 @@ export const api = {
   // Collection share links + condition links — uniform with documents.
   listCollectionShareLinks: (familyId: string, collectionId: string) =>
     request<ShareLink[]>(`/families/${seg(familyId)}/collections/${seg(collectionId)}/share-links`),
-  createCollectionShareLink: (
-    familyId: string,
-    collectionId: string,
-    body: { expires_in_days: number; password_protect?: boolean; recipient_email?: string | null },
-    opts?: CreateOptions,
-  ) =>
-    request<ShareLink>(`/families/${seg(familyId)}/collections/${seg(collectionId)}/share-links`, {
-      method: "POST",
-      body,
-      headers: idempotencyHeader(opts),
-    }),
   linkCollection: (familyId: string, collectionId: string, record_id: string) =>
     request<DocumentCollectionDetail>(`/families/${seg(familyId)}/collections/${seg(collectionId)}/links`, {
       method: "POST",
@@ -4164,19 +4114,20 @@ export const api = {
     ),
 
   // --- cross-unit member links & combined tree ---
-  listLinks: (connectionId: string) =>
-    request<MemberLink[]>(`/connections/${seg(connectionId)}/links`),
-  listCandidateMembers: (connectionId: string) =>
-    request<LinkCandidate[]>(`/connections/${seg(connectionId)}/candidate-members`),
-  proposeLink: (connectionId: string, member_id: string, suggested_member_id?: string | null) =>
-    request<MemberLink>(`/connections/${seg(connectionId)}/links`, {
+  listLinks: (familyId: string, connectionId: string) =>
+    request<MemberLink[]>(`/families/${seg(familyId)}/connections/${seg(connectionId)}/links`),
+  proposeLink: (familyId: string, connectionId: string, member_id: string) =>
+    request<MemberLink>(`/families/${seg(familyId)}/connections/${seg(connectionId)}/links`, {
       method: "POST",
-      body: { member_id, suggested_member_id: suggested_member_id ?? null },
+      body: { member_id },
     }),
-  confirmLink: (linkId: string, member_id: string) =>
-    request<MemberLink>(`/links/${seg(linkId)}/confirm`, { method: "POST", body: { member_id } }),
-  removeLink: (linkId: string) =>
-    request<MemberLink>(`/links/${seg(linkId)}/remove`, { method: "POST" }),
+  confirmLink: (familyId: string, linkId: string, member_id: string) =>
+    request<MemberLink>(`/families/${seg(familyId)}/links/${seg(linkId)}/confirm`, {
+      method: "POST",
+      body: { member_id },
+    }),
+  removeLink: (familyId: string, linkId: string) =>
+    request<MemberLink>(`/families/${seg(familyId)}/links/${seg(linkId)}/remove`, { method: "POST" }),
   connectedTree: (familyId: string) =>
     request<ConnectedTree>(`/families/${seg(familyId)}/tree/connected`),
 
@@ -4433,7 +4384,7 @@ async function sealVoiceJournalAction(
   const author = seal?.sealAuthorUserId?.trim() || null;
   const ownMemberId = seal?.sealMemberId;
   const ownJournal = ownMemberId === undefined || action.member_id == null || action.member_id === ownMemberId;
-  if (!author || !ownJournal || !(await mustSealOwnJournal(author))) return action;
+  if (!author || !ownJournal || !mustSealOwnJournal(author)) return action;
   const memberId = action.member_id ?? ownMemberId;
   if (!memberId) throw journalKeyLockedError();
 
@@ -4457,12 +4408,15 @@ async function sealVoiceJournalAction(
       throw Object.assign(new Error(JOURNAL_UNREADABLE_COPY.refused), { nothingSent: true });
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
+    // The whole day would be sealed again as written here, with words from somewhere else in it.
+    if (stored?.sealed_elsewhere)
+      throw Object.assign(new Error(JOURNAL_ELSEWHERE_COPY.dictated), { nothingSent: true });
     before = { text: (stored?.text ?? "").trim(), revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
   if (tooLong) throw Object.assign(new Error(tooLong), { nothingSent: true });
-  const sealed = await requireClientJournalCiphertext(author, day, whole);
+  const sealed = await requireClientJournalCiphertext(author, day, whole, { familyId, memberId });
   sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,

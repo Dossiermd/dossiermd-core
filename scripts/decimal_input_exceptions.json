@@ -57,7 +57,8 @@
   "E01: Integer birth/death year validation from profile or ISO calendar year.": {
     "web/src/lib/lifeDates.ts": {
       "birthYearProblem": ["Number ( birthYear )", "Number ( birthYear )", "Number ( today . slice ( 0 , 4 ) )"],
-      "lifeDatesProblem": ["Number ( v . today . slice ( 0 , 4 ) )"],
+      "birthYearProblem.oldest": ["Number ( today . slice ( 0 , 4 ) )"],
+      "lifeDatesProblem": ["Number ( v . today . slice ( 0 , 4 ) )", "Number ( born )", "Number ( v . today . slice ( 0 , 4 ) )"],
       "lifeDatesProblem.beforeBirth": ["Number ( v . birthDate . slice ( 0 , 4 ) )"],
       "lifeDatesProblem.birthYear": ["Number ( v . birthYear )"],
       "lifeDatesProblem.deathYear": ["Number ( v . deceasedOn . slice ( 0 , 4 ) )"]
@@ -147,7 +148,7 @@
       "CycleSettingsCard.body": ["$0 . filter ( \\ . isNumber )", "$0 . filter ( \\ . isNumber )"]
     },
     "web/src/pages/CyclePage.tsx": {
-      "CycleSettingsCard": ["< Input id = \"cy-exp-cycle\" type = \"number\" min = { 15 } max = { 90 } placeholder = \"28\" value = { cycle } onChange = { ( e ) => setCycle ( e . target . value ) } className = \"w-28\" / >", "< Input id = \"cy-exp-period\" type = \"number\" min = { 1 } max = { 15 } placeholder = \"5\" value = { period } onChange = { ( e ) => setPeriod ( e . target . value ) } className = \"w-28\" / >"],
+      "CycleSettingsCard": ["< Input id = \"cy-exp-cycle\" type = \"number\" min = { 15 } max = { 90 } placeholder = \"e.g. 28\" value = { cycle } onChange = { ( e ) => setCycle ( e . target . value ) } className = \"w-28\" / >", "< Input id = \"cy-exp-period\" type = \"number\" min = { 1 } max = { 15 } placeholder = \"e.g. 5\" value = { period } onChange = { ( e ) => setPeriod ( e . target . value ) } className = \"w-28\" / >"],
       "CycleSettingsCard.save": ["Number ( cycle )", "Number ( period )"]
     }
   },
@@ -482,6 +483,9 @@
     }
   },
   "E10: Numeric display, boolean ranking or civil date/time calculation.": {
+    "web/src/components/CalendarWidget.tsx": {
+      "CalendarWidgetContent": ["Number ( todayIso . slice ( 0 , 4 ) )", "Number ( todayIso . slice ( 5 , 7 ) )"]
+    },
     "web/src/components/FamilyTreeGraph.tsx": {
       "FamilyTreeGraph": ["+ ( z + 0.1 ) . toFixed ( 2 )", "+ ( z - 0.1 ) . toFixed ( 2 )"]
     },
@@ -531,17 +535,20 @@
       "instant": ["+ ( match [ 4 ] ?? 0 )", "+ match [ 2 ]", "+ match [ 3 ]", "match [ 5 ] . slice ( 1 ) . split ( \":\" ) . map ( Number )"],
       "tzOffsetMs.get": ["Number ( parts . find ( ( p ) => p . type == = t ) ?. value ?? 0 )"]
     },
-    "web/src/pages/DataQualityPage.tsx": {
-      "daysSince": ["iso . split ( \"-\" ) . map ( Number )"]
-    },
     "web/src/pages/DocumentsPage.tsx": {
       "DocumentsPage.documents": ["Number ( year )"]
+    },
+    "web/src/pages/ExercisePage.tsx": {
+      "HrZonesCard.maxHr": ["Number ( todayIso ( ) . slice ( 0 , 4 ) )"]
+    },
+    "web/src/pages/HomePage.tsx": {
+      "greeting.h": ["Number ( zonedHhmm ( new Date ( ) . toISOString ( ) ) . slice ( 0 , 2 ) )"]
     },
     "web/src/pages/HubPage.tsx": {
       "ConditionHubRedirect.first": ["Number ( a . hidden )", "Number ( b . hidden )"]
     },
     "web/src/pages/InsurancePage.tsx": {
-      "daysUntil": ["iso . split ( \"-\" ) . map ( Number )"]
+      "OverviewTab.year": ["Number ( today ( ) . slice ( 0 , 4 ) )"]
     },
     "web/src/pages/LabsPage.tsx": {
       "LabsPage.abnormalNow.crit": ["Number ( isCritical ( a . current . flag ) )", "Number ( isCritical ( b . current . flag ) )"]
@@ -657,13 +664,13 @@
   },
   "E10: Typed numeric arithmetic or cast; no editable string input.": {
     "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt": {
-      "DossierMDRepository.syncHealthNow.upload": ["it . t . epochSecond . toDouble ( )", "minutes . toDouble ( )"],
+      "DossierMDRepository.importHealthWindow.upload": ["it . t . epochSecond . toDouble ( )", "minutes . toDouble ( )"],
       "screenTimeDrafts": ["minutes . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/health/HealthConnectManager.kt": {
       "HealthConnectManager.context.aggregateDailyTotals": ["it [ StepsRecord . COUNT_TOTAL ] ?. toDouble ( )"],
-      "HealthConnectManager.context.readSamples": ["it . beatsPerMinute . toDouble ( )", "it . beatsPerMinute . toDouble ( )"],
-      "HealthConnectManager.context.readSamples.minutes": ["Duration . between ( it . startTime , it . endTime ) . toMinutes ( ) . toDouble ( )"]
+      "HealthConnectManager.context.exerciseMinutes": ["Duration . between ( start , end ) . toMinutes ( ) . toDouble ( )"],
+      "HealthConnectManager.context.readSamples": ["it . beatsPerMinute . toDouble ( )", "it . beatsPerMinute . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt": {
       "AgpChart.y": ["( ( v - minV ) / ( maxV - minV ) ) . toFloat ( )"],
@@ -1035,7 +1042,6 @@
       "regionFill.span": ["Double ( lm . map { max ( 1 , $0 . 1 - $0 . 0 ) } ?? 1 )"]
     },
     "ios/DossierMD/Screens/NewbornScreen.swift": {
-      "newbornDayKey": ["Double ( measuredMillis ( iso ) )"],
       "newbornDaySummary.ended.mins": ["Double ( measuredMillis ( ended ) - measuredMillis ( e . started_at ) )"],
       "newbornEntryLine.ended.mins": ["Double ( measuredMillis ( ended ) - measuredMillis ( e . started_at ) )"]
     },
@@ -1153,6 +1159,7 @@
       "todayAt": ["Double ( nowMs )"]
     },
     "ios/DossierMD/UI/DayTotals.swift": {
+      "accountDay": ["Double ( measuredMillis ( iso ) )"],
       "measuredDay": ["Double ( measuredMillis ( m . measured_at ) )"]
     },
     "ios/DossierMD/UI/DoseSchedule.swift": {
@@ -1224,6 +1231,7 @@
       "regimenInspectionTime.parts": ["Double ( millis )"]
     },
     "ios/DossierMD/UI/RegimenOverlay.swift": {
+      "eachDay": ["Double ( t )"],
       "isoDay": ["Double ( ms )"]
     },
     "ios/DossierMD/UI/Theme.swift": {

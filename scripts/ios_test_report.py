@@ -3,6 +3,7 @@
 Usage: ios_test_report.py SUMMARY_JSON TESTS_JSON KNOWN_FAILURES_TXT BUNDLE_TESTS_JSON \\
            [SECOND_SUMMARY_JSON SECOND_TESTS_JSON]
        ios_test_report.py --run-again TESTS_JSON BUNDLE_TESTS_JSON
+       ios_test_report.py --unexplained-stops TESTS_JSON BUNDLE_TESTS_JSON RUN_LOG
 
 SUMMARY_JSON is `xcresulttool get test-results summary`, TESTS_JSON is `xcresulttool get
 test-results tests` (every test that ran, with its result), BUNDLE_TESTS_JSON is `xcodebuild
@@ -19,11 +20,17 @@ those with no result, and those stopped only by the time limit, because the simu
 stall for minutes. More than MAX_TIMED_OUT of the latter points to a hang, so none is run again. The
 SECOND files hold that run's results. A timed-out test that passes there is named in the report and
 does not fail it; any other failure stands.
+
+`--unexplained-stops` prints where the app stopped in the first run without a time limit to explain
+it. RUN_LOG is what xcodebuild wrote: it names the app process of every test, and a stopped app gets
+a new process. A test class that was cut off midway shows a stop too. Xcode can also drop whole
+classes after a time limit, so a missing class proves nothing.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -117,6 +124,37 @@ def left_out(tree: dict, bundle: list[str]) -> list[str]:
     return [test for test in bundle if test.split("/", 1)[1] not in ran]
 
 
+LOGGED_START = re.compile(
+    r"Test Case '-\[\w+\.(?P<suite>\w+) (?P<test>\w+)\]' started"
+    r"|Restarting after unexpected exit"
+)
+
+
+def unexplained_stops(tree: dict, bundle: list[str], log: str) -> list[str]:
+    """Where the app stopped although its last test did not run out of time, one line each."""
+    limits = timed_out(tree)
+    last, seen, stops = None, set(), []
+    for match in LOGGED_START.finditer(log):
+        if match["suite"]:
+            last = f"{match['suite']}/{match['test']}()"
+            seen.add(last)
+            continue
+        if last not in limits:
+            stops.append(
+                f"The app stopped in or after `{last}`."
+                if last
+                else "The app stopped before any test."
+            )
+        last = None
+    # A log this can't read must not pass for one without a crash.
+    stops.extend(f"The log doesn't show `{name}`." for name in limits if name not in seen)
+    begun = {name.split("/")[0] for name in test_results(tree)}
+    excused = {name.split("/")[0] for name in limits}
+    cut_off = {test.split("/")[1] for test in left_out(tree, bundle)} & (begun - excused)
+    stops.extend(f"The app stopped partway through `{suite}`." for suite in sorted(cut_off))
+    return stops
+
+
 def report(
     summary: dict,
     tree: dict,
@@ -208,6 +246,12 @@ def main(argv: list[str]) -> int:
         stalled = [TARGET + name for name in timed_out(tree)]
         for test in left_out(tree, bundle_tests(bundle_path)) + stalled:
             print(test.removesuffix("()"))
+        return 0
+    if argv[0] == "--unexplained-stops":
+        tests_path, bundle_path, log_path = (Path(arg) for arg in argv[1:])
+        tree, log = json.loads(tests_path.read_text()), log_path.read_text(errors="replace")
+        for stop in unexplained_stops(tree, bundle_tests(bundle_path), log):
+            print(stop)
         return 0
     summary_path, tests_path, known_path, bundle_path, *second_paths = (Path(arg) for arg in argv)
     second = None

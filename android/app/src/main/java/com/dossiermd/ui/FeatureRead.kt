@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import com.dossiermd.ui.design.SectionLoading
 
 internal val LocalFeatureAvailabilityRetry = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
 
@@ -88,12 +89,15 @@ internal fun <T> featureLoad(
     val owner = rememberFeatureReadOwner(session, keys, identity)
     val state = remember(owner) { mutableStateOf<Result<T>?>(null) }
     val latest = rememberUpdatedState(block)
+    ForgetClosedList(state)
     LaunchedEffect(owner, key, OfflineState.recoveryVersion) {
         if (owner.allowed) {
+            val begun = PrivateOmitted.begin(state)
             val answer = boundedRead { owner.read { latest.value() } }
             owner.assertCurrent()
             currentCoroutineContext().ensureActive()
             state.value = answer
+            PrivateOmitted.answered(state, begun)
         }
     }
     return state
@@ -120,10 +124,10 @@ internal fun FeatureAvailability(session: Session, onRetry: () -> Unit) {
     ScreenColumn(if (session.flagResolution == FlagResolution.ERROR) "Page availability" else "Checking page availability") {
         if (session.flagResolution == FlagResolution.ERROR) {
             MutedText("Page availability couldn't be checked.")
-            androidx.compose.material3.TextButton(onClick = onRetry) {
+            com.dossiermd.ui.design.TextButton(onClick = onRetry) {
                 androidx.compose.material3.Text("Try again")
             }
-        } else CenteredLoader()
+        } else SectionLoading()
     }
 }
 
@@ -141,7 +145,7 @@ internal fun FeatureAvailabilityNotice(session: Session) {
     if (session.featureFlagsError) {
         androidx.compose.foundation.layout.Column {
             MutedText("Couldn't check whether this page is available. Try again.")
-            androidx.compose.material3.TextButton(onClick = { retry?.invoke() }) {
+            com.dossiermd.ui.design.TextButton(onClick = { retry?.invoke() }) {
                 androidx.compose.material3.Text("Try again")
             }
         }
