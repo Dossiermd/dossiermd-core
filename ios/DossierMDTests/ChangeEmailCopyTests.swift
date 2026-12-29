@@ -146,6 +146,7 @@ final class ChangeEmailCopyTests: XCTestCase {
         try await host.waitFor { self.shows(host, Self.changeCopy("b@example.com")) }
         let older = RecoveryResponseGate()
         RecoveryURLProtocol.route("/me", .init(body: Self.waiting("b@example.com"), gate: older))
+        vm.onAppForegrounded() // a reload does nothing in the background
         vm.reloadSession()
         try await host.waitFor { older.isPending }
 
