@@ -38,7 +38,8 @@ def _bound(context: bytes, index: int, last: bool) -> tuple[bytes, bytes]:
 
 
 def seal_stream(key: bytes, source: IO[bytes], sink: IO[bytes], *, context: bytes) -> None:
-    """Seal ``source`` from its current position into ``sink``. ``key`` must be a fresh one."""
+    """Seal ``source`` from its current position into ``sink``. ``key`` must be a fresh one,
+    and ``source`` a file whose ``read`` returns less than it was asked for only at the end."""
     salt = os.urandom(_SALT)
     cipher = _cipher(key, salt, context)
     sink.write(MAGIC + salt)

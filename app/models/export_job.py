@@ -15,7 +15,7 @@ job by [aad_context], and opened only through the crypto boundary for a download
 (``app/services/export_jobs.py`` ``store_artifact`` / ``open_artifact``). Destroying the family's
 key (erasure) leaves it unreadable; rotating the key retires it. It is also bounded: a short TTL
 ([expires_at]), **authenticated-only** download (no public token), explicit deletion, and a
-nightly prune. An artifact stored by an earlier release is readable until it is pruned. The
+nightly prune. The
 artifact is sealed, stored and opened in pieces (``app/security/artifact_stream.py``), so only a
 few MiB of it are in memory, except in the database, where it is one value. It is at most 2 GiB,
 or just under 512 MiB in the database. The other columns here are Tier-0 job metadata.

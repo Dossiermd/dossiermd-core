@@ -23,6 +23,7 @@ import tempfile
 import uuid
 import zipfile
 from collections.abc import Awaitable, Callable, Iterator
+from functools import partial
 from typing import IO, Any
 
 from cryptography.exceptions import InvalidTag
@@ -348,7 +349,7 @@ async def store_artifact(
             await stage_blob(session, store=store, ref=ref, data=stored)
             job.artifact_bytes = None
         else:
-            job.artifact_bytes = stored.read()
+            job.artifact_bytes = await thread_work_to_completion(stored.read)
             job.artifact_ref = None
 
 
@@ -359,9 +360,9 @@ async def load_artifact(job: ExportJob) -> IO[bytes]:
     try:
         if job.storage_backend != BACKEND_DB and job.artifact_ref:
             async for chunk in blob_store_for(job.storage_backend).iter_chunks(job.artifact_ref):
-                raw.write(chunk)
+                await thread_work_to_completion(partial(raw.write, chunk))
         else:
-            raw.write(job.artifact_bytes or b"")
+            await thread_work_to_completion(partial(raw.write, job.artifact_bytes or b""))
         raw.seek(0)
     except BaseException:
         raw.close()

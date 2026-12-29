@@ -279,18 +279,12 @@ class S3BlobStore(BlobStore):
         )
 
     async def put(self, ref: str, data: bytes | IO[bytes]) -> None:
-        def _put() -> None:
-            client = cast(Any, self._client)
-            if isinstance(data, bytes):
-                client.put_object(Bucket=self._bucket, Key=ref, Body=data)
-                return
-            from boto3.s3.transfer import TransferConfig
-
-            # A large file goes up in parts, one at a time, so one part is in memory. A failed
-            # upload is aborted, which removes its parts.
-            client.upload_fileobj(data, self._bucket, ref, Config=TransferConfig(use_threads=False))
-
-        await _in_thread(_put, data)
+        # A file is sent from the disk a piece at a time, in one request: S3 takes up to 5 GB in
+        # one, and a multipart upload would leave its parts in the bucket if the process died.
+        await _in_thread(
+            lambda: cast(Any, self._client).put_object(Bucket=self._bucket, Key=ref, Body=data),
+            data,
+        )
 
     async def get(self, ref: str) -> bytes:
         def _read() -> bytes:
