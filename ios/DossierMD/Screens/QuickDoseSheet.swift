@@ -217,7 +217,7 @@ struct QuickDoseSheet: View {
                         if memberList.count > 1, let subject {
                             MenuPicker(
                                 label: "Person",
-                                options: memberList.map { ($0.id, $0.display_name) },
+                                options: personOptions(memberList),
                                 selected: subject
                             ) { id in
                                 if id != subject {
@@ -226,6 +226,7 @@ struct QuickDoseSheet: View {
                                 }
                             }
                         }
+                        DeceasedNotice(person: memberList.first { $0.id == subject })
 
                         // With no person yet (no default and the roster still loading, or it
                         // failed) there is no list to show — not an empty one.

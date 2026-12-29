@@ -557,6 +557,7 @@ describe("EmailCard verification", () => {
   let assign: Mock<(url: string) => void>;
   let changeResponse: Response;
   let confirmResponse: Response | null;
+  let cancelResponse: Response | null;
 
   beforeEach(async () => {
     account = {
@@ -569,8 +570,14 @@ describe("EmailCard verification", () => {
     vi.stubGlobal("location", { ...window.location, assign });
     changeResponse = jsonResp(202, { status: "verification_sent", pending_email: "new@example.com" });
     confirmResponse = null;
-    fetchMock.mockImplementation(async (url: string) => {
+    cancelResponse = null;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/me")) return jsonResp(200, { ...account });
+      if (url.endsWith("/auth/change-email") && init?.method === "DELETE") {
+        if (cancelResponse) return cancelResponse;
+        account.pending_email = null;
+        return jsonResp(204, null);
+      }
       if (url.endsWith("/auth/change-email")) {
         if (changeResponse.status === 202) account.pending_email = (await changeResponse.json()).pending_email;
         return changeResponse;
@@ -729,6 +736,29 @@ describe("EmailCard verification", () => {
     expect(paths()).toEqual(["/me", "/auth/email/resend", "/me"]);
     expect(screen.getByText("a@example.com")).toBeTruthy();
     expect(hasSession()).toBe(true);
+  });
+
+  it("cancels a pending change and stays signed in", async () => {
+    account.pending_email = "waiting@example.com";
+    const user = await openCard();
+    await user.click(screen.getByRole("button", { name: "Cancel change" }));
+
+    await waitFor(() => expect(screen.queryByText("Waiting for confirmation: waiting@example.com")).toBeNull());
+    expect(toast.success).toHaveBeenCalledWith("Email change cancelled.");
+    expect(paths()).toEqual(["/me", "/auth/change-email", "/me"]);
+    expect(screen.getByText("a@example.com")).toBeTruthy();
+    expect(hasSession()).toBe(true);
+  });
+
+  it("keeps the pending change when the cancel fails", async () => {
+    account.pending_email = "waiting@example.com";
+    cancelResponse = jsonResp(429, { detail: { code: "rate_limited", retry_after_seconds: 60 } });
+    const user = await openCard();
+    await user.click(screen.getByRole("button", { name: "Cancel change" }));
+
+    await screen.findByText(/Too many attempts/);
+    expect(screen.getByText("Waiting for confirmation: waiting@example.com")).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("opens a persisted pending change and signs out after its code is confirmed", async () => {
@@ -1320,6 +1350,74 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     expect(setStrictSpy.mock.calls[0][0]).not.toHaveProperty("totp_code");
     expect(setStrictSpy.mock.calls[1][0]).toMatchObject({ strict_tno: true, totp_code: "123456" });
     twofa.mockRestore();
+  });
+
+  it("sends a mailed sign-in code with the challenge, once, and never with the change", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    const exchange = vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "grant", expires_in: 300 } as never);
+    const setStrictSpy = vi.spyOn(api, "setStrictTno")
+      .mockResolvedValueOnce(challenge as never)
+      .mockResolvedValueOnce({ family_id: "fam-1", strict_tno: true, recovery_escrow_active: false, has_secret_key: false } as never);
+    vi.mocked(opaqueClientFinishLogin).mockResolvedValueOnce({
+      ke3: new Uint8Array(32).fill(0x33), muk: new Uint8Array(32), sessionKey: new Uint8Array(32),
+    } as never);
+
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is on");
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    await user.click(within(dialog).getByRole("button", { name: "Enter sign-in code" }));
+    await user.type(within(dialog).getByLabelText("Sign-in code"), "00000-00000-00000-00000-000001");
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+    await within(dialog).findByText("Sign-in code accepted. Enter your password to continue.");
+    await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
+    await user.click(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" }));
+    await waitFor(() => expect(setStrictSpy).toHaveBeenCalledTimes(2));
+    expect(setStrictSpy.mock.calls[0][0]).toMatchObject({
+      attempt_grant: "grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce,
+    });
+    expect(setStrictSpy.mock.calls[1][0]).not.toHaveProperty("attempt_grant");
+  });
+
+  it("asks for the passkey before the start, so a failed prompt spends neither the code nor an attempt", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    const twofa = vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, has_passkey: true } as never);
+    const begin = vi.spyOn(api, "stepUpPasskeyBegin").mockRejectedValue(new ApiError(503, "busy"));
+    const setStrictSpy = vi.spyOn(api, "setStrictTno").mockRejectedValue(
+      new ApiError(400, "Use your passkey", { code: "passkey_required", message: "Use your passkey" }),
+    );
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is on");
+    await confirmStrict(user);
+    const dialog = screen.getByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    // The first refusal is how the form learns that a passkey is needed.
+    await within(dialog).findByText(/confirm with your passkey/i);
+    expect(setStrictSpy).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" }));
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" })).toHaveProperty("disabled", false));
+    expect(setStrictSpy).toHaveBeenCalledTimes(1);
+    twofa.mockRestore();
+    begin.mockRestore();
+  });
+
+  it("does not submit while a typed sign-in code is still being checked", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    vi.spyOn(api, "exchangeSigninLink").mockReturnValue(new Promise(() => {}));
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is on");
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
+    const submit = within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" });
+    expect(submit).toHaveProperty("disabled", false);
+    await user.click(within(dialog).getByRole("button", { name: "Enter sign-in code" }));
+    await user.type(within(dialog).getByLabelText("Sign-in code"), "00000-00000-00000-00000-000001");
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(submit).toHaveProperty("disabled", true);
   });
 
   it("changes nothing when the current password is wrong, and says so in the prompt", async () => {

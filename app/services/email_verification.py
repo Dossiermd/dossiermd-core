@@ -308,6 +308,21 @@ async def discard_user_challenges(session: AsyncSession, user_id: uuid.UUID) -> 
     )
 
 
+async def cancel_change(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Delete a user's pending email change, expired or not, so its code and link stop working.
+    A pending verification of the current address stays. Caller commits."""
+    cancelled = await session.scalars(
+        delete(EmailChallenge)
+        .where(
+            EmailChallenge.user_id == user_id,
+            EmailChallenge.purpose == ChallengePurpose.change.value,
+            EmailChallenge.consumed_at.is_(None),
+        )
+        .returning(EmailChallenge.id)
+    )
+    return bool(cancelled.all())
+
+
 def rotate_challenge(
     ch: EmailChallenge, reservation: MailReservation | None = None
 ) -> IssuedChallenge:

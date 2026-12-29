@@ -230,6 +230,10 @@ export const articles: HelpArticle[] = [
           only once you enter it (or open the link). After that you sign in again with the new address,
           and we let the old address know.
         </p>
+        <p>
+          To stop a change you haven't confirmed yet, choose Cancel change. The code and link then stop
+          working.
+        </p>
         <p>We also send the old address a link that undoes the change for 72 hours.</p>
         <p>If you signed in on a new device, you can change your email one hour after that.</p>
         <ActionRow>

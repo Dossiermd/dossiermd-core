@@ -806,14 +806,20 @@ final class DossierMDRepository: @unchecked Sendable {
     /// delete the entries waiting to be sent. False when the server has no copy of `familyId`'s
     /// keys for this login; a stored copy settles the prompt itself.
     /// TWIN: web `api.unlockVaultInPlace` ↔ Android `unlockVaultInPlace`.
-    func unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?) async throws -> Bool {
+    func unlockVaultInPlace(
+        familyId: String, email: String, password: String, secretKey: String?,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof? = { nil }
+    ) async throws -> Bool {
         let login = tokens.loginGeneration()
         let generation = tokens.displayGeneration()
         // What can fail without the password comes first: a started proof is charged as an attempt.
         let keys = try await rawApi.vaultKeys()
         try requireServerKeysVerified(VaultEpochOut(epoch: keys.vault_epoch))
         let (proof, muk) = try await OpaqueAccount.reauthProofAndKey(email: email, password: password, secretKey: secretKey) {
-            [rawApi] in try await rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1: $0))
+            [rawApi] ke1 in
+            let admitted = await admission()
+            return try await rawApi.opaqueReauthStart(OpaqueProofStartIn(
+                ke1: ke1, preauth_nonce: admitted?.preauth_nonce, attempt_grant: admitted?.attempt_grant))
         }
         // Clears the charged attempt. The keys open without it.
         try? await rawApi.opaqueReauthFinish(OpaqueLoginFinishIn(ceremony_id: proof.ceremonyId, ke3: proof.ke3))
@@ -1489,16 +1495,17 @@ final class DossierMDRepository: @unchecked Sendable {
     /// TWIN: Android DossierMDRepository.changeOpaquePassword ↔ web lib/opaqueAccount.ts `changeOpaquePassword`.
     func changeOpaquePassword(
         email: String, current: String, next: String, deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof? = { nil },
         secondFactor: @escaping @Sendable () async throws -> SecondFactor
     ) async throws {
         try await runCredentialChange { [self] in
             // An earlier change with no known outcome first: a second one would replace its ID.
             guard await settlePendingChange() else { throw URLError(.notConnectedToInternet) }
             do {
-                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, secondFactor: secondFactor)
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, admission: admission, secondFactor: secondFactor)
             } catch let error as ApiError {
                 guard case .http(409, _, _, _, _) = error, errorDetailCode(error) == "stale_credential_version" else { throw error }
-                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, secondFactor: secondFactor)
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, admission: admission, secondFactor: secondFactor)
             }
         }
     }
@@ -1512,22 +1519,27 @@ final class DossierMDRepository: @unchecked Sendable {
 
     private func changeOpaquePasswordNow(
         email: String, current: String, next: String, deadline: TimeInterval,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof?,
         secondFactor: () async throws -> SecondFactor
     ) async throws {
+        // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+        let factor = try await secondFactor()
         let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [self, api] () async throws -> PreparedPasswordChange in
             #if DEBUG
             if let prepared = preparedPasswordChangeForTest { return prepared }
             #endif
             let vaultKeys = try await api.vaultKeys()
             if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+            let admitted = await admission()
             let (built, credential) = try await OpaqueAccount.changePasswordFinish(
                 email: email, currentPassword: current, newPassword: next, secretKey: nil, vaultKeys: vaultKeys
             ) { ke1, blinded in
-                try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1: ke1, blinded_element: blinded))
+                try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(
+                    ke1: ke1, blinded_element: blinded,
+                    preauth_nonce: admitted?.preauth_nonce, attempt_grant: admitted?.attempt_grant))
             }
             return (vaultKeys, built, credential)
         }
-        let factor = try await secondFactor()
         var finish = built
         finish.totp_code = factor.totpCode
         finish.passkey_handle = factor.passkey?.handle

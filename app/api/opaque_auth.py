@@ -581,7 +581,7 @@ class VaultKeysOut(BaseModel):
     vault_epoch: dict[str, str | int]
 
 
-class StrictTnoIn(BaseModel):
+class StrictTnoIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
     family_id: UUID
@@ -602,6 +602,12 @@ class StrictTnoIn(BaseModel):
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
     change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
+
+    @model_validator(mode="after")
+    def owner_admission_goes_with_the_start(self) -> Self:
+        if self.attempt_grant is not None and self.rebind_ke1 is None:
+            raise ValueError("A sign-in code goes with rebind_ke1")
+        return self
 
     @model_validator(mode="after")
     def paired_passkey_proof(self) -> Self:
@@ -1493,38 +1499,47 @@ async def configure_strict_tno(
     Client Secret Key enrollment.
 
     Held on a new device like every credential change, and the step that carries the OPAQUE
-    proof also needs the enrolled second factor: the KE3 proves the password only."""
+    proof also needs the enrolled second factor: the KE3 proves the password only. A mailed
+    code's grant goes with ``rebind_ke1``, the step that waits."""
     await require_settled_device(session, current)
     rebind_start = req.rebind_blinded_element is not None or req.rebind_ke1 is not None
     needs_opaque_proof = not rebind_start and _strict_needs_opaque_proof(req)
     factor = None
+    # Refused before the admission, so a request that cannot go on spends no grant.
+    membership = await session.scalar(
+        select(Membership).where(
+            Membership.family_id == req.family_id, Membership.user_id == current.user_id
+        )
+    )
+    if membership is None or membership.role != Role.owner:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "only a family owner can change this setting"
+        )
+    fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == req.family_id))
+    if fk is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
+    blinded = (
+        _decode_b64_exact(req.rebind_blinded_element, 33, "rebind_blinded_element")
+        if req.rebind_blinded_element is not None
+        else None
+    )
+    if req.rebind_ke1 is not None:
+        _decode_b64_exact(req.rebind_ke1, 98, "rebind_ke1")
     reservation = await admit_authenticated(
-        redis, current, request, "credential_change", charged_at_start=needs_opaque_proof
+        redis,
+        current,
+        request,
+        "credential_change",
+        owner_proof=req,
+        charged_at_start=needs_opaque_proof,
     )
     reservation_finished = False
     try:
-        membership = await session.scalar(
-            select(Membership).where(
-                Membership.family_id == req.family_id, Membership.user_id == current.user_id
-            )
-        )
-        if membership is None or membership.role != Role.owner:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN, "only a family owner can change this setting"
-            )
-
-        fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == req.family_id))
-        if fk is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
-
         if rebind_start:
             next_version: int | None = None
             eval_out_elem: str | None = None
             eval_out_pk: str | None = None
-            if req.rebind_blinded_element is not None:
-                blinded = _decode_b64_exact(
-                    req.rebind_blinded_element, 33, "rebind_blinded_element"
-                )
+            if blinded is not None:
                 next_version = current.user.opaque_cred_version + 1
                 eval_out = await get_khs_client().evaluate_oprf(
                     user_ref=str(current.user_id),

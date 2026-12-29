@@ -40,6 +40,7 @@ struct ChangePasswordDialog: View {
     @AccessibilityFocusState private var passwordAccessibilityFocused: Bool
     @State private var busy = false
     @StateObject private var retries = AuthRetryState()
+    @StateObject private var ownerCode = SigninLinkState()
     @UntilLock private var factorCode = ""
 
     var body: some View {
@@ -60,6 +61,7 @@ struct ChangePasswordDialog: View {
                             .onChange(of: next) { _, _ in passwordError = nil }
                         if let passwordError { ErrorText(passwordError) }
                         else { Text(AuthMessages.PASSWORD_HINT).font(.footnote).foregroundStyle(Color.brandMutedFg) }
+                        WaitSigninCode(repo: repo, state: ownerCode, waiting: !retries.canRetry("password"), disabled: busy)
                         AuthRetryNotice(state: retries, action: "password")
                         if !retries.showsRetry("password"), let error { ErrorText(error) }
                     }
@@ -83,12 +85,12 @@ struct ChangePasswordDialog: View {
             if me?.mfa_enrolled == true { twoFactorEnabled = (try? await repo.api.twofaStatus())?.enabled }
         }
         .reauthPasskeyUpFront(reauth, me: me, twoFactorEnabled: twoFactorEnabled)
-        .onDisappear { current = ""; factorCode = "" }
+        .onDisappear { ownerCode.clear(); current = ""; factorCode = "" }
     }
 
     private func saveButton(valid: Bool) -> some View {
         Button(retries.label("password", "Save")) {
-            guard !busy, retries.canRetry("password") else { return }
+            guard !busy, ownerCode.canSubmit(retries, "password") else { return }
             if let short = newPasswordLengthError(next) {
                 passwordError = short
                 passwordFocused = true
@@ -108,8 +110,10 @@ struct ChangePasswordDialog: View {
                     // Proven by an exchange on this device; the enrolled factor rides the finish.
                     let email: String
                     if let known = me?.email { email = known } else { email = try await repo.api.me().email }
-                    let (api, reauth, familyId) = (repo.api, reauth, familyId)
-                    try await repo.changeOpaquePassword(email: email, current: current, next: next) {
+                    let (api, reauth, familyId, ownerCode) = (repo.api, reauth, familyId, ownerCode)
+                    try await repo.changeOpaquePassword(
+                        email: email, current: current, next: next, admission: { [repo] in ownerCode.takeProof(repo) }
+                    ) {
                         try await reauth.secondFactor(api, familyId: familyId, totpCode: code)
                     }
                     busy = false
@@ -125,7 +129,7 @@ struct ChangePasswordDialog: View {
             }
         }
         .fontWeight(.semibold)
-        .disabled(!valid || busy || !retries.canRetry("password"))
+        .disabled(!valid || busy || !ownerCode.canSubmit(retries, "password"))
     }
 }
 
@@ -1069,6 +1073,7 @@ struct IntimacyDialog: View {
     let repo: DossierMDRepository
     let familyId: String
     let memberId: String
+    var memberName: String? = nil
     var onViewHistory: (() -> Void)? = nil
     /// The shell's flag when the dialog is retained behind it, so one keyed attempt survives a close.
     var isPresented: Binding<Bool>? = nil
@@ -1125,6 +1130,7 @@ struct IntimacyDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
+                        if let memberName { MutedText("For \(memberName).") }
                         MutedText("Record sexual activity for a day.")
                         MutedText("Saved in Intimacy, and never included in reports or shares.")
                         if let onViewHistory {

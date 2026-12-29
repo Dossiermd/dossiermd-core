@@ -416,7 +416,7 @@ struct ReportsScreen: View {
             if members.count > 1 {
                 SectionCard("Person") {
                     ChipRow(
-                        options: members.map { ($0.id, $0.display_name) },
+                        options: personOptions(members),
                         selected: memberId
                     ) { memberId = $0 }
                 }

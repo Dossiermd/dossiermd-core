@@ -32,16 +32,19 @@ struct AddReminderDialog: View {
         picked ?? members.first { $0.id == defaultMemberId }?.id ?? members.first?.id ?? ""
     }
 
+    private var person: MemberDto? { members.first { $0.id == memberId } }
+
     var body: some View {
         switch step {
         case .edit(let item):
             RegimenEditor(repo: repo, familyId: session.activeFamilyId, supplement: item,
                           onDismiss: onDismiss, onSaved: onMedicationSaved,
-                          personOf: { id in members.first { $0.id == id }?.display_name })
+                          personOf: { id in members.first { $0.id == id }?.display_name },
+                          person: members.first { $0.id == item.member_id })
         case .add:
             AddSupplementDialog(repo: repo, familyId: session.activeFamilyId, memberId: memberId,
                                 kind: "medication", onDismiss: onDismiss, onSaved: onMedicationSaved,
-                                personName: members.first { $0.id == memberId }?.display_name)
+                                personName: person?.display_name, person: person)
         case .medications:
             medicationList
         case .choose:
@@ -52,7 +55,8 @@ struct AddReminderDialog: View {
     private var chooser: some View {
         DialogSheet(title: "Add a reminder", valid: nil, onDismiss: onDismiss, onSave: {}) {
             MutedText("Person")
-            ChipRow(options: members.map { ($0.id, $0.display_name) }, selected: memberId) { picked = $0 }
+            ChipRow(options: personOptions(members), selected: memberId) { picked = $0 }
+            DeceasedNotice(person: person, advice: DECEASED_NO_REMINDERS)
             MutedText("What is it for?")
             Group {
                 if session.flag("medications") {

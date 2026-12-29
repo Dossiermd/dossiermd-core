@@ -1020,16 +1020,19 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
             // open instead: say so and offer a retry. Nothing has been signed out.
             AuthState.Loading ->
                 vm.restoreError?.let {
-                    // Read again with each failure: a failed sign-in may have claimed held entries since.
-                    val queue = remember(vm, it) { runCatching { vm.repo.offlineQueue() }.getOrNull() }
-                    val queued = rememberQueuedWriteCount(queue)
                     var confirmSignOut by remember { mutableStateOf(false) }
+                    // Read again with each attempt, and when Sign out asks: a sign-in or a retry may
+                    // have claimed held entries since.
+                    val findQueue = { runCatching { vm.repo.offlineQueue() }.getOrNull() }
+                    val queue = remember(vm, it, vm.restoreRetrying, confirmSignOut) { findQueue() }
+                    val queued = rememberQueuedWriteCount(queue)
                     if (confirmSignOut) SignOutConfirmDialog(vm, queued, onDismiss = { confirmSignOut = false },
                         keepsEntries = vm.repo.keepsEntriesWhenAbandoned(), onConfirm = { vm.signOutUnreachable() })
                     UnreachableScreen(
                         message = it,
                         onRetry = { vm.retryRestore() },
-                        onSignOut = { if (queued.needsSignOutConfirm) confirmSignOut = true else vm.signOutUnreachable() },
+                        retrying = vm.restoreRetrying,
+                        onSignOut = { if (queued.needsSignOutConfirm || queue !== findQueue()) confirmSignOut = true else vm.signOutUnreachable() },
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
                 } ?: SectionLoading()
@@ -1054,7 +1057,7 @@ private fun LockScreen(vm: MainViewModel) {
  *  to stay reachable, or a session pointed at a host that is permanently gone (a staging tester,
  *  an account moved between regions) is a dead end with no route to the environment picker. */
 @Composable
-internal fun UnreachableScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit, onReauthenticate: (() -> Unit)? = null) {
+internal fun UnreachableScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit, onReauthenticate: (() -> Unit)? = null, retrying: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1091,7 +1094,7 @@ internal fun UnreachableScreen(message: String, onRetry: () -> Unit, onSignOut: 
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             if (onReauthenticate != null) Button(onClick = onReauthenticate) { Text("Sign in again") }
-            else Button(onClick = onRetry) { Text("Try again") }
+            else Button(onClick = onRetry, enabled = !retrying) { Text(if (retrying) "Retrying…" else "Try again") }
             TextButton(onClick = onSignOut) { Text("Sign out") }
         }
     }
@@ -2957,7 +2960,7 @@ fun PersonChip(
 ) {
     val people = remember(members, includeEveryone) {
         (if (includeEveryone) listOf(SwitchablePerson("", "Everyone")) else emptyList()) +
-            members.map { SwitchablePerson(it.id, it.display_name) }
+            members.map { SwitchablePerson(it.id, it.display_name, it.is_deceased) }
     }
     PersonSwitcherChip(
         people = people,

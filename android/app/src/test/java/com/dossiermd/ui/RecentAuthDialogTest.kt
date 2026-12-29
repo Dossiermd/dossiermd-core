@@ -132,7 +132,7 @@ class RecentAuthDialogTest {
         assertEquals("123456",lastCode);assertEquals(2,submissions)
     }
 
-    @Test fun exchangedOwnerCodeEnablesPasskeyDuringOrdinaryWait() {
+    @Test fun exchangedOwnerCodeEnablesThePasswordAndNotThePasskeyDuringAWait() {
         api.on("me","""{"id":"owner","email":"owner@example.test","display_name":"Owner","units":[]}""")
             .on("auth/signin-link/exchange","""{"attempt_grant":"owner-grant","expires_in":300}""")
         val repo=api.repository()
@@ -145,7 +145,7 @@ class RecentAuthDialogTest {
             }}){androidx.compose.material3.Text("Download")}
         }
         compose.onNodeWithText("Download").performClick();awaitProofReady();fillProof()
-        compose.runOnIdle{state.retry.recordRetry("passkey",AuthRetry(120,System.currentTimeMillis()/1_000.0+120,false))}
+        compose.runOnIdle{for(method in listOf("password","passkey"))state.retry.recordRetry(method,AuthRetry(120,System.currentTimeMillis()/1_000.0+120,false))}
         compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Use a passkey").assertIsNotEnabled()}.isSuccess}
         awaitText("Enter sign-in code")
         compose.onNodeWithText("Enter sign-in code").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
@@ -154,8 +154,8 @@ class RecentAuthDialogTest {
         compose.onNodeWithText("Sign-in code",substring=false).scrollIntoViewWithFrames(compose).performScrollTo().performTextInput("00000000000000000000000001")
         compose.onNodeWithText("Continue",substring=false).scrollIntoViewWithFrames(compose).performScrollTo().performClick()
         awaitText("Sign-in code accepted. Enter your password to continue.")
-        compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Use a passkey").assertIsEnabled()}.isSuccess}
-        assertFalse(state.retry.canRetry("passkey"))
+        compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Confirm").assertIsEnabled()}.isSuccess}
+        compose.onNodeWithContentDescription("Use a passkey").assertIsNotEnabled()
         assertFalse(api.requests.any{it=="POST auth/step-up" || it=="POST auth/step-up/passkey/begin"})
         compose.onNodeWithContentDescription("Cancel").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
     }
