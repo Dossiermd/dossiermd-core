@@ -557,6 +557,8 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
+    // Bumped when the open day was deleted under a form that stays: it drops the day's revision.
+    @State private var dayGone = 0
     // Days deleted here are gone at once, before the list is read again.
     @State private var deletedDays: Set<String> = []
     @State private var refresh = 0
@@ -690,9 +692,11 @@ struct CycleScreen: View {
     private func dayDeleted(_ day: CycleLogOut, memberId deletedMember: String?) {
         deletedDays.insert(day.id)
         guard date == day.logged_on, memberId == deletedMember else { return }
-        if !daySubmit.editsLocked { daySubmit.clear() }
         dayError = nil
         dayReseedOnRead = false
+        // A reviewed capture, an unsent save or an unresolved one keeps what was typed into it.
+        if reviewDay != nil || unsentDay != nil || daySubmit.editsLocked { dayGone += 1; return }
+        daySubmit.clear()
         dayReseed += 1
     }
 
@@ -818,6 +822,7 @@ struct CycleScreen: View {
                         date: date,
                         current: current,
                         landed: dayLanded,
+                        dayGone: dayGone,
                         held: dayHeld,
                         editingUnsent: unsentDay != nil,
                         replacesUnsent: unsentChange?.replaces != nil,
@@ -1507,6 +1512,8 @@ private struct DayEditorCard: View {
     let current: CycleLogOut?
     // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
     let landed: String?
+    /// Changes when the open day was deleted under a form that stays (`dayDeleted`).
+    let dayGone: Int
     let draft: CycleLogCreate?
     // `draft` is this person's own unsettled save, not a reviewed capture: it shows what it sends.
     let draftIsAttempt: Bool
@@ -1594,6 +1601,7 @@ private struct DayEditorCard: View {
         date: String,
         current: CycleLogOut?,
         landed: String?,
+        dayGone: Int = 0,
         held: String?,
         editingUnsent: Bool,
         replacesUnsent: Bool,
@@ -1620,6 +1628,7 @@ private struct DayEditorCard: View {
         self.date = date
         self.current = current
         self.landed = landed
+        self.dayGone = dayGone
         self.draft = draft
         self.draftIsAttempt = draftIsAttempt
         self.held = held
@@ -1884,6 +1893,13 @@ private struct DayEditorCard: View {
             confirmLabel: JournalUnreadableCopy.REPLACE_CONFIRM
         ) { save() }
         .onChange(of: landed) { _, _ in followLandedRead() }
+        // TWIN: Android `gone`.
+        .onChange(of: dayGone) { _, _ in
+            revision = nil
+            damaged = false
+            shownDay = nil
+            awaitingRead = false
+        }
         .onChange(of: editingUnsent) { _, editing in if !editing { adoptLandedSave() } }
         .onChange(of: submit.editsLocked) { _, _ in followLandedRead() }
     }

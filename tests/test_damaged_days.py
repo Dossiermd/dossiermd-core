@@ -41,6 +41,7 @@ FLIP_HEADER = lambda b: bytes([b[0] ^ 0x80]) + b[1:]  # noqa: E731
 LATER_EPOCH = lambda b: b[:2] + bytes([0, 9]) + b[4:]  # noqa: E731
 BATCH_HEADER = lambda b: bytes([3]) + b[1:]  # noqa: E731
 CUT_OFF = lambda b: b[:3]  # noqa: E731
+NO_NONCE = lambda b: bytes([2]) + b[1:4]  # noqa: E731
 
 
 async def _damage(model, row_id: str, change=FLIP_LAST) -> bytes:
@@ -87,8 +88,8 @@ async def _journal(client, unit, h, me, day, **body):
 @pytest.mark.parametrize("private", [False, True])
 @pytest.mark.parametrize(
     "damage",
-    [FLIP_LAST, FLIP_HEADER, LATER_EPOCH, BATCH_HEADER, CUT_OFF],
-    ids=["text", "version", "epoch", "batch", "cut-off"],
+    [FLIP_LAST, FLIP_HEADER, LATER_EPOCH, BATCH_HEADER, CUT_OFF, NO_NONCE],
+    ids=["text", "version", "epoch", "batch", "cut-off", "no-nonce"],
 )
 async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(
     client, monkeypatch, damage, private
@@ -114,8 +115,8 @@ async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(
     )
     assert refused["detail"]["code"] == "cycle_day_unreadable"
     # A save that was not told of the damage reports it; one that replaces it on purpose does not.
-    # No key was tried on a private day of an epoch that never was, so there is nothing to report.
-    untried = private and damage is LATER_EPOCH
+    # Nothing was authenticated without a nonce, or for a private epoch that never was.
+    untried = damage is NO_NONCE or (private and damage is LATER_EPOCH)
     assert reported == ([] if untried else [secops.SignalKind.CIPHER_AUTH_FAILED])
     stale = await _cycle(
         client, unit, h, me, _day(-1), status=409, flow="medium", replace_unreadable=True
@@ -322,10 +323,14 @@ async def _damaged_family(client, prefix: str) -> tuple[Device, str, dict, dict,
     return dev, mid, bad_journal, bad_cycle, old_journal, old_cycle
 
 
-async def test_a_key_change_keeps_a_damaged_day_as_damaged(client):
+@pytest.mark.parametrize("damage", [None, NO_NONCE], ids=["header", "no-nonce"])
+async def test_a_key_change_keeps_a_damaged_day_as_damaged(client, damage):
     dev, mid, bad_journal, bad_cycle, old_journal, old_cycle = await _damaged_family(
-        client, "damaged-keys"
+        client, f"damaged-keys-{uuid.uuid4().hex}"
     )
+    if damage:
+        old_journal = await _damage(JournalEntry, bad_journal["id"], damage)
+        old_cycle = await _damage(CycleLog, bad_cycle["id"], damage)
     fresh, args = new_keys(dev.reg)
 
     response = await dev.post(_path(dev), await _body(dev, args))
