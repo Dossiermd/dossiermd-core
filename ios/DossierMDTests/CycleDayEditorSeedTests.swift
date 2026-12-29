@@ -209,17 +209,15 @@ import CryptoKit
         XCTAssertEqual(answers.asked, ["r1"])
     }
 
-    /// The reviewed capture is not the deleted day: what was typed into it stays.
-    func testDeletingTheSavedDayKeepsAReviewedCapture() async throws {
+    /// A reviewed capture builds on the saved day, so the list doesn't delete that day under it.
+    func testTheListKeepsADayWhoseRefusedCaptureIsOpen() async throws {
         let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
-        let deleted = Flag()
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
-            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
             let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
                 : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
                 : path.hasSuffix("/usage") ? #"{"default_private":false}"#
-                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? day : deleted.isSet ? "[]" : "[" + day + "]") : "[]"
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? day : "[" + day + "]") : "[]"
             return .init(status: 200, contentType: "application/json", body: body)
         }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -243,14 +241,15 @@ import CryptoKit
         try await host.reveal("Delete entry")
         try await host.activate("Delete entry")
         try await host.activate("Delete day")
-        try await host.reveal("Save day")
-        try await Task.sleep(nanoseconds: 500_000_000)
-        try await host.activate("Save day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(CYCLE_DAY_ENTRY_OPEN) == true } }
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs/c1", method: "DELETE").isEmpty)
+        try await host.reveal("Update day")
+        try await host.activate("Update day")
         try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
         let sent = try posted()
         XCTAssertEqual(sent["flow"] as? String, "heavy")
         XCTAssertEqual(sent["notes"] as? String, "My capture")
-        XCTAssertNil(sent["expected_updated_at"])
+        XCTAssertEqual(sent["expected_updated_at"] as? String, "r2")
     }
 
     /// The day is corrected before its last save has sent: only the newer content waits to go out.

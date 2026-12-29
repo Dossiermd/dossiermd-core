@@ -209,14 +209,10 @@ class CycleWriteRetryTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Typed before").fetchSemanticsNodes().isEmpty() }
     }
 
-    /** The reviewed capture is not the deleted day: what was typed into it stays. */
-    @Test fun deletingTheSavedDayKeepsAReviewedCapture() {
+    /** A reviewed capture builds on the saved day, so the list doesn't delete that day under it. */
+    @Test fun theListKeepsADayWhoseRefusedCaptureIsOpen() {
         api.on("$base/cycle-logs", revised("Server note", "r2"))
         api.onMethod("$base/cycle-logs", "POST", entry, 200)
-        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
-            api.on("$base/cycle-logs", "[]")
-            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
-        }
         val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         val repo = api.repository(vault)
         open(repo = repo) {
@@ -232,13 +228,15 @@ class CycleWriteRetryTest {
         compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("My longer capture")
         deleteListed()
         compose.onNodeWithText("Delete day").performClick()
-        compose.awaitText("No entries yet — log a day above to get started.")
-        compose.awaitText("Save day")
-        compose.onNodeWithText("Save day").performScrollTo().performClick()
+        compose.awaitText(CYCLE_DAY_ENTRY_OPEN)
+        compose.onNodeWithText("Delete day").assertDoesNotExist()
+        Assert.assertTrue(writes("DELETE", "cycle-logs/c1").isEmpty())
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
         val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
         Assert.assertEquals("My longer capture", json["notes"].asString)
-        Assert.assertFalse(json.has("expected_updated_at"))
+        Assert.assertEquals("r2", json["expected_updated_at"].asString)
+        Assert.assertTrue(json["exclude_from_processing"].asBoolean)
     }
 
     private val clearDay = { compose.onNodeWithText("Clear this day").performScrollTo().performClick(); Unit }

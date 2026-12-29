@@ -571,8 +571,6 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
-    // Bumped when the open day was deleted under a form that stays: it drops the day's revision.
-    @State private var dayGone = 0
     // Days deleted here are gone at once, before the list is read again.
     @State private var deletedDays: Set<String> = []
     @State private var refresh = 0
@@ -708,10 +706,14 @@ struct CycleScreen: View {
         guard date == day.logged_on, memberId == deletedMember else { return }
         dayError = nil
         dayReseedOnRead = false
-        // A reviewed capture, an unsent save or an unresolved one keeps what was typed into it.
-        if reviewDay != nil || unsentDay != nil || daySubmit.editsLocked { dayGone += 1; return }
-        daySubmit.clear()
+        if !daySubmit.editsLocked { daySubmit.clear() }
         dayReseed += 1
+    }
+
+    /// The editor holds something that builds on a saved day: the list doesn't delete it meanwhile.
+    /// TWIN: Android `openEntry`.
+    private func deleteBlocked(_ day: CycleLogOut) -> Bool {
+        (day.logged_on == date && (reviewDay != nil || unsentDay != nil)) || daySubmit.editsLocked
     }
 
     /// The saves of the shown day this phone will still send, the newest last.
@@ -836,7 +838,6 @@ struct CycleScreen: View {
                         date: date,
                         current: current,
                         landed: dayLanded,
-                        dayGone: dayGone,
                         held: dayHeld,
                         editingUnsent: unsentDay != nil,
                         replacesUnsent: unsentChange?.replaces != nil,
@@ -999,7 +1000,7 @@ struct CycleScreen: View {
                     onSelectDay: { date = $0; closeUnsent() },
                     // Deleting an entry is a write — viewers get the read-only list.
                     onDelete: !editable ? nil : { day in
-                        deleteDay(day, repo: repo, familyId: fid, actions: actions,
+                        deleteDay(day, repo: repo, familyId: fid, actions: actions, blocked: { deleteBlocked(day) },
                                   onDeleted: { [shown = memberId] in dayDeleted(day, memberId: shown) }) { refresh += 1 }
                     }
                 ) }
@@ -1458,6 +1459,9 @@ private func isSentCycleDay(_ day: CycleLogOut, _ sent: CycleLogCreate) -> Bool 
 }
 
 let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+/// Deleting a listed day while the editor holds a reviewed capture, or a save not sent or not
+/// confirmed yet. TWIN (copy byte-identical): Android `CYCLE_DAY_ENTRY_OPEN`.
+let CYCLE_DAY_ENTRY_OPEN = "An unfinished cycle day is open above. Finish it first, or open another day."
 let CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
 /// 409 `cycle_day_private`: the day was left out of what this phone reads, so the editor showed it
 /// as empty. Nothing was stored and another try can't help; the editor keeps what was typed.
@@ -1566,8 +1570,6 @@ private struct DayEditorCard: View {
     let current: CycleLogOut?
     // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
     let landed: String?
-    /// Changes when the open day was deleted under a form that stays (`dayDeleted`).
-    let dayGone: Int
     let draft: CycleLogCreate?
     // `draft` is this person's own unsettled save, not a reviewed capture: it shows what it sends.
     let draftIsAttempt: Bool
@@ -1655,7 +1657,6 @@ private struct DayEditorCard: View {
         date: String,
         current: CycleLogOut?,
         landed: String?,
-        dayGone: Int = 0,
         held: String?,
         editingUnsent: Bool,
         replacesUnsent: Bool,
@@ -1682,7 +1683,6 @@ private struct DayEditorCard: View {
         self.date = date
         self.current = current
         self.landed = landed
-        self.dayGone = dayGone
         self.draft = draft
         self.draftIsAttempt = draftIsAttempt
         self.held = held
@@ -1948,13 +1948,6 @@ private struct DayEditorCard: View {
             confirmLabel: JournalUnreadableCopy.REPLACE_CONFIRM
         ) { save() }
         .onChange(of: landed) { _, _ in followLandedRead() }
-        // TWIN: Android `gone`.
-        .onChange(of: dayGone) { _, _ in
-            revision = nil
-            damaged = false
-            shownDay = nil
-            awaitingRead = false
-        }
         .onChange(of: editingUnsent) { _, editing in if !editing { adoptLandedSave() } }
         .onChange(of: submit.editsLocked) { _, _ in followLandedRead() }
     }
@@ -2577,9 +2570,10 @@ func intimacyCaptureStatus(_ write: OfflineQueue.PendingWrite) -> String {
 }
 
 @MainActor
-private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites,
+private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites, blocked: @escaping @MainActor () -> Bool = { false },
                        onDeleted: @escaping @MainActor () -> Void = {}, onChanged: @escaping @MainActor () -> Void) {
     actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
+        if blocked() { throw LocalWriteRefusal(message: CYCLE_DAY_ENTRY_OPEN) }
         do {
             try await repo.deleteCycle(familyId, day.id, expectedUpdatedAt: day.updated_at ?? "")
         } catch where isCycleDayConflict(error) {
