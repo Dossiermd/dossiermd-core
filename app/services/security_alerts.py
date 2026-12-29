@@ -27,6 +27,7 @@ import datetime
 import logging
 import re
 import uuid
+from collections.abc import Sequence
 from typing import Any, NamedTuple, cast
 
 from sqlalchemy import Table, delete, select, update
@@ -479,6 +480,15 @@ async def notify_export_ordered(
             to=email,
             dedupe_id=f"export-ordered:{family_id}:{user_id}:{requester_id}:{day}",
         )
+    await replace_family_notice(
+        session, family_id, [uid for uid, _ in owners], kind="security_export"
+    )
+
+
+async def replace_family_notice(
+    session: AsyncSession, family_id: uuid.UUID, user_ids: Sequence[uuid.UUID], *, kind: str
+) -> None:
+    """One unread ``kind`` bell row for each of these logins, replaced with a fresh id."""
     people = list(
         await session.scalars(
             select(FamilyMember)
@@ -492,16 +502,16 @@ async def notify_export_ordered(
         )
     )
     if not people:
-        return  # nobody to hang a row on (the column is required): mail only
+        return  # nobody to hang a row on (the column is required)
     await session.execute(
         delete(Notification).where(
             Notification.family_id == family_id,
-            Notification.kind == "security_export",
+            Notification.kind == kind,
             Notification.read_at.is_(None),
         )
     )
     today = datetime.datetime.now(tz=datetime.UTC).date()
-    for user_id, _ in owners:
+    for user_id in user_ids:
         person = next(
             (p for p in people if p.user_id == user_id and p.erasure_requested_at is None),
             people[0],
@@ -509,7 +519,7 @@ async def notify_export_ordered(
         session.add(
             Notification(
                 family_id=family_id,
-                kind="security_export",
+                kind=kind,
                 user_id=user_id,
                 source_record_id=family_id,  # opaque ref, no content
                 member_id=person.id,

@@ -74,6 +74,9 @@ const val SHARING_POLICY_NOTICE = "Someone in your family let automatic sharing 
 // A full export tells every owner of the family. Fixed copy, no names. Twin: web NotificationsBell.tsx ↔ iOS UI/AuthMessages.swift.
 const val EXPORT_ORDERED_TITLE = "A copy of your family's data was requested"
 const val EXPORT_ORDERED_NOTICE = "If you didn't expect this, change your password and review your devices in Settings → Security."
+// Someone's account was secured, and it had changed emergency access another admin set up. Fixed copy, no names. Twin: web authMessages.ts ↔ iOS UI/AuthMessages.swift.
+const val EMERGENCY_CHANGED_TITLE = "Check your emergency access"
+const val EMERGENCY_CHANGED_NOTICE = "It may have been changed without your family knowing. Look through it in Connections."
 
 const val RECOVERY_HOLD_TITLE = "An account recovery is waiting"
 
@@ -95,6 +98,7 @@ fun securityNoticeCopy(kind: String): Pair<String, String>? = when (kind) {
     "security_export" -> EXPORT_ORDERED_TITLE to EXPORT_ORDERED_NOTICE
     "key_change" -> KeyChangeCopy.NOTICE_TITLE to KeyChangeCopy.NOTICE
     "emergency_key_change" -> KeyChangeCopy.EMERGENCY_NOTICE_TITLE to KeyChangeCopy.EMERGENCY_NOTICE
+    "emergency_changed" -> EMERGENCY_CHANGED_TITLE to EMERGENCY_CHANGED_NOTICE
     else -> null
 }
 

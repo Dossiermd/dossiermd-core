@@ -50,6 +50,12 @@ export function resetHoldNotice(kind: string | null | undefined, banner: string 
   return { title: recovery ? RECOVERY_HOLD_TITLE : RESET_HOLD_TITLE, body: banner || RESET_HOLD_NOTICE };
 }
 
+// Someone's account was secured, and it had changed emergency access another admin set up. Fixed copy, no names.
+// TWIN: Android ui/AuthMessages.kt ↔ iOS UI/AuthMessages.swift.
+export const EMERGENCY_CHANGED_TITLE = "Check your emergency access";
+export const EMERGENCY_CHANGED_NOTICE =
+  "It may have been changed without your family knowing. Look through it in Connections.";
+
 /** Fixed title/body for a projected account-security bell kind; null for any other kind. */
 export function securityNoticeCopy(kind: string): { title: string; body: string } | null {
   switch (kind) {
@@ -57,6 +63,7 @@ export function securityNoticeCopy(kind: string): { title: string; body: string 
     case "twofa_enable": return { title: TWOFA_ENABLED_TITLE, body: TWOFA_ENABLED_NOTICE };
     case "twofa_disable": return { title: TWOFA_DISABLED_TITLE, body: TWOFA_DISABLED_NOTICE };
     case "twofa_reissue": return { title: TWOFA_REISSUE_TITLE, body: TWOFA_RECOVERY_REISSUE };
+    case "emergency_changed": return { title: EMERGENCY_CHANGED_TITLE, body: EMERGENCY_CHANGED_NOTICE };
     default: return null;
   }
 }

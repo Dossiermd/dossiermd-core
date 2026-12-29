@@ -235,10 +235,17 @@ async def secure_account(args: argparse.Namespace) -> None:
         get_settings().redis_url, socket_connect_timeout=0.5, socket_timeout=0.5
     ) as redis:
         planted = await response.after_secure(redis, secured)
-    ended = {k: v for k, v in asdict(planted).items() if k != "failed" and v}
+    ended = {k: v for k, v in asdict(planted).items() if type(v) is int and v}
     print("also ended: " + (", ".join(f"{v} {k}" for k, v in ended.items()) or "nothing"))
     if planted.failed:
         print("warning: some links, schedules or grants could not be ended; check the account")
+    if planted.emergency_changes is None:
+        print("warning: could not list emergency access of other admins that this account changed")
+    for change in planted.emergency_changes or ():
+        print(
+            f"left in place: emergency access {change.grant_id} of family {change.family_id}, "
+            f"set up by another admin, changed {change.changed_at.isoformat()}, now {change.state}"
+        )
     outcome = await response.send_notice(
         "secured_partial" if planted.failed else "secured",
         secured.email,

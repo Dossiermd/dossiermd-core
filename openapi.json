@@ -39038,6 +39038,43 @@
         "title": "SecopsDeviceOut",
         "type": "object"
       },
+      "SecopsEmergencyChangeOut": {
+        "description": "Emergency access another admin set up and the secured account changed. It stays as the\naccount left it, and the family's admins get a notice to check it.",
+        "properties": {
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "grant_id": {
+            "format": "uuid",
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off",
+              "deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "grant_id",
+          "state",
+          "changed_at"
+        ],
+        "title": "SecopsEmergencyChangeOut",
+        "type": "object"
+      },
       "SecopsEntityLookupRequest": {
         "additionalProperties": false,
         "properties": {
@@ -39731,6 +39768,20 @@
             "title": "Document Links",
             "type": "integer"
           },
+          "emergency_changes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SecopsEmergencyChangeOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emergency Changes"
+          },
           "emergency_grants": {
             "title": "Emergency Grants",
             "type": "integer"
@@ -39770,7 +39821,8 @@
           "schedules_paused",
           "emergency_grants",
           "emergency_requests",
-          "failed"
+          "failed",
+          "emergency_changes"
         ],
         "title": "SecopsPlantedEndedOut",
         "type": "object"

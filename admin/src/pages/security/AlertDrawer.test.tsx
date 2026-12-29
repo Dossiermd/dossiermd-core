@@ -438,7 +438,7 @@ it("a response action re-reads the entity once its result is dismissed, keeping 
       claim_grants: 0,
       invitations: 0,
       schedules_paused: 0,
-      emergency_grants: 0, emergency_requests: 0,
+      emergency_grants: 0, emergency_requests: 0, emergency_changes: [],
       failed: false,
     },
   });

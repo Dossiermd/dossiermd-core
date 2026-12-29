@@ -355,6 +355,21 @@ internal const val PLANTED_FAILED =
     "Some of what this account set up could not be ended, so it may still work. Check the person's share links, " +
         "intake links, connection codes, claim grants, break-glass grants and requests, invitations and report schedules."
 
+internal const val CHANGES_STAY =
+    "Break-glass grants that other admins set up stay as this account left them. " +
+        "You'll see a list, and the admins of each family get a notice to check them."
+internal const val CHANGES_INTRO =
+    "This account also changed break-glass grants that other admins set up. They stay as it left them. " +
+        "The admins of each family got a notice to check them:"
+internal const val CHANGES_UNKNOWN =
+    "We couldn't list the break-glass grants of other admins that this account changed, so nobody got a notice. " +
+        "Secure the account again to get the list."
+private val CHANGE_STATE = mapOf("on" to "switched on", "off" to "switched off", "deleted" to "deleted")
+
+internal fun changeLine(change: SecopsEmergencyChangeOut) =
+    "Family ${change.family_id}, grant ${change.grant_id}: ${CHANGE_STATE.name(change.state)}, " +
+        "last changed ${formatDateTime(change.changed_at)}."
+
 internal fun securedLines(done: SecopsSecureAccountOut): List<String> {
     val planted = PLANTED_LINES.mapNotNull { (count, noun, verb) ->
         count(done.planted).takeIf { it > 0 }?.let { "${plural(it, noun)} $verb." }
@@ -382,6 +397,12 @@ private fun SecureAccountDialog(
         ResultDialog("Account secured", { onDone(); onDismiss() }) {
             securedLines(done).forEach { Text(it) }
             if (done.planted.failed) WriteError(PLANTED_FAILED)
+            val changes = done.planted.emergency_changes
+            if (changes == null) WriteError(CHANGES_UNKNOWN)
+            else if (changes.isNotEmpty()) {
+                Text(CHANGES_INTRO)
+                changes.forEach { Text(changeLine(it)) }
+            }
             Text(NOTICE_COPY.name(done.notice))
         }
         return
@@ -410,6 +431,7 @@ private fun SecureAccountDialog(
         MutedText("Unsent entries on this person's phones will be lost, because their devices are signed out.")
         MutedText("Their two-factor setup stays. If an attacker enrolled it, the person will need support.")
         MutedText(REISSUED_PHRASE_NOTE)
+        MutedText(CHANGES_STAY)
     }
 }
 
