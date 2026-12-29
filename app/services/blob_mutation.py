@@ -47,7 +47,8 @@ _DELETE_ALARM_AFTER = datetime.timedelta(days=1)
 
 # How long a new file may take to be written before the worker takes it for abandoned.
 _STAGE_HOLD = datetime.timedelta(hours=1)
-_WRITES_AT_ONCE = 8
+# Fewer than the threads a one-processor server has for every blocking call (5).
+_WRITES_AT_ONCE = 3
 # A connection of their own, one at a time: a request that holds one from the pool must not wait
 # there for a second, or enough uploads at once would block each other. It comes on top of the
 # pool in every process (size-your-server.md counts it).
@@ -79,18 +80,23 @@ async def stage_blob(session: AsyncSession, *, store: BlobStore, ref: str, data:
 
 async def stage_blobs(session: AsyncSession, *, store: BlobStore, files: dict[str, bytes]) -> None:
     """:func:`stage_blob` for several files (ref to bytes), a few written at the same time."""
-    slots = asyncio.Semaphore(_WRITES_AT_ONCE)
+    waiting = iter(files.items())
+    failures: list[BaseException] = []
 
-    async def put(ref: str, data: bytes) -> None:
-        async with slots:
-            await store.put(ref, data)
+    async def put_some() -> None:
+        for ref, data in waiting:
+            if failures:
+                return
+            try:
+                await store.put(ref, data)
+            except Exception as exc:  # noqa: BLE001 - raised below
+                failures.append(exc)
 
     async def put_all() -> None:
-        # Every write ends before a failure is raised, so none outlives the caller.
-        ended = await asyncio.gather(*(put(*f) for f in files.items()), return_exceptions=True)
-        for result in ended:
-            if isinstance(result, BaseException):
-                raise result
+        # After a failure no other write starts, and those under way end before it is raised.
+        await asyncio.gather(*(put_some() for _ in range(min(_WRITES_AT_ONCE, len(files)))))
+        if failures:
+            raise failures[0]
 
     if session.get_bind().dialect.name != "postgresql":
         await put_all()

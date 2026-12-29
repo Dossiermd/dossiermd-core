@@ -436,7 +436,8 @@ async def test_files_stored_together_are_all_kept_or_all_removed(
             )
         assert now == 0  # no write is still under way
         await session.commit()
-    assert holds == [20] and 1 < most <= 8
-    assert _files(blob_root) == set(refs)
+    assert holds == [20] and 1 < most <= 3
+    written = _files(blob_root)
+    assert len(written) < 10 if fails else written == set(refs)  # it stops at the first failure
     await run_due_blob_deletes(now=_later(hours=2))
     assert _files(blob_root) == (set() if fails else set(refs))
