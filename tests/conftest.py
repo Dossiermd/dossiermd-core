@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from app.db import RestoreGuardedSession, get_session
+from app.db import SessionLocal as _UNBOUND_SESSION_LOCAL
 from app.deps import get_dispatcher, get_redis
 from app.main import app
 from app.models import Base
@@ -776,6 +777,7 @@ class MailCapture:
         self.sent.append({"to": to, "subject": subject, "text": text})
 
     async def flush(self) -> None:
+        import app.db as _appdb
         from app.services.email import drain_spawned_emails
         from app.services.email_outbox import send_due_emails
 
@@ -784,7 +786,8 @@ class MailCapture:
         # asyncio.wait() returns silently on timeout, the capture stayed empty and callers fell
         # back to a code that cannot match ("code_invalid" in test_leave_family).
         await drain_spawned_emails(timeout=60)
-        await send_due_emails()
+        if _appdb.SessionLocal is not _UNBOUND_SESSION_LOCAL:  # the test has a database
+            await send_due_emails()
 
     def to(self, addr: str) -> list[dict[str, str]]:
         return [m for m in self.sent if m["to"] == addr]

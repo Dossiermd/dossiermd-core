@@ -1931,9 +1931,12 @@ async def deliver_security_notices_job(ctx: dict[str, Any]) -> int:
 
 async def send_queued_emails(ctx: dict[str, Any]) -> int:
     """Four times a minute: send the security emails committed with their change."""
+    from app.services.audit_sink import single_flight
     from app.services.email_outbox import send_due_emails
 
-    return await send_due_emails()
+    # One run at a time: with a mail server that hangs, runs must not pile up on the job slots.
+    async with single_flight(ctx.get("redis"), "email_outbox:lock", 120) as acquired:
+        return await send_due_emails() if acquired else 0
 
 
 async def prune_sse_tickets_job(ctx: dict[str, Any]) -> int:
@@ -2036,6 +2039,8 @@ class WorkerSettings:
             instrument(send_queued_emails),  # type: ignore[arg-type]
             minute=set(range(60)),
             second={5, 20, 35, 50},
+            timeout=360,
+            max_tries=1,
         ),
         cron(
             instrument(release_password_reset_holds),  # type: ignore[arg-type]

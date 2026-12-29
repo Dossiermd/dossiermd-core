@@ -1102,7 +1102,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - Security emails (a new sign-in, a changed sign-in email address, a password reset or recovery, a
   new passkey or API token, a full export) wait in the database and leave within about 15 seconds.
   They survive a restart. While the mail server or Redis is down they are tried again for up to 23
-  hours, then dropped.
+  hours, then dropped. A login that is deleted meanwhile takes its unsent emails with it.
 - Emails with a code or a link you asked for, invitations and share links are sent at once by the
   process that needs them. If that process stops first, the email is lost: ask for a new one.
 - An email whose outcome is unknown is never sent again.

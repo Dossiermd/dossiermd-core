@@ -232,7 +232,7 @@ RETENTION_RULES: dict[str, Rule] = {
     ),
     "email_outbox": Rule(
         "existing",
-        reason="send_queued_emails deletes a row once its email is settled, or after 23 hours.",
+        reason="send_queued_emails deletes a row once its email is settled, or after 72 hours.",
     ),
     "email_challenges": Rule(
         "delete",

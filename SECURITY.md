@@ -1701,7 +1701,8 @@ GitHub issues, which are the source of truth.
 - **Queued security emails hold no secret.** `email_outbox` stores a kind, the recipient address
   and display facts (a device label, the sign-in address line, a time), never a code, a link, a token
   or a text. The token of a "this wasn't me" link is made when the email leaves, and only its
-  hash is stored. Rows go when the email is settled, after 23 hours, or with the login; they are
+  hash is stored. Rows go when the email is settled, 23 hours after they
+  were queued (72 if no worker ever took them), or with the login; they are
   in no backup or archive, and a restore deletes them. Emails that carry a code or a link somebody
   asked for are never queued.
 - **Capability tokens are hashed at rest**, including **invitation tokens**

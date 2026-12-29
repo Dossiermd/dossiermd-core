@@ -641,7 +641,7 @@ async def _refuse_release(session: AsyncSession, user: User, why: str) -> None:
     """Cancel a due reset that cannot apply, and tell the owner. Never silent: they were
     promised a new password at ``release_at``. Commits."""
     await cancel_hold(session, user.id, reason=CANCELLED_AT_RELEASE)
-    if not user.is_demo:
+    if user.is_active and not user.is_demo:
         await queue_email(session, why, user_id=user.id, to=user.email)
     await session.commit()
 

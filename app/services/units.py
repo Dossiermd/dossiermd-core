@@ -27,6 +27,7 @@ from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction
 from app.models.base import Base
 from app.models.claim_grant import ClaimGrant
+from app.models.email_outbox import QueuedEmail
 from app.models.family import Family, FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.integration import ConnectorDeletion, Integration
@@ -153,7 +154,15 @@ async def clear_recovery_holder(
             )
         )
     ).all()
+    # One mail for an owner of several of these families: the text names none.
+    waiting = set(
+        await session.scalars(
+            select(QueuedEmail.user_id).where(QueuedEmail.kind == "recovery_phrase_replace")
+        )
+    )
     for owner_id, email in owners:
+        if owner_id in waiting:
+            continue
         await queue_email(session, "recovery_phrase_replace", user_id=owner_id, to=email)
 
 

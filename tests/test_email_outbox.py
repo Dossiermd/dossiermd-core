@@ -4,6 +4,8 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
@@ -38,18 +40,27 @@ async def _queue(user, kind="passkey_added", **kwargs):
         await session.commit()
 
 
-async def _queue_sign_in(user):
+async def _queue_rescue(user, kind, purpose, **facts):
     async with db.SessionLocal() as session:
         await outbox.queue_rescue_email(
             session,
-            "new_device",
+            kind,
             await session.get(User, user.id),
-            "new_device",
-            device="Old phone",
-            ip_line="IP unavailable",
-            when="2026-12-29 09:00 UTC",
+            purpose,
+            **facts,
         )
         await session.commit()
+
+
+async def _queue_sign_in(user):
+    await _queue_rescue(
+        user,
+        "new_device",
+        "new_device",
+        device="Old phone",
+        ip_line="IP unavailable",
+        when="2026-12-29 09:00 UTC",
+    )
 
 
 async def _rows():
@@ -168,42 +179,65 @@ async def test_a_refused_address_is_not_tried_again(user, mail, monkeypatch):
     assert await outbox.send_due_emails() == 1 and await _rows() == []
 
 
-async def test_a_spent_mail_budget_waits_without_costing_an_attempt(user, mail, monkeypatch):
+async def test_a_spent_mail_budget_holds_back_only_the_warnings_that_must_arrive(
+    user, mail, monkeypatch
+):
     await _queue(user)
+    await _queue_rescue(user, "email_changed", "email_change")
 
     async def spent(_):
         raise HTTPException(429, "later", headers={"Retry-After": "1200"})
 
     monkeypatch.setattr(outbox, "reserve_email", spent)
-    assert await outbox.send_due_emails() == 0
+    assert await outbox.send_due_emails() == 1
     [row] = await _rows()
-    assert row.attempts == 0
+    assert (row.kind, row.attempts) == ("email_changed", 0)
     assert row.next_attempt_at.replace(tzinfo=UTC) > datetime.now(UTC) + timedelta(minutes=19)
 
 
-async def test_an_old_email_is_dropped_unsent(user, mail):
+async def test_an_old_email_is_dropped_only_once_tried(user, mail):
     await _queue(user)
+    await _queue(user, "passkey_removed")
     async with db.SessionLocal() as session:
         await session.execute(
             update(QueuedEmail).values(created_at=datetime.now(UTC) - outbox.EMAIL_LIFE)
         )
+        await session.execute(
+            update(QueuedEmail).where(QueuedEmail.kind == "passkey_added").values(attempts=1)
+        )
         await session.commit()
-    await outbox.send_due_emails()
-    assert await _rows() == [] and mail.sent == []
+    await outbox.send_due_emails()  # the worker was down for a day: the untried one still goes
+    assert await _rows() == [] and [m["subject"] for m in mail.sent] == [
+        FIXED["passkey_removed"][0]
+    ]
 
 
-async def test_a_closed_login_or_a_spent_link_gets_no_email(user, mail):
+async def test_a_spent_link_gets_no_email(user, mail):
     await _queue_sign_in(user)
     async with db.SessionLocal() as session:
         await session.execute(update(AccountRescueLink).values(consumed_at=datetime.now(UTC)))
         await session.commit()
     await outbox.send_due_emails()
-    await _queue(user)
+    assert await _rows() == [] and mail.sent == []
+
+
+async def test_closing_the_login_does_not_silence_a_warning(user, mail):
+    await _queue_rescue(user, "email_changed", "email_change")
     async with db.SessionLocal() as session:
         await session.execute(update(User).values(is_active=False))
         await session.commit()
     await outbox.send_due_emails()
-    assert await _rows() == [] and mail.sent == []
+    assert [m["subject"] for m in mail.sent] == ["Your DossierMD email was changed"]
+
+
+async def test_runs_do_not_pile_up_behind_a_mail_server_that_hangs(user, mail, monkeypatch):
+    from app.worker.main import send_queued_emails
+
+    redis = SimpleNamespace(set=AsyncMock(return_value=None))  # another run holds the lock
+    await _queue(user)
+    assert await send_queued_emails({"redis": redis}) == 0 and len(await _rows()) == 1
+    monkeypatch.setattr(outbox, "RUN_BUDGET_S", -1)
+    assert await send_queued_emails({}) == 0 and len(await _rows()) == 1
 
 
 async def test_the_warning_goes_to_the_address_of_the_time(user, mail):
