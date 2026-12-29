@@ -1043,6 +1043,52 @@ class HealthSyncCursorTest {
         assertEquals(1, filed.count { it.value == 90.0 })
     }
 
+    /** An app wrote 10:00 to 10:30, then a corrected 10:05 to 10:35, and an upload ends between the two. */
+    @Test fun ofTwoOverlappingRecordsTheLaterOneIsKeptWhereverAnUploadEnds() = runBlocking {
+        fun record(firstSecond: Long, bpm: Long) = HeartRateRecord(
+            weighedAt.plusSeconds(firstSecond), null, weighedAt.plusSeconds(firstSecond + 1800), null,
+            (0 until 1800L).map { HeartRateRecord.Sample(weighedAt.plusSeconds(firstSecond + it), bpm) }, Metadata.manualEntry(),
+        )
+        heartRatePages = listOf(listOf(record(0, 60), record(300, 90)), listOf(record(2400, 70)))
+        repo.syncHealth(session)
+        assertTrue("one upload shows nothing", batches.count { b -> b.measurements.any { it.metric_type == "heart_rate" } } > 1)
+        val filed = filedMeasurements.filter { it.metric_type == "heart_rate" }
+        assertEquals(mapOf(60.0 to 300, 90.0 to 1800, 70.0 to 1800), filed.groupingBy { it.value }.eachCount())
+    }
+
+    /** CGM times are cut to the minute, so another app's fingerstick can come between two of one minute. */
+    @Test fun twoSensorValuesOfOneMinuteGoUpTogether() = runBlocking {
+        for (filler in 1996..2000) {
+            batches.clear(); filedMeasurements.clear(); repo.tokens.clearLastSync()
+            grantedPermissions = setOf(HealthPermission.getReadPermission(BloodGlucoseRecord::class))
+            glucoseRecords = (filler downTo 1).map { glucose(glucoseMinute.minusSeconds(it.toLong())) } + listOf(
+                glucose(glucoseMinute.plusSeconds(10), "com.dexcom.G7", level = 5.0),
+                glucose(glucoseMinute.plusSeconds(20)),
+                glucose(glucoseMinute.plusSeconds(40), "com.dexcom.G7", level = 5.8),
+            )
+            repo.syncHealth(session)
+            assertEquals("$filler", listOf(5.8), filedMeasurements.filter { it.source_app == "Dexcom" }.map { it.value })
+        }
+    }
+
+    /** Workouts are read by their start and stamped with their end. */
+    @Test fun twoWorkoutsWithOneEndGoUpTogether() = runBlocking {
+        fun run(start: Long, end: Long) = ExerciseSessionRecord(
+            runStart.plusSeconds(start * 60), null, runStart.plusSeconds(end * 60), null,
+            originMetadata(exerciseOrigin), ExerciseSessionRecord.EXERCISE_TYPE_RUNNING)
+        grantedPermissions = setOf(
+            HealthPermission.getReadPermission(HeartRateRecord::class), HealthPermission.getReadPermission(ExerciseSessionRecord::class))
+        for (filler in 1996..2000) {
+            batches.clear(); filedMeasurements.clear(); repo.tokens.clearLastSync()
+            // In the week of the workouts, so that one window reads both.
+            heartRatePages = listOf((0 until filler).map { heartRate(runStart.plusSeconds(it.toLong())) })
+            exercisePages = listOf(listOf(run(0, 60), run(15, 45), run(30, 60)))
+            repo.syncHealth(session)
+            val ends = filedMeasurements.filter { it.custom_metric == "exercise" }.associate { it.measured_at to it.value }
+            assertEquals("$filler", listOf(30.0, 30.0), ends.toSortedMap(compareBy { it }).values.toList())
+        }
+    }
+
     @Test fun anUploadNeverSplitsTheReadingsOfOneMoment() {
         fun rows(vararg seconds: Int) = seconds.map {
             MeasurementCreate(member_id = "m", metric_type = "heart_rate", value = 60.0, measured_at = "T$it")
