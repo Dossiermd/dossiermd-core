@@ -427,7 +427,7 @@ async def _seed(client, token, unit_id, self_id):
             "member_id": self_id,
             "kind": "medication",
             "name": "Metformin",
-            "dose": "500",
+            "dose": 500,
             "dose_unit": "mg",
             "frequency": "twice_daily",
             "route": "oral",

@@ -17956,6 +17956,9 @@ export interface components {
          *     endpoint can validate each reading individually and **skip** the bad ones rather than
          *     rejecting the entire sync with a 422 — a single odd reading (e.g. a future timestamp
          *     from device clock skew) must never block a whole device sync. See the batch endpoint.
+         *
+         *     A value sent as text is the exception: it is a fault in the sender, not one odd reading, and
+         *     a skipped row is easy to miss, so it refuses the batch before anything is stored.
          */
         MeasurementBatch: {
             /**
@@ -22743,6 +22746,11 @@ export interface components {
              */
             emergency_grants: number;
             /**
+             * Emergency Requests
+             * @default 0
+             */
+            emergency_requests: number;
+            /**
              * Incomplete
              * @default false
              */
@@ -23038,6 +23046,24 @@ export interface components {
             /** Superset Group */
             superset_group?: number | null;
         };
+        /** RoutineExerciseOut */
+        RoutineExerciseOut: {
+            /** Catalog Item Id */
+            catalog_item_id?: string | null;
+            /**
+             * Measurement Type
+             * @default weight_reps
+             */
+            measurement_type: string;
+            /** Name */
+            name: string;
+            /** Rest Seconds */
+            rest_seconds?: number | null;
+            /** Sets */
+            sets?: components["schemas"]["RoutineSetOut"][];
+            /** Superset Group */
+            superset_group?: number | null;
+        };
         /** RoutineOut */
         RoutineOut: {
             /**
@@ -23046,7 +23072,7 @@ export interface components {
              */
             activity_type: string;
             /** Exercises */
-            exercises?: components["schemas"]["RoutineExercise"][];
+            exercises?: components["schemas"]["RoutineExerciseOut"][];
             /**
              * Id
              * Format: uuid
@@ -23069,6 +23095,22 @@ export interface components {
          * @description A planned set in a routine — the numbers are *targets* (no completion).
          */
         RoutineSet: {
+            /** Distance M */
+            distance_m?: number | null;
+            /** Duration Seconds */
+            duration_seconds?: number | null;
+            /** Reps */
+            reps?: number | null;
+            /**
+             * Set Type
+             * @default working
+             */
+            set_type: string;
+            /** Weight */
+            weight?: number | null;
+        };
+        /** RoutineSetOut */
+        RoutineSetOut: {
             /** Distance M */
             distance_m?: number | null;
             /** Duration Seconds */
@@ -23978,6 +24020,8 @@ export interface components {
             document_links: number;
             /** Emergency Grants */
             emergency_grants: number;
+            /** Emergency Requests */
+            emergency_requests: number;
             /** Failed */
             failed: boolean;
             /** Intake Links */
@@ -38104,7 +38148,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Filter to a single AuditAction value. */
                 action?: string | null;
-                /** @description Filter by actor: 'people' (co-members) or 'system'. */
+                /** @description Filter by actor: 'people' (members and connected families) or 'system'. */
                 actor?: string | null;
                 /** @description Substring match (case-insensitive) on action, projected resource UUID or fixed reason. */
                 q?: string | null;

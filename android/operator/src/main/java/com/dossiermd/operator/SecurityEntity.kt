@@ -346,13 +346,14 @@ private val PLANTED_LINES = listOf<Triple<(SecopsPlantedEndedOut) -> Int, String
     Triple({ it.connection_codes }, "connection code", "ended"),
     Triple({ it.claim_grants }, "claim grant", "ended"),
     Triple({ it.emergency_grants }, "break-glass grant", "switched off"),
+    Triple({ it.emergency_requests }, "break-glass request", "cancelled"),
     Triple({ it.invitations }, "invitation", "cancelled"),
     Triple({ it.schedules_paused }, "report schedule", "paused"),
 )
 internal const val PLANTED_NONE = "Nothing else this account set up was still live."
 internal const val PLANTED_FAILED =
     "Some of what this account set up could not be ended, so it may still work. Check the person's share links, " +
-        "intake links, connection codes, claim grants, break-glass grants, invitations and report schedules."
+        "intake links, connection codes, claim grants, break-glass grants and requests, invitations and report schedules."
 
 internal fun securedLines(done: SecopsSecureAccountOut): List<String> {
     val planted = PLANTED_LINES.mapNotNull { (count, noun, verb) ->
@@ -404,7 +405,7 @@ private fun SecureAccountDialog(
         )
         Text(
             "It also ends the share links, intake links, connection codes, claim grants and break-glass grants " +
-                "this account set up, cancels the invitations it sent and pauses its report schedules.",
+                "this account set up, cancels the invitations and break-glass requests it sent and pauses its report schedules.",
         )
         MutedText("Unsent entries on this person's phones will be lost, because their devices are signed out.")
         MutedText("Their two-factor setup stays. If an attacker enrolled it, the person will need support.")

@@ -739,7 +739,10 @@ item says what does not work or is simplified and, where there is one, the worka
   import older history from a CSV file. Readings uploaded by older phone builds were rounded when
   converted to mmol/L, and that cannot be undone.
 - On Android, readings broadcast by a glucose app wait in a buffer of the newest 60 readings. During
-  a long upload outage, older readings are dropped.
+  a long upload outage, older readings are dropped. The Integrations card counts them.
+- When a glucose app and the LibreView connection on an Android phone both file to the same person,
+  their readings carry no source app. Readings the glucose app sent before LibreView was connected keep
+  their label, so the first LibreView sync can store some of the same minutes a second time.
 - Dexcom readings that come through Health Connect arrive on the Health Connect sync schedule, and
   the Dexcom app writes them late. Use the Dexcom connection for near-live readings.
 - Polar is off by default. Its sleep covers the last 28 days and its exercises the last 30 days of
@@ -750,8 +753,14 @@ item says what does not work or is simplified and, where there is one, the worka
   and heart rate and HRV within sleep are not imported. Oura's sleep score is not used as perceived
   sleep quality. Unknown Oura activity names are stored as "other".
 - Health Connect is read when the app opens and by a periodic background job. There is no listener
-  for changes, so a reading written in the background appears on the next run. Readings backdated
-  further than the overlap window are not picked up. A window with an extremely large number of
+  for changes, so a reading written in the background appears on the next run. A reading that an app
+  writes late is picked up for up to a year back. If the phone did not sync for about 30 days, only
+  late readings of the last three days are. A value that an app changes after more than three days
+  keeps its first value in DossierMD, except a day's total, and one it moves to another time
+  appears at both times. An old reading, night or workout that you deleted in DossierMD comes back
+  if its app writes it again. When you allow a further type of data after the first
+  sync, its history from before the last three days is not imported; use "Re-import" for it. A
+  record deleted in Health Connect stays in DossierMD. A window with an extremely large number of
   records reports itself incomplete rather than dropping data.
 - The phone apps have no on/off switch per Health Connect source; choose which apps share data in
   the system Health Connect permissions. The Health screen shows permission state, the latest value
@@ -903,7 +912,8 @@ item says what does not work or is simplified and, where there is one, the worka
   still about to share one.
 - Android release builds write nothing to the system log, so health data cannot leak there.
 - The opt-in live glucose service on Android does not restart after the phone reboots; it resumes
-  when the app is next opened. The periodic background sync covers the gap.
+  when the app is next opened. The periodic background sync covers the gap. With the screen off, a
+  check can come later than the chosen interval, because the phone is kept awake only during a check.
 - Android may delay background work after a network outage, so entries made offline can reach the
   server later than the connection returns while the app stays closed.
 - "Wi-Fi only" does not apply to glucose sync, reminders, offline-copy refresh, sending offline
