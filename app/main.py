@@ -39,6 +39,7 @@ from app.config import Settings, get_settings
 from app.db import SessionLocal, engine
 from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
 from app.extensions import log_loaded_extensions, run_queue_ready
+from app.observability.build import log_build
 from app.observability.middleware import AccessLogMiddleware, MetricsMiddleware
 from app.observability.recent_errors import describe
 from app.route_freeze import build_routes, freeze_routes
@@ -160,6 +161,7 @@ def _redis_label(url: str) -> str:
 def _arm_redis(app: FastAPI, pool: Any) -> None:
     app.state.dispatcher = ArqDispatcher(pool)
     app.state.redis = pool  # also used for real-time pub/sub (SSE)
+    realtime.get_subscriber(pool).start()  # hears other processes' changes, for the search index
     app.state.redis_degraded = False
 
 
@@ -212,6 +214,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.validate_for_production()
     log_loaded_extensions()
+    log_build("api")
     # The readiness probe's credential is API-only, so only the API checks it.
     settings.validate_kms_probe_settings()
     common_password_hashes()
@@ -296,7 +299,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # before the loop goes away; bounded, so a dead relay cannot hold the deploy.
         await drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S)
         await flusher.final_flush()
-        await realtime.close_subscriber()  # stop the shared SSE pub/sub pump
+        await realtime.close_subscriber()  # stop the shared pub/sub pump
         if app.state.redis is not None:
             await app.state.redis.aclose()
         await engine.dispose()
@@ -883,6 +886,7 @@ class _CorsOutermostApp(FastAPI):
                 "X-Display-Timezone",
                 "X-Vault-Grant",
                 "X-Graduation-Key",
+                "X-Event-Origin",
             ],
             expose_headers=[
                 "Retry-After",
@@ -950,6 +954,7 @@ def create_app() -> FastAPI:
     # beside it times the routed handler. CORS is not in this list: _CorsOutermostApp wraps it
     # around the whole stack so even an unhandled 500 keeps its CORS headers.
     app.add_middleware(AuditContextMiddleware)
+    app.add_middleware(realtime.EventOriginMiddleware)
     app.add_middleware(MetricsMiddleware)
     app.add_middleware(PublicBodyCapMiddleware)
     # Stamps received_at at HTTP header arrival (before streaming slow multipart uploads)

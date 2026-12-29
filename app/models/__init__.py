@@ -51,6 +51,7 @@ from app.models.document import (
 )
 from app.models.dose import DoseLog
 from app.models.email_challenge import EmailChallenge
+from app.models.email_outbox import QueuedEmail
 from app.models.embedding import DocumentChunk, RecordChunk
 from app.models.episode import Episode
 from app.models.erasure import (
@@ -251,6 +252,7 @@ __all__ = [
     "ObservationSource",
     "MetricRange",
     "MetricSnapshot",
+    "QueuedEmail",
     "AssistantMessage",
     "AssistantThread",
     "AssistantThreadSource",

@@ -127,7 +127,12 @@ and **no reminder is rebuilt** — nor is one when a new client re-sends an unch
 `schedule.tz`, and only a tz-less (legacy) schedule takes the editor's zone (account timezone,
 else device) — so a family member in London correcting the dose on a Sydney user's item never
 moves their 18:00 reminder. The editor's helper line names the zone the schedule will use ("Uses
-your time zone: X" when it is the viewer's own, otherwise "Times are in X"); legacy rule (2) keeps
+your time zone: X" when it is the viewer's own, otherwise "Times are in X"), and beside another
+zone a "Use London time" button (`setZone`) moves the times to the viewer's own, the only way a
+stored zone changes. Doses keep their dates in that move, except that none may be dated after the new
+zone's today (`_pull_back_future_doses`), or it would hide tomorrow's reminder (a dose stays when today
+is no dose day, and so does the last one of a course or of a run of dose days); the hint asks the person
+to check today's doses. Legacy rule (2) keeps
 the current `tz` for the same reason. **An emptied optional field clears it:** in a PATCH an
 explicit `null` clears an optional payload field (`update_supplement`'s `cleared` list) while an
 omitted key is unchanged; web (`x.trim() || null`), Android (`toBody(clear =
@@ -176,7 +181,9 @@ days and widen to 28 for an item with too few doses in 14 (weekly;
 uses `has_measurable_schedule` so an unscored monthly item still counts) + `reminder_times` (the distinct clock times
 of its reminder events — except a paused `remind` item, which has none: it reports its schedule's
 timed slot times, the ones reactivation re-arms, so an old client echoing them isn't read as
-"reminders off") + `reminder_event_id`. A non-dose day reads "Not due today", never a 0/1.
+"reminders off") + `reminder_times_by_day` (yesterday to six days ahead, only the days whose reminders are
+at other times: a cycle has one event per on-day, so one can be moved alone; the phones' `reminderTimesOn`
+reads it) + `reminder_event_id`. A non-dose day reads "Not due today", never a 0/1.
 **"As needed" means pattern `as_needed`, nothing else:** a scheduled item with
 `adherence_30d == null` (too little history, or nothing expected yet — created on a non-dose day,
 or between an every-N-weeks item's doses) shows the `ADHERENCE_NO_HISTORY` copy ("Not enough

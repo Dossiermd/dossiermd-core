@@ -57,6 +57,7 @@ from app.services.recovery_hsm_client import (
 )
 from recovery_hsm.main import RecoveryHsmState, create_recovery_hsm_app
 from restore_runner.graph import check_graph
+from tests.connection_code_support import current_for
 from tests.test_tno_opaque_auth import _opaque_register_helper
 
 pytestmark = pytest.mark.asyncio
@@ -207,6 +208,8 @@ async def test_dual_sealed_inbound_mail_processes_while_user_offline_and_burns_s
             with with_vault_bundle(_bundle(reg, include_private=True)):
                 summary = await load_summary(post_session, msg)
                 assert summary.subject == "Oncology Lab Results #private"
+                await post_session.commit()  # a read's shared lock is never upgraded
+                await post_session.refresh(msg)
                 decrypted_raw = await decrypt_raw(post_session, msg, reason="test read")
                 assert b"Confidential pathology body." in decrypted_raw
     finally:
@@ -458,7 +461,11 @@ async def test_a_pre_adr_2of2_grant_bundle_is_never_opened_on_release(client, mo
             c_row = await req_session.get(UnitConnection, conn_id)
             assert g_row is not None and c_row is not None
             bg_req = await create_request(
-                req_session, grant=g_row, connection=c_row, requested_by_user_id=uid_g, reason="ICU"
+                req_session,
+                grant=g_row,
+                connection=c_row,
+                current=await current_for(req_session, uid_g),
+                reason="ICU",
             )
             # Simulate an API/DB attacker backdating veto_deadline in SQL!
             bg_req.veto_deadline = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(
@@ -481,7 +488,9 @@ async def test_a_pre_adr_2of2_grant_bundle_is_never_opened_on_release(client, mo
                 assert r_row is not None
                 with with_vault_bundle(_bundle(reg_grantee)):
                     _updated = await resolve_request(
-                        release_session, req=r_row, actor_user_id=r_row.requested_by_user_id
+                        release_session,
+                        req=r_row,
+                        current=await current_for(release_session, r_row.requested_by_user_id),
                     )
                     assert _updated.released_link_id is None
                 await release_session.commit()

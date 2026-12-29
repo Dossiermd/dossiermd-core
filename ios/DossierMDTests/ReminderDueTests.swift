@@ -50,6 +50,7 @@ final class ReminderDueTests: XCTestCase {
         XCTAssertEqual(notes, json["notes"] as? [String: String])
         let adopt = try XCTUnwrap(json["adopt_zone"] as? [String: String])
         XCTAssertEqual(adoptZoneLabel(try XCTUnwrap(adopt["zone"])), adopt["label"])
+        XCTAssertEqual(adoptZoneHint(try XCTUnwrap(adopt["zone"])), adopt["hint"])
     }
 
     func testTellsRemindersFromAppointments() throws {

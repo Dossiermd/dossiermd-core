@@ -456,6 +456,10 @@ fun toggleWeekday(s: DoseScheduleDto, day: Int): DoseScheduleDto {
 private fun nextFreeHour(fromHour: Int, used: Set<String>): String? =
     (0 until 24).map { hhmm(Math.floorMod(fromHour + it, 24) * 60) }.firstOrNull { it !in used }
 
+/** Move the clock times to zone [tz], the times themselves unchanged (18:00 stays 18:00): what
+ *  "Use Zurich time" does after a move. Only ever on the person's own tap. */
+fun setZone(s: DoseScheduleDto, tz: String): DoseScheduleDto = s.copy(tz = tz)
+
 /** Turn reminders on or off. On fills every untimed slot — with its label's default time, else
  *  the next free whole hour from 08:00 — so there is something to remind at. A label default
  *  is never shifted: two doses at one label's time stay visible as the duplicate error,

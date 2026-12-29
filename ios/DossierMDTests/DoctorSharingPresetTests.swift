@@ -34,6 +34,7 @@ final class DoctorSharingPresetTests: XCTestCase {
             "SUMMARY_PROTECTION": DoctorSharingCopy.SUMMARY_PROTECTION, "PROTECTION_PASSWORD": DoctorSharingCopy.PROTECTION_PASSWORD,
             "PROTECTION_NONE": DoctorSharingCopy.PROTECTION_NONE, "PRINT_SCOPE_UNSUPPORTED": DoctorSharingCopy.PRINT_SCOPE_UNSUPPORTED,
             "INVENTORY_HEADING": DoctorSharingCopy.INVENTORY_HEADING,
+            "MISSING_PICK": DoctorSharingCopy.MISSING_PICK, "CLEAR_MISSING_PICK": DoctorSharingCopy.CLEAR_MISSING_PICK,
             "MINT_UNCONFIRMED": DoctorSharingCopy.MINT_UNCONFIRMED, "REFRESH_LINKS": DoctorSharingCopy.REFRESH_LINKS,
         ]
         XCTAssertEqual(copy, declared)

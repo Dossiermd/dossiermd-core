@@ -748,6 +748,7 @@ async def test_worker_rejects_related_only_saved_selection_before_inference(
     client, model_transport
 ):
     from app.security.boundary import open_family_cipher
+    from app.security.locks import acquire_family_crypto_lock
     from app.security.principal import Principal
     from app.services.ai_queue import process_next_ai_job
     from app.services.record_explanations.lifecycle import load_request
@@ -760,6 +761,7 @@ async def test_worker_rejects_related_only_saved_selection_before_inference(
     )
     principal = Principal.worker("synthetic envelope fixture")
     async with db.SessionLocal() as session:
+        await acquire_family_crypto_lock(session, UUID(ctx[1]), blocking=True)
         row = await session.get(RecordExplanation, UUID(out["id"]))
         saved = await load_request(session, row, principal)
         ids = [id for id in saved.selected_block_ids if str(related["id"]) in id]

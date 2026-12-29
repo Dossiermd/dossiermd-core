@@ -924,7 +924,7 @@ class IntegrationsReadStateTest {
                     }
                     // Kotlin-internal constructor; public in the bytecode.
                     ReadRecordsResponse::class.java.getConstructor(List::class.java, String::class.java)
-                        .newInstance(records, null)
+                        .newInstance(com.dossiermd.data.recordsInRange(args[0] as ReadRecordsRequest<*>, records), null)
                 }
                 "toString" -> "FakeHealthConnect"
                 "hashCode" -> 0

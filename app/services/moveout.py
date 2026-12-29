@@ -454,7 +454,8 @@ async def move_out_member(
     if prepared.source_transaction is not source_transaction:
         await validate_move_out_source(session, family_id, prepared)
 
-    # Remote archive/blob and key work was prepared before the final family lock.
+    # The archive and the keys were prepared before the final family lock. With an external file
+    # store the import still writes the person's files under it, several at a time.
     # The destination remains private until this same transaction commits.
     if not user.pub_user_kem:
         raise MoveOutError(422, "zero-knowledge vault keys are required to create a unit")

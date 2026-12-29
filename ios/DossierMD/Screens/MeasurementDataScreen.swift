@@ -24,7 +24,7 @@ struct MeasurementDataScreen: View {
 
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var seriesReadings: LoadState<[MeasurementOut]> = .loading
-    @State private var readings: LoadState<[MeasurementOut]> = .loading
+    @State private var readings: LoadState<ObservedRead<[MeasurementOut]>> = .loading
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -58,7 +58,8 @@ struct MeasurementDataScreen: View {
             (seriesReadings.value ?? [])
                 .first { ($0.custom_metric ?? $0.metric_type) == metricFilter }?
                 .metric_type
-        let all = readings.value ?? []
+        let all = readings.value?.value ?? []
+        let onlyRecent = readings.value?.observation.failure != nil
         let rows = all
             .filter { metricFilter.isEmpty || ($0.custom_metric ?? $0.metric_type) == metricFilter }
             .sorted { $0.measured_at > $1.measured_at }
@@ -89,9 +90,10 @@ struct MeasurementDataScreen: View {
             } else if readings.isLoading || seriesReadings.isLoading {
                 ProgressView()
             } else {
-                SectionCard("\(rows.count) reading\(rows.count == 1 ? "" : "s")") {
+                SectionCard("\(rows.count) \(onlyRecent ? "saved " : "")reading\(rows.count == 1 ? "" : "s")") {
+                    if onlyRecent { MutedText(ONLY_RECENT_READINGS) }
                     if rows.isEmpty {
-                        MutedText("No readings.")
+                        if !onlyRecent { MutedText("No readings.") }
                     } else {
                         ReadingDocumentRows(repo: vm.repo, session: session, rows: rows) { documents in
                             ForEach(rows, id: \.id) { m in
@@ -141,15 +143,20 @@ struct MeasurementDataScreen: View {
             id: ("\(mid)|\(refresh)|\(visible)|\(serverMetricType ?? "all")|data") + "|\(displayZone().identifier)",
             into: $readings
         ) {
-            if mid.isEmpty { return [] }
-            return try await vm.repo.api.measurements(
-                fid,
-                memberId: mid,
-                metricType: serverMetricType,
-                start: measurementFetchBounds(TimeRangeSel(preset: "all")).start,
-                limit: visible,
-                maxPoints: nil
-            )
+            if mid.isEmpty { return ObservedRead(value: [], observation: ReadObservation()) }
+            let api = vm.repo.api
+            let start = measurementFetchBounds(TimeRangeSel(preset: "all")).start
+            let limit = visible
+            return try await withReadObservation {
+                try await api.measurements(
+                    fid,
+                    memberId: mid,
+                    metricType: serverMetricType,
+                    start: start,
+                    limit: limit,
+                    maxPoints: nil
+                )
+            }
         }
         .sheet(item: $editing) { m in
             AddMeasurementDialog(

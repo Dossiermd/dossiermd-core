@@ -368,6 +368,7 @@ describe("ReportShareDialog — the doctor flow", () => {
     member?: typeof amina;
     roster?: (typeof amina)[];
     links?: () => ReturnType<typeof api.listReportLinks>;
+    presetConditionIds?: string[];
   } = {}) {
     vi.spyOn(api, "listMembers").mockResolvedValue(opts.roster ?? [amina, robin]);
     const links = vi.spyOn(api, "listReportLinks");
@@ -392,7 +393,7 @@ describe("ReportShareDialog — the doctor flow", () => {
           >
             <UnitContext.Provider value={{ units: [demoUnit], activeUnit: demoUnit, setActiveUnitId: () => {} }}>
               <FeatureFlagProvider>
-                <ReportShareDialog familyId={familyId} member={opts.member} trigger={<Button>Share</Button>} />
+                <ReportShareDialog familyId={familyId} member={opts.member} presetConditionIds={opts.presetConditionIds} trigger={<Button>Share</Button>} />
               </FeatureFlagProvider>
             </UnitContext.Provider>
           </AuthContext.Provider>
@@ -427,6 +428,22 @@ describe("ReportShareDialog — the doctor flow", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /try again|retry/i }));
     expect(await within(dialog).findByText("Asthma")).toBeTruthy();
     expect(failed.isConnected).toBe(false);
+  });
+
+  it("says when a picked condition isn't in the records, and clears only that one", async () => {
+    stubReportPreview();
+    mountFlow({ member: amina, presetConditionIds: ["c1", "gone"] });
+    vi.spyOn(api, "listRecords").mockResolvedValue(
+      [{ id: "c1", member_id: "mem-1", record_type: "condition", title: "Asthma" }] as never);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE }));
+    await within(dialog).findByText(DOCTOR_SHARING_COPY.MISSING_PICK);
+    fireEvent.click(within(dialog).getByRole("button", { name: DOCTOR_SHARING_COPY.CLEAR_MISSING_PICK }));
+    expect(within(dialog).queryByText(DOCTOR_SHARING_COPY.MISSING_PICK)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Asthma" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(dialog).getByRole("button", { name: REPORT_REVIEW_COPY.REVIEW_ACTION }));
+    await waitFor(() => expect(api.previewReport).toHaveBeenCalled());
+    expect(JSON.stringify(vi.mocked(api.previewReport).mock.calls[0])).toContain('"condition_ids":["c1"]');
   });
 
   it("never offers a person shared in from a connected account", async () => {

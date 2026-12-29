@@ -28,6 +28,7 @@ import { formatDate } from "@/lib/utils";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { importForPersonBanner } from "@/lib/measurementBackEntry";
+import { ownWrite } from "@/lib/realtime";
 import { seriesLabel } from "@/lib/schedule";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useUnit } from "@/providers/UnitProvider";
@@ -238,14 +239,15 @@ export function ImportDataPage() {
   });
 
   const commit = useMutation({
-    mutationFn: (runId: string) => api.commitMeasurementImport(familyId!, runId),
+    mutationFn: (runId: string) =>
+      ownWrite(qc, familyId!, ["measurements", "import-runs"], () => api.commitMeasurementImport(familyId!, runId),
+        // A file with nothing new changes no reading, and the server says so.
+        (run, resource) => resource === "import-runs" || run.created > 0),
     onSuccess: (run) => {
       qc.setQueryData<ImportStaging | null>(importStagingKey(familyId!), (prev) =>
         prev ? { ...prev, run } : null,
       );
-      qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       qc.invalidateQueries({ queryKey: ["health-sources", familyId] });
-      qc.invalidateQueries({ queryKey: ["import-runs", familyId] });
       toast.success(`Imported ${run.created} reading${run.created === 1 ? "" : "s"}`);
     },
     onError: (err) => toast.error(readBudgetErrorMessage(err)

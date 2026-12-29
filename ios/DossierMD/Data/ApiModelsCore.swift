@@ -591,7 +591,8 @@ struct Me: Codable, Hashable, Identifiable {
     // Shared public-demo account (read-only server-side). The field
     // rides along for contract parity with web.
     @DefaultFalse var is_demo: Bool = false
-    @DefaultEmptyList var units: [UnitDto] = []
+    // Required: an answer without it must not read as "in no family", which wipes the offline copy.
+    var units: [UnitDto]
     @CodableDefault<UncheckedEmailStatusSource> var email_status: String = "unchecked"
     var pending_email: String?
     // TOTP on, or any passkey. Nil (an older server, an old snapshot) is unknown: no prompt.

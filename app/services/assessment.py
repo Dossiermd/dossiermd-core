@@ -137,7 +137,7 @@ def resolve_stored(questionnaire_key: str, data: dict) -> tuple[str | None, str 
     # A pre-flag row's stored `severity` IS the band severity — no escalation existed.
     band_severity = band_severity if band_severity is not None else severity
     return (
-        qcatalog.severity_with_flags(band_severity, fired),
+        qcatalog.severity_with_flags(severity or band_severity, fired),  # never below the stored
         band_severity,
         [
             {

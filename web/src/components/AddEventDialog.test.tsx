@@ -2,12 +2,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarEvent, EventDraft, Member } from "@/lib/types";
 import { getFormatContext, setUserFormatPreferences } from "@/lib/utils";
 import { AddEventDialog } from "./AddEventDialog";
 
-const state = vi.hoisted(() => ({ createEvent: vi.fn(), updateEvent: vi.fn(), toastError: vi.fn() }));
+const state = vi.hoisted(() => ({
+  createEvent: vi.fn(), updateEvent: vi.fn(), toastError: vi.fn(), screeningOn: false,
+}));
+
+vi.mock("@/lib/featureFlags", async (original) => ({
+  ...(await original<typeof import("@/lib/featureFlags")>()),
+  useOptionalOperatorFlag: () => (key: string) => key === "screening" && state.screeningOn,
+}));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: state.toastError } }));
 vi.mock("@/lib/api", () => ({
@@ -394,4 +401,64 @@ it("restarts only a reviewed parked booking and preserves confirmed people", asy
   expect(bobCalls).toHaveLength(2);
   expect(bobCalls[1][2].idempotencyKey).not.toBe(bobCalls[0][2].idempotencyKey);
   expect(state.createEvent.mock.calls.filter((call) => call[1].member_id === "person-1")).toHaveLength(1);
+});
+
+describe("AddEventDialog screening choice", () => {
+  const smear = {
+    id: "event-1", member_id: "person-1", event_type: "screening", title: "See Dr Patel",
+    scheduled_for: "2026-09-20", status: "scheduled", reminder_days_before: 7, screening_key: "cervical_smear",
+  } as CalendarEvent;
+
+  function open(props: Partial<React.ComponentProps<typeof AddEventDialog>>) {
+    const queryClient = new QueryClient({
+      defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddEventDialog familyId="family-1" members={members} defaultMemberId="person-1" hideTrigger open {...props} />
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    state.screeningOn = true;
+    state.createEvent.mockReset().mockResolvedValue({});
+    state.updateEvent.mockReset().mockResolvedValue({});
+  });
+  afterEach(() => {
+    state.screeningOn = false;
+  });
+
+  it("asks which screening only for that type, and sends the choice", async () => {
+    open({});
+    expect(screen.queryByLabelText("Which screening?")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "screening" } });
+    fireEvent.change(screen.getByLabelText("Which screening?"), { target: { value: "bowel_screening" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "FIT kit" } });
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-09-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+    await waitFor(() => expect(state.createEvent).toHaveBeenCalled());
+    expect(state.createEvent.mock.calls[0][1]).toMatchObject({ event_type: "screening", screening_key: "bowel_screening" });
+  });
+
+  it.each([
+    ["Which screening?", "", { event_type: "screening", screening_key: null }],
+    ["Type", "appointment", { event_type: "appointment", screening_key: null }],
+  ])("an edit of %s takes the choice away", async (label, value, sent) => {
+    open({ event: smear });
+    expect((screen.getByLabelText("Which screening?") as HTMLSelectElement).value).toBe("cervical_smear");
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(state.updateEvent).toHaveBeenCalled());
+    expect(state.updateEvent.mock.calls[0][2]).toMatchObject(sent);
+  });
+
+  it("keeps the choice, unshown, while the Screening page is switched off", async () => {
+    state.screeningOn = false;
+    open({ event: smear });
+    expect(screen.queryByLabelText("Which screening?")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(state.updateEvent).toHaveBeenCalled());
+    expect(state.updateEvent.mock.calls[0][2]).toMatchObject({ screening_key: "cervical_smear" });
+  });
 });

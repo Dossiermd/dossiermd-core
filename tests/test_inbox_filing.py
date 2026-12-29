@@ -6,6 +6,7 @@ portable-archive round trip."""
 from __future__ import annotations
 
 import datetime
+import hashlib
 import uuid
 from email import message_from_bytes, policy
 
@@ -27,7 +28,7 @@ from app.models.schedule import CalendarEvent, EventStatus
 from app.security.envelope import SLOT_PRIVATE
 from app.security.tno_metadata import hydrate_document_names
 from app.services.decrypt import detect_protected_kind
-from app.services.inbound_mail.filing import MOVED_AND_CANCELLED, OTHER_VISIT
+from app.services.inbound_mail.filing import ALREADY_MARKED, OTHER_VISIT, TWO_CHANGES
 from tests.inbound_mail_fixtures import (
     forward_as_attachment_nested,
     forward_with_text_attachment,
@@ -408,7 +409,7 @@ async def test_one_filing_cannot_move_and_cancel_the_same_appointment(client, mo
             for p, action in zip(proposals, ("update", "cancel"), strict=True)
         ],
     )
-    assert (resp.status_code, resp.json()["detail"]) == (422, MOVED_AND_CANCELLED)
+    assert (resp.status_code, resp.json()["detail"]) == (422, TWO_CHANGES)
     [event] = await _events(client, ctx)
     assert (event["scheduled_for"], event["status"]) == ("2026-10-14", "scheduled")
 
@@ -465,6 +466,122 @@ async def test_cancelling_one_visit_keeps_the_repeating_appointment(client, monk
     assert resp.json()["detail"] == OTHER_VISIT
     after = sorted(await _events(client, ctx), key=lambda e: e["scheduled_for"])
     assert [e["status"] for e in after] == ["cancelled", "scheduled"]
+
+
+async def _series_cancelled_by_email(client, monkeypatch, email: str, days: int, raw=None):
+    """A visit every four weeks, ``days`` from today, one rebooked by itself two days later, and
+    the email that cancels them all."""
+    raw = raw or ics_cancel(
+        sender=SENDER, uid=UID, dtstart="20250108T093000", extra=("RRULE:FREQ=WEEKLY;INTERVAL=4",)
+    )
+    ctx, msg = await _ready(client, monkeypatch, email, raw)
+    day = datetime.datetime.now(datetime.UTC).date() + datetime.timedelta(days=days)
+    ids = []
+    for offset, repeats in ((0, {"recurrence_interval": 4, "recurrence_unit": "week"}), (2, {})):
+        created = await client.post(
+            f"/families/{ctx.unit_id}/events",
+            json={
+                "member_id": ctx.self_id,
+                "scheduled_for": str(day + datetime.timedelta(days=offset)),
+                "title": "Asthma review",
+                **repeats,
+            },
+            headers=auth(ctx.token),
+        )
+        ids.append(created.json()["id"])
+    async with _db.SessionLocal() as session:
+        await session.execute(
+            update(CalendarEvent).values(external_uid_hash=hashlib.sha256(UID.encode()).hexdigest())
+        )
+        await session.commit()
+    proposal = (await _detail(client, ctx, msg))["proposals"][-1]
+    assert (proposal["kind"], proposal["date"]) == ("cancel_series", str(day))
+    assert proposal["match_event_id"] == ids[0]
+    return ctx, msg, {"proposal_id": proposal["proposal_id"], "event_id": ids[0]}
+
+
+async def _visits() -> list[tuple[str, bool]]:
+    async with _db.SessionLocal() as session:
+        rows = await session.scalars(select(CalendarEvent).order_by(CalendarEvent.scheduled_for))
+        return [(row.status.value, row.recurrence_interval is not None) for row in rows]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("days", "action", "visits"),
+    [
+        (14, "cancel_series", [("cancelled", True), ("cancelled", False)]),
+        (14, "cancel", [("cancelled", True), ("scheduled", False), ("scheduled", True)]),
+        # Nobody marked the last visit, which may have taken place: it only stops repeating.
+        (-1, "cancel_series", [("scheduled", False), ("cancelled", False)]),
+    ],
+)
+async def test_a_cancelled_series_ends_unless_only_its_visit_is_chosen(
+    client, monkeypatch, days, action, visits
+):
+    ctx, msg, chosen = await _series_cancelled_by_email(
+        client, monkeypatch, f"file-end-{action.replace('_', '-')}{days}@example.com", days
+    )
+    resp = await _file(client, ctx, msg, appointments=[{**chosen, "action": action}])
+    assert resp.status_code == 200, resp.text
+    assert await _visits() == visits
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("days", "moved_from", "action", "visits"),
+    [
+        (20, 5, "add", [("cancelled", True), ("cancelled", False), ("scheduled", False)]),
+        # The visit two days after the series is right already, or its move is not wanted.
+        (16, 5, "skip", [("cancelled", True), ("scheduled", False)]),
+        (20, 16, "skip", [("cancelled", True), ("scheduled", False)]),
+    ],
+)
+async def test_a_visit_the_email_keeps_stays(client, monkeypatch, days, moved_from, action, visits):
+    now = datetime.datetime.now(datetime.UTC)
+    kept = now + datetime.timedelta(days=days)
+    named = now + datetime.timedelta(days=moved_from)
+    raw = ics_request(
+        sender=SENDER,
+        uid=UID,
+        dtstart=f"{kept:%Y%m%d}T093000",
+        extra=(
+            f"RECURRENCE-ID;TZID=Europe/London:{named:%Y%m%d}T093000",
+            "END:VEVENT",
+            "BEGIN:VEVENT",
+            f"UID:{UID}",
+            "DTSTART;TZID=Europe/London:20250108T093000",
+            "RRULE:FREQ=WEEKLY;INTERVAL=4",
+            "STATUS:CANCELLED",
+        ),
+    )
+    ctx, msg, chosen = await _series_cancelled_by_email(
+        client, monkeypatch, f"file-kept-{action}{days}@example.com", 14, raw
+    )
+    first = (await _detail(client, ctx, msg))["proposals"][0]
+    added = {"proposal_id": first["proposal_id"]}
+    resp = await _file(
+        client,
+        ctx,
+        msg,
+        appointments=[{**added, "action": action}, {**chosen, "action": "cancel_series"}],
+    )
+    assert resp.status_code == 200, resp.text
+    assert await _visits() == visits
+
+
+@pytest.mark.asyncio
+async def test_a_visit_marked_meanwhile_is_not_cancelled(client, monkeypatch):
+    ctx, msg, chosen = await _series_cancelled_by_email(
+        client, monkeypatch, "file-marked@example.com", 14
+    )
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, uuid.UUID(chosen["event_id"]))
+        event.status = EventStatus.completed
+        await session.commit()
+    resp = await _file(client, ctx, msg, appointments=[{**chosen, "action": "cancel_series"}])
+    assert (resp.status_code, resp.json()["detail"]) == (409, ALREADY_MARKED)
+    assert await _visits() == [("completed", True), ("scheduled", False)]
 
 
 @pytest.mark.asyncio

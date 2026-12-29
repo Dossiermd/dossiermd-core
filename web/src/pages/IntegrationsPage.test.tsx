@@ -13,6 +13,7 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import type { Integration } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
+import { watchOneRefetch } from "@/test/ownEcho";
 import { IntegrationsPage } from "./IntegrationsPage";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
@@ -48,7 +49,7 @@ function renderPage(
     ...options.featureFlags,
   });
   const unit = { ...demoUnit, role: options.role ?? "owner" };
-  return render(
+  render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/integrations"]}>
         <AuthContext.Provider
@@ -74,6 +75,7 @@ function renderPage(
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return qc;
 }
 
 afterEach(() => {
@@ -157,8 +159,8 @@ describe("/integrations after file import moved to /import-data", () => {
   });
 
   it("cross-links to /import-data", () => {
-    const { container } = renderPage();
-    expect(container.querySelector('a[href="/import-data"]')).toBeTruthy();
+    renderPage();
+    expect(document.querySelector('a[href="/import-data"]')).toBeTruthy();
   });
 
   // Ratchet, not a red-first test: an earlier change already removed the web credential form, and
@@ -262,9 +264,10 @@ describe("direct Polar", () => {
   });
   it("reports the synchronous manual result", async () => {
     vi.spyOn(api, "syncIntegration").mockResolvedValue(polar());
-    renderPage([polar()], {featureFlags: {integration_polar: true}});
+    const onceOnly = watchOneRefetch(renderPage([polar()], {featureFlags: {integration_polar: true}}), "fam_demo", "measurements");
     fireEvent.click(screen.getByRole("button", {name: "Sync now"}));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Synced"));
+    await onceOnly();
   });
   it("does not claim success for a partial-sync error", async () => {
     vi.spyOn(api, "syncIntegration").mockResolvedValue(polar({status: "error", last_error: "partial: spo2"}));

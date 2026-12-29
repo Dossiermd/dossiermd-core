@@ -67,7 +67,7 @@ from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.grant_context import peek_vault_bundle_for_family
 from app.security.kms import KMSBusy
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.ai_egress import ai_service_client, egress_verdict, validate_ai_base_url
@@ -556,7 +556,10 @@ async def _locked_access(
     write: bool,
     erase: bool = False,
 ) -> None:
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    if write or erase:
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+    else:
+        await acquire_family_crypto_read_lock(session, family_id)
     await refresh_current_user(session, current)
     await lock_assistant_access(
         session, family_id=family_id, user_id=current.user_id, write=write, erase=erase

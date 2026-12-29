@@ -96,6 +96,6 @@ async def load_regimen_source(
         ).all()
     )
     async with open_family_cipher(
-        session, family_id, principal, reason="explain regimen source"
+        session, family_id, principal, reason="explain regimen source", for_write=False
     ) as cipher:
         return regimen_snapshot(supp, spans, cipher)
