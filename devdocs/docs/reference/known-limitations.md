@@ -1105,8 +1105,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
-  outcome is unknown is never repeated.
+- Security emails (a new sign-in, a changed sign-in email address, a password reset or recovery, a
+  new passkey or API token, a full export) wait in the database and leave within about 15 seconds.
+  They survive a restart. While the mail server or Redis is down they are tried again for up to 23
+  hours, then dropped. Deleting a login first tries its waiting emails once, then drops them.
+- Emails with a code or a link you asked for, invitations and share links are sent at once by the
+  process that needs them. If that process stops first, the email is lost: ask for a new one.
+- An email whose outcome is unknown is never sent again.
 - An invitation waits at most 3 seconds for the mail server. If it has not answered, the app shows
   "share the link below" and the send carries on.
 - Second-factor checks need Redis. While Redis is unreachable they answer a retryable 503 rather

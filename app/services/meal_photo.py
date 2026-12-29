@@ -178,7 +178,7 @@ async def read_meal_photo(
     if blob is None:
         raise ImageRejected("photo bytes are missing")
     async with open_family_cipher(
-        session, photo.family_id, principal, reason="read meal photo"
+        session, photo.family_id, principal, reason="read meal photo", for_write=False
     ) as cipher:
         plaintext = decompress_blob(
             cipher.decrypt(blob, context=photo.aad_context("image_ciphertext"))

@@ -42,6 +42,7 @@ import {
   AUTHORIZE_URL_REFUSED,
   safeAuthorizeUrl,
 } from "@/lib/integrations";
+import { ownWrite } from "@/lib/realtime";
 import { useUnitRole } from "@/lib/roles";
 import type { Integration } from "@/lib/types";
 import { formatDate, formatDateTime } from "@/lib/utils";
@@ -179,10 +180,9 @@ function IntegrationRow({ familyId, it }: { familyId: string; it: Integration })
   const refresh = () => qc.invalidateQueries({ queryKey: ["integrations", familyId] });
 
   const sync = useMutation({
-    mutationFn: () => api.syncIntegration(familyId, it.id),
+    mutationFn: () => ownWrite(qc, familyId, "measurements", () => api.syncIntegration(familyId, it.id)),
     onSuccess: (res) => {
       refresh();
-      qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       // A row that came back in `error` is a failure whatever pulled it — never a green toast.
       if (res.status === DISCONTINUED_STATUS) {
         toast.message(integrationSyncMessage(res));

@@ -13,6 +13,7 @@
       "app.security.grant_context.VaultGrantMiddleware",
       "app.main.PublicBodyCapMiddleware",
       "app.observability.middleware.MetricsMiddleware",
+      "app.realtime.EventOriginMiddleware",
       "app.audit.context.AuditContextMiddleware"
     ],
     [
@@ -25,6 +26,7 @@
       "app.security.grant_context.VaultGrantMiddleware",
       "app.main.PublicBodyCapMiddleware",
       "app.observability.middleware.MetricsMiddleware",
+      "app.realtime.EventOriginMiddleware",
       "app.audit.context.AuditContextMiddleware",
       "app.api.v1._HeadersAndUsageMiddleware"
     ]
@@ -598,6 +600,7 @@
         "app.services.auth_links.claim_owner_factor",
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.auth_links.recheck_owner",
+        "app.services.email_outbox.queue_email",
         "app.services.factors.check_factor",
         "app.services.factors.consume_factor",
         "app.services.ratelimit._admit_global",
@@ -611,8 +614,7 @@
         "app.services.ratelimit.client_identity",
         "app.services.ratelimit.require_auth_admission",
         "app.services.ratelimit.security_store_unavailable",
-        "app.services.secops.collector.emit",
-        "app.services.security_alerts.spawn_credential_alert"
+        "app.services.secops.collector.emit"
       ],
       "endpoint": "app.api.auth.twofa_verify",
       "middleware": 0,
@@ -627,8 +629,8 @@
       ],
       "direct_calls": [
         "app.api.auth._spawn_change_mail",
-        "app.api.auth._spawn_email_changed_notices",
         "app.api.auth.prepare_reauth",
+        "app.api.auth.queue_email_changed",
         "app.api.auth.reauth_opaque",
         "app.api.auth.reauth_passkey",
         "app.api.auth.recheck_owner_session",
@@ -643,7 +645,6 @@
         "app.realtime.publish_user_change",
         "app.schemas.ChangeEmailStartOut",
         "app.services.account_rescue.email_reserved",
-        "app.services.account_rescue.issue_rescue_link",
         "app.services.api_key.lock_credential_user",
         "app.services.api_key.revoke_all_for_user",
         "app.services.auth_links.auth_credential_epoch",
@@ -777,6 +778,7 @@
         "app.services.auth_links.claim_owner_factor",
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.auth_links.recheck_owner",
+        "app.services.email_outbox.queue_email",
         "app.services.passkeys._check_authentication_payload",
         "app.services.passkeys.consume_factor_assertion",
         "app.services.passkeys.verify_factor",
@@ -790,8 +792,7 @@
         "app.services.ratelimit.auth_store_transaction",
         "app.services.ratelimit.client_identity",
         "app.services.ratelimit.require_auth_admission",
-        "app.services.ratelimit.security_store_unavailable",
-        "app.services.security_alerts.spawn_credential_alert"
+        "app.services.ratelimit.security_store_unavailable"
       ],
       "endpoint": "app.api.auth.passkey_factor_complete",
       "middleware": 0,
@@ -1443,9 +1444,7 @@
         "app.services.api_key.lock_credential_user",
         "app.services.auth_links.auth_credential_epoch",
         "app.services.auth_links.invalidate_auth_links",
-        "app.services.email.send_email",
-        "app.services.email.spawn_email",
-        "app.services.email_budgets.MailIntent",
+        "app.services.email_outbox.queue_email",
         "app.services.password_reset_hold.apply_opaque_reset_locked",
         "app.services.password_reset_hold.notify_hold_placed",
         "app.services.password_reset_hold.reset_family_ids",
@@ -1627,10 +1626,10 @@
         "app.audit.log.record_audit",
         "app.services.auth_links.auth_credential_epoch",
         "app.services.auth_links.invalidate_changed_auth_links",
+        "app.services.email_outbox.queue_email",
         "app.services.passkeys._check_authentication_payload",
         "app.services.passkeys.complete_registration",
-        "app.services.passkeys.log_failure",
-        "app.services.security_alerts.spawn_credential_alert"
+        "app.services.passkeys.log_failure"
       ],
       "endpoint": "app.api.passkeys.register_complete",
       "middleware": 0,
@@ -1672,7 +1671,7 @@
         "app.services.auth_links.auth_credential_epoch",
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.device_hold.require_settled_device",
-        "app.services.security_alerts.spawn_credential_alert"
+        "app.services.email_outbox.queue_email"
       ],
       "endpoint": "app.api.passkeys.delete_passkey",
       "middleware": 0,
@@ -1810,12 +1809,12 @@
         "app.services.auth_links.auth_credential_epoch",
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.device_hold.require_settled_device",
+        "app.services.email_outbox.queue_email",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
         "app.services.feature_flags.require_target_policy",
         "app.services.inbound_mail.retention.lock_user_inbound_families",
-        "app.services.security_alerts.notify_api_token_created",
-        "app.services.security_alerts.spawn_credential_alert"
+        "app.services.security_alerts.notify_api_token_created"
       ],
       "endpoint": "app.api.developer.create_api_token",
       "middleware": 0,
@@ -3497,7 +3496,7 @@
       "direct_calls": [
         "app.api.members._get_member",
         "app.api.uploads.conditional_image_response",
-        "app.security.locks.acquire_family_crypto_lock",
+        "app.security.locks.acquire_family_crypto_read_lock",
         "app.services.file_safety.file_response_headers",
         "app.services.file_snapshot.capture_servable_file",
         "app.services.file_snapshot.decrypt_file_snapshot",
@@ -10944,11 +10943,10 @@
         "app.api.inbox.inbox_part > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.inbox._locked_inbox_reader",
         "app.api.inbox._part_split_slot",
         "app.api.inbox._preview_revision",
         "app.api.uploads.scan_uploads",
-        "app.deps.require_inbox_reader",
-        "app.deps.require_locked_family_access",
         "app.security.boundary.open_family_cipher",
         "app.services.cost_admission.admit_inbox_part",
         "app.services.file_safety.classify_file",
@@ -12227,9 +12225,7 @@
         "app.realtime.publish_change",
         "app.realtime.publish_user_change",
         "app.services.cost_admission.admit_operator_privileged",
-        "app.services.email.spawn_email",
-        "app.services.family_owner.assign_owner",
-        "app.services.family_owner.owner_notices"
+        "app.services.family_owner.assign_owner"
       ],
       "endpoint": "app.api.admin.admin_assign_family_owner",
       "middleware": 0,
@@ -13883,7 +13879,7 @@
         "app.api.v1.supplements._require_regimen_policy",
         "app.deps.refresh_api_caller",
         "app.deps.require_scope",
-        "app.security.locks.acquire_family_crypto_lock",
+        "app.security.locks.acquire_family_crypto_read_lock",
         "app.services.members.get_member",
         "app.services.supplement.account_day",
         "app.services.supplement.list_supplements"
@@ -14013,7 +14009,6 @@
         "app.services.file_snapshot.decrypt_file_snapshot",
         "app.services.image_sanitize.clean_image_for_egress",
         "app.services.private_egress.SourceRef",
-        "app.services.private_egress.lock_source_egress_families",
         "app.services.private_egress.sources_eligible"
       ],
       "endpoint": "app.api.v1.documents.download_document",

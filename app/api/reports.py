@@ -274,7 +274,7 @@ async def get_member_report(
     (no share link is minted). Same assembler, same Tier-2 exclusion, as a share link."""
     from app.services.private_egress import lock_source_egress_families
 
-    await lock_source_egress_families(session, family_id=family_id, sources=())
+    await lock_source_egress_families(session, family_id=family_id, sources=(), shared=True)
     # An explicit `tz` is validated (422); a stored zone that is not a valid IANA name falls
     # back to UTC like a blank one (report_share / hubs zones): the owner gets the report.
     stored_tz = current.user.timezone

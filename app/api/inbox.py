@@ -25,6 +25,7 @@ from app.deps import (
     CurrentUser,
     get_redis,
     refresh_current_user,
+    require_family_access,
     require_family_member,
     require_inbox_reader,
 )
@@ -38,7 +39,7 @@ from app.schemas.inbound_mail import (
     InboxItemOut,
 )
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.services.cost_admission import admit_inbox_part, work_busy
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
@@ -234,6 +235,16 @@ async def _preview_revision(session: AsyncSession, item_id: uuid.UUID) -> tuple[
     ), tuple(key) if key else None
 
 
+async def _locked_inbox_reader(
+    session: AsyncSession, family_id: uuid.UUID, current: CurrentUser
+) -> None:
+    """Check the reader again under the family lock, shared with the family's other reads."""
+    await acquire_family_crypto_read_lock(session, family_id)
+    await refresh_current_user(session, current)
+    await require_family_access(family_id, current, session)
+    await require_inbox_reader(family_id, current, session)
+
+
 @router.get("/{item_id}/parts/{part_id}")
 async def inbox_part(
     family_id: uuid.UUID,
@@ -244,7 +255,6 @@ async def inbox_part(
     scanner: MalwareScanner = Depends(get_email_in_scanner),
     redis: Any = Depends(get_redis),
 ) -> Response:
-    from app.deps import require_locked_family_access
     from app.services.blob_codec import decompress_blob
     from app.services.inbound_mail.storage import load_raw_ciphertext
 
@@ -252,11 +262,9 @@ async def inbox_part(
     # reader dependency above has already checked membership; the budget waits on Redis, so it
     # runs before the family crypto lock is taken, never while it is held.
     await admit_inbox_part(redis, family_id, current.user_id)
-    await require_locked_family_access(family_id, current, session)
-    await require_inbox_reader(family_id, current, session)
-    msg = await owned_item(
-        session, family_id=family_id, user_id=current.user_id, item_id=item_id, lock=True
-    )
+    await _locked_inbox_reader(session, family_id, current)
+    # No row lock: the revision check before the answer catches a change made meanwhile.
+    msg = await owned_item(session, family_id=family_id, user_id=current.user_id, item_id=item_id)
     if msg.status in TERMINAL_STATUSES:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "item not found")
     if msg.status != InboundStatus.ready:
@@ -306,8 +314,7 @@ async def inbox_part(
             family_id,
             current.user_id,
         )
-    await require_locked_family_access(family_id, current, session)
-    await require_inbox_reader(family_id, current, session)
+    await _locked_inbox_reader(session, family_id, current)
     if await _preview_revision(session, item_id) != revision:
         raise HTTPException(409, "This email changed. Please open it again.")
     from app.services.file_safety import file_response_headers
