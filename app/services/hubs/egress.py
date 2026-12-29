@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document, RecordDocumentLink
 from app.models.lab import LabPanel, LabResult
-from app.models.schedule import CalendarEvent, EventStatus, EventType
+from app.models.schedule import CalendarEvent, EventStatus
 from app.models.supplement import Supplement
 from app.schemas.hubs import DroppedItem
 from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
@@ -29,10 +29,9 @@ from app.security.tno_metadata import (
 from app.services.hubs.analysis import fallback_label
 from app.services.hubs.glance import public_event_filters
 from app.services.hubs.labs import analyte_label
-from app.services.hubs.screening import EVENT_TYPES, matches
 from app.services.hubs.validate import tile_analytes
 from app.services.private_egress import EgressPurpose, source_predicate
-from app.services.schedule import reminder_event_sql
+from app.services.schedule import decrypt_event, reminder_event_sql
 from app.services.supplement import decrypt_payload as decrypt_supplement
 
 JOURNAL_LABEL = "Mood"
@@ -95,7 +94,7 @@ class _Private:
     supplements: dict[str, tuple[str, str, bool]]  # id -> (name, kind, active)
     analytes: set[str]
     documents: list[str | None]  # filenames linked to the hub's condition; None: can't be read
-    events: list[tuple[str, datetime.date, EventStatus, EventType]]
+    events: list[tuple[str, datetime.date, EventStatus, str | None]]  # the last: screening_key
 
 
 async def _private_facts(
@@ -184,15 +183,16 @@ async def _private_facts(
             )
         ).scalars()
 
-        def event_title(e: CalendarEvent) -> str:
+        def named(e: CalendarEvent) -> tuple[str, str | None]:
             if include_drop_names:
                 with contextlib.suppress(*PRIVATE_UNREADABLE):
-                    return cipher.decrypt_str(
-                        e.title_ciphertext, context=e.aad_context("title_ciphertext")
-                    )
-            return "Private visit"
+                    content = decrypt_event(cipher, e)
+                    return content.title, content.screening_key
+            return "Private visit", None
 
-        events = [(event_title(e), e.scheduled_for, e.status, e.event_type) for e in rows]
+        for e in rows:
+            title, screening_key = named(e)
+            events.append((title, e.scheduled_for, e.status, screening_key))
     return _Private(supplements, analytes, documents, events)
 
 
@@ -315,12 +315,8 @@ def _plan_tile(
             drop("private_item", filename)
         return tile
     if kind in ("appointments", "screening"):
-        for name, scheduled_for, event_status, event_type in private.events:
-            if (
-                kind == "screening"
-                and event_type in EVENT_TYPES
-                and any(matches(name, key) for key in tile.keys)
-            ) or (
+        for name, scheduled_for, event_status, screening_key in private.events:
+            if (kind == "screening" and screening_key in tile.keys) or (
                 kind == "appointments"
                 and event_status == EventStatus.scheduled
                 and today <= scheduled_for <= today + datetime.timedelta(days=tile.days_ahead)

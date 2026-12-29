@@ -607,12 +607,19 @@ async def test_registry_batch_receipt_and_safe_logs(client, caplog, query):
                 base,
                 {**base, "unit": "secretunit"},
                 {**base, "value": 999999},
-                {**base, "value": "secretvalue"},
+                {**base, "value": None},
             ]
         },
     )
     assert r.status_code == 201
     body = r.json()
+    # Text refuses the whole batch, and is never echoed or logged.
+    refused = await client.post(
+        f"/families/{fid}/measurements/batch?{query}",
+        headers=_auth(token),
+        json={"measurements": [base, {**base, "value": "secretvalue"}]},
+    )
+    assert refused.status_code == 422 and "secretvalue" not in refused.text
     if query:
         assert len(body["measurements"]) == 1
         assert body["skipped_invalid"] == 3

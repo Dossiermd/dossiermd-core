@@ -224,6 +224,43 @@ import XCTest
         try await host.waitFor { self.has(host, "readings in range yet") }
     }
 
+    // The saved copy holds only recent readings. TWIN: Android OnlyRecentReadingsTest.kt.
+    private func goOffline(birthDate: String) {
+        let member = #"[{"id":"member-1","display_name":"Robert Ellison","is_self":true,"sex":"male","birth_date":"\#(birthDate)","journal_visibility":"private"}]"#
+        fixture.vault.setActiveScope("user-1", "family-1")
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, member)
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEASUREMENTS, "[]")
+        OfflineState.shared.markOffline(nil)
+    }
+
+    func testGrowthOfflineNeverTellsAnAdultThatThereAreNoChildhoodReadings() async throws {
+        goOffline(birthDate: "1984-03-01")
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Growth curves stop at age 20. \(ONLY_RECENT_READINGS)") }
+        XCTAssertFalse(has(host, "there are no readings"))
+    }
+
+    func testGrowthOfflineSpeaksOnlyOfThisDeviceForAChild() async throws {
+        goOffline(birthDate: "2024-03-01")
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "readings saved on this device.") }
+        XCTAssertTrue(has(host, ONLY_RECENT_READINGS))
+        XCTAssertFalse(has(host, "in range yet"))
+    }
+
+    func testMeasurementTableOfflineNeverSaysNoReadings() async throws {
+        goOffline(birthDate: "1984-03-01")
+        ActivePerson.shared.memberId = "member-1"
+        defer { ActivePerson.shared.memberId = nil }
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let host = DecimalFormHost(AnyView(MeasurementDataScreen(vm: vm, session: try session())))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, ONLY_RECENT_READINGS) }
+        XCTAssertFalse(has(host, "No readings."))
+    }
+
     func testGrowthFailedRosterDoesNotAskForABirthDate() async throws {
         RecoveryURLProtocol.route("/members", refused)
         let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
