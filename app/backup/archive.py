@@ -112,6 +112,7 @@ from app.models.sleep import SleepEntry
 from app.models.stand_test import StandTest
 from app.models.supplement import (
     Supplement,
+    SupplementCatalogItem,
     SupplementIntake,
     SupplementSpan,
     SupplementStockEvent,
@@ -232,6 +233,7 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     (WorkoutRoutine, frozenset(), ()),
     (WorkoutPlan, frozenset(), ()),
     (FoodCatalogItem, frozenset(), ()),
+    (SupplementCatalogItem, frozenset(), ()),
     # Before FoodEntry: entries carry meal_photo_id (the restore loop flushes per table).
     # uploaded_by_user_id links a login account, which no family backup carries: a
     # restored photo has an unknown uploader, so it is never sent to an external AI).
@@ -409,9 +411,6 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     "outward_sources": "Tier-0 manifest of an excluded sealed copy",
     "report_schedule_runs": "a schedule's prepared or sent run; follows its excluded link",
     "emergency_snapshots": "pointer to an excluded sealed emergency copy",
-    # Deferred, not entangled: family custom quick-add templates with no FK dependents
-    # (the regimen rows carry the name/class/UNII themselves). Tracked as an issue.
-    "supplement_catalog_items": "custom quick-add catalog rows; deferred (no dependents)",
     "personal_access_tokens": (
         "developer API credentials; capability tokens, deliberately not restored"
     ),

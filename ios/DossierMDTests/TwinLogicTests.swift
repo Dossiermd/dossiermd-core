@@ -3503,7 +3503,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     private func session(flags: [String: Bool] = [:], hidden: [String] = []) throws -> Session {
         let hiddenJSON = hidden.map { "\"\($0)\"" }.joined(separator: ",")
         let json = """
-        {"id":"u1","email":"a@example.com","display_name":"A","hidden_features":[\(hiddenJSON)]}
+        {"id":"u1","email":"a@example.com","display_name":"A","units":[],"hidden_features":[\(hiddenJSON)]}
         """
         let me = try JSONDecoder().decode(Me.self, from: Data(json.utf8))
         return Session(me: me, activeFamilyId: "f1", selfMemberId: nil, featureFlags: flags, flagResolution: .resolved)
@@ -4211,8 +4211,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertTrue(lanes.allSatisfy { $0.days == nil })
     }
 
-    func testDayCellAnchorsAtNoonUTC() {
-        // UTC has no DST — which is exactly why it is the key.
+    func testOverlayDrawsAMedicationStartedTodayBeforeNoon() throws {
+        let now = dayCell("2026-07-20") - 3 * 3_600_000
+        let lanes = buildRegimenLanes(
+            RegimenInput(supplements: [lisinopril(startedOn: "2026-07-20", spans: [SupplementSpanOut(started_on: "2026-07-20", ended_on: nil)])]),
+            RegimenWindow(startMs: dayCell("2026-06-20"), endMs: now),
+            BuildOptions(nowMs: now)
+        )
+        XCTAssertEqual(try XCTUnwrap(lanes.first?.days).map(\.day), [dayCell("2026-07-20")])
+        // A chart that ends on this morning's reading still draws the day.
+        let shown = try XCTUnwrap(lanesInView(lanes, dayCell("2026-06-20"), now).first)
+        XCTAssertEqual([shown.days?.first?.day, shown.marks.first?.at, shown.spans.first?.start], [now, now, now])
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        let marks = [LaneMark(at: now + 5 * 3_600_000, type: .dose, label: "insulin")]
+        let dose = RegimenLane(id: "d", label: "Insulin", kind: .doseLog, spans: [], marks: marks, days: nil, isPrivate: false, approximate: false)
+        XCTAssertEqual(lanesInView([dose], dayCell("2026-06-20"), now).first?.marks, marks)
+        XCTAssertEqual(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).first?.days?.first?.day, dayCell("2026-07-20"))
+    }
+
+    func testDayCellRoundTripsAcrossADstBoundary() {
         for d in ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"] {
             XCTAssertEqual(d, isoDay(dayCell(d)))
         }
@@ -5631,16 +5648,16 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     func testEmailStatusDecodesOlderSessionsAndPendingChanges() throws {
         let decoder = JSONDecoder()
-        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A"}"#.utf8))
+        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A","units":[]}"#.utf8))
         XCTAssertEqual("unchecked", old.email_status)
         XCTAssertNil(old.pending_email)
         let null = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":null,"pending_email":null}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":null,"pending_email":null}"#.utf8
         ))
         XCTAssertEqual("unchecked", null.email_status)
         XCTAssertNil(null.pending_email)
         let pending = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":"unverified","pending_email":"new@b.c"}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":"unverified","pending_email":"new@b.c"}"#.utf8
         ))
         XCTAssertEqual("unverified", pending.email_status)
         XCTAssertEqual("new@b.c", pending.pending_email)
@@ -7115,7 +7132,7 @@ extension TwinLogicTests {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         ]
         let text = importSummary(Dictionary(uniqueKeysWithValues: leftOut.map { ($0, 1) }))
         XCTAssertTrue(text.hasPrefix("Imported 0 items. Left out 1 impossible date and "), text)

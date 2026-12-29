@@ -29,7 +29,7 @@ final class MeasurementDisplayFormatTests: XCTestCase {
     }
 
     func test_converted_values_round_on_the_widget_and_chart() throws {
-        var us = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@example.com","display_name":"A","country":"US"}"#.utf8))
+        var us = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@example.com","display_name":"A","units":[],"country":"US"}"#.utf8))
         us.unit_system = "imperial"
         let weights = try [reading("weight", 70, nil, nil, 0), reading("weight", 72, nil, nil, 1)]
         // The full-precision text once shown, and what web prints for it.

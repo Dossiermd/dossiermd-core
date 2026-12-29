@@ -21,13 +21,14 @@ on its current open date it logs and rolls; on a date of its recurrence it has a
 (`recurs_from`, at most `LATE_RESOLVE_DAYS` back and not before the row was created) a "taken" logs that day's dose unless the
 day's doses are already recorded, and nothing rolls.
 The dose records which occurrence it answered (`supplement_intakes.reminder_event_id` +
-`reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events),
+`reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events;
+`reminder_time` keeps that reminder's clock time, so `set_reminders` finds the dose again after a pause),
 so a repeat without a key can neither log twice nor touch the next occurrence. A dose logged from the
 notice ties itself to the occurrence too, so completing the reminder afterwards logs nothing more. Editing the
 reminder back onto a logged date, or to another time on it, is a new dose when it is completed
 (the edit clears the old dose's `reminder_on`), but the day's logged doses still keep it off the notification list. Any other date, and
 any date but its own for an appointment, is a 409 `event_moved` with nothing stored; every
-client shows its sentence with a Refresh button (`EVENT_MOVED`, `shared/TWINS.md`). The two columns ride
+client shows its sentence with a Refresh button (`EVENT_MOVED`, `shared/TWINS.md`). The three columns ride
 the backup; the portable archive leaves them out, because an import re-creates the reminders.
 The endpoint takes an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
 the current `EventOut`, and a key replayed on a DIFFERENT living reminder or a

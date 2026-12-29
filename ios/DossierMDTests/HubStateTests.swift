@@ -214,7 +214,7 @@ final class HubStateTests: XCTestCase {
     }
 
     func sessionWith(_ flags: [String: Bool]) -> Session {
-        Session(me: decode(#"{"id":"u1","email":"a@example.com","display_name":"A"}"#),
+        Session(me: decode(#"{"id":"u1","email":"a@example.com","display_name":"A","units":[]}"#),
                 activeFamilyId: "f1", selfMemberId: nil, featureFlags: flags, flagResolution: .resolved)
     }
 

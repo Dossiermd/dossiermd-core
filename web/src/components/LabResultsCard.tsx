@@ -48,7 +48,7 @@ import {
   type LabPointRange,
 } from "@/lib/labs";
 import { readState, sectionReadError } from "@/lib/readState";
-import { inRange, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
+import { dayInRange, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
 import type { AnalyteCatalogEntry, LabPanel, Measurement, Member, ResultFlag } from "@/lib/types";
 import { civilNoonIso, cn, formatDate } from "@/lib/utils";
 
@@ -243,7 +243,7 @@ export function LabTrendBox({
   // above 6.2 % when it IS 6.0 %, i.e. an improvement rendered as a sixfold deterioration.
   // So: normalise into one canonical unit, label the axis with it, and EXCLUDE (never coerce)
   // a point whose unit we can't convert — stating the exclusion under the chart.
-  const points = (trend.data?.items ?? []).filter((p) => p.value != null && (!controlledRange || inRange(Date.parse(`${p.collected_on}T00:00:00`), controlledRange)));
+  const points = (trend.data?.items ?? []).filter((p) => p.value != null && (!controlledRange || dayInRange(p.collected_on, controlledRange)));
   const plot = labTrendSeries(
     activeAnalyte,
     points,
@@ -311,9 +311,7 @@ export function LabTrendBox({
   useEffect(() => {
     if (controlledRange || userChosenWindow) return;
     if (chartData.length < 2) return; // single-point card handles this case
-    // By the day's start: today's result is plotted at noon, which may still be ahead of now.
-    const inWindow = plot.points.filter(({ point }) =>
-      inRange(Date.parse(`${point.collected_on}T00:00:00`), range)).length;
+    const inWindow = plot.points.filter(({ point }) => dayInRange(point.collected_on, range)).length;
     if (inWindow >= 2) {
       // Enough to draw a trend already — clear any stale note.
       if (autoWidenNote) setAutoWidenNote(null);

@@ -280,7 +280,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
     `birth_date`, `deceased_on` and `blood_type`; a reading's `measurements.metric_type` and
     `source_app` (which device or app recorded it, and so often which condition is being
     monitored); a dose's `DoseLog.kind` (insulin, medication); and the thresholds of a
-    personal reference range (`metric_ranges` low/high/target). Login display names
+    personal reference range (`metric_ranges` low/high/target); and the names a family gives
+    its own quick-add foods, supplements and medications (`food_catalog_items.name`,
+    `supplement_catalog_items.name`). Login display names
     (`users.display_name`), family names (`families.name`) and invitation addresses
     (`invitations.email`) are plaintext too. Each reading a login writes also records that
     login (`measurements.written_by_user_id`), stamped by the server from the

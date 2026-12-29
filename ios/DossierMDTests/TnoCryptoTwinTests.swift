@@ -1473,7 +1473,7 @@ final class TnoCryptoTwinTests: XCTestCase {
                 case "/auth/vault-keys":
                     return (200, "application/json", Data(#"{"user_id":"u-1","has_secret_key":\#(secretKey),"vault_epoch":{}}"#.utf8))
                 case "/me":
-                    return (200, "application/json", Data(#"{"id":"u-1","email":"robert@example.test","display_name":"Robert"}"#.utf8))
+                    return (200, "application/json", Data(#"{"id":"u-1","email":"robert@example.test","display_name":"Robert","units":[]}"#.utf8))
                 case "/auth/opaque/reauth/start":
                     // Not a KE2 this password can finish: the device reads it as a wrong password.
                     let ke2 = TnoCrypto.b64uEncode(Data(repeating: 7, count: TnoCrypto.opaqueKe2Len))

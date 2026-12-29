@@ -2216,7 +2216,7 @@ class DossierMDRepository(
             client.supplementIntakesCovered(familyId, supplementId = supplementId, memberId = memberId,
                 start = start, end = end, dayTimezone = dayTimezone)
         } else {
-            val today = java.time.LocalDate.now()
+            val today = com.dossiermd.ui.todayDate()
             val fetchStart = start ?: today.minusDays(366).toString()
             val fetchEnd = end ?: today.toString()
             com.dossiermd.data.offline.IntakeHistoryRead(
