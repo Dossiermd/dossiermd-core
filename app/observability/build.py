@@ -23,5 +23,8 @@ def log_build(process: str) -> None:
     logger = logging.getLogger("dossiermd.build")
     logger.setLevel(logging.INFO)
     logger.propagate = False
-    logger.handlers = [logging.StreamHandler()]
+    handler = logging.StreamHandler()
+    # The services' normal line, which scripts/check_service_logs.py accepts.
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.handlers = [handler]
     logger.info("starting process=%s build=%s migration_head=%s", process, build_revision(), head)

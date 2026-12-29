@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from app.observability.build import build_revision, log_build
+from scripts.check_service_logs import problems
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,10 +29,11 @@ def test_start_up_logs_one_line_with_the_build_and_the_shipped_migration(monkeyp
     log_build("api")
     log_build("worker")
     lines = capsys.readouterr().err.splitlines()
-    assert [line.split(" migration_head=")[0] for line in lines] == [
+    assert [line.split(" INFO ")[1].split(" migration_head=")[0] for line in lines] == [
         "starting process=api build=abc123",
         "starting process=worker build=abc123",
     ]
+    assert problems(lines) == []  # the production start-up check accepts it
     head = lines[0].split(" migration_head=")[1]
     assert list((_ROOT / "migrations" / "versions").glob(f"{head}*.py"))
 
