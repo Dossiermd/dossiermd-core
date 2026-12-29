@@ -1100,7 +1100,7 @@ interface ApiService {
     suspend fun measurementReference(): MeasurementReferenceOut
 
     /** The phone sync's batch: same route, counted receipt (with cloud precedence). */
-    @POST("families/{familyId}/measurements/batch?report_skipped_cloud=true")
+    @POST("families/{familyId}/measurements/batch?report_skipped_cloud=true&report_rejections=true")
     suspend fun batchDevice(
         @Path("familyId") familyId: String,
         @Body body: MeasurementBatch,

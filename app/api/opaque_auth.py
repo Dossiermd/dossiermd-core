@@ -120,7 +120,8 @@ from app.services.account_rescue import email_reserved
 from app.services.api_key import lock_credential_user, revoke_all_for_user
 from app.services.cost_admission import run_kdf
 from app.services.device_hold import require_settled_device
-from app.services.email import MailIntent, send_email, spawn_email
+from app.services.email import MailIntent
+from app.services.email_outbox import queue_email
 from app.services.invitations import get_valid_invitation_by_hash
 from app.services.key_change import tell_owners
 from app.services.measurement import mark_rollups_current
@@ -1936,12 +1937,14 @@ async def start_recovery_escrow(
         )
         replaced = earlier is not None or locked.staged_credential is not None
         locked.staged_credential = None
-        held = await password_reset_hold.place_hold_locked(
+        await password_reset_hold.place_hold_locked(
             session,
             locked,
             password_hash=locked.password_hash,
             now=now,
             hsm_hold_id=UUID(str(hsm_out["hold_id"])),
+            hsm_release_at=datetime.fromtimestamp(int(hsm_out["release_at"]), UTC),
+            replaced=replaced,
         )
         await session.commit()
     except BaseException:
@@ -1952,11 +1955,7 @@ async def start_recovery_escrow(
         with contextlib.suppress(Exception):
             await queue_and_send_hold_end(session, user_id, hsm_out["hold_id"], reason="superseded")
         raise
-    # The owner is told when the RECOVERY SERVICE releases, which is what the mail says.
-    held = replace(held, release_at=datetime.fromtimestamp(int(hsm_out["release_at"]), UTC))
-    await password_reset_hold.notify_hold_placed(
-        session, redis, user_id=user_id, held=held, escrow=True, replaced=replaced
-    )
+    await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id)
     return RecoveryEscrowStartOut(
         hold_id=str(hsm_out["hold_id"]),
         release_at=int(hsm_out["release_at"]),
@@ -3387,23 +3386,11 @@ async def _apply_phrase_reset(
         )
     except password_reset_hold.SoleKeyHolderError:
         raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED) from None
+    await queue_email(session, "password_reset_by_phrase", user_id=user_id, to=email)
     await session.commit()
     await send_hold_ends(session, user_id=user_id)
     emit(SignalKind.RECOVERY_USED, request=request, user_id=user_id)
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=prior_epoch)
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user_id, None),
-            subject="Your DossierMD password was reset",
-            text=(
-                "Your DossierMD password was just reset using your recovery phrase. Every "
-                "device was signed out and your passkeys were removed.\n\nIf this wasn't you, "
-                "someone has your recovery phrase: reset your password now, then issue a new "
-                "phrase from Settings → Security."
-            ),
-        ),
-        label="recovery-reset",
-    )
     return OpaqueResetOut(held=False)
 
 
@@ -3673,13 +3660,13 @@ async def opaque_reset_finish(
         if authority_id is None:
             raise refused
         await _consume_reset_authority_locked(session, authority_id, now)
-        held = await password_reset_hold.stage_opaque_reset_locked(
+        release_at = await password_reset_hold.stage_opaque_reset_locked(
             session, locked, credential=credential, now=now
         )
         user_id = locked.id
         await session.commit()
-        await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id, held=held)
-        return OpaqueResetOut(held=True, release_at=held.release_at)
+        await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id)
+        return OpaqueResetOut(held=True, release_at=release_at)
     if not _live_grant(locked, req.recovery_grant, now) or (
         password_reset_hold.staged_for_current_credential(locked) or {}
     ).get("hsm_hold_id") != str(grant_hold_id):
@@ -3700,21 +3687,9 @@ async def opaque_reset_finish(
     # The reset is done: the released hold's row (address, device key, wrapped bundles) is
     # deleted after the commit, queued here so a failed call is retried by the minute cron.
     queue_hold_end(locked, grant_hold_id, reason="completed", op="complete")
+    await queue_email(session, "password_reset_by_recovery", user_id=user_id, to=email)
     await session.commit()
     await send_hold_ends(session, user_id=user_id)
     emit(SignalKind.RESET_COMPLETED, request=request, user_id=user_id)
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=prior_epoch)
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user_id, None),
-            subject="Your DossierMD password was reset",
-            text=(
-                "Your account recovery has finished and your new password is now in effect. "
-                "Every device was signed out and your passkeys were removed. Sign in with "
-                "your new password.\n\nIf this wasn't you, reset your password now and review "
-                "Settings → Security."
-            ),
-        ),
-        label="password-reset",
-    )
     return OpaqueResetOut(held=False)

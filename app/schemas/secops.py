@@ -453,6 +453,7 @@ class SecopsPlantedEndedOut(BaseModel):
     invitations: int
     schedules_paused: int
     emergency_grants: int
+    emergency_requests: int
     failed: bool
 
 

@@ -190,8 +190,9 @@ both called from `ci.yml`, on macOS runners.
     simulator (the app, the widget extension and both test bundles). The job summary lists every
     compile error.
   - **iOS (unit tests + coverage)**, in `ios-tests.yml`: the same build, then `xcodebuild
-    test-without-building -only-testing:DossierMDTests` with code coverage, two parallel simulator
-    clones and a time limit for each test. The job summary
+    test-without-building -only-testing:DossierMDTests` with code coverage, one simulator with
+    its push service off (it can't connect, and its retries overload the machine) and a time limit for
+    each test. The job summary
     ([ios_test_report.py](gh:scripts/ios_test_report.py)) gives the test counts, names any failure
     that is not in [known-test-failures.txt](gh:ios/known-test-failures.txt) apart from the known
     ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails

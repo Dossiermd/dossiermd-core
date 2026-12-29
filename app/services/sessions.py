@@ -1578,7 +1578,6 @@ async def _write_reuse_notice_after_commit(
     minute cron. Operator: its own sink, marked only after it succeeds.
     """
     from app.services.auth_security_notices import (
-        notice_delivered_mail,
         pending_notice_id,
         reuse_event_key,
     )
@@ -1596,10 +1595,6 @@ async def _write_reuse_notice_after_commit(
             await writer(session, chain, now)
             await session.flush()
             await session.commit()
-            try:
-                await notice_delivered_mail(session, notice_id)
-            except Exception:  # noqa: BLE001 - advisory mail never affects the committed cut
-                await _rollback_unavailable(session)
             return
         if chain.reuse_alerted_at is not None:
             await session.rollback()

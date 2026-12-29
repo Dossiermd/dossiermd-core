@@ -603,12 +603,10 @@ func pearson(_ xs: [Double], _ ys: [Double]) -> Double? {
     return num / (dx * dy).squareRoot()
 }
 
-/// Day (YYYY-MM-DD, in the account's zone like `episodeDay`) → value: mean of the day's readings, or
-/// the day's SUM for cumulative tallies. Twin: web and Android `dailySeriesMap`.
-func dailySeriesMap(_ series: [MeasurementOut], _ cumulative: Bool, zone: TimeZone = displayZone()) -> [String: Double] {
-    let grouped = Dictionary(grouping: series) {
-        isoDate(Date(timeIntervalSince1970: Double(measuredMillis($0.measured_at)) / 1000), in: zone)
-    }
+/// Day (YYYY-MM-DD) → value: mean of the day's readings, or the day's SUM for
+/// cumulative tallies. Twin: web `dailySeriesMap`.
+func dailySeriesMap(_ series: [MeasurementOut], _ cumulative: Bool) -> [String: Double] {
+    let grouped = Dictionary(grouping: series) { accountDay($0.measured_at) }
     return grouped.mapValues { rows in
         cumulative ? countedInDayTotal(rows) { _ in "" }.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
     }

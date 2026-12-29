@@ -287,7 +287,7 @@ export function MeasurementDetail() {
           notes?: string | null;
         }[],
       },
-      { startMs: laneWin.startMs, endMs: laneWin.endMs },
+      { startMs: laneWin.startMs, endMs: laneWin.endMs - 1 }, // its end is the next midnight
       { includePrivate: true, nowMs: Date.parse(exportedOn) },
     );
   }, [supplements, intakes, doses, episodes, laneWin, exportedOn]);

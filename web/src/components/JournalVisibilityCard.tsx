@@ -73,7 +73,7 @@ export function JournalVisibilityCard({
       if (!authorUserId) return;
       if (switched) setJournalShareAgreed(authorUserId, familyId, memberId, next === "family");
       if (!(await hasJournalKey(authorUserId))) {
-        if (switched && (await mustSealOwnJournal(authorUserId))) throw new Error(JOURNAL_SHARE_COPY.noKey);
+        if (switched && mustSealOwnJournal(authorUserId)) throw new Error(JOURNAL_SHARE_COPY.noKey);
         return;
       }
       try {
@@ -109,9 +109,7 @@ export function JournalVisibilityCard({
   useEffect(() => {
     let live = true;
     if (authorUserId)
-      void Promise.all([hasJournalKey(authorUserId), mustSealOwnJournal(authorUserId)]).then(
-        ([has, needed]) => live && setKey(has ? "here" : needed ? "missing" : null),
-      );
+      void hasJournalKey(authorUserId).then((has) => live && setKey(has ? "here" : mustSealOwnJournal(authorUserId) ? "missing" : null));
     return () => { live = false; };
   }, [authorUserId, entries]);
 

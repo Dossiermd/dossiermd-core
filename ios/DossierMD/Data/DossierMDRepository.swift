@@ -1268,6 +1268,15 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
+    /// The saved account's dates and zone, for a tap that starts this process before any screen has
+    /// applied them; what is applied now when nothing is saved. Twin: Android storedDisplayContext.
+    func storedDisplayContext() -> FormatContext {
+        guard let v = vault, let scope = v.activeScope(),
+              let me: Me = readVault(v, scope.user, scope.family, VaultDatasets.ME), me.id == scope.user
+        else { return DateFormatPrefs.context }
+        return resolveFormatContext(accountFormatPreferences(me), deviceDisplayRuntime())
+    }
+
     /// Build a session from the encrypted vault ALONE — no network, no waiting (nil when nothing
     /// has ever been synced on this install).
     ///
@@ -2540,7 +2549,7 @@ final class DossierMDRepository: @unchecked Sendable {
             return try await client.supplementIntakesCovered(familyId, supplementId: supplementId, memberId: memberId,
                                                              start: start, end: end, dayTimezone: dayTimezone)
         }
-        let day = LocalDate.now(in: .current)
+        let day = LocalDate.now()
         let fetchStart = start ?? day.minusDays(366).description
         let fetchEnd = end ?? day.description
         return IntakeHistoryRead(
@@ -3582,6 +3591,8 @@ final class DossierMDRepository: @unchecked Sendable {
     // Keychain ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
     // /measurements/batch seam as HealthKit. This is the only LibreView live path.
 
+    private struct NoReadingStoredError: Error {}
+
     private struct IngestOutcome {
         let created: Int
         let maxMillis: Int64?
@@ -3597,21 +3608,28 @@ final class DossierMDRepository: @unchecked Sendable {
         let drafts = buildGlucoseDrafts(readings: readings, memberId: memberId, watermark: watermark)
         if drafts.isEmpty { return IngestOutcome(created: 0, maxMillis: nil) }
         let sourceId = try await ensureCgmSource(familyId, memberId, login)
+        var stored: [MeasurementCreate] = []
         for chunk in drafts.chunked(2000) {
             try tokens.withLogin(login)
+            let receipt: MeasurementBatchOut
             do {
-                _ = try await api.batch(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
+                receipt = try await api.batchDevice(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
             } catch {
                 // Defence in depth — see syncHealth's batch call for the full rationale.
                 if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearCgmSourceId() } }
                 throw error
             }
+            // The server answers 200 even when it leaves every row out, for a person who is not in
+            // this family for one. Only what it has counts as sent. TWIN: Android ingestGlucose.
+            guard receipt.skipped_invalid < chunk.count else { throw NoReadingStoredError() }
+            let refused = Set(receipt.rejected.map(\.index))
+            stored += chunk.enumerated().filter { !refused.contains($0.offset) }.map(\.element)
         }
-        let maxMillis = drafts
+        let maxMillis = stored
             .compactMap { $0.measured_at.flatMap { Self.parseInstant($0) } }
             .map { Int64($0.timeIntervalSince1970 * 1000) }
             .max()
-        return IngestOutcome(created: drafts.count, maxMillis: maxMillis)
+        return IngestOutcome(created: stored.count, maxMillis: maxMillis)
     }
 
     /// Connect this device to LibreView: validate the credentials with a live pull, and ONLY on

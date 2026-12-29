@@ -49,7 +49,7 @@ import XCTest
         let tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let repo = DossierMDRepository(api: api, tokens: tokens)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","units":[],"country":"GB"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, role: "owner", flagResolution: .resolved)
         let read = PlanRead()
         await read.refresh(repo, session)

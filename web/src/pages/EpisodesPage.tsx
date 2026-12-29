@@ -412,7 +412,7 @@ function EpisodeTriggersCard({
       const cumulative = isCumulativeMetric(series[0].metric_type, series[0].custom_metric);
       factors.push({
         label: `${seriesLabel(key)}${unitLabel} the day before`,
-        byDay: dailySeriesMap(series, cumulative, zone),
+        byDay: dailySeriesMap(series, cumulative),
       });
     }
     return factors;

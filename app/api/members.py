@@ -76,7 +76,7 @@ from app.schemas import (
 )
 from app.schemas.quota import quota_responses
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.security.tno_metadata import (
     hydrate_member_display_names,
     open_tno_grant_cipher,
@@ -776,7 +776,7 @@ async def get_member_photo(
     from app.services.file_safety import file_response_headers
     from app.services.file_snapshot import capture_servable_file, decrypt_file_snapshot
 
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    await acquire_family_crypto_read_lock(session, family_id)
     await _get_member(session, family_id, member_id)
     # Reading a sealed name added its audit row; the capture takes no pending state.
     await session.flush()

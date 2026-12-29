@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INVALID_DECIMAL_FORMS } from "@/test/decimalForms";
+import { watchOneRefetch } from "@/test/ownEcho";
 import { EditRangeDialog } from "./EditRangeDialog";
 import { resolvedBand } from "@/test/measurementSummaryFixtures";
 import type { Member, MetricRange, MetricType } from "@/lib/types";
@@ -34,6 +35,7 @@ function open() {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /Edit range/ }));
+  return qc;
 }
 
 describe("EditRangeDialog inverted band", () => {
@@ -53,13 +55,14 @@ describe("EditRangeDialog inverted band", () => {
     expect(state.setMetricRange).not.toHaveBeenCalled();
   });
 
-  it("saves a valid band", async () => {
+  it("saves a valid band and reads the ranges again once", async () => {
     state.setMetricRange.mockResolvedValue({});
-    open();
+    const onceOnly = watchOneRefetch(open(), "fam1", "metric-ranges");
     fireEvent.change(screen.getByLabelText(/Low/), { target: { value: "60" } });
     fireEvent.change(screen.getByLabelText(/High/), { target: { value: "90" } });
     fireEvent.click(screen.getByRole("button", { name: /Save range/ }));
     await waitFor(() => expect(state.setMetricRange).toHaveBeenCalledTimes(1));
+    await onceOnly();
   });
 
   it("compares and saves comma decimals with the strict parser", async () => {

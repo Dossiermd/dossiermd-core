@@ -135,13 +135,13 @@ async def _user_family_ids(session: AsyncSession, user_id: uuid.UUID | None) -> 
         )
 
 
-async def _lock_login_user(session: AsyncSession, user_id: uuid.UUID) -> None:
-    user = await session.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update(key_share=True)
-        .execution_options(populate_existing=True)
-    )
+async def _lock_login_user(session: AsyncSession, user_id: uuid.UUID, *, shared: bool) -> None:
+    stmt = select(User).where(User.id == user_id)
+    if not shared:
+        stmt = stmt.with_for_update(key_share=True)
+    # A read only loads the row again. PostgreSQL lets a new row SHARE lock pass a waiting
+    # writer, so overlapping reads could hold off a password change or a token revocation.
+    user = await session.scalar(stmt.execution_options(populate_existing=True))
     if user is None:
         raise LookupError("login no longer exists")
 
@@ -152,38 +152,41 @@ async def lock_user_inbound_families(
     *,
     additional_family_ids: Collection[uuid.UUID] = (),
     shared: bool = False,
-) -> None:
-    """Freeze one sorted family set before row locks or writes, through commit.
+) -> set[uuid.UUID]:
+    """Freeze one sorted family set before row locks or writes, through commit. Returns it.
 
     A concurrent join can commit while we wait for the login row. If that adds a
     family, release the entire transaction and restart rather than acquire a late
     advisory lock. Nested cuts/purges reuse this set; they never rediscover locks.
     A None login establishes the family set before a signup creates its user row.
 
-    ``shared`` is for a read that writes nothing afterwards (``GET /feature-flags``): the
+    ``shared`` is for a read that changes no family content and no login afterwards: the
     same set, frozen with the SHARED family crypto lock, so it still serializes with a
-    membership cut (which takes the set exclusively) but not with other readers. A later
+    membership cut (which takes the set exclusively) but not with other readers. It doesn't
+    lock the login row: a credential change never waits for a read. A later
     exclusive freeze in the same transaction is refused (a shared lock is never upgraded).
     """
     frozen = session.info.get("login_family_locks")
     transaction = session.sync_session.get_transaction()
-    if shared and (frozen is None or frozen[0] is not transaction):
-        # Reuse an exclusive freeze of this transaction (it already excludes everyone);
-        # otherwise keep the shared freeze apart, so an exclusive request re-acquires and
-        # hits the no-upgrade refusal instead of silently reusing a shared set.
+    if frozen is not None and frozen[0] is transaction:
+        shared = False  # An exclusive freeze already excludes everyone; keep it whole.
+    elif shared:
+        # Keep the shared freeze apart, so an exclusive request re-acquires and hits the
+        # no-upgrade refusal instead of silently reusing a shared set.
         frozen = session.info.get("login_family_read_locks")
     if frozen is not None and frozen[0] is transaction:
-        _, families, logins = frozen
+        families: set[uuid.UUID] = frozen[1]
+        logins: set[uuid.UUID] = frozen[2]
         if not set(additional_family_ids) <= families:
             raise FamilyAccessChanged()
         if user_id is not None and user_id not in logins:
             # Signup's new row is already owned by this transaction, after its
             # complete family set was acquired. No advisory lock is taken here.
-            await _lock_login_user(session, user_id)
+            await _lock_login_user(session, user_id, shared=shared)
             if not await _user_family_ids(session, user_id) <= families:
                 raise FamilyAccessChanged()
             logins.add(user_id)
-        return
+        return families
 
     if session.new or session.dirty or session.deleted:
         # A restart may only discard reads, never an earlier caller's pending work.
@@ -196,7 +199,7 @@ async def lock_user_inbound_families(
             else:
                 await acquire_family_crypto_lock(session, family_id, blocking=True)
         if user_id is not None:
-            await _lock_login_user(session, user_id)
+            await _lock_login_user(session, user_id, shared=shared)
             if not await _user_family_ids(session, user_id) <= families:
                 if session.new or session.dirty or session.deleted:
                     raise FamilyAccessChanged()
@@ -207,7 +210,7 @@ async def lock_user_inbound_families(
             families,
             {user_id} if user_id is not None else set(),
         )
-        return
+        return families
     raise FamilyAccessChanged()
 
 

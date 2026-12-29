@@ -1088,6 +1088,8 @@ export interface CalendarEvent {
   custom_metric: string | null;
   // Set when event_type === "assessment" — which questionnaire the re-take reminder is for.
   questionnaire_key: string | null;
+  // Set when event_type === "screening" and the person chose one — what Screening counts.
+  screening_key?: string | null;
   created_at: string;
   document_id?: string | null;
   external_uid_hash?: string | null;

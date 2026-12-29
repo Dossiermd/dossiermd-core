@@ -120,6 +120,18 @@ class RestoreGuardedSession(Session):
         _refused(self)
         return super().connection(*args, **kwargs)
 
+    def close(self) -> None:
+        """The log of the family keys a job opened outlives its failure. A request folds that log
+        into one row and saves it itself (:func:`request_session`)."""
+        from app.audit.log import save_rolled_back_key_unwraps
+
+        try:
+            save_rolled_back_key_unwraps(self)
+        except Exception as exc:  # noqa: BLE001 - never replaces the job's own error
+            logger.error("could not save the key_unwrap log of a job (%s)", type(exc).__name__)
+        finally:
+            super().close()
+
 
 _GATE_REFUSED = "restore_gate_refused"
 
@@ -234,6 +246,25 @@ async def request_session() -> AsyncIterator[AsyncSession]:
             await _finish_request(session, rollback=True)
             raise
         await _finish_request(session, rollback=False)
+
+
+@asynccontextmanager
+async def side_session(session: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """A session of its own on ``session``'s database, for work that must not join its transaction.
+
+    The caller commits. As in :func:`request_session`, the log of the family keys it opened
+    outlives a failure or a cancelled request.
+    """
+    from app.audit.log import activate_key_unwrap_aggregation
+
+    async with AsyncSession(
+        bind=session.bind, expire_on_commit=False, sync_session_class=RestoreGuardedSession
+    ) as side:
+        activate_key_unwrap_aggregation(side)
+        try:
+            yield side
+        finally:
+            await _finish_request(side, rollback=True)
 
 
 async def _finish_request(session: AsyncSession, *, rollback: bool) -> None:

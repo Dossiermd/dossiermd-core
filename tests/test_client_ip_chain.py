@@ -708,7 +708,6 @@ async def test_unavailable_network_retains_existing_account_and_token_controls(
 async def test_unverified_network_reset_recipient_suppression_precedes_lookup_and_send(
     client, monkeypatch, memory_auth_policy, mail
 ):
-    from app.api import auth
     from app.deps import get_session
     from app.main import app
     from app.services import email_budgets
@@ -725,15 +724,12 @@ async def test_unverified_network_reset_recipient_suppression_precedes_lookup_an
         clock[0] += 61  # Exhaust the hourly recipient cap, beyond mail coalescing.
     session = AsyncMock()
     app.dependency_overrides[get_session] = lambda: session
-    send = AsyncMock()
-    monkeypatch.setattr(auth, "send_email", send)
 
     for email in ("owner@example.com", "OWNER@EXAMPLE.COM"):
         response = await client.post("/auth/request-reset", json={"email": email})
         assert response.status_code == 204
         assert response.content == baseline.content == b""
     session.execute.assert_not_awaited()
-    send.assert_not_called()
     await mail.flush()
     assert not mail.sent
     assert not any(key.startswith("auth:v1:network:") for key in memory_auth_policy.counters)

@@ -35,6 +35,7 @@ from tests.account_takeover_support import (
     enforced_mode,
     passkey_ids,
     password_login,
+    rescue_token,
     rescue_token_for,
     reset,
     reset_token_for,
@@ -112,7 +113,7 @@ async def test_one_link_has_exactly_one_winner(pg_client, pg_race, mail, enforce
     user = await account(email)
     async with db.SessionLocal() as session:
         row = await session.get(User, user.id)
-        raw = await rescue.issue_rescue_link(session, row, "new_device")
+        raw = await rescue_token(session, row, "new_device")
         await session.commit()
     replies = await asyncio.gather(
         pg_client.post("/auth/rescue", json={"token": raw}),

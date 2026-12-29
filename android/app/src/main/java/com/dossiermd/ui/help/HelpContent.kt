@@ -1894,10 +1894,16 @@ private val remindersCalendar = listOf(
                     "discussions, AAA, dental and eye checks — and whether each is due, overdue, booked, " +
                     "or up to date based on your own calendar history.",
             ),
+            Block.Heading("What counts"),
+            Block.Para(
+                "Only an event with the type Screening and an answer to \"Which screening?\" counts. Other " +
+                    "appointments never do, whatever their title. To record one you have already had, add it " +
+                    "to the calendar with its date, choose the screening, then mark it as attended.",
+            ),
             Block.Heading("Schedule one"),
             Block.Para(
-                "Schedule creates an ordinary calendar event (with a 30-day reminder) that repeats on " +
-                    "the screening's usual recall interval — completing it rolls the series forward like " +
+                "Schedule creates a calendar event marked as that screening (with a 30-day reminder) that " +
+                    "repeats on the screening's usual recall interval — completing it rolls the series forward like " +
                     "any recurring event.",
             ),
             Block.Heading("Family history"),
@@ -2542,9 +2548,14 @@ private val privacySecurity = listOf(
                 ),
             ),
             Block.Para(
-                "Each entry shows who acted — you, another member, or a background worker (like the search " +
-                    "indexer) — plus the action and when it happened. Background jobs run under their own identity, so " +
-                    "automated access is just as visible as your own.",
+                "Each entry shows who acted — you, another member, someone from a connected family, or a background " +
+                    "worker (like the search indexer) — plus the action and when it happened. Background jobs run under " +
+                    "their own identity, so automated access is just as visible as your own.",
+            ),
+            Block.Para(
+                "When someone from a connected family acts here, such as asking for an emergency report, the entry " +
+                    "starts with “Connected family” and that family's name. After the two families disconnect, it says " +
+                    "“Another family”.",
             ),
             Block.Steps(
                 listOf(

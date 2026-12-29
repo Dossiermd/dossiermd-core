@@ -4,8 +4,8 @@
   `app/services/security_alerts.py`, `app/api/devices.py`): every token-minting path
   resolves the calling install (client-minted random `X-Device-Id`, stored OUTSIDE token
   storage on all clients so logout never resets it; `X-Client`/`X-Device-Name` label it).
-  Unknown/absent device at sign-in → best-effort alert email (fire-and-forget, never on
-  the login hot path) + a user-scoped `kind="security"` bell notification (one
+  Unknown/absent device at sign-in → alert email (queued with the sign-in, see **Queued security
+  emails** below) + a user-scoped `kind="security"` bell notification (one
   unread row per device, replaced with a fresh id). Tokens carry the device row id as a
   `did` claim; access requests, `/auth/refresh` and SSE tickets reject revoked devices
   immediately. Open SSE streams re-check the session before every hint and on heartbeats,
@@ -42,8 +42,15 @@
   lock. Redeeming a securing link retires every link issued at or after it (older ones stay, so an
   attacker's link can't kill the owner's); a `reset_hold` link cancels the hold and nothing else.
   Every "is this address free" path treats `email_reserved(session, email, holder=)` as taken.
-  Mail copy: `_spawn_email_changed_notices`, the new-device mail. Web-only page copy, since the link
+  Mail copy: `security_mail.RESCUE`. Web-only page copy, since the link
   opens in a browser on every platform.
+- **Queued security emails** (`app/models/email_outbox.py`, `app/services/email_outbox.py`, texts in
+  `app/services/security_mail.py`): `queue_email` / `queue_rescue_email` run INSIDE the
+  transaction of the change, before its commit; the `send_queued_emails` worker cron sends. A row
+  holds a kind, the address at that time and allowlisted display facts, never a code, link, token or
+  text: `renew_rescue_token` makes a rescue link's token only once the mail event is won. A
+  new security email is a new kind there, not a `spawn_email`. Codes and links that somebody asked
+  for stay on `spawn_email`, because storing them would put a live secret in the database.
 - **Passkey as a second factor** (`passkeys.passkey_is_only_factor`, `auth.py`): on the password
   path of `/auth/opaque/login/finish` a passkey with no TOTP yields `PasskeyFactorChallengeOut`, never a session
   (signed `passkey_factor` token, `twofa` lifetime and jti rules). `POST /auth/passkey-factor/begin`
@@ -55,9 +62,8 @@
 - **Password reset hold** (`app/models/password_reset_hold.py`, `app/services/password_reset_hold.py`):
   every reset by mailed link is held. `stage_opaque_reset_locked` stages the whole next credential in
   `users.staged_credential`, changes nothing else and restarts `release_at` on a replacement
-  (`RESET_HOLD_HOURS = 72`); the route answers 202. `notify_hold_placed` writes the
-  `security_reset_hold` bell and mails a
-  `reset_hold` rescue link after the commit. The minute `release_password_reset_holds` cron takes account then hold (`SKIP
+  (`RESET_HOLD_HOURS = 72`); the route answers 202. `place_hold_locked` queues the mail with a
+  `reset_hold` rescue link; `notify_hold_placed` writes the `security_reset_hold` bell after the commit. The minute `release_password_reset_holds` cron takes account then hold (`SKIP
   LOCKED`), one commit per hold, and rechecks `_still_bound`. `cancel_hold` audits one of the six
   fixed reasons in `_FIXED_REASON_TEMPLATES`. A password change, an email change and a
   phrase-only reset (immediate, not an inbox proof) cancel it. `/me` carries `reset_hold_release_at`; a 72-hour recovery that released keys
@@ -89,7 +95,7 @@
   runs five rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100),
   whatever `DM_SECOPS_ENABLED` says. A run stops at `RUN_BUDGET_SECONDS` (45) and the next one takes
   what is left; the job itself ends before its lock. `_alert` writes the `security_alert` row and, for two rules,
-  calls `spawn_credential_alert`; `_notify_operator` then sends one message per rule through the secops
+  queues the owner mail; `_notify_operator` then sends one message per rule through the secops
   webhook (the fields of `notify._payload`, plus `rule` and `count` per alert) and to `secops_alert_emails` only. The module touches no `secops_*` table, so console
   mutes, closures and caps never reach it: keep it so. `ip_stuffing` groups on
   `ratelimit.network_bucket` (IPv4 /32, IPv6 /64) in Python over at most `STUFFING_ROW_CAP` rows, so
@@ -135,8 +141,8 @@
   Today) asks for a new phrase until an owner makes one; it has no "Not now".
 - **Export notice** (`security_alerts.notify_export_ordered` + `announce_export_ordered`): the four full-export handlers in `app/api/data.py` (`export_data`,
   `download_backup`, `download_archive`, `request_export`) write a user-scoped
-  `security_export` bell row for every owner login in the export's own transaction, then mail
-  each owner after the commit (`EXPORT_ORDERED_SUBJECT`/`EXPORT_ORDERED_TEXT`, fixed, no names).
+  `security_export` bell row and queue a mail for every owner login in the export's own
+  transaction (`security_mail.EXPORT_ORDERED`, fixed, no names).
   A new bulk route calls both or is named exempt in
   `tests/test_export_owner_notice.py::test_every_full_export_route_orders_the_notice`. Client
   copy twin: web `NotificationsBell.tsx` ↔ Android `ui/AuthMessages.kt` ↔ iOS

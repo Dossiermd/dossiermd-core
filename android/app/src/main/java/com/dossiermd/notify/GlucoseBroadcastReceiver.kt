@@ -7,17 +7,13 @@ import android.os.Build
 import com.dossiermd.DossierMDApp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.GLUCODATA_ACTION
-import com.dossiermd.data.GlucoseReading
 import com.dossiermd.data.broadcastSourceApp
 import com.dossiermd.data.broadcastTarget
-import com.dossiermd.data.flushSlices
-import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.parseGlucodataBroadcast
 import com.dossiermd.widget.applyGlucoseReading
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Receives glucose pushed by GlucoDataHandler / Juggluco over the `glucodata.Minute` broadcast —
@@ -45,8 +41,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the feature is inert.
  *
  * Work happens on `goAsync()` + a coroutine, the same shape as [SupplementActionReceiver]. Nothing
- * on this path touches the network or loads a session: it fires about once a minute, so the target
- * is read from prefs and the POST is batched (see [flush]).
+ * on this path touches the network or loads a session: it fires about once a minute, and the system
+ * ends a broadcast after seconds, which a slow link does not fit into. So the reading is buffered,
+ * and [GlucoseFlushWorker] sends the buffer.
  */
 class GlucoseBroadcastReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -91,7 +88,7 @@ class GlucoseBroadcastReceiver : BroadcastReceiver() {
     ) {
         val tokens = repo.tokens
         val stored = runCatching { tokens.cgmBroadcastTarget() }.getOrNull()
-        val target = broadcastTarget(
+        broadcastTarget(
             enabled = runCatching { tokens.cgmBroadcastEnabled() }.getOrDefault(false),
             hasSession = runCatching { repo.hasSession() }.getOrDefault(false),
             familyId = stored?.first,
@@ -99,7 +96,8 @@ class GlucoseBroadcastReceiver : BroadcastReceiver() {
         ) ?: return
 
         val now = System.currentTimeMillis()
-        val reading = parseGlucodataBroadcast(extras, now) ?: return
+        val reading = parseGlucodataBroadcast(extras, now)
+            ?.copy(sourceApp = broadcastSourceApp(extras, sentFrom)) ?: return
 
         // Glanceable surfaces first and locally — this is what moves the watch in seconds
         // instead of at the next flush. Skipped for a re-broadcast of a value we have
@@ -118,59 +116,6 @@ class GlucoseBroadcastReceiver : BroadcastReceiver() {
         // Append + flush decision in ONE DataStore transform (see appendCgmBroadcastReading).
         val state = runCatching { tokens.appendCgmBroadcastReading(reading, now) }
             .getOrNull() ?: return
-        if (state.flush) {
-            flush(
-                repo = repo,
-                familyId = target.familyId,
-                memberId = target.memberId,
-                pending = state.pending,
-                sourceApp = broadcastSourceApp(extras, sentFrom),
-                nowMillis = now,
-            )
-        }
-    }
-
-    /**
-     * POST the pending batch, oldest first, in [flushSlices]. When every slice lands the buffer is
-     * dropped (the readings it sent — not
-     * any an overlapping receiver appended meanwhile); otherwise it is kept but the debounce clock RESTARTS, so an outage doesn't turn into
-     * one POST attempt per reading.
-     *
-     * **Bounded by [OfflinePolicy.WRITE_DEADLINE_MS], and running out of time is a failure.** This
-     * runs inside `goAsync()`, and the socket timeouts do not bound a POST on a network that
-     * associates but never routes (DNS is not bounded at all), so an unbounded flush held the
-     * broadcast until the system killed the process for a broadcast ANR — while the sender kept
-     * broadcasting every minute behind it. Readings that timed out are kept and re-sent: the drafts
-     * carry `overwrite=true`, so a batch the server did take is not duplicated by the retry.
-     * (The deadline releases the broadcast; it cannot interrupt a system DNS lookup already
-     * blocking an OkHttp thread — that thread is freed only when the resolver gives up.)
-     *
-     * **One deadline, several slices.** A slice that lands advances the CGM watermark before the
-     * next is sent, so a flush cut off part-way keeps what it delivered: the retry re-reads the
-     * whole buffer, the already-sent slices filter to nothing without a request, and it carries on
-     * from the first reading that never arrived. That is what lets a link too slow for a full
-     * buffer in one POST still drain it (see [flushSlices]).
-     */
-    private suspend fun flush(
-        repo: DossierMDRepository,
-        familyId: String,
-        memberId: String,
-        pending: List<GlucoseReading>,
-        sourceApp: String?,
-        nowMillis: Long,
-    ) {
-        val delivered = withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) {
-            flushSlices(pending).all { slice ->
-                repo.ingestBroadcastGlucose(familyId, memberId, slice, sourceApp).error == null
-            }
-        }
-        runCatching {
-            if (delivered == true) {
-                // Only what this flush sent: another receiver may have appended during the POST.
-                repo.tokens.clearCgmBroadcastReadings(pending)
-            } else {
-                repo.tokens.restartCgmBroadcastDebounce(nowMillis)
-            }
-        }
+        if (state.flush) Reminders.sendGlucoseNow(context)
     }
 }

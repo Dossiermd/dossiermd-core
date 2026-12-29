@@ -356,7 +356,7 @@ final class HubDataLayerTests: XCTestCase {
             return (404, Data("{}".utf8))
         }
         let session = Session(
-            me: try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"a@example.com","display_name":"A"}"#.utf8)),
+            me: try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"a@example.com","display_name":"A","units":[]}"#.utf8)),
             activeFamilyId: "f1",
             selfMemberId: "m1", featureFlags: ["condition_hubs": true], flagResolution: .resolved
         )

@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.extensions import entitlements
 from app.models.ai_job import AiJob
+from app.observability.metrics import METRICS
 from app.realtime import publish_change
 from app.services.documents import parse_document
 from app.services.inbound_mail.constants import KIND_INBOUND_MAIL
@@ -74,9 +75,6 @@ async def ai_job_priority(session: AsyncSession, family_id: uuid.UUID) -> int:
 #: Payload keys that carry a sealed worker ticket (``DK_Standard`` and, for a parse, the
 #: ingest seed, under the worker epoch key). They are needed only while the job can still run.
 TICKET_PAYLOAD_KEYS = ("_worker_ticket", "_ticket_family_id")
-
-#: Jobs that ended because the family's keys were not available to the worker, by kind.
-LOCKED_JOB_COUNTS: dict[str, int] = {}
 
 
 def scrub_ticket(payload: dict[str, Any] | None) -> dict[str, Any]:
@@ -325,7 +323,7 @@ async def process_next_ai_job(
             # that cannot be opened). An explicit, counted, terminal outcome — never a silent
             # drop, and never retried: the stored ticket is the only key the job has.
             error = locked
-            LOCKED_JOB_COUNTS[kind] = LOCKED_JOB_COUNTS.get(kind, 0) + 1
+            METRICS.incr(f"job_locked|{kind}")
             logger.warning(
                 "ai job skipped: family keys unavailable kind=%s id=%s family=%s reason=%s",
                 kind,

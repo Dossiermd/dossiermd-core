@@ -626,10 +626,10 @@ fun pearson(xs: List<Double>, ys: List<Double>): Double? {
     return num / kotlin.math.sqrt(dx * dy)
 }
 
-/** Day (YYYY-MM-DD, in the account's zone like [episodeDay]) → value: mean of the day's readings,
- *  or the day's SUM for cumulative tallies. Twin: web and iOS `dailySeriesMap`. */
-fun dailySeriesMap(series: List<MeasurementOut>, cumulative: Boolean, zone: java.time.ZoneId = displayZone()): Map<String, Double> {
-    val grouped = series.groupBy { java.time.Instant.ofEpochMilli(measuredMillis(it.measured_at)).atZone(zone).toLocalDate().toString() }
+/** Account day (YYYY-MM-DD) → value: mean of the day's readings, or the day's SUM for
+ *  cumulative tallies. Twin: web `dailySeriesMap`. */
+fun dailySeriesMap(series: List<MeasurementOut>, cumulative: Boolean): Map<String, Double> {
+    val grouped = series.groupBy { accountDay(measuredMillis(it.measured_at)).toString() }
     return grouped.mapValues { (_, rows) ->
         if (cumulative) countedInDayTotal(rows) { "" }.sumOf { it.value } else rows.map { it.value }.average()
     }
