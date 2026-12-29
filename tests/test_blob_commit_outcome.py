@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import datetime
 import io
 import json
@@ -31,8 +32,8 @@ from app.models.document import Document
 from app.models.exercise import WorkoutSession
 from app.models.family import FamilyMember
 from app.models.nutrition import MealPhoto
-from app.services import blobstore
-from app.services.blob_mutation import run_due_blob_deletes, stage_blob
+from app.services import blob_mutation, blobstore
+from app.services.blob_mutation import run_due_blob_deletes, stage_blob, stage_blobs
 from app.services.blobstore import FsBlobStore
 from tests.recent_auth_cases import proof_headers
 from tests.test_food_estimate import _upload_photo
@@ -352,6 +353,7 @@ async def test_an_import_stores_files_on_the_configured_backend(
     monkeypatch.setattr(get_settings(), "blob_backend", "db")
     blob = await _archive_with_every_kind_of_file(client, "import-files-src@example.com")
     monkeypatch.setattr(get_settings(), "blob_backend", backend)
+    monkeypatch.setattr("app.export.portable._FILE_BATCH", 3)  # one full batch and a rest
     token, unit, _ = await _ctx(client, "import-files-dst@example.com")
     imported = await _import_file(client, token, unit, blob)
     assert imported.status_code == 200, imported.text
@@ -386,3 +388,55 @@ async def test_a_failed_import_leaves_no_files(pg_client, blob_root, monkeypatch
     assert refused.status_code == 500 and failed
     await run_due_blob_deletes(now=_later(hours=2))
     assert _files(blob_root) == before
+
+
+async def test_an_archive_that_names_one_file_twice_is_refused(client, blob_root):
+    blob = await _archive_with_every_kind_of_file(client, "import-twice-src@example.com")
+    token, unit, _ = await _ctx(client, "import-twice-dst@example.com")
+    before = _files(blob_root)
+    refused = await _import_file(
+        client,
+        token,
+        unit,
+        _rewrite_dataset(blob, "documents", lambda rows: [*rows, rows[0] | {"id": "other"}]),
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == "archive names one file in more than one place"
+    assert _files(blob_root) == before
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("fails", [False, True])
+async def test_files_stored_together_are_all_kept_or_all_removed(
+    pg_client, blob_root, monkeypatch, fails
+):
+    refs = [f"{uuid.uuid4().hex}.bin" for _ in range(20)]
+    put, now, most, holds = FsBlobStore.put, 0, 0, []
+    queue = blob_mutation._queue_apart
+
+    async def counted_put(self, ref, data):
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await put(self, ref, data)
+        now -= 1
+        if fails and ref == refs[3]:
+            raise OSError("connection reset")
+
+    async def counted_queue(session, rows):
+        holds.append(len(rows))
+        await queue(session, rows)
+
+    monkeypatch.setattr(FsBlobStore, "put", counted_put)
+    monkeypatch.setattr(blob_mutation, "_queue_apart", counted_queue)
+    async with db.SessionLocal() as session:
+        with pytest.raises(OSError) if fails else contextlib.nullcontext():
+            await stage_blobs(
+                session, store=FsBlobStore(str(blob_root)), files=dict.fromkeys(refs, b"new")
+            )
+        assert now == 0  # no write is still under way
+        await session.commit()
+    assert holds == [20] and 1 < most <= 8
+    assert _files(blob_root) == set(refs)
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == (set() if fails else set(refs))

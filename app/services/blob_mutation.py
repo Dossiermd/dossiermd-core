@@ -47,6 +47,7 @@ _DELETE_ALARM_AFTER = datetime.timedelta(days=1)
 
 # How long a new file may take to be written before the worker takes it for abandoned.
 _STAGE_HOLD = datetime.timedelta(hours=1)
+_WRITES_AT_ONCE = 8
 # A connection of their own, one at a time: a request that holds one from the pool must not wait
 # there for a second, or enough uploads at once would block each other. It comes on top of the
 # pool in every process (size-your-server.md counts it).
@@ -60,11 +61,11 @@ def _hold_engine(url: URL) -> AsyncEngine:
     return create_async_engine(url, poolclass=NullPool, connect_args=connect_args())
 
 
-async def _queue_apart(session: AsyncSession, row: dict[str, Any]) -> None:
-    """Commit one queue row now, whatever becomes of ``session``'s transaction."""
+async def _queue_apart(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    """Commit these queue rows now, whatever becomes of ``session``'s transaction."""
     engine = _hold_engine(session.get_bind().engine.url)
     async with _HOLD_SLOTS, engine.begin() as conn:
-        await conn.execute(insert(BlobDelete).values(row))
+        await conn.execute(insert(BlobDelete), rows)
 
 
 async def stage_blob(session: AsyncSession, *, store: BlobStore, ref: str, data: bytes) -> str:
@@ -72,27 +73,48 @@ async def stage_blob(session: AsyncSession, *, store: BlobStore, ref: str, data:
 
     ``ref`` must be fresh (``new_ref``): one used before may still be queued. SQLite (tests, one
     connection) cannot commit apart, so there an abandoned file stays."""
+    await stage_blobs(session, store=store, files={ref: data})
+    return ref
+
+
+async def stage_blobs(session: AsyncSession, *, store: BlobStore, files: dict[str, bytes]) -> None:
+    """:func:`stage_blob` for several files (ref to bytes), a few written at the same time."""
+    slots = asyncio.Semaphore(_WRITES_AT_ONCE)
+
+    async def put(ref: str, data: bytes) -> None:
+        async with slots:
+            await store.put(ref, data)
+
+    async def put_all() -> None:
+        # Every write ends before a failure is raised, so none outlives the caller.
+        ended = await asyncio.gather(*(put(*f) for f in files.items()), return_exceptions=True)
+        for result in ended:
+            if isinstance(result, BaseException):
+                raise result
+
     if session.get_bind().dialect.name != "postgresql":
-        await store.put(ref, data)
-        return ref
+        await put_all()
+        return
     due = datetime.datetime.now(datetime.UTC) + _STAGE_HOLD
-    row = {"id": uuid.uuid4(), "backend": store.backend, "ref": ref, "next_attempt_at": due}
-    await _queue_apart(session, row)
-    await store.put(ref, data)
+    rows = [
+        {"id": uuid.uuid4(), "backend": store.backend, "ref": ref, "next_attempt_at": due}
+        for ref in files
+    ]
+    await _queue_apart(session, rows)
+    await put_all()
     with session.no_autoflush:
         kept = await session.execute(
             delete(BlobDelete).where(
-                BlobDelete.id == row["id"],
+                BlobDelete.id.in_([row["id"] for row in rows]),
                 # Unclaimed: a claim moves the time, and its delete may already be under way.
                 BlobDelete.attempts == 0,
                 BlobDelete.next_attempt_at == due,
             )
         )
-    if kept.rowcount != 1:  # type: ignore[attr-defined]  # CursorResult, not Result
-        # The worker may have run before the write ended, so the file can be there again.
-        await _queue_apart(session, row | {"id": uuid.uuid4()})
+    if kept.rowcount != len(rows):  # type: ignore[attr-defined]  # CursorResult, not Result
+        # The worker may have run before the write ended, so the files can be there again.
+        await _queue_apart(session, [row | {"id": uuid.uuid4()} for row in rows])
         raise TimeoutError("storing a file took too long")
-    return ref
 
 
 def defer_blob_delete(session: AsyncSession, *, backend: str, ref: str | None) -> None:
