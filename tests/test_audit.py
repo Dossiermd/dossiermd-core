@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -1141,6 +1142,168 @@ async def test_a_committed_unwrap_row_never_changes(db_session):
     await unwrap()
     await db_session.commit()
     assert await reasons() == ["2 key unwraps", "3 key unwraps"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end", ["fails", "never commits", "savepoint", "commits", "rolls back"])
+async def test_a_job_keeps_one_log_row_per_key_it_opened(db_session, end):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    jobs = async_sessionmaker(db_session.bind, sync_session_class=RestoreGuardedSession)
+
+    async def write(session, action):
+        await record_audit(session, actor_type=ActorType.worker, actor_id="job", action=action)
+
+    async def job():
+        async with jobs() as session:
+            await write(session, AuditAction.key_unwrap)
+            await write(session, AuditAction.document_create)
+            async with session.begin_nested():  # released, but not committed
+                await write(session, AuditAction.key_unwrap)
+            if end == "commits":
+                await session.commit()
+            elif end == "rolls back":
+                await session.rollback()
+                await write(session, AuditAction.document_delete)
+                await session.commit()
+            elif end == "savepoint":
+                with contextlib.suppress(ValueError):
+                    async with session.begin_nested():
+                        await write(session, AuditAction.key_unwrap)
+                        await session.flush()
+                        raise ValueError
+                await session.commit()
+            elif end == "fails":
+                raise ValueError("job failed")
+
+    if end == "fails":
+        with pytest.raises(ValueError, match="job failed"):
+            await job()
+    else:
+        await job()
+    actions = [row.action for row in (await db_session.scalars(select(AuditLog))).all()]
+    kept = {
+        "commits": [AuditAction.document_create],
+        "savepoint": [AuditAction.document_create, AuditAction.key_unwrap],
+        "rolls back": [AuditAction.document_delete],
+    }.get(end, [])
+    assert sorted(actions) == sorted([AuditAction.key_unwrap] * 2 + kept)
+
+
+@pytest.mark.asyncio
+async def test_a_job_keeps_its_own_error_when_its_key_log_cannot_be_saved(db_session, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction
+
+    jobs = async_sessionmaker(db_session.bind, sync_session_class=RestoreGuardedSession)
+    with pytest.raises(ValueError, match="job failed"):
+        async with jobs() as session:
+            await record_audit(
+                session,
+                actor_type=ActorType.worker,
+                actor_id="job",
+                action=AuditAction.key_unwrap,
+            )
+
+            def refuse():
+                raise RuntimeError("database is gone")
+
+            monkeypatch.setattr(session.sync_session, "commit", refuse)
+            raise ValueError("job failed")
+    assert not session.in_transaction()
+
+
+@pytest.mark.asyncio
+async def test_a_job_logs_when_it_opened_the_key_not_when_it_failed(db_session):
+    import asyncio
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    jobs = async_sessionmaker(db_session.bind, sync_session_class=RestoreGuardedSession)
+    with pytest.raises(ValueError, match="job failed"):
+        async with jobs() as session:
+            await record_audit(
+                session,
+                actor_type=ActorType.worker,
+                actor_id="job",
+                action=AuditAction.key_unwrap,
+            )
+            opened_by = datetime.now(UTC).replace(tzinfo=None)
+            await asyncio.sleep(1.1)  # SQLite's own default counts whole seconds
+            raise ValueError("job failed")
+    async with jobs() as session:
+        saved = (await session.execute(select(AuditLog.created_at))).scalar_one()
+    assert saved.replace(tzinfo=None) <= opened_by
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_log_save_still_closes_the_job_session(db_session, monkeypatch):
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction
+
+    session = async_sessionmaker(db_session.bind, sync_session_class=RestoreGuardedSession)()
+    await record_audit(
+        session, actor_type=ActorType.worker, actor_id="job", action=AuditAction.key_unwrap
+    )
+
+    def cancelled():
+        session.sync_session.flush()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(session.sync_session, "commit", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await session.close()
+    assert not session.in_transaction()
+
+
+@pytest.mark.asyncio
+async def test_what_a_job_read_stays_readable_after_its_key_log_is_saved(db_session):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.audit.log import record_audit
+    from app.db import RestoreGuardedSession
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    jobs = async_sessionmaker(
+        db_session.bind, sync_session_class=RestoreGuardedSession, expire_on_commit=False
+    )
+
+    async def write(session, action):
+        return await record_audit(
+            session, actor_type=ActorType.worker, actor_id="job", action=action
+        )
+
+    async with jobs() as session:
+        await write(session, AuditAction.login)
+        await session.commit()
+    async with jobs() as session:
+        read = (await session.execute(select(AuditLog))).scalar_one()
+        await write(session, AuditAction.key_unwrap)
+        await session.flush()
+    assert read.action is AuditAction.login
+    async with jobs() as session:
+        saved = (await session.execute(select(AuditLog.action))).scalars().all()
+    assert sorted(a.value for a in saved) == ["key_unwrap", "login"]
 
 
 @pytest.mark.asyncio
