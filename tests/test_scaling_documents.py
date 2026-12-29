@@ -9,6 +9,7 @@ reindex is incremental (pg lane — SQLite has no vector table, see conftest).
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 import zipfile
@@ -356,6 +357,28 @@ async def test_search_says_when_it_did_not_read_every_document(client, monkeypat
     monkeypatch.setattr(get_settings(), setting, value)
     search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
     assert await search("zebra") == (found, True)
+
+
+@pytest.mark.asyncio
+async def test_a_small_text_budget_still_reads_the_newest_documents(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "search_doc_scan_bytes", 70_000)  # under one batch
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
+    assert await search("zebra") == (["report-0.txt", "report-1.txt"], True)
+
+
+@pytest.mark.asyncio
+async def test_search_answers_without_texts_when_every_scan_slot_is_taken(client, monkeypatch):
+    from app.config import get_settings
+    from app.services import search_index
+
+    search = await _documents_with_texts(client, ["zebra"])
+    assert await search("zebra") == (["report-0.txt"], False)
+    monkeypatch.setattr(get_settings(), "search_doc_scan_seconds", 0.05)
+    monkeypatch.setattr(search_index, "_scan_sem", asyncio.Semaphore(0))
+    assert await search("zebra") == ([], True)
+    assert await search("report") == (["report-0.txt"], True)
 
 
 @pytest.mark.asyncio

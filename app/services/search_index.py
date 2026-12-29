@@ -28,7 +28,8 @@ import os
 import time
 import uuid
 from collections import OrderedDict, defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from itertools import batched
 from typing import Any
@@ -219,10 +220,31 @@ class FamilySearchIndex:
 _cache: OrderedDict[str, FamilySearchIndex] = OrderedDict()
 _gen: dict[str, int] = {}
 _build_locks: dict[str, asyncio.Lock] = {}
-# Global cap on concurrent cold builds and document text scans, so many families searching at once
-# can't stack their (transient, decrypted) peak memory and OOM the worker, or use up the database
-# connections. Lazily sized from settings.
+# Global cap on concurrent cold builds so many families building at once can't stack their
+# (transient, decrypted) peak memory and OOM the worker. Lazily sized from settings.
 _build_sem: asyncio.Semaphore | None = None
+# The same cap on document text scans, which also hold a database connection. Its own slots: a slow
+# scan never holds up an index build.
+_scan_sem: asyncio.Semaphore | None = None
+
+
+@asynccontextmanager
+async def _scan_slot(seconds: float) -> AsyncIterator[bool]:
+    """Whether a text scan may start: False when no slot came free in ``seconds``."""
+    global _scan_sem
+    if _scan_sem is None:
+        _scan_sem = asyncio.Semaphore(get_settings().search_cache_max_concurrent_builds)
+    slots = _scan_sem
+    try:
+        async with asyncio.timeout(seconds):
+            await slots.acquire()
+    except TimeoutError:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        slots.release()
 
 
 def _semaphore() -> asyncio.Semaphore:
@@ -257,11 +279,11 @@ def invalidate_all() -> None:
 
 def clear_all() -> None:
     """Test hook — reset all cache state."""
-    global _build_sem
+    global _build_sem, _scan_sem
     _cache.clear()
     _gen.clear()
     _build_locks.clear()
-    _build_sem = None
+    _build_sem = _scan_sem = None
 
 
 def _evict(max_families: int) -> None:
@@ -996,8 +1018,13 @@ async def search_document_text(
         Document.text_ciphertext.is_not(None),
     )
     matches: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
-    async with _semaphore(), side_session(session) as side:
-        deadline = time.monotonic() + settings.search_doc_scan_seconds
+    deadline = time.monotonic() + settings.search_doc_scan_seconds
+    async with (
+        _scan_slot(settings.search_doc_scan_seconds) as admitted,
+        side_session(session) as side,
+    ):
+        if not admitted:  # too many long searches at once: answer with what the index holds
+            return [], False
         await acquire_family_crypto_read_lock(side, family_id)
         await authorize(side)
         waiting = [
@@ -1014,9 +1041,9 @@ async def search_document_text(
         while start < len(waiting):
             if len(matches) >= limit or time.monotonic() >= deadline:
                 return matches[:limit], False
-            end, size = start, 0
+            end, size, room = start, 0, min(_DOC_BATCH_BYTES, budget)
             while end < len(waiting) and end - start < _DOC_BATCH_ROWS:
-                if end > start and size + waiting[end][2] > _DOC_BATCH_BYTES:
+                if end > start and size + waiting[end][2] > room:
                     break
                 size += waiting[end][2]
                 end += 1
