@@ -391,7 +391,7 @@ it("refuses a passphrase the archive format can't take before downloading anythi
 });
 it("imports a protected archive without its passphrase or the journal words in it", async () => {
   await storeJournalKey(journalArchive.user_id, decode(journalArchive.vk_journal), { persistReload: false });
-  const { blob } = await addJournalWords(new Blob([decode(journalArchive.zip)]), journalArchive.family_id, journalArchive.user_id);
+  const { blob } = await addJournalWords(new Blob([decode(journalArchive.zip)]), journalArchive.user_id);
   expect(await blob.text()).toContain("Walked by the lake.");
   const protectedFile = new File([await protectArchive(blob, "archive-secret")], "a.zip.enc");
   const send = vi.spyOn(api, "importArchive").mockResolvedValue({ counts: {} } as never);

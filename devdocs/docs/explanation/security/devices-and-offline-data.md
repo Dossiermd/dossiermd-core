@@ -351,7 +351,7 @@ of every patient behind that network
 [What an operator can see and do](operator-access.md)).
 
 Requests are bounded so the app never hangs waiting: a cold start waits at most 4 seconds before
-opening from the vault, a vaulted read tries the network for 12 seconds inside a 20-second screen
+opening from the vault (with nothing saved to open, "Try again" allows each request 20 seconds), a vaulted read tries the network for 12 seconds inside a 20-second screen
 budget, and a quick entry's send stops after 6 seconds, leaving the entry in the queue for replay
 ([`OfflinePolicy.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflinePolicy.kt#SESSION_DEADLINE_MS)).
 

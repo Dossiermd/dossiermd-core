@@ -239,6 +239,10 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
       carrying `exclude_from_processing` at all, or a private medication target is refused 422
       "A private medication can't be added or changed from the Inbox." (`PRIVATE_MEDICATION`) —
       the email beside it would otherwise be indexed while the medication is private.
+    - Possible duplicate: a medication the person already takes is answered with the direct 409 review
+      plus `medication`, its position in the request. The client confirms with `confirm_duplicate` +
+      `review_version` on that entry and files the whole email again. Entries added or changed by the
+      same filing are never candidates: the refusal rolls them back.
     - `can_add`: `InboxItemDetailOut.can_add` (`record_kinds` in `filing.py`) advertises what
       this server accepts for this caller (`[]` for a private or non-ready item), and clients render
       the section only from it, because an older server ignores the unknown lists yet says "Filed".

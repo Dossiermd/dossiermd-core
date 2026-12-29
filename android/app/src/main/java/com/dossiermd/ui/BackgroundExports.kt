@@ -216,7 +216,7 @@ fun BackgroundExports(
                     var note: String? = null
                     var leftOut: String? = null
                     val finish = { download: java.io.File ->
-                        if (job.kind == "archive") note = journalWordsNote(addJournalWords(download, action.familyId, userId))
+                        if (job.kind == "archive") note = journalWordsNote(addJournalWords(download, userId))
                     }
                     val file = downloadZip(context, job.id, GeneratedFileFormat.ZIP, repo.tokens, valid, finish) {
                         repo.api.downloadExportJob(action.familyId, action.jobId, token)

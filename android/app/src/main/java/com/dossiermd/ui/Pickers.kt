@@ -224,20 +224,25 @@ fun BirthDateField(
         mutableStateOf(if (allowUnknown && unknown) "unknown" else if (birthDate.isNotBlank()) "date" else if (birthYear.isNotBlank()) "year" else "date")
     }
     var beforeUnknown by remember { mutableStateOf("" to "") }
+    // The exact date left behind by Year only or Unknown: coming back restores it while its year still stands.
+    var lastExactDate by remember { mutableStateOf("") }
+    fun restored(year: String) = lastExactDate.takeIf { it.isNotBlank() && it.take(4) == year }.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MutedText("Date of birth" + if (required) "" else " (optional)")
         val choices = listOf("date" to "Exact date", "year" to "Year only") + if (allowUnknown) listOf("unknown" to "Unknown") else emptyList()
         ChipRow(choices, precision, enabled = enabled) { p ->
             val wasUnknown = precision == "unknown"
+            if (precision == "date" && p != "date") lastExactDate = birthDate
             precision = p
             when {
                 p == "unknown" -> { beforeUnknown = birthDate to birthYear; onChange("", ""); onUnknownChange(true) }
                 wasUnknown -> {
                     onUnknownChange(false)
                     val (d, y) = beforeUnknown
-                    if (p == "year") onChange("", y.ifBlank { d.take(4) }) else onChange(d, if (d.isNotBlank()) d.take(4) else y)
+                    if (p == "year") onChange("", y.ifBlank { d.take(4) }) else onChange(d.ifBlank { restored(y) }, if (d.isNotBlank()) d.take(4) else y)
                 }
                 p == "year" -> onChange("", birthYear.ifBlank { birthDate.take(4) })
+                birthDate.isBlank() -> restored(birthYear).takeIf { it.isNotBlank() }?.let { onChange(it, birthYear) }
             }
         }
         when (precision) {

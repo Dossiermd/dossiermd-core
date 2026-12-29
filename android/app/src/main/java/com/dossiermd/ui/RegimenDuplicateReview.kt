@@ -8,12 +8,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.RegimenDuplicateReviewDetail
+import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
@@ -70,6 +75,32 @@ internal fun RegimenDuplicateReview(
             }
         },
         dismissButton = { TextButton(onClick = onBack) { Text(DuplicateReviewCopy.BACK) } },
+    )
+}
+
+/** A restart the server asked to review first, with the body it was sent with. */
+internal data class RestartReview(val regimen: SupplementOut, val bodyJson: String, val review: RegimenDuplicateReviewDetail)
+
+/** How long a course lasts this time, with its last length filled in. Stays open until the restart is
+ *  saved, so a refusal keeps what was typed. */
+@Composable
+internal fun RestartCourseDialog(regimen: SupplementOut, busy: Boolean, error: String?, onDismiss: () -> Unit, onStart: (Int) -> Unit) {
+    var typed by rememberSaveable(regimen.id) {
+        mutableStateOf(courseLength(courseStart(regimen.started_on, regimen.spans), regimen.ended_on))
+    }
+    val days = parseCourseDays(typed)
+    FormDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(DuplicateReviewCopy.RESTART_TITLE) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(regimen.name)
+                CourseDaysField(typed, enabled = !busy) { typed = it }
+                WriteError(error)
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy && days != null, onClick = { days?.let(onStart) }) { Text(DuplicateReviewCopy.RESTART) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(DuplicateReviewCopy.BACK) } },
     )
 }
 

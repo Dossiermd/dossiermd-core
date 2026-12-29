@@ -487,6 +487,18 @@ class FamilyKeyChangeTest {
         assertTrue(runBlocking { repo.unlockVaultInPlace(family, email, password, null) })
     }
 
+    /** A mailed sign-in code is one-use: a read that fails before the password proof starts must
+     *  leave it for the next try. */
+    @Test fun aFailedReadBeforeTheProofLeavesTheMailedCode() {
+        signedIn()
+        fake.onMethod("auth/vault-keys", "GET", """{"detail":"busy"}""", 503)
+        var taken = 0
+        assertTrue(runBlocking {
+            runCatching { repo.unlockVaultInPlace(family, email, password, null, { taken++; null }) }
+        }.isFailure)
+        assertEquals(0, taken)
+    }
+
     private val second = "00000000-0000-4000-8000-0000000000a2"
 
     /** [vaultKeys] plus a second family's copy, whose signature does not match. */
@@ -508,6 +520,7 @@ class FamilyKeyChangeTest {
             "waiting_title" to WAITING_TITLE, "waiting_body" to WAITING_BODY, "waiting_still" to WAITING_STILL,
             "check_failed" to CHECK_FAILED, "check_again" to CHECK_AGAIN,
             "unreadable_title" to UNREADABLE_TITLE, "unreadable_body" to UNREADABLE_BODY, "try_again" to TRY_AGAIN,
+            "choose_title" to CHOOSE_TITLE, "choose_body" to CHOOSE_BODY, "choose_empty" to CHOOSE_EMPTY,
         ))
     }
 
@@ -779,7 +792,7 @@ class FamilyKeyChangeTest {
         // Nor while the password is still needed: a draft typed there would be lost once the key is here.
         VaultUnlockPrompt.raise(family, 1, quietly = true)
         assertTrue(selfPending(Dest.Reports.route, waiting))
-        compose.setContent { SelfPendingPage(family) { retries++ } }
+        compose.setContent { SelfPendingPage(repo, family, onChoose = {}) { retries++ } }
         compose.onNodeWithTag("keys.pending.password").performClick()
         compose.runOnIdle { assertTrue(VaultUnlockPrompt.open) }
         compose.runOnIdle { VaultUnlockPrompt.held(family, 1) }

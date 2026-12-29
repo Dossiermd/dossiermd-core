@@ -412,7 +412,7 @@ private struct DataPortabilityCard: View {
                     var note: String?
                     try await downloadZip(fileId: exportFileId, format: passphrase == nil ? .zip : .enc,tokens:repo.tokens,ownerValid:valid) {
                         var archive = try await repo.api.downloadArchive(family,stepUpToken:token,memberIds:members)
-                        note = try await finishArchive(&archive, familyId: family, userId: userId, passphrase: passphrase)
+                        note = try await finishArchive(&archive, userId: userId, passphrase: passphrase)
                         return archive.data
                     }
                     return note
@@ -563,8 +563,8 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
 /// Puts the person's own journal words in a downloaded archive, then protects it when there is a
 /// passphrase. Both on this phone: the server never sees either. Returns the note about days and words
 /// that are not in it. An async function of no actor, so the work stays off the main thread.
-func finishArchive(_ archive: inout ArchiveDownload, familyId: String, userId: String, passphrase: String?) async throws -> String? {
-    let unopened = try addJournalWords(&archive.data, familyId: familyId, userId: userId)
+func finishArchive(_ archive: inout ArchiveDownload, userId: String, passphrase: String?) async throws -> String? {
+    let unopened = try addJournalWords(&archive.data, userId: userId)
     if let passphrase { try protectArchive(&archive.data, passphrase: passphrase) }
     let notes = [leftOutDaysNote(archive.unreadableDays), journalWordsNote(unopened)].compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: " ")

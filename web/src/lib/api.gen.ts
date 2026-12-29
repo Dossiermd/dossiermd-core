@@ -1583,7 +1583,12 @@ export interface paths {
          *     every session signs in again. Both paths notify the OLD and NEW addresses after the switch.
          */
         post: operations["change_email_auth_change_email_post"];
-        delete?: never;
+        /**
+         * Cancel Email Change
+         * @description Drop the user's pending email change: its code and link stop working and the sign-in
+         *     address stays. 204 also when nothing is pending. No password, because it changes nothing.
+         */
+        delete: operations["cancel_email_change_auth_change_email_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2450,7 +2455,8 @@ export interface paths {
          *     Client Secret Key enrollment.
          *
          *     Held on a new device like every credential change, and the step that carries the OPAQUE
-         *     proof also needs the enrolled second factor: the KE3 proves the password only.
+         *     proof also needs the enrolled second factor: the KE3 proves the password only. A mailed
+         *     code's grant goes with ``rebind_ke1``, the step that waits.
          */
         post: operations["configure_strict_tno_auth_strict_tno_post"];
         delete?: never;
@@ -7478,8 +7484,7 @@ export interface paths {
         /** Catalog */
         get: operations["catalog_families__family_id__supplement_catalog_get"];
         put?: never;
-        /** Create Food */
-        post: operations["create_food_families__family_id__supplement_catalog_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15833,6 +15838,29 @@ export interface components {
             /** Ready */
             ready: number;
         };
+        /** InboxDuplicateReviewDetail */
+        InboxDuplicateReviewDetail: {
+            /** Candidates */
+            candidates: components["schemas"]["RegimenDuplicateCandidate"][];
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "regimen_duplicate_review_required" | "regimen_duplicate_review_changed";
+            /** Kind */
+            kind: string;
+            /** Medication */
+            medication: number;
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Message */
+            message: string;
+            /** Review Version */
+            review_version?: string | null;
+        };
         /** InboxFileAppointment */
         InboxFileAppointment: {
             /**
@@ -15865,6 +15893,11 @@ export interface components {
             /** File */
             file?: string | null;
             update?: components["schemas"]["InsuranceClaimUpdate"] | null;
+        };
+        /** InboxFileConflictResponse */
+        InboxFileConflictResponse: {
+            /** Detail */
+            detail: components["schemas"]["InboxDuplicateReviewDetail"] | string;
         };
         /**
          * InboxFileExpense
@@ -25527,6 +25560,8 @@ export interface components {
         };
         /** StrictTnoIn */
         StrictTnoIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /**
              * Change Id
              * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
@@ -25549,6 +25584,8 @@ export interface components {
             } | null;
             /** Passkey Handle */
             passkey_handle?: string | null;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
             /** Rebind Blinded Element */
             rebind_blinded_element?: string | null;
             /** Rebind Ceremony Id */
@@ -25612,26 +25649,6 @@ export interface components {
             newer_count: number;
             /** Older Count */
             older_count: number;
-        };
-        /** SupplementCatalogCreate */
-        SupplementCatalogCreate: {
-            /** Category */
-            category?: string | null;
-            /** Default Dose */
-            default_dose?: number | null;
-            /** Default Unit */
-            default_unit?: string | null;
-            /** Form */
-            form?: string | null;
-            /**
-             * Kind
-             * @default supplement
-             */
-            kind: string;
-            /** Name */
-            name: string;
-            /** Unii */
-            unii?: string | null;
         };
         /** SupplementCatalogItemOut */
         SupplementCatalogItemOut: {
@@ -25734,6 +25751,11 @@ export interface components {
             review_version?: string | null;
             /** Route */
             route?: string | null;
+            /**
+             * Save To Catalog
+             * @default false
+             */
+            save_to_catalog: boolean;
             schedule?: components["schemas"]["DoseSchedule"] | null;
             /** Source Url */
             source_url?: string | null;
@@ -32743,6 +32765,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SecurityHoldError"];
                 };
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    cancel_email_change_auth_change_email_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
@@ -42912,6 +42997,15 @@ export interface operations {
                     "application/json": components["schemas"]["ParserErrorOut"];
                 };
             };
+            /** @description A medication needs its duplicate review, or a record changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxFileConflictResponse"];
+                };
+            };
             /** @description Aggregate upload or decoded size limit exceeded. */
             413: {
                 headers: {
@@ -50364,45 +50458,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogueBusyOut"];
-                };
-            };
-        };
-    };
-    create_food_families__family_id__supplement_catalog_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
-                "Idempotency-Key"?: string | null;
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SupplementCatalogCreate"];
-            };
-        };
-        responses: {
-            /** @description Original create result or previously committed acknowledgement */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SupplementCatalogItemOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

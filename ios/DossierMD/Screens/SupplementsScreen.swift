@@ -391,6 +391,7 @@ private struct RegimenScreenContent: View {
                     if session.onboarding[onboardKey] == nil { vm.markOnboarding(onboardKey, "done") }
                 },
                 personName: members.value?.first { $0.id == memberId }?.display_name,
+                person: members.value?.first { $0.id == memberId },
                 onOpenItem: { kind, member, id in
                     addOpen = false
                     onOpenItem(kind, member, id)
@@ -407,6 +408,7 @@ private struct RegimenScreenContent: View {
                     refresh += 1
                 },
                 personOf: { id in members.value?.first { $0.id == id }?.display_name },
+                person: members.value?.first { $0.id == s.member_id },
                 onOpenItem: { kind, member, id in
                     editTarget = nil
                     onOpenItem(kind, member, id)
@@ -536,19 +538,23 @@ struct StoppedRegimensSection: View {
     var onOpenItem: OpenRegimen? = nil
     // A restart that would make a second active entry of one name asks first; never confirmed by itself.
     @State private var restartReview: RegimenRestartReview?
+    // A course started again asks how long this time, so its new period ends too.
+    // TWIN: web components/RegimenDuplicateReview.tsx useRegimenRestart ↔ Android RestartCourseDialog.
+    @State private var restartCourse: SupplementOut?
+    @State private var courseDays = ""
     @State private var submit = CreateSubmit()
     @State private var writeTask: Task<Void, Never>?
 
     // Twin: Android reactivateRegimen/detailWrite retains the item and the server's reason.
     @MainActor
-    private func reactivateRegimen(_ item: SupplementOut, review: RegimenDuplicateReviewDetail? = nil) {
+    private func reactivateRegimen(_ item: SupplementOut, endedOn: String? = nil, review: RegimenDuplicateReviewDetail? = nil) {
         guard let createKey = submit.begin() else { return }
         let repo = self.repo
         let fid = familyId, id = item.id
         writeTask = Task { @MainActor in
             let asked = RestartRefusal()
             let failure = await runFormWrite(key: createKey, failure: "Could not reactivate.") { _ in
-                let restart = SupplementUpdate(active: true)
+                let restart = SupplementUpdate(active: true, ended_on: endedOn)
                 do {
                     _ = try await sendRegimen(confirmingDuplicate(restart, review), unconfirmed: { restart }) { body in
                         try await repo.api.updateSupplement(fid, id, body)
@@ -560,10 +566,22 @@ struct StoppedRegimensSection: View {
                 }
             }
             guard !Task.isCancelled else { return }
-            restartReview = asked.review.map { RegimenRestartReview(item: item, review: $0) }
+            restartReview = asked.review.map { RegimenRestartReview(item: item, endedOn: endedOn, review: $0) }
             submit.end(asked.review == nil ? failure : nil)
-            if failure == nil { onSaved() }
+            if failure == nil { restartCourse = nil; onSaved() }
         }
+    }
+
+    private func start(_ item: SupplementOut) {
+        guard item.is_course else { return reactivateRegimen(item) }
+        submit = CreateSubmit()
+        courseDays = courseLength(courseStart(item.started_on, item.spans), item.ended_on)
+        restartCourse = item
+    }
+
+    private func startCourse(_ item: SupplementOut) {
+        guard let days = parseCourseDays(courseDays) else { return }
+        reactivateRegimen(item, endedOn: restartedCourseEnd(item.started_on, scheduleDayOf(item, today()), days))
     }
 
     var body: some View {
@@ -586,7 +604,7 @@ struct StoppedRegimensSection: View {
                             title: s.name,
                             subtitle: subtitle,
                             trailing: {
-                                Button(regimenVocabulary(s.kind).start) { reactivateRegimen(s) }
+                                Button(regimenVocabulary(s.kind).start) { start(s) }
                                 .disabled(submit.saving)
                                 .font(.subheadline)
                             }
@@ -605,15 +623,30 @@ struct StoppedRegimensSection: View {
             writeTask?.cancel()
             submit = CreateSubmit()
             restartReview = nil
+            restartCourse = nil
         }
-        .sheet(isPresented: Binding(get: { restartReview != nil }, set: { if !$0 && !submit.saving { restartReview = nil } })) {
+        // One sheet: the review takes the course's place, and "Go back" returns to its length.
+        .sheet(isPresented: Binding(get: { restartReview != nil || restartCourse != nil }, set: {
+            if !$0 && !submit.saving { restartReview = nil; restartCourse = nil }
+        })) {
             if let asked = restartReview {
                 RegimenDuplicateReview(
                     review: asked.review, person: personOf(asked.review.member_id), restart: true, busy: submit.saving,
-                    onConfirm: { reactivateRegimen(asked.item, review: asked.review) },
+                    onConfirm: { reactivateRegimen(asked.item, endedOn: asked.endedOn, review: asked.review) },
                     onBack: { restartReview = nil },
-                    onView: onOpenItem.map { open -> OpenRegimen in { kind, member, id in restartReview = nil; open(kind, member, id) } }
+                    onView: onOpenItem.map { open -> OpenRegimen in { kind, member, id in restartReview = nil; restartCourse = nil; open(kind, member, id) } }
                 )
+            } else if let item = restartCourse {
+                DialogSheet(
+                    title: DuplicateReviewCopy.restartTitle, saveLabel: DuplicateReviewCopy.restart,
+                    valid: parseCourseDays(courseDays) != nil, busy: submit.saving, error: submit.error,
+                    failureRevision: submit.failureRevision,
+                    onDismiss: { restartCourse = nil }, onSave: { startCourse(item) }
+                ) {
+                    Text(item.name)
+                    CourseDaysField(text: $courseDays)
+                        .disabled(submit.saving)
+                }
             }
         }
     }
@@ -625,6 +658,8 @@ struct StoppedRegimensSection: View {
 /// A restart waiting for the person's answer, with the entries it would sit beside.
 private struct RegimenRestartReview {
     let item: SupplementOut
+    /// The new period's last day, for a course.
+    let endedOn: String?
     let review: RegimenDuplicateReviewDetail
 }
 
@@ -1587,6 +1622,8 @@ struct RegimenEditor: View {
     let onSaved: () -> Void
     /// The roster's name for a person, and the way to another entry, for the duplicate review.
     var personOf: (String) -> String? = { _ in nil }
+    /// Whose entry this is, when the roster is at hand.
+    var person: MemberDto?
     var onOpenItem: OpenRegimen?
     @State private var confirmDelete = false
     @StateObject private var actions = ActionWrites()
@@ -1618,6 +1655,7 @@ struct RegimenEditor: View {
             },
             onDelete: { confirmDelete = true },
             personOf: personOf,
+            person: person,
             onOpenItem: onOpenItem
         )
         .actionWriteErrors(actions)

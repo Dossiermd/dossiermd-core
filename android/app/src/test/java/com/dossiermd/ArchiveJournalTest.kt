@@ -38,7 +38,6 @@ class ArchiveJournalTest {
         ).first { it.exists() }.readText(),
     ).asJsonObject
     private val zip = Base64.getDecoder().decode(fixture["zip"].asString)
-    private val familyId = fixture["family_id"].asString
     private val userId = fixture["user_id"].asString
     private val words = fixture["words"].asJsonObject
     private val data = "data/journal_entries.json"
@@ -77,7 +76,7 @@ class ArchiveJournalTest {
     fun theAuthorsOwnWordsAndNobodyElsesGoInTheDataAndTheViewersCopy() {
         val file = file(zip)
         val before = members(file)
-        assertEquals(fixture["unopened"].asInt, addJournalWords(file, familyId, userId.uppercase()))
+        assertEquals(fixture["unopened"].asInt, addJournalWords(file, userId.uppercase()))
         val after = members(file)
         assertEquals(before.keys.toList(), after.keys.toList())
         val expected = JsonParser.parseString(String(before.getValue(data))).asJsonArray
@@ -95,7 +94,7 @@ class ArchiveJournalTest {
         val before = members(file(zip))
         for (passphrase in listOf("", "correct horse")) {
             val file = file(zip)
-            addJournalWords(file, familyId, userId)
+            addJournalWords(file, userId)
             if (passphrase.isNotEmpty()) protectArchive(file, passphrase)
             archiveForImport(file, passphrase)
             val sent = members(file)
@@ -129,14 +128,14 @@ class ArchiveJournalTest {
     fun withoutTheJournalKeyTheArchiveStaysAsItCame() {
         VaultCustody.clearAll()
         val file = file(zip)
-        assertEquals(3, addJournalWords(file, familyId, userId))
+        assertEquals(3, addJournalWords(file, userId))
         assertArrayEquals(zip, file.readBytes())
     }
 
     @Test
     fun nothingChangesForSomeoneWithNoSealedEntries() {
         val file = file(zip)
-        assertEquals(0, addJournalWords(file, familyId, "99999999-9999-4999-8999-999999999999"))
+        assertEquals(0, addJournalWords(file, "99999999-9999-4999-8999-999999999999"))
         assertArrayEquals(zip, file.readBytes())
     }
 
@@ -159,7 +158,7 @@ class ArchiveJournalTest {
         )
         for ((name, bytes) in files) {
             val file = file(bytes)
-            assertNull(name, addJournalWords(file, familyId, userId))
+            assertNull(name, addJournalWords(file, userId))
             assertArrayEquals(name, bytes, file.readBytes())
         }
     }
@@ -169,7 +168,7 @@ class ArchiveJournalTest {
         val file = file(zip)
         // A folder where the copy would go: it can't be written, as on a full phone.
         File(File("${file.path}.words").apply { mkdir() }, "x").writeText("x")
-        assertNull(addJournalWords(file, familyId, userId))
+        assertNull(addJournalWords(file, userId))
         assertArrayEquals(zip, file.readBytes())
     }
 

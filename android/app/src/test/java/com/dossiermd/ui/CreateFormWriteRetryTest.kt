@@ -1117,7 +1117,6 @@ class CreateFormWriteRetryTest {
     @Test fun retry_SleepScreen_ScopedSleepScreen_createEvent_1() = recover(source("SleepScreen", "ScopedSleepScreen", "createEvent", 1))
     @Test fun retry_SleepScreen_ScopedSleepScreen_logSleep_1() = recover(source("SleepScreen", "ScopedSleepScreen", "logSleep", 1))
     @Test fun retry_SupplementsScreen_AddSupplementDialog_addSupplement_1() = recover(source("SupplementsScreen", "AddSupplementDialog", "addSupplement", 1))
-    @Test fun retry_SupplementsScreen_AddSupplementDialog_createSupplementCatalog_1() = recover(source("SupplementsScreen", "AddSupplementDialog", "createSupplementCatalog", 1))
     @Test fun retry_SupplementsScreen_MedChangeCard_logEpisode_1() = recover(source("SupplementsScreen", "MedChangeCard", "logEpisode", 1))
     @Test fun retry_SupplementsScreen_RegimenContent_logSupplementIntake_1() = recover(source("SupplementsScreen", "RegimenContent", "logSupplementIntake", 1))
     @Test fun retry_SupplyPanel_StockDialog_recordSupplyStock_1() = recover(source("SupplyPanel", "StockDialog", "recordSupplyStock", 1))
@@ -1700,7 +1699,7 @@ class CreateFormWriteRetryTest {
                 compose.onNode(hasText("Log", substring = false) and hasAnyAncestor(isDialog())).assertIsNotEnabled()
                 compose.onNode(hasContentDescription("Date picker") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
                 compose.onNode(hasContentDescription("Time picker") and hasAnyAncestor(isDialog())).assertIsNotEnabled() }),
-        supplementCreateCase(true), supplementCreateCase(false), supplyStockCase(),
+        supplementCreateCase(), supplyStockCase(),
         formCase(source("SupplementsScreen", "MedChangeCard", "logEpisode"), "clinical", "episodes", queueAck,
             // The titration tracker renders only under the trigger_finder flag (RegimenContent).
             fixture = { regimenReads(); api.on("$base/episodes", "[]") }, host = { RegimenHost(session.copy(featureFlags = session.featureFlags + ("trigger_finder" to true))) },
@@ -1726,15 +1725,13 @@ class CreateFormWriteRetryTest {
         fixture = {}, host = { SupplyPanel(repo, FAMILY_ID, gson.fromJson(trackedSupplementJson, SupplementOut::class.java), editable = true) },
         fill = { tap("Refilled"); text("Amount added", "30") }, save = { tap("Add to supply") },
         locked = { locked("Amount added", "30") })
-    private fun supplementCreateCase(catalog: Boolean) = formCase(source("SupplementsScreen", "AddSupplementDialog", if (catalog) "createSupplementCatalog" else "addSupplement"),
-        "clinical", if (catalog) "supplement-catalog" else "supplements",
-        if (catalog) """{"id":"saved-1","kind":"medication","name":"Fictional medicine","is_custom":true}""" else supplementJson,
-        fixture = { api.on("$base/supplement-catalog", "[]").onMethod("$base/supplements", "POST", supplementJson, 201) },
+    private fun supplementCreateCase() = formCase(source("SupplementsScreen", "AddSupplementDialog", "addSupplement"),
+        "clinical", "supplements", supplementJson,
+        fixture = { api.on("$base/supplement-catalog", "[]") },
         host = { AddSupplementDialog(repo, FAMILY_ID, "mem-1", listOf(onboardingSelf), {}, kind = "medication",
             defaultPrivate = false, onAuthorizationError = { false }, onDismiss = {}, onSaved = { completed++ }) },
-        fill = { tap("Custom"); text("Name", "Fictional medicine"); compose.toggleDoseNotKnown(); if (catalog) description("Save to my medications for next time") }, save = { tap("Add medication") },
-        locked = { locked("Name", "Fictional medicine") },
-        afterReplay = { if (catalog) assertWriteCount("supplements", 1) })
+        fill = { tap("Custom"); text("Name", "Fictional medicine"); compose.toggleDoseNotKnown(); description("Save to my medications for next time") }, save = { tap("Add medication") },
+        locked = { locked("Name", "Fictional medicine") })
 
     private class Picker(var next: android.net.Uri, val cameraBytes: ByteArray? = null) : androidx.activity.result.ActivityResultRegistryOwner {
         override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {

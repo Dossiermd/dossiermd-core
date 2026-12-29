@@ -277,7 +277,6 @@ class DecimalMedicationFormsTest {
     // DECIMAL_FORM_CASE D07.defaultDose
     @Test fun customCatalogAndRegimenShareTheParsedDefaultDose() {
         api.onMethod("$base/supplements", "POST", Gson().toJson(supplement()))
-            .onMethod("$base/supplement-catalog", "POST", """{"id":"cat","name":"Vitamin C"}""")
         val repo = api.repository()
         val scenario = mutableStateOf(0)
         var completed = 0
@@ -305,47 +304,44 @@ class DecimalMedicationFormsTest {
                         replace(label, raw); error(label)
                         compose.onNode(hasText("Add ${case.second}", substring = false) and hasClickAction()).assertIsNotEnabled()
                         assertEquals(0, count("POST", "/supplements"))
-                        assertEquals(0, count("POST", "/supplement-catalog"))
                     }
                     replace(label, "")
                 }
                 for (label in labels) replace(label, case.third.first)
                 compose.onNode(hasText("Add ${case.second}", substring = false) and hasClickAction()).performClick()
                 compose.waitUntil(10_000) { completed == index + 1 }
-                assertEquals(index + 1, count("POST", "/supplement-catalog"))
                 assertEquals(index + 1, count("POST", "/supplements"))
                 val saved = body("POST", "/supplements")
                 assertEquals(case.third.second, saved["dose"].asDouble, 0.0)
                 assertEquals("mem-1", saved["member_id"].asString)
                 assertEquals(case.second, saved["kind"].asString)
-                assertEquals(case.third.second, body("POST", "/supplement-catalog")["default_dose"].asDouble, 0.0)
+                assertTrue(saved["save_to_catalog"].asBoolean)
                 if (case.second == "supplement") for (k in nutrients)
                     assertEquals(case.third.second, saved["nutrients"].asJsonObject[k].asDouble, 0.0)
             }
         } finally { Locale.setDefault(previous) }
     }
 
-    // TWIN: DecimalMedicationFormsTests.swift; saving locks the draft and both writes keep 500 mg.
-    @Test fun medicationCatalogAwaitKeepsTheValidatedAmountAndUnitTogether() =
-        catalogAwaitKeepsTheValidatedAmountAndUnitTogether("medication")
+    // TWIN: DecimalMedicationFormsTests.swift; saving locks the draft and the write keeps 500 mg.
+    @Test fun medicationSaveKeepsTheValidatedAmountAndUnitTogether() =
+        saveKeepsTheValidatedAmountAndUnitTogether("medication")
 
-    @Test fun supplementCatalogAwaitKeepsTheValidatedAmountAndUnitTogether() =
-        catalogAwaitKeepsTheValidatedAmountAndUnitTogether("supplement")
+    @Test fun supplementSaveKeepsTheValidatedAmountAndUnitTogether() =
+        saveKeepsTheValidatedAmountAndUnitTogether("supplement")
 
-    private fun catalogAwaitKeepsTheValidatedAmountAndUnitTogether(kind: String) {
+    private fun saveKeepsTheValidatedAmountAndUnitTogether(kind: String) {
         val gate = CompletableDeferred<Unit>()
         val entered = java.util.concurrent.atomic.AtomicBoolean()
         api.onMethod("$base/supplements", "POST", Gson().toJson(supplement(kind, 500.0)))
-            .onMethod("$base/supplement-catalog", "POST", """{"id":"cat","name":"Synthetic medicine"}""")
         val repo = api.repository()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
-            override suspend fun createSupplementCatalog(
-                familyId: String, body: SupplementCatalogCreate, idempotencyKey: String?,
-            ): SupplementCatalogItemOut {
+            override suspend fun addSupplement(
+                familyId: String, body: okhttp3.RequestBody, idempotencyKey: String?,
+            ): SupplementOut {
                 entered.set(true)
                 gate.await()
-                return raw.createSupplementCatalog(familyId, body, idempotencyKey)
+                return raw.addSupplement(familyId, body, idempotencyKey)
             }
         })
         var completed = false
@@ -379,18 +375,14 @@ class DecimalMedicationFormsTest {
             compose.onNodeWithContentDescription("Save to my ${kind}s for next time")
                 .performScrollTo().assertIsNotEnabled().assertIsOn()
             assertFalse(completed)
-            assertEquals(0, count("POST", "/supplement-catalog"))
             assertEquals(0, count("POST", "/supplements"))
             gate.complete(Unit)
             compose.waitUntil(10_000) { completed }
-            assertEquals(1, count("POST", "/supplement-catalog"))
             assertEquals(1, count("POST", "/supplements"))
-            val catalog = body("POST", "/supplement-catalog")
-            assertEquals(500.0, catalog["default_dose"].asDouble, 0.0)
-            assertEquals("mg", catalog["default_unit"].asString)
             val saved = body("POST", "/supplements")
             assertEquals(500.0, saved["dose"].asDouble, 0.0)
             assertEquals("mg", saved["dose_unit"].asString)
+            assertTrue(saved["save_to_catalog"].asBoolean)
             assertEquals("mem-1", saved["member_id"].asString)
             assertEquals(kind, saved["kind"].asString)
             dose.performScrollTo().assertIsDisplayed().assertIsEnabled().assertTextContains("500")
@@ -400,9 +392,31 @@ class DecimalMedicationFormsTest {
                 .performScrollTo().assertIsEnabled().assertIsOn()
             replace("Dose", "0.5")
             grams.performScrollTo().performClick().assertIsSelected()
-            assertEquals(1, count("POST", "/supplement-catalog"))
             assertEquals(1, count("POST", "/supplements"))
         } finally { gate.complete(Unit) }
+    }
+
+    /** The catalogue is the whole family's. Twin: web AddSupplementDialog.test.tsx. */
+    @Test fun aPrivateItemOffersAndSendsNoCatalogueCopy() {
+        api.onMethod("$base/supplements", "POST", Gson().toJson(supplement("medication", 500.0)))
+        var completed = false
+        compose.renderScreen {
+            AddSupplementDialog(api.repository(), FAMILY_ID, "mem-1", listOf(MemberDto("mem-1", "Robin")),
+                {}, "medication", false, { false }, {}, { completed = true })
+        }
+        compose.onNodeWithText("Custom").performClick()
+        replace("Name", "Synthetic medicine")
+        replace("Dose", "500")
+        compose.onNode(hasText("mg", substring = false) and isSelectable()).performScrollTo().performClick()
+        val box = "Save to my medications for next time"
+        compose.onNodeWithContentDescription(box).performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Keep private").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithContentDescription(box).assertDoesNotExist()
+        compose.onNode(hasText("Add medication", substring = false) and hasClickAction()).performClick()
+        compose.waitUntil(10_000) { completed }
+        val saved = body("POST", "/supplements")
+        assertTrue(saved["exclude_from_processing"].asBoolean)
+        assertFalse(saved.has("save_to_catalog"))
     }
 
     @Test fun catalogDosePrefillAndCorrectionReachTheRealSave() {

@@ -2670,7 +2670,14 @@ data class OpaqueRebindRequest(
 ) {
     override fun toString() = "OpaqueRebindRequest([redacted])"
 }
-data class OpaqueChangePasswordStartIn(val ke1: String, val blinded_element: String)
+data class OpaqueChangePasswordStartIn(
+    val ke1: String,
+    val blinded_element: String,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
+) {
+    override fun toString() = "OpaqueChangePasswordStartIn([redacted])"
+}
 data class OpaqueChangePasswordStartOut(
     val ceremony_id: String,
     val ke2: String,
@@ -4222,6 +4229,8 @@ data class SupplementCreate(
     val review_version: String? = null,
     // Track supply from the start (with `on_hand`); null = not tracked. Never set in draft mode.
     val supply: SupplyIn? = null,
+    // Also keep it as an own catalogue item, stored in the same step. Null unless ticked.
+    val save_to_catalog: Boolean? = null,
 )
 
 data class SupplementUpdate(
@@ -4306,16 +4315,6 @@ data class SupplementCatalogItemOut(
     val unii: String? = null, // FDA UNII substance code (seeded / DSLD-imported), if known
     val source: String = "seed", // seed | custom | dsld
     val is_custom: Boolean = false,
-)
-
-data class SupplementCatalogCreate(
-    val kind: String = "supplement",
-    val name: String,
-    val default_dose: Double? = null,
-    val default_unit: String? = null,
-    val form: String? = null,
-    val category: String? = null,
-    val unii: String? = null,
 )
 
 // (Site-admin food/code ingestion DTOs moved to the separate operator console app.)
@@ -6445,6 +6444,9 @@ data class FamilyKeyChangeOut(
 
 data class StrictTnoIn(
     val family_id: String,
+    // A mailed sign-in code's admission: only beside `rebind_ke1`, the step that waits.
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
     val strict_tno: Boolean? = null,
     val rebind_blinded_element: String? = null,
     val rebind_ke1: String? = null,

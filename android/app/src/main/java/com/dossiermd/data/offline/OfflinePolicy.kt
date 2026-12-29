@@ -308,7 +308,8 @@ interface RetryClock {
     companion object {
         val SYSTEM: RetryClock = object : RetryClock {
             override fun wallMs() = System.currentTimeMillis()
-            override fun monotonicMs() = System.nanoTime() / 1_000_000
+            // Counts the time the phone sleeps: a reading can wait hours in a pocket.
+            override fun monotonicMs() = android.os.SystemClock.elapsedRealtime()
         }
     }
 }

@@ -31,11 +31,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.personLabel
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
 
 /** A person the switcher can select. [displayName] is the full name; the chip shows the first word. */
-data class SwitchablePerson(val id: String, val displayName: String)
+data class SwitchablePerson(val id: String, val displayName: String, val deceased: Boolean = false)
 
 /** A household action offered at the foot of the person menu — "Manage people…", "Add a person". */
 data class PersonMenuAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val onClick: () -> Unit)
@@ -134,9 +135,9 @@ private fun PersonMenu(
         Modifier.width((LocalConfiguration.current.screenWidthDp - 32).coerceAtLeast(0).dp)
     } else Modifier
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = menuModifier) {
-        people.forEach { person ->
+        people.sortedBy { it.deceased }.forEach { person ->
             DropdownMenuItem(
-                text = { Text(person.displayName) },
+                text = { Text(personLabel(person.displayName, person.deceased)) },
                 onClick = { onSelect(person) },
                 leadingIcon = avatar?.let { { it(person, 24.dp) } },
                 trailingIcon = {

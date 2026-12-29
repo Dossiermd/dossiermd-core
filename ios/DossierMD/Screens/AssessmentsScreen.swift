@@ -1655,7 +1655,7 @@ private struct MoodCheckinCard: View {
                 // The scale says "Queued — available to edit after sync" in place, so the
                 // headless toast would be a second receipt.
                 try await repo.logMeasurement(snapshot.owner.familyId, try snapshot.decoded(MeasurementCreate.self),
-                    frozenBodyJson: snapshot.bodyJson, confirmOffline: false, idempotencyKey: snapshot.key)
+                    frozenBodyJson: snapshot.bodyJson, confirmOffline: false, idempotencyKey: snapshot.key, dayLogZone: displayZone())
             }
             // A rating hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, row: row, attempt: attempt, result) else { return }

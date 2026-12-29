@@ -3,24 +3,32 @@ import { type RefObject, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Field } from "@/components/ui/label";
 import { api, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
+import { quickDoseDay } from "@/lib/doseSchedule";
 import { regimenItemPath } from "@/lib/linkedItem";
 import {
   candidateAmount,
   candidateCourse,
   candidateTitle,
   confirmingDuplicate,
+  COURSE_DAYS_REQUIRED,
+  courseLength,
+  courseStart,
   DUPLICATE_REVIEW_COPY as COPY,
   type DuplicateReview,
   duplicateReview,
+  parseCourseDays,
   REGIMEN_INTENT_CHANGED,
+  restartedCourseEnd,
   savedRegimenEntry,
   sendRegimen,
 } from "@/lib/regimenCreation";
 import type { Supplement } from "@/lib/types";
 import type { FormWriteHandle } from "@/lib/useFormWrite";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { formatDate } from "@/lib/utils";
+import { formatDate, today } from "@/lib/utils";
 
 /** The entries a person already has under this name, before another is added or a stopped one starts
  *  again. Open while `review` is set. It writes nothing itself: the caller sends the confirmation,
@@ -144,31 +152,68 @@ export function useAskedReview<T>() {
   return [asked, setAsked] as const;
 }
 
-/** Starts a stopped entry again, with the review when the person already has an active one of the
- *  same name. The review never confirms itself. */
+/** Starts a stopped entry again. A course first asks how long this time, with its last length filled
+ *  in, so the new period ends too. When the person already has an active entry of the same name the
+ *  review follows; it never confirms itself. TWIN: Android ui/SupplementsScreen.kt ↔ iOS
+ *  Screens/SupplementsScreen.swift. */
 export function useRegimenRestart(familyId: string, { onStarted, onError }: { onStarted: () => void; onError: (error: unknown) => void }) {
-  const [asked, setAsked] = useAskedReview<{ item: Supplement; review: DuplicateReview }>();
+  const [course, setCourse] = useAskedReview<{ item: Supplement; days: string }>();
+  const [asked, setAsked] = useAskedReview<{ item: Supplement; body: RestartBody; review: DuplicateReview }>();
   const mutation = useMutation({
-    mutationFn: ({ item, review }: { item: Supplement; review: DuplicateReview | null }) =>
-      sendRegimen(confirmingDuplicate({ active: true }, review), (body) => api.updateSupplement(familyId, item.id, body)),
-    onSuccess: onStarted,
-    onError: (error, { item }) => {
+    mutationFn: ({ item, body, review }: { item: Supplement; body: RestartBody; review: DuplicateReview | null }) =>
+      sendRegimen(confirmingDuplicate(body, review), (sent) => api.updateSupplement(familyId, item.id, sent)),
+    onSuccess: () => {
+      setCourse(null);
+      onStarted();
+    },
+    onError: (error, { item, body }) => {
       const review = duplicateReview(error, item);
-      if (review) setAsked({ item, review });
+      if (review) setAsked({ item, body, review });
       else onError(error);
     },
   });
-  const start = (item: Supplement, review: DuplicateReview | null) => {
-    setAsked(null);
-    mutation.mutate({ item, review });
+  const days = course && parseCourseDays(course.days);
+  const startCourse = () => {
+    if (!course || !days || mutation.isPending) return;
+    const { item } = course;
+    const day = quickDoseDay(item, new Date().toISOString(), today());
+    mutation.mutate({ item, body: { active: true, ended_on: restartedCourseEnd(item.started_on, day, days) }, review: null });
   };
   return {
     isPending: mutation.isPending,
-    start: (item: Supplement) => start(item, null),
+    start: (item: Supplement) => {
+      if (item.is_course) setCourse({ item, days: courseLength(courseStart(item.started_on, item.spans), item.ended_on) });
+      else mutation.mutate({ item, body: { active: true }, review: null });
+    },
     dialog: (
-      <RegimenDuplicateReview familyId={familyId} review={asked?.review ?? null} restart
-        onConfirm={(review) => start(asked!.item, review)}
-        onBack={() => setAsked(null)} onLeave={() => setAsked(null)} />
+      <>
+        <Dialog open={!!course} onOpenChange={(open) => { if (!open && !mutation.isPending) setCourse(null); }}>
+          {course && (
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>{COPY.restartTitle}</DialogTitle>
+                <DialogDescription>{course.item.name}</DialogDescription>
+              </DialogHeader>
+              <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); startCourse(); }}>
+                <Field label="Course length (days)" htmlFor="restart-coursedays" hint="Reminders stop at the end of the course."
+                  error={days ? undefined : COURSE_DAYS_REQUIRED}>
+                  <Input id="restart-coursedays" inputMode="numeric" placeholder="e.g. 7" aria-invalid={!days || undefined}
+                    disabled={mutation.isPending} value={course.days} onChange={(e) => setCourse({ ...course, days: e.target.value })} />
+                </Field>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setCourse(null)}>{COPY.back}</Button>
+                  <Button type="submit" disabled={!days || mutation.isPending}>{COPY.restart}</Button>
+                </div>
+              </form>
+            </DialogContent>
+          )}
+        </Dialog>
+        <RegimenDuplicateReview familyId={familyId} review={asked?.review ?? null} restart
+          onConfirm={(review) => { setAsked(null); mutation.mutate({ ...asked!, review }); }}
+          onBack={() => setAsked(null)} onLeave={() => { setAsked(null); setCourse(null); }} />
+      </>
     ),
   };
 }
+
+type RestartBody = { active: true; ended_on?: string };

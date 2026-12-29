@@ -150,15 +150,13 @@ private func ownSealed(_ row: JournalRow, _ userId: String) -> Bool {
 
 /// Puts the person's own journal words in the archive. Other people's entries stay as they are.
 /// Returns what [journalWordsNote] takes.
-func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int? {
+func addJournalWords(_ zip: inout Data, userId: String) throws -> Int? {
     var unopened = 0
     do {
         try rewriteJournal(&zip) { row in
             guard ownSealed(row, userId), let day = row["entry_date"] as? String,
                   let sealed = row["encrypted_text"] as? String else { return nil }
-            let text = VaultCustody.decryptJournalText(
-                authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed, familyId: familyId, entryId: row["id"] as? String
-            )
+            let text = VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed)
             if text == nil { unopened += 1 }
             return text
         }

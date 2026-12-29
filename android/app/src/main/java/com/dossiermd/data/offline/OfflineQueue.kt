@@ -124,7 +124,19 @@ class OfflineQueue(
         val sourceDocumentId: String? = null, // encrypted local review routing; never sent to the API
         val retryBlockedReason: String? = null,
         val lastObservedAtEpochMs: Long? = null,
+        // A reading whose time is this phone's clock, not one typed in. [timePutRight] is that time
+        // corrected after DossierMD refused it as future ([readingTimePutRight]).
+        val takenNow: Boolean = false,
+        val timePutRight: String? = null,
+        // The monotonic clock at the capture of a [takenNow] reading, so its age never rests on the wall clock.
+        val capturedMonoMs: Long? = null,
+        // Set on a log that belongs to a day rather than a moment: when that day began ([dayTimePutRight]).
+        val dayStartMs: Long? = null,
     ) {
+        /** What is sent: [bodyJson], with the time put right once it was. Every send uses this one. */
+        val sentBodyJson: String get() = if (timePutRight == null) bodyJson
+            else JsonParser.parseString(bodyJson).asJsonObject.apply { addProperty("measured_at", timePutRight) }.toString()
+
         /**
          * Whether this row is still in the drain and WILL be sent. The queue's own definition of
          * the rule, so a caller never has to infer it from [failureStatus].
@@ -140,6 +152,8 @@ class OfflineQueue(
     }
 
     companion object {
+        /** How far two clocks may differ and still tell the same story. TWIN: iOS CLOCK_AGREEMENT_MS. */
+        internal const val CLOCK_AGREEMENT_MS = 60_000L
         /** The year 10000: a later stamp is not a time anyone captured something. TWIN: iOS UnreadableEntry. */
         private const val LATEST_SHOWN_MS = 253_402_300_800_000L
 
@@ -171,6 +185,8 @@ class OfflineQueue(
     // the row; memory survives conflated revision ticks until the normal plaintext-cache forget.
     private data class AgeAnchor(val age: Long, val wall: Long, val mono: Long)
     private val ageAnchors = mutableMapOf<String, AgeAnchor>()
+    /** Readings this process stamped, so its monotonic clock has run ever since. TWIN: iOS stampedHere. */
+    private val stampedHere = mutableSetOf<String>()
     private val receipts = LinkedHashMap<String, PendingWrite>()
     /** Ticked doses whose Undo window is still open ([holdNow]): key to when the hold ends by itself,
      *  on the monotonic clock. In memory only, so after the process dies nothing is held and the next
@@ -363,21 +379,23 @@ class OfflineQueue(
      *  [replaces]: the key of an unsent entry this one takes the place of, in one write. The caller
      *  holds [sendMutex], so that entry is not on its way; [UnsentEntryGone] when it no longer waits.
      *  TWIN: iOS OfflineQueue.enqueueNow(replaceRefused:replaces:). */
-    internal fun enqueueNow(entry: PendingWrite, replaceRefused: Boolean = false, replaces: String? = null) = synchronized(lock) {
+    internal fun enqueueNow(write: PendingWrite, replaceRefused: Boolean = false, replaces: String? = null) = synchronized(lock) {
         if (!valid) throw IOException("This offline queue is no longer active")
         ensureLoaded()
+        val entry = stampCapture(write)
         val refused = if (replaceRefused) entries.firstOrNull { it.idempotencyKey == entry.idempotencyKey } else null
         if (refused != null && refused.failureStatus != null && refused.confirmedId == null && refused.retryBlockedReason == null &&
             refused.familyId == entry.familyId && refused.kind == entry.kind && refused.pathSuffix == entry.pathSuffix &&
             refused.method == entry.method && refused.bodyJson != entry.bodyJson) {
-            publish(entries.map { if (it.idempotencyKey == entry.idempotencyKey) entry else it })
+            // Corrected later, the reading was still captured when the refused one was.
+            publish(entries.map { if (it.idempotencyKey == entry.idempotencyKey) entry.copy(capturedMonoMs = it.capturedMonoMs) else it })
             ageAnchors.remove(entry.idempotencyKey)
             observeAge(entry)
             return@synchronized
         }
         val existing = entries.firstOrNull { it.idempotencyKey == entry.idempotencyKey } ?: receipts[entry.idempotencyKey]
         if (existing != null) {
-            require(existing.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null, capturedAtEpochMs = entry.capturedAtEpochMs) == entry.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null)) { "Retry key belongs to a different captured write" }
+            require(existing.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null, capturedAtEpochMs = entry.capturedAtEpochMs, takenNow = entry.takenNow, timePutRight = null, capturedMonoMs = entry.capturedMonoMs, dayStartMs = entry.dayStartMs) == entry.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null)) { "Retry key belongs to a different captured write" }
             // Re-enqueueing a key that is already here is the "save it again" path: the workout
             // editor keeps ONE submissionKey for the life of a capture, so a REFUSED entry comes
             // back through here. Clearing `failureStatus` is what makes the receipt the caller is
@@ -448,6 +466,29 @@ class OfflineQueue(
         released
     }
 
+    /** Note the monotonic time of a [PendingWrite.takenNow] reading captured just now. TWIN: iOS stampCapture. */
+    private fun stampCapture(entry: PendingWrite): PendingWrite {
+        val age = retryClock.wallMs() - entry.capturedAtEpochMs
+        val mono = retryClock.monotonicMs()
+        if (!entry.takenNow || mono < 0 || age !in 0..CLOCK_AGREEMENT_MS) return entry
+        if (entries.none { it.idempotencyKey == entry.idempotencyKey }) stampedHere.add(entry.idempotencyKey)
+        return entry.copy(capturedMonoMs = mono - age)
+    }
+
+    /** How old [entry] was when it was sent ([prepareForSend]), or null when that can't be shown. The
+     *  monotonic clock starts again when the phone does, so after an app restart it counts only while
+     *  the wall clock agrees. An answer read long after the send (the app was suspended) shows nothing:
+     *  its `Date` may be from either end of the wait. TWIN: iOS provenAge. */
+    private fun provenAge(entry: PendingWrite): Long? {
+        val mono = retryClock.monotonicMs()
+        val captured = entry.capturedMonoMs ?: return null
+        val sent = ageAnchors[entry.idempotencyKey]?.mono ?: return null
+        val age = sent - captured
+        if (sent < 0 || age < 0 || mono - sent !in 0..CLOCK_AGREEMENT_MS) return null
+        val agrees = kotlin.math.abs(retryClock.wallMs() - entry.capturedAtEpochMs - (mono - captured)) <= CLOCK_AGREEMENT_MS
+        return age.takeIf { agrees || entry.idempotencyKey in stampedHere }
+    }
+
     // TWIN: iOS observeAge. Count the first lease/offline wait, never renew an existing origin.
     private fun observeAge(entry: PendingWrite) {
         if (ageAnchors.containsKey(entry.idempotencyKey) || entry.confirmedId != null || entry.retryBlockedReason != null) return
@@ -473,6 +514,18 @@ class OfflineQueue(
         if (next != entry) publish(entries.map { if (it.idempotencyKey == idempotencyKey) next else it })
         if (reason != null) return@synchronized null
         ageAnchors[idempotencyKey] = AgeAnchor(maxOf(nowEpochMs - entry.capturedAtEpochMs, elapsed ?: 0), nowEpochMs, mono)
+        next
+    }
+
+    /** DossierMD refused this reading's time as future: keep the time put right, so that every later
+     *  send carries the same one. Null, and nothing changes, when it can't be ([readingTimePutRight], [dayTimePutRight]).
+     *  TWIN: iOS putTimeRight. */
+    internal suspend fun putTimeRight(idempotencyKey: String, serverMs: Long): PendingWrite? = synchronized(lock) {
+        if (!valid) throw IOException("This offline queue is no longer active")
+        ensureLoaded()
+        val entry = entries.firstOrNull { it.idempotencyKey == idempotencyKey && it.willReplay } ?: return@synchronized null
+        val next = entry.copy(timePutRight = dayTimePutRight(entry, serverMs) ?: readingTimePutRight(entry, provenAge(entry), serverMs) ?: return@synchronized null)
+        publish(entries.map { if (it.idempotencyKey == idempotencyKey) next else it })
         next
     }
 

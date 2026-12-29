@@ -64,8 +64,8 @@ data class Session(
     /** The server can't name the family's people without its key, so [selfMemberId] is only what the
      *  saved copy says. The shell reads the session again once the key is here. */
     val selfLocked: Boolean = false,
-    /** Which person this login is was never read: nobody may be picked in their place. A login that
-     *  has no person of its own is not this: that was read. */
+    /** Which person this login is was never read: nobody may be picked in their place. Only the
+     *  server can say that a login has no person of its own; a saved copy may be from before it got one. */
     val selfUnknown: Boolean = false,
 ) {
     // A feature shows iff the operator flag resolves on AND the user hasn't
@@ -703,7 +703,13 @@ class DossierMDRepository(
      * for this login; a stored copy settles the prompt itself.
      * TWIN: web `api.unlockVaultInPlace` ↔ iOS `DossierMDRepository.unlockVaultInPlace`.
      */
-    suspend fun unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?): Boolean =
+    suspend fun unlockVaultInPlace(
+        familyId: String,
+        email: String,
+        password: String,
+        secretKey: String?,
+        admission: () -> com.dossiermd.ui.SigninAttemptProof? = { null },
+    ): Boolean =
         withContext(Dispatchers.Default) {
             val login = tokens.loginGeneration()
             val generation = tokens.sessionOwnerGeneration()
@@ -711,7 +717,8 @@ class DossierMDRepository(
             val vk = rawApi.vaultKeys()
             requireServerKeysVerified(vk.vault_epoch)
             val (proof, muk) = com.dossiermd.security.OpaqueAccount.reauthProofAndKey(email, password, secretKey) {
-                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it))
+                val admitted = admission()
+                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it, preauth_nonce = admitted?.nonce, attempt_grant = admitted?.grant))
             }
             try {
                 // Clears the charged attempt. The keys open without it.
@@ -1294,23 +1301,26 @@ class DossierMDRepository(
         email: String,
         current: String,
         next: String,
+        admission: () -> com.dossiermd.ui.SigninAttemptProof? = { null },
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
         // An earlier change with no known outcome first: a second one would replace its ID.
         if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         suspend fun attempt() {
+            // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+            val factor = secondFactor()
             val (vaultKeys, prepared) = preparedPasswordChange?.invoke() ?: beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
                 if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+                val admitted = admission()
                 vaultKeys to withContext(Dispatchers.Default) {
                     com.dossiermd.security.OpaqueAccount.changePasswordFinish(email, current, next, null, vaultKeys) { ke1, blinded ->
-                        kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded)) }
+                        kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded, admitted?.nonce, admitted?.grant)) }
                     }
                 }
             }
             val (finish, credential) = prepared
             try {
-                val factor = secondFactor()
                 val body = finish.copy(totp_code = factor.totpCode, passkey_handle = factor.passkey?.handle, passkey_assertion = factor.passkey?.assertion)
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                     sendPasswordChange { id -> api.opaqueChangePasswordFinish(body.copy(change_id = id)) }
@@ -1579,7 +1589,7 @@ class DossierMDRepository(
         }
         // Until the key is here the saved copy says which person this login is, so going offline
         // doesn't show someone else's records first.
-        val self = if (members != null) SelfPerson(members.firstOrNull { it.is_self }?.id)
+        val self = if (members != null) members.firstOrNull { it.is_self }?.id
             else vault?.let { v -> withContext(Dispatchers.IO) { savedSelf(v, me.id, unit.id) } }
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
@@ -1606,7 +1616,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self?.id == null)
+        val session = Session(me, unit.id, self, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
@@ -1756,7 +1766,7 @@ class DossierMDRepository(
         Session(
             me,
             unit.id,
-            self?.id,
+            self,
             flags ?: emptyMap(),
             unit.role ?: "member",
             null,
@@ -1780,16 +1790,12 @@ class DossierMDRepository(
         }.getOrNull()
     }
 
-    /** The login's own person, or that it has none. */
-    private class SelfPerson(val id: String?)
-
-    /** What the saved copy says about the login's own person; one the server has refused since is
-     *  none. Null when no people can be read there. The copy may be from before the login got its
-     *  person, so a start online without the family's key waits for the server on "none" too. */
-    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): SelfPerson? {
+    /** The login's own person in the saved copy, unless the server has refused them since. Null
+     *  doesn't mean that the login has none: the copy may be from before it got its person. */
+    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): String? {
         val people = readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS) ?: return null
         val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull() ?: return null
-        return SelfPerson(people.firstOrNull { it.is_self }?.id?.takeIf { it !in refused })
+        return people.firstOrNull { it.is_self }?.id?.takeIf { it !in refused }
     }
 
     private inline fun <reified T> readVault(
@@ -2646,6 +2652,8 @@ class DossierMDRepository(
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
         replaces: String? = null,
+        takenNow: Boolean = false,
+        dayStartMs: Long? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2669,7 +2677,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, takenNow = takenNow, dayStartMs = dayStartMs)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2723,9 +2731,18 @@ class DossierMDRepository(
                         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (_: Exception) { return@launch } ?: return@launch
                     if (!current()) return@launch
-                    val answer = try {
-                        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(captured) }
+                    suspend fun send(write: OfflineQueue.PendingWrite) =
+                        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(write) }
                             ?: throw java.io.InterruptedIOException("Write timed out")
+                    val answer = try {
+                        try { send(captured) } catch (refused: retrofit2.HttpException) {
+                            // A reading taken now on a phone whose clock runs fast: sent once more with
+                            // its time put right. TWIN: iOS sendCaptured.
+                            val serverMs = refused.response()?.let { com.dossiermd.data.offline.futureReadingServerMs(it) }
+                            val corrected = if (serverMs == null || !current()) null
+                                else try { queue.putTimeRight(idempotencyKey, serverMs) } catch (_: Exception) { null }
+                            send(corrected ?: throw refused)
+                        }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                     } catch (error: Exception) {
                         if (!current()) return@launch
@@ -2821,7 +2838,10 @@ class DossierMDRepository(
      *  passes false because the shell's keyed capture feedback owns its acknowledgement/refusal.
      *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry.
      *  [awaitSync] waits, up to the write deadline, answers SYNCED once the server has it, and throws
-     *  [RefusedForReviewException] when the server refuses it. */
+     *  [RefusedForReviewException] when the server refuses it.
+     *  [takenNow]: `measured_at` is this phone's clock, not a time someone typed, so it may be put
+     *  right when that clock runs fast ([OfflineQueue.putTimeRight]). [dayLogZone]: the reading belongs
+     *  to its day in this zone rather than to a moment (`hydrationMeasuredAt`), so it may be put right too. */
     suspend fun logMeasurement(
         familyId: String,
         body: MeasurementCreate,
@@ -2830,15 +2850,20 @@ class DossierMDRepository(
         frozenBodyJson: String? = null,
         idempotencyKey: String? = null,
         awaitSync: Boolean = false,
+        takenNow: Boolean = false,
+        dayLogZone: java.time.ZoneId? = null,
     ): QuickLogOutcome {
         val stamped = if (body.measured_at == null) body.copy(measured_at = nowIso()) else body
+        val dayStartMs = dayLogZone?.let { zone ->
+            java.time.OffsetDateTime.parse(stamped.measured_at).atZoneSameInstant(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        }
         return quickLog(
             familyId, "measurement", "measurements", stamped,
             confirmOffline = confirmOffline, headless = headless, frozenBodyJson = frozenBodyJson,
-            explicitKey = idempotencyKey, awaitSync = awaitSync,
+            explicitKey = idempotencyKey, awaitSync = awaitSync, takenNow = takenNow, dayStartMs = dayStartMs,
         ) { captured ->
             api.createMeasurement(familyId, captured.idempotencyKey,
-                captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+                captured.sentBodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }
 

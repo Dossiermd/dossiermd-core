@@ -181,14 +181,14 @@ struct QuickDoseSheet: View {
 
     var body: some View {
         let fid = session.activeFamilyId
-        let memberList = members.value ?? []
-        // The chosen person — kept while the roster loads, else the first person once it shows
-        // the choice isn't in this family.
+        let memberList = (members.value ?? []).filter { $0.linked_unit_name == nil }
+        // The chosen person — kept while the roster loads, else the login's own, else the first
+        // person once it shows the choice isn't in this family.
         let subject: String? = {
-            if let memberId, memberList.isEmpty || memberList.contains(where: { $0.id == memberId }) {
+            if let memberId, members.value == nil || memberList.contains(where: { $0.id == memberId }) {
                 return memberId
             }
-            return memberList.first?.id
+            return quickAddPerson(memberList, activeId: memberId, selfId: session.defaultPersonId)?.id
         }()
         let personName = memberList.first { $0.id == subject }?.display_name ?? ""
         let todayIso = today()
@@ -217,7 +217,7 @@ struct QuickDoseSheet: View {
                         if memberList.count > 1, let subject {
                             MenuPicker(
                                 label: "Person",
-                                options: memberList.map { ($0.id, $0.display_name) },
+                                options: personOptions(memberList),
                                 selected: subject
                             ) { id in
                                 if id != subject {
@@ -226,6 +226,7 @@ struct QuickDoseSheet: View {
                                 }
                             }
                         }
+                        DeceasedNotice(person: memberList.first { $0.id == subject })
 
                         // With no person yet (no default and the roster still loading, or it
                         // failed) there is no list to show — not an empty one.

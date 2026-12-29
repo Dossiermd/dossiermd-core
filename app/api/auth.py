@@ -680,8 +680,9 @@ async def admit_authenticated(
     """``charged_at_start``: the request carries the KE3 of an OPAQUE proof. Its start waited
     out the account's delay and charged one attempt, so this step does not wait again. Pass it
     only where no authenticator code is checked before that KE3 is spent and valid, and count
-    no failure for a request whose KE3 is not valid. The end of a passkey registration passes it
-    too: its stored begin was admitted and proven, and it checks no password or code."""
+    no failure for a request whose KE3 is not valid. Two passkey steps that check no password or
+    code pass it too: the end of a registration, whose stored begin was admitted and proven, and
+    the begin of a confirmation, which only hands out a challenge."""
     async with auth_store_transaction():
         if owner_proof is not None and owner_proof.attempt_grant is not None:
             await admission._admit_global(redis)
@@ -3505,7 +3506,10 @@ async def step_up_passkey_begin(
     await require_family_access(req.family_id, current, session)
     if redis_degraded or redis is None:
         raise security_store_unavailable()
-    reservation = await admit_authenticated(redis, current, request, "bulk_passkey_begin")
+    # A mailed code admits one step, and the form this passkey goes with needs it for the password.
+    reservation = await admit_authenticated(
+        redis, current, request, "bulk_passkey_begin", charged_at_start=True
+    )
     if not await auth_finish(redis, reservation, outcome="passed"):
         raise security_store_unavailable()
     handle, options = await passkeys.begin_step_up(

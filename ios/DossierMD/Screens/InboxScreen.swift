@@ -107,6 +107,46 @@ func buildFileRequest(
     return request
 }
 
+/// Which medication of a refused filing needs its duplicate review: its position in the request.
+struct ReviewedMedication: Equatable {
+    let position: Int
+    let review: RegimenDuplicateReviewDetail
+}
+
+/// `req` with the reviews the person answered "Add another" to, by the medication's position.
+/// TWIN: web lib/inbox.ts ↔ Android ui/Inbox.kt `confirmingMedications`.
+func confirmingMedications(_ req: InboxFileRequest, _ reviews: [Int: RegimenDuplicateReviewDetail]) -> InboxFileRequest {
+    var out = req
+    for (position, review) in reviews where out.medications.indices.contains(position) {
+        out.medications[position].create = out.medications[position].create.map { confirmingDuplicate($0, review) }
+        if out.medications[position].update != nil {
+            out.medications[position].update?["confirm_duplicate"] = .bool(true)
+            out.medications[position].update?["review_version"] = review.review_version.map { .string($0) }
+        }
+    }
+    return out
+}
+
+/// Nil for any other refusal.
+func reviewedMedication(_ error: Error?, memberId: String) -> ReviewedMedication? {
+    guard let review = duplicateReview(error, memberId: memberId, kind: "medication"),
+          let position = conflictDetail(error)?["medication"] as? Int else { return nil }
+    return ReviewedMedication(position: position, review: review)
+}
+
+/// Files with those reviews. When the entries one was confirmed against are gone there is nothing left
+/// to review, so it goes again without that confirmation (`sendRegimen`'s rule).
+func sendFiling<R>(_ req: InboxFileRequest, _ reviews: [Int: RegimenDuplicateReviewDetail],
+                   _ send: (InboxFileRequest) async throws -> R) async throws -> R {
+    var left = reviews
+    while true {
+        do { return try await send(confirmingMedications(req, left)) } catch {
+            guard let refused = reviewedMedication(error, memberId: req.member_id), refused.review.candidates.isEmpty,
+                  left.removeValue(forKey: refused.position) != nil else { throw error }
+        }
+    }
+}
+
 /// A four-way twin (server, web nothingToFile, Android canFile): the email, a filed part, an
 /// appointment action or any record is something to file.
 func canFile(_ request: InboxFileRequest, defaultPrivate: Bool? = false) -> Bool {
@@ -342,6 +382,8 @@ struct InboxItemState {
     // the open picker or editor.
     var records: [RecordDraft] = []
     var recordSheet: RecordSheet?
+    /// The medication a refused filing asks about.
+    var asked: AskedMedication?
 
     mutating func retire(ifMissing failure: Error) -> Bool {
         guard isInboxItemMissing(failure) else { return false }
@@ -359,6 +401,14 @@ struct InboxItemState {
         editing = nil
         recordSheet = nil
     }
+}
+
+/// A refused filing as it was sent, the medication to review and the reviews answered so far.
+/// TWIN: web InboxItemView `asked` ↔ Android InboxScreen.kt `AskedMedication`.
+struct AskedMedication {
+    let refused: ReviewedMedication
+    let request: InboxFileRequest
+    let reviews: [Int: RegimenDuplicateReviewDetail]
 }
 
 func isInboxItemMissing(_ error: Error) -> Bool { (error as? ApiError)?.status == 404 }
@@ -584,6 +634,22 @@ private struct InboxItemContent: View {
                 draftTimeZoneNote: proposalZoneNote(p.tz, displayZone().identifier), tokens: repo.tokens)
         }
         .sheet(item: $itemState.recordSheet) { sheet in recordSheetContent(sheet) }
+        .sheet(isPresented: Binding(get: { itemState.asked != nil }, set: { if !$0 && !busy { itemState.asked = nil } })) {
+            if let asked = itemState.asked {
+                // No link to the existing entry: following it would lose what was typed here.
+                RegimenDuplicateReview(
+                    review: asked.refused.review,
+                    person: members.value?.first { $0.id == asked.request.member_id }?.display_name,
+                    restart: asked.request.medications.indices.contains(asked.refused.position)
+                        && asked.request.medications[asked.refused.position].supplement_id != nil,
+                    busy: busy,
+                    onConfirm: {
+                        file(asked.request, reviews: asked.reviews.merging([asked.refused.position: asked.refused.review]) { $1 })
+                    },
+                    onBack: { itemState.asked = nil }
+                )
+            }
+        }
         .confirmDialog(
             "Discard this email?",
             isPresented: $itemState.confirmDiscard,
@@ -627,6 +693,7 @@ private struct InboxItemContent: View {
             itemState.previewPart = nil
             itemState.editing = nil
             itemState.recordSheet = nil
+            itemState.asked = nil
             itemState.passwords = [:]
         }
         .navigationBarBackButtonHidden(busy)
@@ -743,7 +810,7 @@ private struct InboxItemContent: View {
             case .failed:
                 SectionReadError("the people in this family") { rosterRefresh += 1 }
             case .loaded:
-                ChipRow(options: people.map { ($0.id, $0.display_name) }, selected: itemState.memberId) {
+                ChipRow(options: personOptions(people), selected: itemState.memberId) {
                     itemState.memberId = $0
                     itemState.memberTouched = true
                 }
@@ -1114,13 +1181,23 @@ private struct InboxItemContent: View {
     }
 
     private func file(_ d: InboxItemDetailOut) {
-        guard d.status == "ready", let person = members.value?.first(where: { $0.id == itemState.memberId }) else { return }
+        guard d.status == "ready" else { return }
         let request = filingRequest(d)
         guard canFile(request, defaultPrivate: usage.value?.default_private), recordsFit(d) else { return }
+        file(request, reviews: [:])
+    }
+
+    private func file(_ request: InboxFileRequest, reviews: [Int: RegimenDuplicateReviewDetail]) {
+        guard let person = members.value?.first(where: { $0.id == request.member_id }) else { return }
         let fid = session.activeFamilyId
         performWrite({ [repo, itemId] in
-            _ = try await repo.api.fileInboxItem(fid, itemId, request)
-        }, deadline: OfflinePolicy.longRequestDeadline, onSuccess: {
+            _ = try await sendFiling(request, reviews) { try await repo.api.fileInboxItem(fid, itemId, $0) }
+        }, deadline: OfflinePolicy.longRequestDeadline, onFailure: { failure in
+            itemState.asked = reviewedMedication(failure, memberId: request.member_id)
+                .map { AskedMedication(refused: $0, request: request, reviews: reviews) }
+            return itemState.asked != nil
+        }, onSuccess: {
+            itemState.asked = nil
             DocumentsRefresh.shared.bump()
             // A filed medication shows on the Medications page at once (Insurance reads on open).
             if !request.medications.isEmpty { SupplementsRefresh.shared.bump() }
@@ -1150,9 +1227,11 @@ private struct InboxItemContent: View {
 
     /// One synchronous busy guard and bounded write; a lost answer always triggers a read.
     /// Closing/changing scope prevents an old completion from dismissing the new screen.
+    /// `onFailure` answers whether it has shown the failure itself.
     private func performWrite(
         _ operation: @escaping @Sendable () async throws -> Void,
         deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
+        onFailure: @escaping @MainActor (Error) -> Bool = { _ in false },
         onSuccess: @escaping @MainActor () -> Void = {}
     ) {
         guard !busy, visible, canEdit(session) else { return }
@@ -1175,6 +1254,7 @@ private struct InboxItemContent: View {
                 guard visible, repo.tokens.formEpoch() == owner else {
                     return
                 }
+                if onFailure(error) { return }
                 self.error = inboxWriteFailureMessage(error)
                 // The setting may have been turned on meanwhile: show it, so the next try can go through.
                 if let status = (error as? ApiError)?.status, [409, 422].contains(status) { rosterRefresh += 1 }

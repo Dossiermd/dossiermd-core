@@ -69,9 +69,7 @@ final class TnoCryptoTwinTests: XCTestCase {
             let user_id: String; let vk_journal: String; let wrap_nonce: String
             let wrapped_vk_journal: String; let fallback_vk_journal: String
             let entry_date: String; let entry_nonce: String; let plaintext: String; let encrypted_text: String
-            let family_id: String; let member_id: String; let sealed_without_place: String
-            struct EditedBefore: Decodable { let family_id: String; let entry_id: String; let encrypted_text: String }
-            let edited_before: EditedBefore
+            let family_id: String; let member_id: String
         }
         struct RecoveryEscrowV4: Decodable {
             let recovery_xwing_seed: String; let recovery_public_key: String
@@ -403,14 +401,6 @@ final class TnoCryptoTwinTests: XCTestCase {
             ),
             TnoCrypto.OpenedJournal(text: f.journal_v4.plaintext, familyId: f.journal_v4.family_id, memberId: f.journal_v4.member_id)
         )
-        // Words sealed before the place was written: it is unknown, whatever family the server names.
-        XCTAssertEqual(
-            try TnoCrypto.decryptJournalProse(
-                vkJournal: vkJ, encryptedTextB64: f.journal_v4.sealed_without_place, authorUserId: f.journal_v4.user_id,
-                entryDateIso: f.journal_v4.entry_date, familyId: f.journal_v4.family_id, entryId: "e1"
-            ),
-            TnoCrypto.OpenedJournal(text: f.journal_v4.plaintext, familyId: nil, memberId: nil)
-        )
         // The words can't claim a place, and an id can't leave it out or break it.
         func seal(_ family: String, _ member: String) throws -> String {
             try TnoCrypto.encryptJournalProse(vkJournal: vkJ, text: "family:x|member:y\nmine", authorUserId: "u1", entryDateIso: "2026-11-30", familyId: family, memberId: member)
@@ -420,21 +410,6 @@ final class TnoCryptoTwinTests: XCTestCase {
             TnoCrypto.OpenedJournal(text: "family:x|member:y\nmine", familyId: "f1", memberId: "p1")
         )
         for (family, member) in [("", "p1"), ("f1", " "), ("f1|member:p2\n", "p1"), ("f1|member:p2\nx", "p1"), ("f1", "p1\r\nx")] { XCTAssertThrowsError(try seal(family, member)) }
-        // An entry that an earlier version edited opens for its own family and entry only.
-        let edited = f.journal_v4.edited_before
-        func openEdited(_ familyId: String?, _ entryId: String?) -> TnoCrypto.OpenedJournal? {
-            try? TnoCrypto.decryptJournalProse(
-                vkJournal: vkJ, encryptedTextB64: edited.encrypted_text, authorUserId: f.journal_v4.user_id,
-                entryDateIso: f.journal_v4.entry_date, familyId: familyId, entryId: entryId
-            )
-        }
-        XCTAssertEqual(
-            openEdited(edited.family_id, edited.entry_id),
-            TnoCrypto.OpenedJournal(text: f.journal_v4.plaintext, familyId: edited.family_id, memberId: nil)
-        )
-        XCTAssertNil(openEdited(edited.family_id, edited.family_id))
-        XCTAssertNil(openEdited(edited.entry_id, edited.entry_id))
-        XCTAssertNil(openEdited(nil, nil))
 
         // 6. VaultCustody HTTP-date, canonicalApiPath, family/unit paths & Secret Key generation
         XCTAssertEqual(VaultCustody.parseHttpDateSec("Sun, 06 Nov 1994 08:49:37 GMT"), 784_111_777)

@@ -8,11 +8,12 @@ import { AddSupplementDialog } from "@/components/AddSupplementDialog";
 import { useRegimenRestart } from "@/components/RegimenDuplicateReview";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError } from "@/lib/api";
 import type { Supplement } from "@/lib/types";
+import { addDaysIso, today } from "@/lib/utils";
 
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
   return { ...real, api: { addSupplement: vi.fn(), updateSupplement: vi.fn(), searchSupplementCatalog: vi.fn(),
-    createCustomSupplement: vi.fn(), unitUsage: vi.fn(), listMembers: vi.fn() } };
+    unitUsage: vi.fn(), listMembers: vi.fn() } };
 });
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 
@@ -146,15 +147,14 @@ describe("adding a medication the person already has", () => {
     expect(calls()[2].slice(1)).toEqual(calls()[1].slice(1));
   });
 
-  it("saves the catalogue copy once across the review", async () => {
-    mocked.createCustomSupplement.mockResolvedValue({ id: "cat" });
+  it("keeps the catalogue copy with the entry across the review", async () => {
     mocked.addSupplement.mockRejectedValueOnce(required).mockResolvedValueOnce({ id: "s2" });
     const user = await add("Ramipril", (u) => u.click(screen.getByLabelText(/Save to my medications/)));
     const dialog = await review();
     await within(dialog).findByText("For Sam Rivera");
     await user.click(within(dialog).getByRole("button", { name: "Add another" }));
     await waitFor(() => expect(calls()).toHaveLength(2));
-    expect(mocked.createCustomSupplement).toHaveBeenCalledTimes(1);
+    for (const [, body] of calls()) expect(body).toMatchObject({ name: "Ramipril", save_to_catalog: true });
   });
 
   it("opens the exact entry, writing nothing", async () => {
@@ -194,9 +194,9 @@ describe("adding a medication the person already has", () => {
 describe("starting a stopped medication again", () => {
   const stopped = { ...ramipril, id: "s0", active: false } as unknown as Supplement;
   const onStarted = vi.fn(), onError = vi.fn();
-  function Restart() {
+  function Restart({ item = stopped }: { item?: Supplement }) {
     const restart = useRegimenRestart("f1", { onStarted, onError });
-    return <><button type="button" onClick={() => restart.start(stopped)}>Start</button>{restart.dialog}</>;
+    return <><button type="button" onClick={() => restart.start(item)}>Start</button>{restart.dialog}</>;
   }
 
   it("asks before a second active entry, and sends the version it showed", async () => {
@@ -211,6 +211,48 @@ describe("starting a stopped medication again", () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
     expect(mocked.updateSupplement.mock.calls.map((c) => c.slice(1))).toEqual([
       ["s0", { active: true }], ["s0", { active: true, confirm_duplicate: true, review_version: "v1" }]]);
+  });
+
+  describe("a finished course", () => {
+    const course = { ...stopped, name: "Amoxicillin", is_course: true, started_on: "2026-01-02", ended_on: "2026-06-07",
+      spans: [{ started_on: "2026-01-02", ended_on: "2026-01-08" }, { started_on: "2026-06-01", ended_on: "2026-06-07" }] } as unknown as Supplement;
+    const length = () => screen.findByLabelText<HTMLInputElement>("Course length (days)");
+    const start = () => screen.getByRole("button", { name: "Start taking again" });
+
+    it("asks how long, from its last length, and ends the new period on that day", async () => {
+      mocked.updateSupplement.mockRejectedValueOnce(required).mockResolvedValueOnce({});
+      const user = userEvent.setup();
+      wrap(<Restart item={course} />);
+      await user.click(screen.getByRole("button", { name: "Start" }));
+      const days = await length();
+      expect(days.value).toBe("7");
+      expect(mocked.updateSupplement).not.toHaveBeenCalled();
+      await user.clear(days);
+      expect(screen.getByText("Enter how many days the course lasts.")).toBeTruthy();
+      expect(start()).toHaveProperty("disabled", true);
+      await user.type(days, "10");
+      await user.click(start());
+      const body = { active: true, ended_on: addDaysIso(today(), 9) };
+      // The duplicate review confirms the same length.
+      const review = await screen.findByText("For Sam Rivera");
+      await user.click(within(review.closest<HTMLElement>("[role=dialog]")!).getByRole("button", { name: "Start taking again" }));
+      await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
+      expect(mocked.updateSupplement.mock.calls.map((c) => c.slice(1))).toEqual([
+        ["s0", body], ["s0", { ...body, confirm_duplicate: true, review_version: "v1" }]]);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("keeps the typed length when the start is refused", async () => {
+      const refused = new ApiError(503, "Busy");
+      mocked.updateSupplement.mockRejectedValueOnce(refused);
+      const user = userEvent.setup();
+      wrap(<Restart item={course} />);
+      await user.click(screen.getByRole("button", { name: "Start" }));
+      await user.clear(await length());
+      await user.type(await length(), "3{Enter}");
+      await waitFor(() => expect(onError).toHaveBeenCalledWith(refused));
+      expect((await length()).value).toBe("3");
+    });
   });
 
   it("goes back without writing", async () => {

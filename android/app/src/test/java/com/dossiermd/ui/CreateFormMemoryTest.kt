@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.runtime.mutableStateOf
 import com.dossiermd.data.*
 import com.dossiermd.ui.theme.DossierMDTheme
 import org.junit.*
@@ -333,6 +334,24 @@ class CreateFormMemoryTest {
         compose.runSessionIo { repo.tokens.save(TokenPair("next-login", "refresh")) }
         compose.waitUntil(5_000) { old.retired }
         compose.runOnIdle { Assert.assertEquals("", value.value) }
+    }
+
+    /** Twin of the web BirthDateField.test.tsx and iOS BirthDateFieldTests. */
+    @Test fun theExactBirthDateComesBackOnlyWhileItsYearStands() {
+        val date = mutableStateOf("1975-04-12"); val year = mutableStateOf("1975"); val unknown = mutableStateOf(false)
+        compose.renderScreen {
+            BirthDateField(date.value, year.value, onChange = { d, y -> date.value = d; year.value = y },
+                allowUnknown = true, unknown = unknown.value, onUnknownChange = { unknown.value = it })
+        }
+        fun pick(choice: String, d: String, y: String) {
+            compose.onNodeWithText(choice).performClick()
+            compose.runOnIdle { Assert.assertEquals(d to y, date.value to year.value) }
+        }
+        pick("Year only", "", "1975"); pick("Exact date", "1975-04-12", "1975")
+        pick("Year only", "", "1975"); pick("Unknown", "", ""); pick("Exact date", "1975-04-12", "1975")
+        pick("Year only", "", "1975")
+        compose.runOnIdle { year.value = "1980" }
+        pick("Exact date", "", "1980")
     }
 
     @Test fun frozenBirthDateDisablesBothPrecisionModesAndPickers() {

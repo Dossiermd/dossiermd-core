@@ -198,8 +198,11 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
         if wasPending,!sharing{announcement=RECENT_AUTH_ACTION_CANCELLED;announceRecentAuth(RECENT_AUTH_ACTION_CANCELLED)}
     }
     func dispose(){controller?.ownerChanged();cancel();controller=nil;announcement=nil}
+    /// A mailed code lifts the wait for the password only: a passkey never spends it.
+    /// TWIN: Android ui/RecentAuthDialog.kt ↔ web useRecentAuth.tsx.
+    func allowed(_ method:String)->Bool{method=="password" ? ownerCode.canSubmit(retry,method) : !ownerCode.busy && retry.canRetry(method)}
     func prove(_ repo:DossierMDRepository,_ method:String,password:String?=nil,code:String?=nil,passkeys:StepUpPasskeys) async {
-        guard let owner=capturedOwner,!busy,ownerCode.canSubmit(retry,method) else{return}
+        guard let owner=capturedOwner,!busy,allowed(method) else{return}
         let identity=promptIdentity,login=repo.tokens.formEpoch()
         busy=true;error=nil
         defer{if promptIdentity==identity{busy=false}}
@@ -219,16 +222,15 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
                 body.credential=try JSONDecoder().decode([String:JSONValue].self,from:JSONSerialization.data(withJSONObject:assertion))
             }
             guard promptIdentity==identity,capturedOwner==owner,recentAuthOwner(repo,family)==owner else{return}
-            // TWIN: Android ui/RecentAuthDialog.kt / web useRecentAuth.tsx: either method
-            // consumes the grant only on completion submission, never a cancelled prompt.
-            let proof=try await ownerCode.perform(repo,body) { request in
-                try await boundedFormWrite { try await repo.api.stepUp(request) }
-            }
+            let request=body
+            let proof=try await method=="password" ? ownerCode.perform(repo,request) { sent in
+                try await boundedFormWrite { try await repo.api.stepUp(sent) }
+            } : boundedFormWrite { try await repo.api.stepUp(request) }
             guard promptIdentity==identity,capturedOwner==owner,recentAuthOwner(repo,family)==owner else{return}
             let date=ISO8601DateFormatter();date.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
             let expiry=date.date(from:proof.expires_at) ?? ISO8601DateFormatter().date(from:proof.expires_at)
             guard let expiry else{throw RepositoryError(RECENT_AUTH_FAILED)}
-            let reply=pending;pending=nil;capturedOwner=nil;open=false;retry.clearAll()
+            let reply=pending;pending=nil;capturedOwner=nil;open=false;ownerCode.clear();retry.clearAll()
             reply?.resume(returning:RecentAuthReceipt(token:proof.step_up_token,expires_at:expiry.timeIntervalSince1970,owner:owner))
         }catch{
             guard !(error is CancellationError),promptIdentity==identity,capturedOwner==owner,recentAuthOwner(repo,family)==owner else{return}
@@ -259,7 +261,7 @@ private struct RecentAuthProofSheet:View {
     let passkeys:StepUpPasskeys
     let description:String
     init(state:RecentAuthState,repo:DossierMDRepository,passkeys:StepUpPasskeys,description:String){self.state=state;self.retry=state.retry;self.repo=repo;self.passkeys=passkeys;self.description=description}
-    var body:some View{SigninLinkScope(state:state.ownerCode){RecentAuthDialog(factorRequired:state.factor,busy:state.busy,error:retry.message("password") ?? retry.message("passkey") ?? state.error,passwordEnabled:state.ownerCode.canSubmit(retry,"password"),passkeyEnabled:state.ownerCode.canSubmit(retry,"passkey"),onPassword:{password,code in Task{await state.prove(repo,"password",password:password,code:code,passkeys:passkeys)}},onPasskey:{code in Task{await state.prove(repo,"passkey",code:code,passkeys:passkeys)}},onCancel:state.cancel,ownerCode:state.ownerCode,repo:repo,description:description,ownerNeeded:!state.ownerCode.hasGrant && !(retry.canRetry("password") && retry.canRetry("passkey")),passkeyOffered:state.passkeyOffered)}}
+    var body:some View{SigninLinkScope(state:state.ownerCode){RecentAuthDialog(factorRequired:state.factor,busy:state.busy,error:retry.message("password") ?? retry.message("passkey") ?? state.error,passwordEnabled:state.allowed("password"),passkeyEnabled:state.allowed("passkey"),onPassword:{password,code in Task{await state.prove(repo,"password",password:password,code:code,passkeys:passkeys)}},onPasskey:{code in Task{await state.prove(repo,"passkey",code:code,passkeys:passkeys)}},onCancel:state.cancel,ownerCode:state.ownerCode,repo:repo,description:description,ownerNeeded:!state.ownerCode.hasGrant && !(retry.canRetry("password") && retry.canRetry("passkey")),passkeyOffered:state.passkeyOffered)}}
 }
 extension View {
     func recentAuthHost(_ state:RecentAuthState,repo:DossierMDRepository,familyId:String)->some View{modifier(RecentAuthHost(state:state,repo:repo,familyId:familyId))}

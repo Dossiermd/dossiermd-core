@@ -441,6 +441,9 @@ import com.dossiermd.ui.laneDetailFor
 import com.dossiermd.ui.CODE_INVALID_COPY
 import com.dossiermd.ui.CODE_LENGTH
 import com.dossiermd.ui.PENDING_COPY
+import com.dossiermd.ui.CANCEL_CHANGE_COPY
+import com.dossiermd.ui.CHANGE_CANCELLED_COPY
+import com.dossiermd.ui.CANCEL_CHANGE_FAILED_COPY
 import com.dossiermd.ui.RESEND_COPY
 import com.dossiermd.ui.UNVERIFIED_COPY
 import com.dossiermd.ui.VERIFIED_COPY
@@ -7995,6 +7998,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Verified", VERIFIED_COPY)
         assertEquals("Unverified", UNVERIFIED_COPY)
         assertEquals("Waiting for confirmation", PENDING_COPY)
+        assertEquals("Cancel change", CANCEL_CHANGE_COPY)
+        assertEquals("Email change cancelled.", CHANGE_CANCELLED_COPY)
+        assertEquals("Couldn't cancel the change. Try again.", CANCEL_CHANGE_FAILED_COPY)
     }
 
     @Test

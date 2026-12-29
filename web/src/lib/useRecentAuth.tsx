@@ -97,9 +97,11 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
     // Each family owns its proof and pending publication, including disposal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, familyId]);
+  // A mailed code lifts the wait for the password only: a passkey never spends it.
+  const allowed = (method: "password" | "passkey") => !admission.busy && ((method === "password" && admission.ready) || retry.canRetry(method));
   async function prove(method: "password" | "passkey", password?: string, totp_code?: string) {
     const request = pending.current;
-    if (!request || busy || admission.busy || (!admission.ready && !retry.canRetry(method)))
+    if (!request || busy || !allowed(method))
       return;
     setBusy(true);
     setError(null);
@@ -118,13 +120,12 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
         body = { ...base, totp_code, ...await provePassword(password ?? "", admission.take) };
       if (pending.current !== request)
         return;
-      // Twins: Android ui/RecentAuthDialog.kt / iOS UI/RecentAuth.swift: a password spends the mailed
-      // code on its proof above; a passkey spends it here, never on a cancelled prompt.
-      const result = await api.stepUp({ ...body, ...(method === "passkey" ? admission.take() : undefined) });
+      const result = await api.stepUp(body);
       if (pending.current !== request)
         return;
       pending.current = null;
       setOpen(false);
+      admission.clear();
       retry.clear();
       request.resolve(result);
     }
@@ -148,6 +149,6 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
   }
   return <Context.Provider value={controller}>{children}
   <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-  <RecentAuthDialog open={open} preferPasskey={preferPasskey} passkeyOffered={passkeyOffered} ownerNeeded={!admission.ready && !(retry.canRetry("password") && retry.canRetry("passkey"))} description={purpose === "sharing" ? RECENT_AUTH_SHARING_DESCRIPTION : undefined} factorRequired={factor} busy={busy} error={retry.message("password") ?? retry.message("passkey") ?? error} passwordDisabled={admission.busy || (!admission.ready && !retry.canRetry("password"))} passkeyDisabled={admission.busy || (!admission.ready && !retry.canRetry("passkey"))} ownerFields={<OwnerCodeFields owner={admission} disabled={busy} />} onPassword={(password, code) => void prove("password", password, code)} onPasskey={code => void prove("passkey", undefined, code)} onCancel={cancel}/>
+  <RecentAuthDialog open={open} preferPasskey={preferPasskey} passkeyOffered={passkeyOffered} ownerNeeded={!admission.ready && !(retry.canRetry("password") && retry.canRetry("passkey"))} description={purpose === "sharing" ? RECENT_AUTH_SHARING_DESCRIPTION : undefined} factorRequired={factor} busy={busy} error={retry.message("password") ?? retry.message("passkey") ?? error} passwordDisabled={!allowed("password")} passkeyDisabled={!allowed("passkey")} ownerFields={<OwnerCodeFields owner={admission} disabled={busy} />} onPassword={(password, code) => void prove("password", password, code)} onPasskey={code => void prove("passkey", undefined, code)} onCancel={cancel}/>
  </Context.Provider>;
 }

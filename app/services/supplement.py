@@ -18,7 +18,7 @@ import json
 import math
 import unicodedata
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -546,11 +546,10 @@ def _canonical_intent(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def _create_intent(req: SupplementCreate) -> dict[str, Any]:
-    """The creation-intent snapshot a create stores and its replay compares. A create without
-    supply has no ``supply`` key, so it stores exactly what it did before supply tracking."""
-    return _canonical_intent(
-        req.model_dump(mode="json", exclude={"supply"} if req.supply is None else None)
-    )
+    """The creation-intent snapshot a create stores and its replay compares. A field added later
+    is left out while it is unused, so a create stores exactly what it did before."""
+    unused = {name for name in ("supply", "save_to_catalog") if not getattr(req, name)}
+    return _canonical_intent(req.model_dump(mode="json", exclude=unused))
 
 
 def _intent_digest(value: Any) -> str:
@@ -580,7 +579,7 @@ class RegimenIntentChanged(ValueError):
         super().__init__("regimen_intent_changed")
 
 
-def _live_on(supp: Supplement, now: datetime.datetime, legacy_today: datetime.date) -> bool:
+def live_on(supp: Supplement, now: datetime.datetime, legacy_today: datetime.date) -> bool:
     day = schedule_today(effective_schedule(supp, today=legacy_today), now, legacy_today)
     return supp.active and not (supp.is_course and supp.ended_on and supp.ended_on < day)
 
@@ -598,6 +597,7 @@ async def duplicate_candidates(
     principal: Principal,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> list[RegimenDuplicateCandidate]:
     stmt = select(Supplement).where(
         Supplement.family_id == family_id,
@@ -607,6 +607,8 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
+    if beside:
+        stmt = stmt.where(Supplement.id.not_in(beside))
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -639,7 +641,7 @@ async def duplicate_candidates(
             )
             if not private:
                 break
-            if any(_live_on(s, now, today) for s in private):
+            if any(live_on(s, now, today) for s in private):
                 raise RegimenDuplicateReviewRequired(
                     RegimenDuplicateReviewDetail(
                         code="regimen_duplicate_review_required",
@@ -668,7 +670,7 @@ async def duplicate_candidates(
         )
         if not rows:
             break
-        eligible = [s for s in rows if _live_on(s, now, today)]
+        eligible = [s for s in rows if live_on(s, now, today)]
         if eligible:
             async with family_cipher_scope(
                 session, family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
@@ -715,9 +717,12 @@ async def check_duplicate_review(
     today: datetime.date,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> None:
     """``cipher``: the family's open cipher when the caller holds one (Inbox filing's single
-    unwrap); else one opens."""
+    unwrap); else one opens. ``beside``: the items the same filing already added or changed.
+    The person sees those next to this one, and a refusal rolls them back, so a review that
+    named one could never be confirmed."""
     candidates = await duplicate_candidates(
         session,
         family_id=family_id,
@@ -730,6 +735,7 @@ async def check_duplicate_review(
         principal=principal,
         disclosure=disclosure,
         cipher=cipher,
+        beside=beside,
     )
     if not candidates and not confirm_duplicate:
         return
@@ -876,11 +882,13 @@ async def create_supplement(
     account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> Supplement:
     """``today`` is the caller's account day at ``now``; a back-dated start is ``started_on``.
     ``account_tz``: the zone reminder times sent without one are in.
     ``cipher``: the family's open cipher when the caller holds one (Inbox filing), for the
-    payload and the reminders alike; else each opens its own."""
+    payload and the reminders alike; else each opens its own.
+    ``beside``: as for ``check_duplicate_review``."""
     from app.security.locks import acquire_family_crypto_lock
     from app.services.private_egress import creation_private
 
@@ -928,6 +936,7 @@ async def create_supplement(
         today=today,
         disclosure=disclosure,
         cipher=cipher,
+        beside=beside,
     )
     # The schedule is the source of truth; a legacy client's frequency + reminder times are
     # translated once, here. Always anchored: is_dose_day reads a
@@ -961,6 +970,21 @@ async def create_supplement(
     # Record the first period. A course carries its planned end from the start.
     if supp.started_on is not None:
         await open_span(session, supp, supp.started_on, supp.ended_on)
+    if req.save_to_catalog and not private:
+        # In the item's own transaction: neither is stored without the other. The catalogue is the
+        # whole family's and not encrypted, so a private item never leaves a copy there.
+        session.add(
+            SupplementCatalogItem(
+                family_id=family_id,
+                kind=req.kind,
+                name=req.name,
+                default_dose=dose,
+                default_unit=unit,
+                form=req.form,
+                category=_effective_class(req.kind, req.supplement_class, req.name),
+                source="custom",  # a family's own entry (never a seed/import)
+            )
+        )
     async with family_cipher_scope(
         session, family_id, principal, reason="create supplement", cipher=cipher
     ) as scoped:
@@ -1437,8 +1461,9 @@ async def update_supplement(
     account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> Supplement:
-    """``cipher`` and ``account_tz``: as for ``create_supplement``."""
+    """``cipher``, ``account_tz`` and ``beside``: as for ``create_supplement``."""
     from app.schemas.record_explanations import SourceRef
     from app.security.locks import acquire_family_crypto_lock
     from app.services.record_explanations.lifecycle import invalidate_source
@@ -1481,7 +1506,7 @@ async def update_supplement(
         # The edit form sends no end for an ongoing item: that says nothing about the day a
         # stopped one was stopped.
         fields = {k: v for k, v in fields.items() if k != "ended_on" or v is not None}
-    was_live = _live_on(supp, now, today)
+    was_live = live_on(supp, now, today)
     proposed_course = fields.get("is_course", supp.is_course)
     proposed_end = fields.get("ended_on", None if fields.get("active") is True else supp.ended_on)
     write = fields
@@ -1534,6 +1559,7 @@ async def update_supplement(
             today=today,
             disclosure=disclosure,
             cipher=cipher,
+            beside=beside,
         )
     started_before, ended_before = supp.started_on, supp.ended_on
     current_span = None
@@ -1714,6 +1740,23 @@ async def update_supplement(
             current = decrypt_payload(scoped, supp)
             # Old clients re-send the name on every save; only a real rename retitles.
             renamed = "name" in payload_changes and payload_changes["name"] != current.get("name")
+            if privacy_changed and supp.exclude_from_processing:
+                # Nor does the family's own catalogue, which is not encrypted, keep its copy.
+                # The copy has the name the item was added under, which may since have changed.
+                added_as = (current.get("_creation_request") or {}).get("name")
+                names = {
+                    normalize_regimen_name(n)
+                    for n in (added_as, current.get("name"), payload_changes.get("name"))
+                    if n
+                }
+                for copy in await session.scalars(
+                    select(SupplementCatalogItem).where(
+                        SupplementCatalogItem.family_id == supp.family_id,
+                        SupplementCatalogItem.kind == supp.kind,
+                    )
+                ):
+                    if normalize_regimen_name(copy.name) in names:
+                        await session.delete(copy)
             current.update(payload_changes)
             for k in cleared:
                 current.pop(k, None)
@@ -2477,15 +2520,6 @@ async def search_catalog(
     async with catalogue_statement_budget(session):
         rows = list((await session.execute(stmt)).scalars())
     return [(item, item.family_id is not None) for item in rows]
-
-
-async def create_catalog_item(
-    session: AsyncSession, family_id: uuid.UUID, fields: dict
-) -> SupplementCatalogItem:
-    item = SupplementCatalogItem(family_id=family_id, **fields)
-    session.add(item)
-    await session.flush()
-    return item
 
 
 def regimen_fields(s: Supplement, p: dict[str, Any]) -> dict[str, Any]:

@@ -35,6 +35,7 @@ from app.schemas.inbound_mail import (
     InboxFileAppointment,
     InboxFileClaim,
     InboxFileExpense,
+    InboxFileMedication,
     InboxFilePart,
     InboxFileRequest,
     InboxFileResult,
@@ -96,6 +97,7 @@ from app.services.supplement import (
     ScheduleLabelTimeConflict,
     account_day,
     create_supplement,
+    live_on,
     schedule_rejected,
     update_supplement,
 )
@@ -726,7 +728,18 @@ async def file_item(
         supplement_ids: list[uuid.UUID] = []
         med_now = datetime.datetime.now(datetime.UTC)
         today = account_day(current.user.timezone, med_now)
-        for med in req.medications:
+
+        # Reviews come before any change to an entry the person already takes: new entries, then
+        # stopped ones (which may restart), then those. So a review names the entries as the person
+        # has them, and ``beside`` holds only what this filing itself added or restarted.
+        def review_order(numbered: tuple[int, InboxFileMedication]) -> int:
+            med = numbered[1]
+            if med.create is not None:
+                return 0
+            target = medication_targets[cast(uuid.UUID, med.supplement_id)]
+            return 2 if live_on(target, med_now, today) else 1
+
+        for position, med in sorted(enumerate(req.medications), key=review_order):
             try:
                 if med.create is not None:
                     supp = await create_supplement(
@@ -737,7 +750,9 @@ async def file_item(
                         today=today,
                         now=med_now,
                         account_tz=current.user.timezone,
+                        disclosure="direct",
                         cipher=cipher,
+                        beside=supplement_ids,
                     )
                 else:
                     supp = medication_targets[cast(uuid.UUID, med.supplement_id)]
@@ -749,10 +764,14 @@ async def file_item(
                         today=today,
                         now=med_now,
                         account_tz=current.user.timezone,
+                        disclosure="direct",
                         cipher=cipher,
+                        beside=supplement_ids,
                     )
             except RegimenDuplicateReviewRequired as exc:
-                raise HTTPException(status.HTTP_409_CONFLICT, exc.detail) from None
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, {**exc.detail, "medication": position}
+                ) from None
             except CurrentPeriodConflict as exc:
                 raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
             except RegimenClassInvalid:

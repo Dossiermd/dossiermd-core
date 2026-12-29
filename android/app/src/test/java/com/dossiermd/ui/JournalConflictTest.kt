@@ -160,7 +160,8 @@ class JournalConflictTest {
         until { puts.size == 1 }
         assertEquals(4, puts.single().mood)
         assertEquals(elsewhere, puts.single().encrypted_text)
-        until { reads() > 1 }
+        // Save opens again once the read after it is on the screen. Words typed before that count as a conflict.
+        until { reads() > 1 && compose.onAllNodes(hasText("Save today's entry") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         type("From another family, and more.")
         tap("Save today's entry")
         until { puts.size == 2 }

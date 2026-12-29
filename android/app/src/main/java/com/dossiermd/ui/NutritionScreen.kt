@@ -404,7 +404,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
                     // would only repeat it in different words off-canvas.
                     write = { frozen ->
                         repo.logMeasurement(frozen.owner.familyId, frozen.decoded<MeasurementCreate>(),
-                            confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key)
+                            confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key, dayLogZone = displayZone())
                     },
                     onSuccess = { outcome ->
                         // One receipt sentence for every capture on this screen (and every other):

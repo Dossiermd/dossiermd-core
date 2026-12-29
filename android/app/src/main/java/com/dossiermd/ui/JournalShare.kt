@@ -53,18 +53,18 @@ internal object JournalShareCopy {
     const val NO_KEY = "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can."
 }
 
-/** Own entries whose words were sealed for another journal, or before a seal named its journal: they are
+/** Own entries whose words were sealed for another journal: they are
  *  never shared as they are, because a compromised server could have put them in this list. [notShared]:
  *  `latest` is the newest one's day as shown. Copy byte-identical with web `JOURNAL_ELSEWHERE_COPY` and
  *  iOS `JournalElsewhereCopy`. */
 internal object JournalElsewhereCopy {
     fun notShared(count: Int, latest: String) =
-        if (count == 1) "Your entry for $latest came from another journal or an older version of the app, so its words aren't shared. " +
+        if (count == 1) "Your entry for $latest came from another journal, so its words aren't shared. " +
             "To share them, open the entry, change the words and save it."
-        else "$count entries, the latest for $latest, came from another journal or an older version of the app, so their words aren't shared. " +
+        else "$count entries, the latest for $latest, came from another journal, so their words aren't shared. " +
             "To share one, open the entry, change the words and save it."
     const val DICTATED =
-        "The entry saved for this day came from another journal or an older version of the app, so your note wasn't added. " +
+        "The entry saved for this day came from another journal, so your note wasn't added. " +
             "Open the entry in your journal and add it there."
 }
 

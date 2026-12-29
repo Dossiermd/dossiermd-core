@@ -41,7 +41,7 @@ final class PendingProjection<T> {
 }
 
 private func captureObject(_ write: OfflineQueue.PendingWrite) -> [String: Any]? {
-    guard let object = try? JSONSerialization.jsonObject(with: Data(write.bodyJson.utf8)) as? [String: Any] else { return nil }
+    guard let object = try? JSONSerialization.jsonObject(with: Data(write.sentBodyJson.utf8)) as? [String: Any] else { return nil }
     return object
 }
 

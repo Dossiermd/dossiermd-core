@@ -163,7 +163,6 @@ FORM_KINDS: frozenset[str] = frozenset(
         "exercise_catalog",
         "routine",
         "workout_plan",
-        "supp_catalog",
         "report_template",
         "routine_copy",
         "collection",

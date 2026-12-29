@@ -65,6 +65,7 @@ class AuditAction(str, enum.Enum):
     password_change = "password_change"  # noqa: S105 - audit action label, not a secret
     strict_mode_change = "strict_mode_change"
     email_change = "email_change"  # patient changed their account email address
+    email_change_cancel = "email_change_cancel"  # patient dropped a change awaiting its code
     email_verify = "email_verify"  # patient proved their current address by code/link
     rag_index = "rag_index"
     rag_query = "rag_query"  # assistant retrieval / chat over a family's records
@@ -417,6 +418,7 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.password_change,
         AuditAction.strict_mode_change,
         AuditAction.email_change,
+        AuditAction.email_change_cancel,
         AuditAction.email_verify,
         AuditAction.account_close,
         # GDPR Art. 7(1) evidence that consent was given — kept as long as the account rows.

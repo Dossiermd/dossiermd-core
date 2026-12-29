@@ -69,7 +69,8 @@ internal fun validatedScopedMember(
 // Twin: iOS App/PersonSelection.swift. A choice belongs to one login and family.
 internal data class PersonSelectionScope(val userId: String, val familyId: String)
 
-// Twin: iOS App/PersonSelection.swift. null roster = loading or failed, never empty.
+// Twin: iOS App/PersonSelection.swift. null roster = loading or failed, never empty. While
+// [selfUnknown] the first person never stands in for the login's own: null means nobody is chosen.
 internal fun resolvedActivePerson(
     routePattern: String?,
     routeMemberId: String?,
@@ -78,13 +79,14 @@ internal fun resolvedActivePerson(
     validMemberIds: Set<String>?,
     selectionScope: PersonSelectionScope?,
     sessionScope: PersonSelectionScope,
+    selfUnknown: Boolean,
 ): String? {
     val selected = currentMemberId?.takeIf { selectionScope == sessionScope }
     if (validMemberIds == null) return selected ?: selfMemberId
     return validatedScopedMember(routePattern, routeMemberId, validMemberIds)
         ?: selected?.takeIf { it in validMemberIds }
         ?: selfMemberId?.takeIf { it in validMemberIds }
-        ?: validMemberIds.firstOrNull()
+        ?: validMemberIds.firstOrNull().takeUnless { selfUnknown }
 }
 
 internal fun switchedScopedMemberRoute(

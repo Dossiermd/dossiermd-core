@@ -889,6 +889,7 @@ class _CorsOutermostApp(FastAPI):
                 "X-Event-Origin",
             ],
             expose_headers=[
+                "Date",
                 "Retry-After",
                 "Content-Disposition",
                 "X-Next-Cursor",

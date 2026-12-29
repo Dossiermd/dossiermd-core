@@ -255,7 +255,7 @@ private struct MeasurementCaptureReceipt: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let body = try? JSONDecoder().decode(MeasurementCreate.self, from: Data(write.bodyJson.utf8)) {
+            if let body = try? JSONDecoder().decode(MeasurementCreate.self, from: Data(write.sentBodyJson.utf8)) {
                 let person = members.first { $0.id == body.member_id }?.display_name ?? "Original person"
                 MutedText("\(person) · \(prettyMetric(body.metric_type, body.custom_metric))")
                 // Twin: Android ui/PendingCaptures.kt. A unitless reading or one without a time drops that

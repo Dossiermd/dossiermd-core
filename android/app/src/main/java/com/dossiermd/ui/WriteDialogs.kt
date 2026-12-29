@@ -479,7 +479,7 @@ internal fun AddEventDialog(
                 if (members.isNotEmpty() && existing == null && !draftMode) {
                     if (multiMember) {
                         MutedText("People")
-                        MultiChipRow(members.map { it.id to it.display_name }, selectedMembers, enabled = !membersLocked && !locked && write?.snapshot == null) { id ->
+                        MultiChipRow(personOptions(members), selectedMembers, enabled = !membersLocked && !locked && write?.snapshot == null) { id ->
                             if (!membersLocked && !locked && write?.snapshot == null) selectedMembers =
                                 if (selectedMembers.contains(id)) selectedMembers - id
                                 else selectedMembers + id
@@ -487,7 +487,8 @@ internal fun AddEventDialog(
                         MutedText("Each person gets their own class booking and reminder.")
                     } else {
                         MutedText("Person")
-                        ChipRow(members.map { it.id to it.display_name }, memberId, enabled = !locked) { if (!locked) memberId = it }
+                        ChipRow(personOptions(members), memberId, enabled = !locked) { if (!locked) memberId = it }
+                        DeceasedNotice(members.firstOrNull { it.id == memberId }, DECEASED_NO_REMINDERS)
                     }
                 }
                 if (!reminderMode && !draftMode && !custom) {

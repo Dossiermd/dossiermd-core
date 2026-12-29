@@ -796,7 +796,12 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
   (the person is unknown), so sign-in still opens the app; the shell reads the session again once
   the key is here. Until it has, `SelfPendingPage` stands in for the pages (`selfPending`): a page
-  would take the family's first person for the login's own.
+  would take the family's first person for the login's own. Offline the page is a
+  chooser instead (`ChoosePersonPage`): a saved copy that names nobody as the login's own is
+  `Session.selfUnknown` too, because only the server can say that a login has no person. While it
+  is, nothing falls back to the family's first person: the chosen one (`ActivePerson.standInId`,
+  someone shared from another family only when there is nobody else) ends the wait. A fallback for a new entry is
+  `Session.defaultPersonId`, never `selfMemberId` alone.
 - **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
   `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
   answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive

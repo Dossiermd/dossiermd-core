@@ -393,7 +393,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
     val members = membersState?.getOrNull() ?: emptyList()
     var memberId by
         remember(members) {
-            mutableStateOf(session.selfMemberId ?: members.firstOrNull()?.id ?: "")
+            mutableStateOf(session.defaultPersonId ?: members.firstOrNull()?.id ?: "")
         }
     var builderOpen by rememberSaveable(fid) { mutableStateOf(false) }
     var sectionsOpen by rememberSaveable { mutableStateOf(false) }
@@ -499,7 +499,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
         if (membersState?.isFailure == true) MutedText("Could not load people.")
         if (members.size > 1) {
             SectionCard("Person") {
-                ChipRow(members.map { it.id to it.display_name }, memberId) { memberId = it }
+                ChipRow(personOptions(members), memberId) { memberId = it }
             }
         }
 

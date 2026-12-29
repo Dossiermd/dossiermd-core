@@ -1590,6 +1590,24 @@
     },
     {
       "dependencies": [
+        "app.api.auth_email.cancel_email_change > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.api.auth_email.cancel_email_change > app.db.get_session",
+        "app.api.auth_email.cancel_email_change > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.auth.admit_request",
+        "app.audit.log.record_audit",
+        "app.realtime.publish_user_change",
+        "app.services.api_key.lock_credential_user",
+        "app.services.email_verification.cancel_change"
+      ],
+      "endpoint": "app.api.auth_email.cancel_email_change",
+      "middleware": 0,
+      "operation": "DELETE /auth/change-email"
+    },
+    {
+      "dependencies": [
         "app.api.passkeys.register_begin > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.api.passkeys.register_begin > app.db.get_session",
@@ -9143,26 +9161,6 @@
       "endpoint": "app.api.supplement.catalog",
       "middleware": 0,
       "operation": "GET /families/{family_id}/supplement-catalog"
-    },
-    {
-      "dependencies": [
-        "app.api.supplement.create_food > app.deps.require_locked_family_member",
-        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
-        "app.deps.require_locked_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_locked_family_access > app.db.get_session",
-        "app.deps.require_locked_family_member > app.db.get_session",
-        "app.api.supplement.create_food > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.schemas.SupplementCatalogItemOut",
-        "app.services.idempotency.form_endpoint",
-        "app.services.idempotency.reserve",
-        "app.services.supplement.create_catalog_item"
-      ],
-      "endpoint": "app.api.supplement.create_food",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/supplement-catalog"
     },
     {
       "cost_evidence": [

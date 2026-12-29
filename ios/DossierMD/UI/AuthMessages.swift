@@ -154,7 +154,7 @@ private func trimAuthHeader(_ value: String) -> String {
 
 /// Do not use the platform's permissive date parser: malformed dates must have the same fallback
 /// on every client. Proleptic Gregorian arithmetic rejects overflow rather than normalizing it.
-private func authHTTPDate(_ raw: String?, _ now: Double) -> Double? {
+func authHTTPDate(_ raw: String?, _ now: Double) -> Double? {
     guard let raw else { return nil }
     let value = trimAuthHeader(raw)
     let patterns = [
@@ -303,6 +303,7 @@ func authHTTPError(_ response: HTTPURLResponse, _ data: Data,
         requestId: contentType?.range(of: "json", options: .caseInsensitive) != nil
             ? sanitizeRequestId(response.value(forHTTPHeaderField: "X-Request-ID")) : nil,
         retryAfterSeconds: retry?.retryAfterSeconds ?? reportWait ?? foreground?.wait.retryAfterSeconds)
+    if let serverMs = futureReadingServerMs(response, body) { return .futureReading(http: http, serverMs: serverMs) }
     return http.retainingAuthRetry(retry ?? foreground?.wait)
 }
 

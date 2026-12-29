@@ -7,6 +7,9 @@
     "check_again": "Check again",
     "unreadable_title": "This family's records can't be opened on this device",
     "unreadable_body": "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.",
-    "try_again": "Try again"
+    "try_again": "Try again",
+    "choose_title": "Whose records do you want to open?",
+    "choose_body": "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records.",
+    "choose_empty": "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
   }
 }

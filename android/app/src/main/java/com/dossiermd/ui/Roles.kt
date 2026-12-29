@@ -264,6 +264,7 @@ fun serverDetail(body: String): String? = runCatching {
     // Typed measurement refusals also reach durable capture receipts after registry drift.
     // TWIN: iOS UI/Roles.swift serverDetail.
     measurementRefusalFromBody(body)?.let { return@runCatching measurementRefusalMessage(it) }
+    if (com.dossiermd.data.offline.refusedAsFuture(body)) return@runCatching com.dossiermd.data.offline.READING_CLOCK_AHEAD
     val root = JsonParser.parseString(body)
     if (!root.isJsonObject) return@runCatching null
     val detail = root.asJsonObject.get("detail")

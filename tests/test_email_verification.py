@@ -576,6 +576,124 @@ async def test_signup_and_change_race_for_one_address(client, mail, memory_auth_
     assert await _count_users("prize@example.com") == 1
 
 
+async def _start_change(client, tok: str, target: str) -> None:
+    r = await client.post(
+        "/auth/change-email",
+        json={"new_email": target, "current_password": PASSWORD},
+        headers=_auth(tok),
+    )
+    assert r.status_code == 202, r.text
+
+
+async def test_cancelling_a_change_ends_its_code_and_link(client, mail) -> None:
+    from app.db import SessionLocal
+    from app.models.audit import AuditAction, AuditLog
+
+    tok = await _signed_in(client, mail, "stay@example.com")
+    await _start_change(client, tok, "dropped@example.com")
+    await mail.flush()
+    # Cancelling twice succeeds; only the one that dropped something is recorded.
+    for _ in range(2):
+        r = await client.delete("/auth/change-email", headers=_auth(tok))
+        assert r.status_code == 204, r.text
+    me = (await client.get("/me", headers=_auth(tok))).json()  # the session goes on
+    assert me["email"] == "stay@example.com" and me["pending_email"] is None
+    r = await client.post(
+        "/auth/email/confirm",
+        json={"code": mail.last_code("dropped@example.com")},
+        headers=_auth(tok),
+    )
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "code_invalid"
+    r = await _verify_link(client, mail.last_link_token("dropped@example.com"))
+    assert r.status_code == 404  # the link opens nothing
+    sent = len(mail.sent)
+    assert (await client.post("/auth/email/resend", headers=_auth(tok))).status_code == 202
+    await mail.flush()
+    assert len(mail.sent) == sent
+    async with SessionLocal() as s:
+        actors = list(
+            await s.scalars(
+                select(AuditLog.actor_id).where(AuditLog.action == AuditAction.email_change_cancel)
+            )
+        )
+    assert actors == [me["id"]]
+
+
+@pytest.mark.parametrize("state", ["expired", "verification_off"])
+async def test_a_change_that_can_no_longer_be_confirmed_can_be_cancelled(
+    client, mail, monkeypatch, state
+) -> None:
+    from datetime import timedelta
+
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models.email_challenge import EmailChallenge
+
+    tok = await _signed_in(client, mail, "late@example.com")
+    await _start_change(client, tok, "late-target@example.com")
+    if state == "expired":
+        async with SessionLocal() as s:
+            ch = await s.scalar(
+                select(EmailChallenge).where(EmailChallenge.email == "late-target@example.com")
+            )
+            ch.expires_at -= timedelta(hours=1)
+            await s.commit()
+    else:
+        monkeypatch.setattr(get_settings(), "email_verification", False)
+    me = (await client.get("/me", headers=_auth(tok))).json()
+    assert me["pending_email"] == "late-target@example.com"
+    assert (await client.delete("/auth/change-email", headers=_auth(tok))).status_code == 204
+    assert (await client.get("/me", headers=_auth(tok))).json()["pending_email"] is None
+
+
+async def test_cancelling_touches_only_the_callers_own_change(client, mail) -> None:
+    import uuid
+
+    from app.db import SessionLocal
+    from app.models.email_challenge import EmailChallenge
+    from app.services import email_verification as ev
+
+    tok = await _signed_in(client, mail, "mine@example.com")
+    other = await _signed_in(client, mail, "other-change@example.com")
+    await _start_change(client, other, "other-target@example.com")
+    me = (await client.get("/me", headers=_auth(tok))).json()
+    async with SessionLocal() as s:
+        # A code for the address already in use is not a change.
+        await ev.issue_challenge(
+            s, purpose=ev.ChallengePurpose.verify, email=me["email"], user_id=uuid.UUID(me["id"])
+        )
+        await s.commit()
+    assert (await client.delete("/auth/change-email", headers=_auth(tok))).status_code == 204
+    async with SessionLocal() as s:
+        left = set(
+            await s.scalars(
+                select(EmailChallenge.email).where(EmailChallenge.consumed_at.is_(None))
+            )
+        )
+    assert left == {"mine@example.com", "other-target@example.com"}
+    assert (await client.delete("/auth/change-email")).status_code == 401
+
+
+@pytest.mark.foundation_redis
+@pytest.mark.security_foundation
+async def test_cancelling_a_change_has_its_own_budget(client, mail, real_auth_redis) -> None:
+    """Too many wrong codes must not stop somebody from dropping the change. On real Redis, because
+    the route policy takes this test as the proof that the limit admits and refuses."""
+    from uuid import uuid4
+
+    from app.deps import get_redis
+    from app.main import app
+
+    app.dependency_overrides[get_redis] = lambda: real_auth_redis
+    tok = await _signed_in(client, mail, f"budget-{uuid4().hex}@example.com")
+    for _ in range(30):
+        assert (await client.delete("/auth/change-email", headers=_auth(tok))).status_code == 204
+    r = await client.delete("/auth/change-email", headers=_auth(tok))
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    r = await client.post("/auth/email/confirm", json={"code": "123456"}, headers=_auth(tok))
+    assert r.status_code == 400
+
+
 async def test_new_change_supersedes_pending_one(client, mail) -> None:
     tok = await _signed_in(client, mail, "sup@example.com")
     for target in ("a1@example.com", "a2@example.com"):

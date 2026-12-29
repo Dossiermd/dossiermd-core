@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,10 +13,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 import app.db as db
+from app.models.family import Membership
 from app.models.user import User
 from app.security.opaque import b64u_encode
 from app.services import ratelimit as admission
 from tests import test_tno_account_support as tno
+from tests.recent_auth_cases import add_passkey, assertion
 from tests.session_cases import issue_access
 from tests.test_devices import PASSWORD, _register
 
@@ -1342,3 +1345,105 @@ async def test_real_redis_a_started_passkey_registration_ends_without_a_second_w
     ended = await waiting.client.post(f"{path}/complete", headers=waiting.headers, json=body)
     assert ended.status_code == 400, ended.text  # an empty credential, refused on its own account
     assert await waiting.failures() == 20
+
+
+# --- issue 1586: the places that still ignored the code ---------------------------------------
+
+
+async def _family_id(waiting) -> str:
+    async with db.SessionLocal() as session:
+        user_id = waiting.member["user_id"]
+        return str(
+            await session.scalar(select(Membership.family_id).where(Membership.user_id == user_id))
+        )
+
+
+async def _begin_passkey(waiting, family_id, purpose="reauth"):
+    return await waiting.client.post(
+        "/auth/step-up/passkey/begin",
+        headers=waiting.headers,
+        json={"purpose": purpose, "family_id": family_id},
+    )
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_one_code_is_enough_with_a_passkey(waiting):
+    """The form needs the password and the passkey. The one code goes to the password; asking
+    for the passkey checks nothing, so it neither waits nor makes the next step wait longer."""
+    family_id = await _family_id(waiting)
+    credential = await add_passkey(SimpleNamespace(user_id=waiting.member["user_id"]))
+    grant = await waiting.grant()
+    await waiting.guessed()
+    ledger = await waiting.redis.hgetall(waiting.ledger)
+    begun = await _begin_passkey(waiting, family_id)
+    assert begun.status_code == 200, begun.text
+    assert await waiting.redis.hgetall(waiting.ledger) == ledger
+    state, started = await waiting.start(**grant)
+    assert started.status_code == 200, started.text
+    passkey = {
+        "passkey_handle": begun.json()["handle"],
+        "passkey_assertion": assertion(credential, begun.json()["options"]),
+    }
+    minted = await waiting.mint({**waiting.proof(state, started), **passkey})
+    assert minted.status_code == 201, minted.text
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_a_passkey_confirmation_still_waits_at_its_end(waiting):
+    """The step that checks the passkey keeps the wait, and a code does not stand in for the
+    password there."""
+    family_id = await _family_id(waiting)
+    credential = await add_passkey(SimpleNamespace(user_id=waiting.member["user_id"]))
+    grant = await waiting.grant()
+    await waiting.guessed()
+    begun = (await _begin_passkey(waiting, family_id, "bulk_egress")).json()
+    body = {
+        "purpose": "bulk_egress",
+        "family_id": family_id,
+        "passkey_handle": begun["handle"],
+        "credential": assertion(credential, begun["options"]),
+    }
+    waits = await waiting.client.post("/auth/step-up", headers=waiting.headers, json=body)
+    assert waits.status_code == 429, waits.text
+    refused = await waiting.client.post(
+        "/auth/step-up", headers=waiting.headers, json={**body, **grant}
+    )
+    assert refused.status_code == 400, refused.text
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_a_mailed_code_admits_one_recovery_setting_proof(waiting):
+    family_id = await _family_id(waiting)
+
+    async def send(**body):
+        return await waiting.client.post(
+            "/auth/strict-tno", headers=waiting.headers, json={"family_id": family_id, **body}
+        )
+
+    state = tno.proof_start(PASSWORD, waiting.email)
+    ke1 = b64u_encode(state.ke1)
+    grant = await waiting.grant()
+    await waiting.guessed()
+    assert (await send(rebind_ke1=ke1)).status_code == 429
+    # None of these spends the grant.
+    assert (await send(rebind_ke1="A", **grant)).status_code == 422
+    assert (await send(rebind_ke1=ke1, rebind_blinded_element="A", **grant)).status_code == 422
+    assert (await send(strict_tno=True, **grant)).status_code == 422
+    foreign = await send(rebind_ke1=ke1, **grant, family_id=str(uuid.uuid4()))
+    assert foreign.status_code == 403, foreign.text
+    assert await waiting.failures() == 20
+
+    started = await send(rebind_ke1=ke1, **grant)
+    assert started.status_code == 200, started.text
+    assert await waiting.failures() == 21
+    assert (await send(rebind_ke1=ke1, **grant)).status_code == 400
+    await waiting.guessed()
+    challenge = started.json()
+    changed = await send(
+        strict_tno=True,
+        rebind_ceremony_id=challenge["rebind_ceremony_id"],
+        rebind_ke3=tno.proof_finish(state, challenge["rebind_ke2"]),
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["strict_tno"] is True
+    assert not await waiting.redis.exists(waiting.ledger)

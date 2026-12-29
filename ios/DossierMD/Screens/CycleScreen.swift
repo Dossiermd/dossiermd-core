@@ -846,6 +846,7 @@ struct CycleScreen: View {
                 if editable {
                     DayEditorCard(
                         date: date,
+                        personName: members.count > 1 ? members.first { $0.id == memberId }?.display_name : nil,
                         current: current,
                         landed: dayLanded,
                         held: dayHeld,
@@ -1577,6 +1578,8 @@ private struct OlderCycleDay {
 private struct DayEditorCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let date: String
+    /// Whose day, when the family has more than one person.
+    let personName: String?
     let current: CycleLogOut?
     // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
     let landed: String?
@@ -1665,6 +1668,7 @@ private struct DayEditorCard: View {
 
     init(
         date: String,
+        personName: String?,
         current: CycleLogOut?,
         landed: String?,
         held: String?,
@@ -1691,6 +1695,7 @@ private struct DayEditorCard: View {
         onClear: @escaping (String?) -> Void
     ) {
         self.date = date
+        self.personName = personName
         self.current = current
         self.landed = landed
         self.draft = draft
@@ -1834,6 +1839,7 @@ private struct DayEditorCard: View {
 
     var body: some View {
         SectionCard("Log a day") {
+            if let personName { MutedText("For \(personName).") }
             FormActionMessage(error: submit.error, onRetry: submit.canRetry ? onRetry : nil,
                 retryEnabled: submit.canRetry, failureRevision: submit.failureRevision, onStartNewAfterReview: onStartNew)
             Group {
@@ -2603,6 +2609,7 @@ private struct IntimacyHistory: View {
     @StateObject private var captures = PendingCaptures()
     @StateObject private var actions = ActionWrites()
     @State private var logOpen = false
+    @State private var membersState: LoadState<[MemberDto]> = .loading
 
     private var pendingIntimacy: [OfflineQueue.PendingWrite] {
         let saved: Set<String> = Set((logsState.value ?? []).map(\.id))
@@ -2644,6 +2651,7 @@ private struct IntimacyHistory: View {
         .actionWriteErrors(actions)
         .observeCaptures(vm.repo, captures, "\(session.me.id)|\(session.activeFamilyId)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
+        .loadTask(id: session.activeFamilyId, into: $membersState) { try await vm.repo.api.members(session.activeFamilyId) }
         .loadTask(id: "\(session.activeFamilyId)|\(memberId ?? "")|\(refresh)", into: $logsState) {
             guard let memberId else { return [] }
             return try await vm.repo.api.cycleLogs(session.activeFamilyId, memberId: memberId,
@@ -2651,7 +2659,8 @@ private struct IntimacyHistory: View {
         }
         .background {
             if let memberId {
-                IntimacyDialog(repo: vm.repo, familyId: session.activeFamilyId, memberId: memberId, isPresented: $logOpen)
+                IntimacyDialog(repo: vm.repo, familyId: session.activeFamilyId, memberId: memberId,
+                    memberName: membersState.value?.first { $0.id == memberId }?.display_name, isPresented: $logOpen)
             }
         }
     }

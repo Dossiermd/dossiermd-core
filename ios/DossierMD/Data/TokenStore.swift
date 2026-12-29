@@ -736,6 +736,7 @@ final class TokenStore: @unchecked Sendable {
     // "_v2": the v1 cursor advanced even on empty syncs, pinning the window to "now"
     // and hiding backfilled history. Bumping the key resets that stale cursor once.
     private let lastSyncKey = "last_sync_v2"
+    private let healthCatchUpKey = "health_catch_up"
     private let healthGrantedKey = "health_access_granted"
     private let themeKey = "theme_mode"
     private let accentKey = "accent"
@@ -1427,7 +1428,7 @@ final class TokenStore: @unchecked Sendable {
         // next on this phone (the Android twin preserves them across clear() for the same reason).
         for key in [
             bioEnabledKey, pinEnabledKey, lockTimeoutKey, bioPromptShownKey, sourceIdKey,
-            lastSyncKey, healthGrantedKey, themeKey, accentKey, highContrastKey,
+            lastSyncKey, healthCatchUpKey, healthGrantedKey, themeKey, accentKey, highContrastKey,
             widgetSnapshotKey, shownNotesKey, scheduledDosesKey,
             gettingStartedDoneKey, cgmConnectedKey, cgmRegionKey, cgmMemberKey, cgmPatientKey,
             cgmSourceIdKey, cgmWatermarkKey, cgmLastSyncKey, cgmLastErrorKey, cgmReadingCountKey,
@@ -1702,6 +1703,14 @@ final class TokenStore: @unchecked Sendable {
     func lastSync() -> String? { pref(lastSyncKey) }
     func setLastSync(_ iso: String) { setPref(lastSyncKey, iso) }
     func clearLastSync() { setPref(lastSyncKey, nil) }
+
+    /// What a health sync has left to send besides the last days.
+    func healthCatchUp() -> HealthCatchUp? {
+        pref(healthCatchUpKey).flatMap { try? JSONDecoder().decode(HealthCatchUp.self, from: Data($0.utf8)) }
+    }
+    func setHealthCatchUp(_ state: HealthCatchUp) {
+        setPref(healthCatchUpKey, (try? JSONEncoder().encode(state)).map { String(decoding: $0, as: UTF8.self) })
+    }
 
     /// Whether health-store access was confirmed granted on a prior check — armed while we
     /// hold access, so a later loss (revoked in system settings, or reset by an OS/app update)

@@ -24,20 +24,24 @@ struct VitalsScreen: View {
             }
             .buttonStyle(.bordered)
 
-            SectionCard("Recent readings") {
-                ListState(state: readings, empty: "No readings yet — sync from Apple Health. Synced nights are on the Sleep page.", onRetry: { retry += 1 }) { list in
-                    ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
-                        RowItem(
-                            title: prettyMetric(m.metric_type, m.custom_metric),
-                            subtitle: "\(m.display()) · \(fmtDate(m.measured_at)) · \(sourceLabel(m.source, m.source_label, m.source_app))" + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
-                        )
+            // Without the login's own person there is nobody whose readings these would be.
+            if session.selfMemberId != nil {
+                SectionCard("Recent readings") {
+                    ListState(state: readings, empty: "No readings yet — sync from Apple Health. Synced nights are on the Sleep page.", onRetry: { retry += 1 }) { list in
+                        ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
+                            RowItem(
+                                title: prettyMetric(m.metric_type, m.custom_metric),
+                                subtitle: "\(m.display()) · \(fmtDate(m.measured_at)) · \(sourceLabel(m.source, m.source_label, m.source_app))" + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
+                            )
+                        }
                     }
                 }
             }
         }
         // Reload readings whenever a sync finishes (syncMessage changes).
         .loadTask(id: ("\(vm.syncMessage ?? "")|\(session.selfMemberId ?? "")|\(retry)") + "|\(displayZone().identifier)", into: $readings) {
-            try await vm.repo.measurements(session.activeFamilyId, session.selfMemberId)
+            guard let own = session.selfMemberId else { return [] }
+            return try await vm.repo.measurements(session.activeFamilyId, own)
         }
     }
 }
@@ -107,6 +111,10 @@ struct HealthKitSyncCard: View {
         }
         if available {
             Button {
+                if vm.syncing {
+                    vm.cancelHealthSync()
+                    return
+                }
                 vm.startSync(session: session) {
                     // Ask HealthKit for read access, then sync with whatever was granted —
                     // readSamples skips types we lack access to (the permission-launcher
@@ -124,15 +132,17 @@ struct HealthKitSyncCard: View {
                 }
             } label: {
                 if vm.syncing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                        Text("Cancel sync")
+                    }
+                    .frame(maxWidth: .infinity)
                 } else {
                     Text("Sync now").frame(maxWidth: .infinity)
                 }
             }
             .buttonStyle(.brandProminent)
-            .disabled(vm.syncing || session.selfMemberId == nil)
+            .disabled(session.selfMemberId == nil)
             Button {
                 vm.resyncHealth(session: session)
             } label: {

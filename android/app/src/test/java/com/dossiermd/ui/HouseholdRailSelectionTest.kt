@@ -23,8 +23,8 @@ class HouseholdRailSelectionTest {
     private val scope = PersonSelectionScope("user", "family")
 
     @Test fun onlyASuccessfulRosterCanReplaceTheSelection() {
-        fun resolve(ids: Set<String>?, current: String? = "child", route: String? = null, self: String? = "self") =
-            resolvedActivePerson("journal/{memberId}", route, current, self, ids, scope, scope)
+        fun resolve(ids: Set<String>?, current: String? = "child", route: String? = null, self: String? = "self", unknown: Boolean = false) =
+            resolvedActivePerson("journal/{memberId}", route, current, self, ids, scope, scope, unknown)
         // Loading and failed reads both have no successful roster.
         for (route in listOf(null, "route-person")) org.junit.Assert.assertEquals("child", resolve(null, route = route))
         org.junit.Assert.assertEquals("self", resolve(null, current = null))
@@ -35,12 +35,17 @@ class HouseholdRailSelectionTest {
         org.junit.Assert.assertEquals("self", resolve(ids, current = "removed"))
         org.junit.Assert.assertEquals("child", resolve(setOf("child"), current = "removed", self = "missing"))
         org.junit.Assert.assertNull(resolve(emptySet(), current = "removed"))
+        // While the login's own person isn't known, only a choice counts: the first person never stands in.
+        org.junit.Assert.assertNull(resolve(ids, current = null, self = null, unknown = true))
+        org.junit.Assert.assertNull(resolve(ids, current = "removed", self = null, unknown = true))
+        org.junit.Assert.assertEquals("child", resolve(ids, self = null, unknown = true))
+        org.junit.Assert.assertEquals("route-person", resolve(ids, current = null, route = "route-person", self = null, unknown = true))
     }
 
     @Test fun anotherLoginOrFamilyCannotKeepTheSelectionWhileTheRosterIsUnknown() {
         for (previous in listOf(PersonSelectionScope("another-user", "family"), PersonSelectionScope("user", "another-family"), null)) {
             for (ids in listOf(null, setOf("self", "child"))) {
-                org.junit.Assert.assertEquals("self", resolvedActivePerson("journal/{memberId}", null, "child", "self", ids, previous, scope))
+                org.junit.Assert.assertEquals("self", resolvedActivePerson("journal/{memberId}", null, "child", "self", ids, previous, scope, false))
             }
         }
     }

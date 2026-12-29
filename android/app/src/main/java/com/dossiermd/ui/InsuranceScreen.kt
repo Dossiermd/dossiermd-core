@@ -630,7 +630,7 @@ private fun PoliciesTab(
     }
     fun addRenewalReminder(p: InsurancePolicyOut) {
         val renewal = p.renewal_date ?: return
-        val mid = p.member_id ?: session.selfMemberId ?: members.firstOrNull()?.id ?: return
+        val mid = p.member_id ?: session.defaultPersonId ?: members.firstOrNull()?.id ?: return
         reminderWrite(p.id).runKeyed(repo, fid, mid, "events",
             EventCreate(member_id = mid, event_type = "other", scheduled_for = renewal,
                 title = "Insurance renewal — ${p.insurer}", recurrence_interval = 1,
@@ -1053,7 +1053,7 @@ private fun MoneyField(label: String, value: String, enabled: Boolean = true, on
 @Composable
 private fun MemberPicker(members: List<MemberDto>, value: String, enabled: Boolean = true, onChange: (String) -> Unit) {
     MutedText("Covers")
-    ChipRow(listOf("" to "Whole family") + members.map { it.id to it.display_name }, value, enabled = enabled, onSelect = onChange)
+    ChipRow(listOf("" to "Whole family") + personOptions(members), value, enabled = enabled, onSelect = onChange)
 }
 
 // --- Policy dialog -----------------------------------------------------------

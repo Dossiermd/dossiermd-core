@@ -1542,6 +1542,10 @@ interface ApiService {
     @POST("auth/email/confirm")
     suspend fun confirmEmail(@Body body: ConfirmEmailRequest): retrofit2.Response<Unit>
 
+    /** Drops the pending email change; also answers 204 when there is none. */
+    @DELETE("auth/change-email")
+    suspend fun cancelEmailChange(): retrofit2.Response<Unit>
+
     @POST("auth/email/resend")
     suspend fun resendEmailCode(): VerificationSentOut
 
@@ -2837,21 +2841,6 @@ interface ApiService {
         @Query("kind") kind: String? = null,
         // `X-Catalogue-Scope` says suggestions|full (read via `catalogueAnswer()`).
     ): retrofit2.Response<List<SupplementCatalogItemOut>>
-
-    @POST("families/{familyId}/supplement-catalog")
-    suspend fun createSupplementCatalog(
-        @Path("familyId") familyId: String,
-        @Body body: SupplementCatalogCreate,
-        @Header("Idempotency-Key") idempotencyKey: String? = null,
-    ): SupplementCatalogItemOut
-
-    // TWIN: iOS createSupplementCatalog(bodyJson:); dispatch the frozen attempt.
-    @POST("families/{familyId}/supplement-catalog")
-    suspend fun createSupplementCatalog(
-        @Path("familyId") familyId: String,
-        @Body body: RequestBody,
-        @Header("Idempotency-Key") idempotencyKey: String? = null,
-    ): SupplementCatalogItemOut
 
     // --- integrations (server-pulled sources) ---
 

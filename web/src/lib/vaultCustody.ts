@@ -1363,11 +1363,6 @@ export interface VaultGrantScopeOptions {
   includeBlindSeeds?: boolean;
 }
 
-export interface JournalAadOptions {
-  familyId?: string | null;
-  entryId?: string | null;
-}
-
 export async function vaultGrantHeaderForRequest(
   path: string,
   method: string,
@@ -1545,10 +1540,9 @@ export async function openClientJournalText(
   authorUserId: string,
   entryDateIso: string,
   encryptedTextB64: string,
-  opts?: JournalAadOptions,
 ): Promise<OpenedJournal | null> {
   if (!authorUserId || !encryptedTextB64) return null;
-  const sealed = { authorUserId, entryDateIso, encryptedTextB64, familyId: opts?.familyId, entryId: opts?.entryId };
+  const sealed = { authorUserId, entryDateIso, encryptedTextB64 };
   const fromWorker = await callWorker<OpenedJournal | null>({ type: "OPEN_JOURNAL", ...sealed });
   if (fromWorker) return fromWorker;
   const vk = fallbackJournalKeys.get(authorUserId.toLowerCase());
@@ -1563,7 +1557,7 @@ export async function decryptClientJournalText(
 }
 
 /** Whether the words were sealed for this journal. False for one that an import or a move brought,
- *  for one that an older version of the app sealed, and for one a server put in the wrong list. */
+ *  and for one a server put in the wrong list. */
 export const journalWrittenHere = (opened: OpenedJournal, place: JournalPlace): boolean =>
   opened.familyId === place.familyId.trim().toLowerCase() && opened.memberId === place.memberId.trim().toLowerCase();
 

@@ -324,7 +324,9 @@ async def test_a_stale_sealed_voice_note_is_refused_with_its_whole_batch(client)
 
     def sealed(text: str) -> str:
         key = bytes([0x94]) * 32
-        return encrypt_journal_prose(key, text, author_user_id=uid, entry_date_iso=DAY)
+        return encrypt_journal_prose(
+            key, text, author_user_id=uid, entry_date_iso=DAY, place=(unit, me)
+        )
 
     async def apply(*notes, revision):
         actions = [

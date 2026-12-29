@@ -74,6 +74,8 @@ struct MainShell: View {
     @State private var inboxCounts: LoadState<InboxCountsOut> = .loading
     @ObservedObject private var inboxRefresh = InboxRefresh.shared
     @State private var shellMembers: LoadState<[MemberDto]> = .loading
+    /// People of the last list that are shared from another family.
+    @State private var sharedIds: Set<String> = []
     @State private var realtime: RealtimeClient?
     @State private var sidebarSelection: String?
     // Focus handoff for this shell session (twin: Android MainShell's
@@ -98,11 +100,17 @@ struct MainShell: View {
 
     private var editable: Bool { canEdit(session) }
     /// Nothing can be added to a family whose key this login doesn't hold.
-    private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil }
+    private var canAdd: Bool {
+        editable && familyKeyBlock(session.activeFamilyId) == nil && !nobodyKnown(session)
+            // Once the people are read, there must be somebody to add for.
+            && (selectableMembers == nil || quickAddSubject != nil)
+    }
     private var selfId: String? { session.selfMemberId }
-    /// The people to choose from. Still loading while the login's own person isn't known: the first
-    /// person must not stand in.
-    private var selectableMembers: [MemberDto]? { session.selfUnknown ? nil : shellMembers.value }
+    /// The people to choose from. Still loading while nobody is chosen and the login's own person
+    /// isn't known (`selfPending`).
+    private var selectableMembers: [MemberDto]? {
+        nobodyKnown(session) ? nil : shellMembers.value
+    }
     // Solo declutter (UI/Capabilities.swift): a 1-seat unit holding just one person gets
     // "My profile" instead of a People list/tree — the menu relabels the entry and the
     // People route redirects straight to that person. Twin: web AppShell + PeoplePage.
@@ -114,13 +122,19 @@ struct MainShell: View {
         return list.first?.id
     }
     /// Who a quick-add reading / dose / medication is for: the header's active person when the
-    /// roster has them (what every page is showing), else the signed-in user's own person.
+    /// roster has them (what every page is showing), else the signed-in user's own person. Never
+    /// someone shared from another family: nothing can be added for them here.
     /// Intimacy stays self-only. Twin: web QuickActions, android AppRoot quick-add targets.
     private var quickAddSubject: String? {
-        if let id = activePerson.memberId, shellMembers.value?.contains(where: { $0.id == id }) == true {
-            return id
+        guard let members = selectableMembers else {
+            // While the people load again: the person in the header, unless the last list had them as shared.
+            return activePerson.memberId.flatMap { sharedIds.contains($0) ? nil : $0 } ?? session.defaultPersonId
         }
-        return selfId
+        return quickAddPerson(members, activeId: activePerson.memberId, selfId: session.defaultPersonId)?.id
+    }
+    /// Nil while the people aren't loaded, so `sharedIds` keeps what the last list said.
+    private var loadedSharedIds: Set<String>? {
+        shellMembers.value.map { Set($0.filter { $0.linked_unit_name != nil }.map(\.id)) }
     }
     private var voiceAvailable: Bool {
         canAdd && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
@@ -400,6 +414,7 @@ struct MainShell: View {
                     repo: vm.repo,
                     familyId: session.activeFamilyId,
                     memberId: selfId,
+                    memberName: shellMembers.value?.first { $0.id == selfId }?.display_name,
                     onViewHistory: {
                         // A navigation: the history page's heading takes focus, not Add.
                         focusHost.closeForNavigation(intimacyPresentation)
@@ -464,21 +479,27 @@ struct MainShell: View {
         .loadTask(id: "\(session.activeFamilyId)-\(membersRefresh.version)", into: $shellMembers) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
-        .onChange(of: selectableMembers?.map(\.id), initial: true) { _, ids in
+        .onChange(of: loadedSharedIds, initial: true) { _, ids in
+            if let ids { sharedIds = ids }
+        }
+        .onChange(of: PersonRoster(ids: shellMembers.value?.map(\.id), selfUnknown: session.selfUnknown), initial: true) { _, roster in
+            if let ids = roster.ids, let chosen = activePerson.standInId, !ids.contains(chosen) { activePerson.standInId = nil }
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
                 currentMemberId: activePerson.memberId,
-                selfMemberId: selfId,
-                validMemberIds: ids,
+                selfMemberId: session.defaultPersonId,
+                validMemberIds: roster.ids,
                 selectionScope: activePerson.scope,
-                sessionScope: PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId)
+                sessionScope: PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId),
+                selfUnknown: roster.selfUnknown
             )
         }
         // The global person switcher owns member scope. Replacing the current route keeps an
         // explicit deep link and its action query in sync with the newly selected person.
         .onChange(of: activePerson.memberId) { _, memberId in
             guard let memberId,
-                  shellMembers.value?.contains(where: { $0.id == memberId }) == true,
+                  // Someone chosen offline comes from the saved copy; the shell's own read may have failed.
+                  memberId == activePerson.standInId || shellMembers.value?.contains(where: { $0.id == memberId }) == true,
                   let replacement = routeReplacingMember(visibleRoute, with: memberId),
                   replacement != visibleRoute
             else { return }
@@ -572,10 +593,10 @@ struct MainShell: View {
 
     private var compactShell: some View {
         NavigationStack(path: guardedPath) {
-            RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+            RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                 .environment(\.focusRoute, rootRoute)
                 .navigationDestination(for: String.self) { route in
-                    RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+                    RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                         .environment(\.focusRoute, route)
                         .toolbar { topBarActions }
                 }
@@ -685,10 +706,10 @@ struct MainShell: View {
             .navigationTitle("DossierMD")
         } detail: {
             NavigationStack(path: guardedPath) {
-                RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+                RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                     .environment(\.focusRoute, rootRoute)
                     .navigationDestination(for: String.self) { route in
-                        RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+                        RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                             .environment(\.focusRoute, route)
                             .toolbar { topBarActions }
                     }
@@ -878,14 +899,14 @@ struct PersonSwitcher: View {
         if members.count >= 2 {
             let active = members.first { $0.id == selectedId } ?? members[0]
             Menu {
-                ForEach(members) { m in
+                ForEach(livingFirst(members)) { m in
                     Button {
                         onSelect(m.id)
                     } label: {
                         if m.id == active.id {
-                            Label(m.display_name, systemImage: "checkmark")
+                            Label(personLabel(m), systemImage: "checkmark")
                         } else {
-                            Text(m.display_name)
+                            Text(personLabel(m))
                         }
                     }
                 }
@@ -1036,16 +1057,16 @@ struct QuickAddSheet: View {
                         onPick(subject.map { "measurements/\($0)" } ?? Dest.Measurements.route, "measurement")
                     }
                     QuickAddCard(tone: .SAGE, icon: "fork.knife", title: "Food", subtitle: "Log a meal") {
-                        onPick(me.map { "nutrition/\($0)" } ?? Dest.Nutrition.route, "food")
+                        onPick(subject.map { "nutrition/\($0)" } ?? Dest.Nutrition.route, "food")
                     }
                     QuickAddCard(tone: .OCHRE, icon: "dumbbell", title: "Workout", subtitle: "Strength, cardio") {
-                        onPick(me.map { "exercise/\($0)" } ?? Dest.Exercise.route, "workout")
+                        onPick(subject.map { "exercise/\($0)" } ?? Dest.Exercise.route, "workout")
                     }
                     QuickAddCard(tone: .STEEL, icon: "doc.text", title: "Document", subtitle: "Upload or scan") {
                         onPick(Dest.Documents.route, "document")
                     }
                     QuickAddCard(tone: .PLUM, icon: "moon.zzz", title: "Sleep", subtitle: "Last night") {
-                        onPick(Dest.Sleep.route, "sleep")
+                        onPick(subject.map { "sleep/\($0)" } ?? Dest.Sleep.route, "sleep")
                     }
                     QuickAddCard(tone: .CLAY, icon: "pills", title: "Dose", subtitle: "Med or supp.", onClick: onDose)
                     if cycleEnabled {

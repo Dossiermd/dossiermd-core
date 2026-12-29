@@ -60,6 +60,21 @@ enum ReplayWorker {
         await queue.sender.release()
     }
 
+    /// Send one entry, and once more when DossierMD refused a reading's time because this phone's clock
+    /// runs fast. `current`: whether the drain still holds its session and queue; a lock ends it. TWIN: Android `sendReplayPuttingTimeRight`.
+    private static func sendPuttingTimeRight(_ api: ApiService, _ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite,
+                                             _ current: () -> Bool) async throws
+        -> (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?) {
+        func send(_ write: OfflineQueue.PendingWrite) async throws -> (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?) {
+            try await api.replayQuickLogReceipt(write.method, write.familyId, write.pathSuffix, write.idempotencyKey, Data(write.sentBodyJson.utf8))
+        }
+        let answer = try await send(entry)
+        // When it can't be stored the refusal stands: left waiting, the wrong time would be accepted once it is past.
+        guard let serverMs = answer.futureServerMs, current(),
+              let corrected = try? await queue.putTimeRight(entry.idempotencyKey, serverMs: serverMs) else { return answer }
+        return try await send(corrected)
+    }
+
     private static func drainOwned(_ repo: DossierMDRepository, _ queue: OfflineQueue, _ owner: (user: String, family: String),
                                    lease: ReminderLease?) async {
         func current() -> Bool {
@@ -125,9 +140,9 @@ enum ReplayWorker {
                     entry = prepared
                 } catch { return false }
                 guard current() else { return false }
-                let answer: (status: Int, contentType: String?, id: String?, failureBody: String?)
+                let answer: (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?)
                 do {
-                    answer = try await repo.rawApi.replayQuickLogReceipt(entry.method, entry.familyId, entry.pathSuffix, entry.idempotencyKey, Data(entry.bodyJson.utf8))
+                    answer = try await sendPuttingTimeRight(repo.rawApi, queue, entry, current)
                 } catch {
                     // Still offline / flaky transport: stop; the next foreground trigger retries.
                     return false

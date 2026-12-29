@@ -1521,6 +1521,69 @@ async def test_filing_stores_a_new_claim_and_expense_as_the_insurance_api_does(c
 
 
 @pytest.mark.asyncio
+async def test_a_possible_duplicate_is_reviewed_and_then_filed(client, monkeypatch):
+    ctx, msg = await _ready(client, monkeypatch, "rec-med-review@example.com")
+    here = f"/families/{ctx.unit_id}"
+    med = {"member_id": ctx.self_id, "kind": "medication"}
+    amoxicillin = {**med, "name": "Amoxicillin", "dose": 250, "dose_unit": "mg"}
+    existing = await _created(client, ctx.token, f"{here}/supplements", amoxicillin)
+    # Two new strengths in one email, after an unrelated medication.
+    stronger = {**amoxicillin, "dose": 500}
+    creates = [{**med, "name": "Ibuprofen"}, stronger, {**amoxicillin, "dose": 750}]
+
+    async def file(*confirmed):
+        return await _file(
+            client,
+            ctx,
+            msg,
+            medications=[
+                {"create": {**c, **extra}} for c, extra in zip(creates, confirmed, strict=True)
+            ],
+        )
+
+    def review(resp, position):
+        assert resp.status_code == 409, resp.text
+        detail = resp.json()["detail"]
+        assert detail["code"] == "regimen_duplicate_review_required"
+        assert (detail["medication"], detail["member_id"]) == (position, ctx.self_id)
+        # Only what the person had before: never the other entry of this same email.
+        assert [(c["id"], c["dose"]) for c in detail["candidates"]] == [(existing, 250)]
+        return {"confirm_duplicate": True, "review_version": detail["review_version"]}
+
+    # A change to the entry they have, in the same email, does not hide it from the review.
+    both = [{"supplement_id": existing, "update": {"notes": "With food"}}, {"create": stronger}]
+    asked = review(await _file(client, ctx, msg, medications=both), 1)
+    both[1] = {"create": {**stronger, **asked}}
+    review(await _file(client, ctx, msg, medications=[both[0], {"create": stronger}]), 1)
+
+    # Nor from the review of a stopped entry that the same email restarts.
+    aspirin = {**med, "name": "Aspirin"}
+    stopped = await _created(client, ctx.token, f"{here}/supplements", aspirin)
+    stop = await client.patch(
+        f"{here}/supplements/{stopped}", json={"active": False}, headers=auth(ctx.token)
+    )
+    assert stop.status_code == 200, stop.text
+    kept = await _created(client, ctx.token, f"{here}/supplements", aspirin)
+    both = [
+        {"supplement_id": kept, "update": {"notes": "With food"}},
+        {"supplement_id": stopped, "update": {"active": True}},
+    ]
+    refused = await _file(client, ctx, msg, medications=both)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["medication"] == 1
+    assert [c["id"] for c in refused.json()["detail"]["candidates"]] == [kept]
+
+    first = review(await file({}, {}, {}), 1)
+    second = review(await file({}, first, {}), 2)
+    await _still_ready(ctx)
+    assert len(await _rows(Supplement)) == 3
+    filed = await file({}, first, second)
+    assert filed.status_code == 200, filed.text
+    assert len(filed.json()["supplement_ids"]) == 3
+    assert len(await _rows(Supplement)) == 6
+
+
+@pytest.mark.asyncio
 async def test_a_refused_medication_reads_as_the_supplements_api_refusal(client, monkeypatch):
     # schedule_rejected is the one wording of a schedule refusal: messages only, no input echo.
     ctx, msg = await _ready(client, monkeypatch, "rec-med-same-as-api@example.com")

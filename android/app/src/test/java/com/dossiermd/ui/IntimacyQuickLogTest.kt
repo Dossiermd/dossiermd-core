@@ -367,7 +367,7 @@ class IntimacyQuickLogTest {
         compose.onNodeWithText("Intimacy", substring = false).performScrollTo().performClick()
         compose.awaitText("Log intimacy")
         // The sheet said "For Maya Ellison"; the dialog must say whose log this actually is.
-        inDialog(hasText("Recording for Robert Ellison", substring = false)).assertExists()
+        inDialog(hasText("For Robert Ellison.", substring = false)).assertExists()
         inDialog(hasText("Protected", substring = false) and hasClickAction()).performClick()
 
         compose.waitUntilShowing(10_000) {
