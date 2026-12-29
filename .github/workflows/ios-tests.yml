@@ -72,6 +72,19 @@ jobs:
               output.write(f"udid={available[0]}\n")
           PY
 
+      # Apple's push service has no connection in a simulator. It retries without pause, and logging that
+      # takes more processor time than the app and its tests. Booting now lets the simulator settle
+      # during the build.
+      - name: Start the simulator without its push service
+        timeout-minutes: 15
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl disable user/foreground/com.apple.apsd
+          # "No such process" when it isn't running yet; it then never starts.
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl bootout user/foreground/com.apple.apsd || true
+
       # One build for the app, its widget extension and the test bundles. `-continue-building-after-errors` compiles every file even after one fails, so a
       # broken build lists all of its errors at once. Full log to a file, the tail to the console;
       # the failure step extracts the actual `error:` lines.
@@ -112,8 +125,8 @@ jobs:
           done; done) &
           sampler=$!
           trap 'kill "$sampler"' EXIT
-          # One simulator: a second one gains nothing on this runner's 3 cores and 7 GB of memory. The run takes
-          # as long, and the overload stalls tests at random.
+          # Not in parallel: that runs on copies of the simulator, which start with the push service on, and
+          # two of them overload this runner's 3 cores and 7 GB of memory, which stalls tests at random.
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -121,8 +134,7 @@ jobs:
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests \
-            -parallel-testing-enabled YES \
-            -parallel-testing-worker-count 1 \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 900 \
