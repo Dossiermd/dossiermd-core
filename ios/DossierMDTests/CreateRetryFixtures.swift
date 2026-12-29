@@ -249,7 +249,10 @@ enum CreateRetryFixtures {
         /// screen is exactly as it was before the last tap, that tap did nothing: tap it again.
         private func repeatDroppedTap(unless found: () -> Bool) async throws {
             if !found(), let opener = lastTapped, let before = beforeLastTap {
-                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                for _ in 0..<150 {
+                    if found() { break }
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
                 if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
             }
         }
@@ -280,7 +283,10 @@ enum CreateRetryFixtures {
             // runs when the last control tapped carries a menu.
             if !found(), let opener = lastTapped, presentedContextMenu() != nil || carriesMenu(opener) {
                 for _ in 0..<3 where !found() {
-                    for _ in 0..<50 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                    for _ in 0..<50 {
+                        if found() { break }
+                        try await Task.sleep(nanoseconds: 20_000_000)
+                    }
                     if found() { break }
                     if let menu = presentedContextMenu() {
                         await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
@@ -404,7 +410,11 @@ enum CreateRetryFixtures {
                 func kept() -> String? {
                     input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }
                 }
-                for _ in 0..<1500 where kept() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+                // Not `for … where`: that would go on reading the whole form 1,500 times once it matches.
+                for _ in 0..<1500 {
+                    if kept() == value { break }
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
                 XCTAssertEqual(kept(), value,
                     "\(id): the form did not keep \(label) (the typed field is \(field.window == nil ? "gone" : "still shown"))")
             }
