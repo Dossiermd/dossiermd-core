@@ -3514,7 +3514,7 @@ final class DossierMDRepository: @unchecked Sendable {
             let sessions = try await health.readSleepSessions(
                 since: first.addingTimeInterval(-86_400), until: min(last.addingTimeInterval(2 * 86_400), run.until))
             let named = state.nights
-            try await sendHealthNights(run, sessions.filter { named.contains(isoDate($0.end)) })
+            try await sendHealthNights(run, sessions.filter { named.contains(isoDate($0.end, in: .current)) })
             state.nights.formIntersection(run.unsentNights)
             try save()
         }
@@ -3527,7 +3527,7 @@ final class DossierMDRepository: @unchecked Sendable {
         func upload(_ samples: [HcSample]) async throws {
             // The window has just sent and counted its own days. They go up again because an app may have
             // written to them meanwhile, but they are no news.
-            let windowDay = isoDate(windowSince)
+            let windowDay = isoDate(windowSince, in: .current)
             func inWindow(_ sample: HcSample) -> Bool {
                 sample.totalDay.map { $0 >= windowDay } ?? (sample.measuredAt >= windowSince)
             }
@@ -3639,13 +3639,13 @@ final class DossierMDRepository: @unchecked Sendable {
         // sleep is offered first. A session without stages counts for half its length: a similar one
         // with stages wins over it, a nap with stages does not.
         let sessions = found
-            .filter { !tried.contains(isoDate($0.end)) }
+            .filter { !tried.contains(isoDate($0.end, in: .current)) }
             .map { (session: $0, rank: asleepMinutes($0) ?? $0.end.timeIntervalSince($0.start) / 120) }
             .sorted { $0.rank > $1.rank }
             .map(\.session)
         if sessions.isEmpty { return }
         run.sleepFound = true
-        let nights = Set(sessions.map { isoDate($0.end) })
+        let nights = Set(sessions.map { isoDate($0.end, in: .current) })
         run.triedNights.formUnion(nights)
         // The only duplicate check a night has on this side, so a lookup that failed is not "none
         // on the server yet": send none this time and leave them for the next sync.
@@ -3661,7 +3661,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         var existingNights = Set(listed.filter { $0.source == "health_app" }.map { $0.night_of })
         for s in sessions {
-            let night = isoDate(s.end)
+            let night = isoDate(s.end, in: .current)
             if existingNights.contains(night) { continue }
             // One key per night, minted before its write: any re-send of THIS request (the
             // auth refresh resend) replays its receipt. A later sync is a new attempt and

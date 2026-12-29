@@ -279,7 +279,7 @@ final class HealthKitManager: HealthSyncing {
         if kind == HEALTH_SLEEP_KIND {
             // A night is filed under the day it ends on: the day of its last stage, which for a stage
             // before midnight is the day after.
-            for row in rows { page.days.formUnion([isoDate(row.endDate), isoDate(row.endDate.addingTimeInterval(86_400))]) }
+            for row in rows { page.days.formUnion([isoDate(row.endDate, in: .current), isoDate(row.endDate.addingTimeInterval(86_400), in: .current)]) }
         } else if totalKinds.contains(kind) {
             for row in rows { page.days.formUnion(healthSampleDays(row.startDate, row.endDate)) }
         } else {

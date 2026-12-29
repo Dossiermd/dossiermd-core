@@ -25,6 +25,7 @@ final class HealthCatchUpTests: XCTestCase {
     }
 
     override func tearDown() {
+        VaultUnlockPrompt.shared.clear()
         tokens?.clear()
         RepoStubURLProtocol.reset()
     }
@@ -78,7 +79,7 @@ final class HealthCatchUpTests: XCTestCase {
     }
 
     private func total(_ daysAgo: Int) -> HcSample {
-        HcSample(metricType: "steps", value: 900, unit: "steps", measuredAt: Self.day(daysAgo), totalDay: isoDate(Self.day(daysAgo)))
+        HcSample(metricType: "steps", value: 900, unit: "steps", measuredAt: Self.day(daysAgo), totalDay: isoDate(Self.day(daysAgo), in: .current))
     }
 
     // MARK: - progress
@@ -167,7 +168,7 @@ final class HealthCatchUpTests: XCTestCase {
     }
 
     func testWithoutTheKeysNothingIsCrossedOff() async throws {
-        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40))])]
+        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40), in: .current)])]
         health.pages["weight"] = [weights(1...3)]
         health.totals = [total(40)]
         respond { _ in Self.json(428, #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#) }
@@ -199,7 +200,7 @@ final class HealthCatchUpTests: XCTestCase {
 
     /// The server fails on one type only. The others are sent, and that one keeps its place for the next sync.
     func testOneFailingTypeDoesNotHoldBackTheOthers() async throws {
-        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40))])]
+        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40), in: .current)])]
         health.totals = [total(40)]
         health.pages["weight"] = [weights(1...3)]
         for failing in ["steps", "weight"] {
@@ -219,7 +220,7 @@ final class HealthCatchUpTests: XCTestCase {
 
     func testADayIsFoundWhateverCalendarThePhoneUses() {
         let noon = Self.day(40)
-        XCTAssertEqual(healthDayStart(isoDate(noon)), Calendar.current.startOfDay(for: noon))
+        XCTAssertEqual(healthDayStart(isoDate(noon, in: .current)), Calendar.current.startOfDay(for: noon))
         XCTAssertNil(healthDayStart("soon"))
     }
 
@@ -233,26 +234,26 @@ final class HealthCatchUpTests: XCTestCase {
 
     /// A late step sample sends that day's total, whole and in place of the old one, and no other day's.
     func testALateSampleSendsTheTotalOfItsDay() async throws {
-        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40)), isoDate(Self.day(42))])]
+        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40), in: .current), isoDate(Self.day(42), in: .current)])]
         health.totals = [total(42), total(41), total(40)]
 
         _ = try await repo.syncHealth(session())
 
         let rows = try sent().flatMap(\.measurements)
-        XCTAssertEqual(rows.map(\.total_day), [isoDate(Self.day(42)), isoDate(Self.day(40))])
+        XCTAssertEqual(rows.map(\.total_day), [isoDate(Self.day(42), in: .current), isoDate(Self.day(40), in: .current)])
         XCTAssertEqual(rows.map(\.overwrite), [true, true])
         XCTAssertEqual(tokens.healthCatchUp()?.days, [])
     }
 
     /// The totals could not be read or sent: their days stay named, although the samples were read.
     func testDaysStayNamedUntilTheirTotalsAreSent() async throws {
-        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40))])]
+        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40), in: .current)])]
         health.totals = [total(40)]
         respond { _ in Self.json(502, "{}") }
 
         _ = try await repo.syncHealth(session())
 
-        XCTAssertEqual(tokens.healthCatchUp()?.days, [isoDate(Self.day(40))])
+        XCTAssertEqual(tokens.healthCatchUp()?.days, [isoDate(Self.day(40), in: .current)])
         RepoStubURLProtocol.reset()
         respond()
         _ = try await repo.syncHealth(session())
@@ -264,14 +265,14 @@ final class HealthCatchUpTests: XCTestCase {
             HcSleepSession(start: Self.day(ago).addingTimeInterval(-12 * 3_600), end: Self.day(ago).addingTimeInterval(-5 * 3_600), stages: [])
         }
         health.sleep = [night(1), night(40), night(41)]
-        health.pages[HEALTH_SLEEP_KIND] = [HealthPage(days: [isoDate(Self.day(1)), isoDate(Self.day(40))])]
+        health.pages[HEALTH_SLEEP_KIND] = [HealthPage(days: [isoDate(Self.day(1), in: .current), isoDate(Self.day(40), in: .current)])]
 
         let result = try await repo.syncHealth(session())
 
         let posts = try RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST").map {
             try JSONDecoder().decode(SleepEntryCreate.self, from: XCTUnwrap($0.body)).night_of
         }
-        XCTAssertEqual(posts, [isoDate(Self.day(1)), isoDate(Self.day(40))])
+        XCTAssertEqual(posts, [isoDate(Self.day(1), in: .current), isoDate(Self.day(40), in: .current)])
         XCTAssertEqual(result.sleepImported, 2)
         XCTAssertEqual(tokens.healthCatchUp()?.nights, [])
     }
