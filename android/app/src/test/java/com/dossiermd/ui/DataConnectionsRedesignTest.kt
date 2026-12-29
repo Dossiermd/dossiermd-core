@@ -139,7 +139,13 @@ class DataConnectionsRedesignTest {
             compose.onNodeWithText("Connect apps and devices").performScrollTo().performClick()
             compose.awaitText("12 readings could not be saved and were dropped, the latest on ")
             compose.awaitText("Last reading received ")
-        } finally { runBlocking { repo.tokens.clearCgm() } }
+        } finally {
+            // The DataStore is per process: a sign-in left here fails the cold start of later classes.
+            runBlocking {
+                repo.tokens.clearCgm()
+                repo.tokens.clear()
+            }
+        }
     }
     // No back chevron on any of the three More · Data/System/Sharing leaves.
     @Test fun integrationsBackChevronCallsOnBack() {
