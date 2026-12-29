@@ -67,7 +67,7 @@ from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.grant_context import peek_vault_bundle_for_family
 from app.security.kms import KMSBusy
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.ai_egress import ai_service_client, egress_verdict, validate_ai_base_url
@@ -556,7 +556,10 @@ async def _locked_access(
     write: bool,
     erase: bool = False,
 ) -> None:
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    if write or erase:
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+    else:
+        await acquire_family_crypto_read_lock(session, family_id)
     await refresh_current_user(session, current)
     await lock_assistant_access(
         session, family_id=family_id, user_id=current.user_id, write=write, erase=erase
@@ -1076,7 +1079,7 @@ async def chat_stream(
     # keeps its existing in-stream event.
     failure: Exception | None = None
     prepared: tuple[list[RetrievedChunk], list[ChatMessage], dict[str, str | None]] | None = None
-    async with db.SessionLocal() as prep_session:
+    async with db.request_session() as prep_session:
         try:
             thread = await _resolve_chat_thread(prep_session, family_id, current, req)
             state["tid"] = thread.id
@@ -1104,7 +1107,7 @@ async def chat_stream(
             assert prepared is not None  # noqa: S101 - set whenever no failure was recorded
             chunks, history, config = prepared
             tid = state["tid"]
-            async with db.SessionLocal() as stream_session:
+            async with db.request_session() as stream_session:
                 try:
                     parts = []
                     async for delta in _stream_answer(

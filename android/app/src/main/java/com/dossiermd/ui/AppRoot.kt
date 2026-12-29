@@ -1309,6 +1309,9 @@ private fun MainShellContent(
     var voiceOpen by remember { mutableStateOf(false) }
     var voiceAutoStart by remember { mutableStateOf(false) }
     val editable = canEdit(state.session)
+    // Nothing can be added to a family whose key this login doesn't hold.
+    val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null
+    LaunchedEffect(canAdd) { if (!canAdd) quickAddOpen = false }
     val selfId = state.session.selfMemberId
     // Acceptance belongs to the requesting login, and survives the family-keyed route's adoption.
     var familyErasureRequestId by remember(vm.repo, state.session.me.id) { mutableStateOf<String?>(null) }
@@ -1323,14 +1326,16 @@ private fun MainShellContent(
     // The roster, for the top-bar person switcher. The globally-selected person
     // ([ActivePerson]) defaults to the signed-in user and resets when the family changes.
     // Retain refreshes within one family only; another family's roster is never a valid scope.
-    val shellMembers by androidx.compose.runtime.key(state.session.activeFamilyId) {
+    val shellRoster by androidx.compose.runtime.key(state.session.activeFamilyId) {
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
+    // Still loading while the login's own person isn't known: the first person must not stand in.
+    val shellMembers = shellRoster.takeUnless { state.session.selfUnknown }
     // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
     val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
-        if (editable && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
+        if (canAdd && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
             if (quickAddOpen) focusHandoff.handoff()
             quickAddOpen = false
             captureMemberId = targetPerson.id
@@ -1500,7 +1505,8 @@ private fun MainShellContent(
         // Every `when` branch below except the last composes no quick-add consumer.
         val gated = (flag != null && state.session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) ||
             !operatorOn || (flag != null && flag in state.session.me.hidden_features) ||
-            !offlineRouteCanRender(route, OfflineState.offline, openedOnline)
+            !offlineRouteCanRender(route, OfflineState.offline, openedOnline) ||
+            familyKeyGated(route, state.session.activeFamilyId) || selfPending(route, state.session)
         // The routed quick-add backstop: a frame after this destination resumes, a launch that
         // nothing took (a gate below composes no consumer) expires instead of stranding Add.
         LaunchedEffect(entry.id, gated) {
@@ -1523,6 +1529,9 @@ private fun MainShellContent(
                     route = route,
                     onRetry = vm::reloadSession,
                 )
+            familyKeyGated(route, state.session.activeFamilyId) ->
+                FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
+            selfPending(route, state.session) -> SelfPendingPage(state.session.activeFamilyId, onRetry = vm::reloadSession)
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
@@ -1540,15 +1549,16 @@ private fun MainShellContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val realtime = remember { RealtimeClient(vm.repo.api) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    if (foregroundServices) AutoSyncHealthEffect(state.session, vm::autoSyncHealth)
+    val liveSession by rememberUpdatedState(state.session)
     if (foregroundServices) DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     // On every foreground: refresh the bell, poll for new system
-                    // notifications, auto-sync health, and (re)open the live stream.
+                    // notifications, and (re)open the live stream.
                     notifRefresh++
                     Reminders.pollNow(context)
-                    vm.autoSyncHealth(state.session)
                     // Offline vault: replay any queued quick-logs + refresh the snapshot
                     // (both no-op quickly when online/idle),
                     // and re-mint the access token an offline unlock couldn't get.
@@ -1563,7 +1573,7 @@ private fun MainShellContent(
                     // their data — and the moment they'll next glance at the widget. Freshen the
                     // snapshot and the glanceable surfaces from whatever has landed since the last
                     // background tick. Neither starts while the app knows it is offline.
-                    vm.refreshOnForeground(state.session)
+                    vm.refreshOnForeground(liveSession)
                     vm.refreshAccessIfMissing()
                 }
                 else -> {}
@@ -1635,7 +1645,7 @@ private fun MainShellContent(
         onSelect = { goTab(it) },
         // A read-only viewer gets no add action at all. The slot stays empty rather than the sheet
         // opening and failing on save, and the four tabs keep their positions under the thumb.
-        onAdd = if (editable) ({ quickAddOpen = true }) else null,
+        onAdd = if (canAdd) ({ quickAddOpen = true }) else null,
         onAddHold = openQuickAddVoice?.let { open -> { open(true) } },
     ) { padding ->
         Column(Modifier.padding(padding)) {
@@ -1649,6 +1659,22 @@ private fun MainShellContent(
         val offlineQueue = remember(vm.repo, state.session.activeFamilyId, state.session.me.id) { vm.repo.offlineQueue() }
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
+        val neededEpoch = com.dossiermd.data.VaultUnlockPrompt.needed(state.session.activeFamilyId)
+        LaunchedEffect(state.session.me.id, state.session.activeFamilyId, OfflineState.offline, vm.locked, neededEpoch) {
+            if (!OfflineState.offline && !vm.locked) checkMissingFamilyKeys(vm.repo, state.session.activeFamilyId)
+        }
+        val needsKeys = com.dossiermd.data.VaultUnlockPrompt.knows(state.session.activeFamilyId, 1)
+        val heldEpoch = com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId)
+        LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys, heldEpoch, OfflineState.offline, vm.locked) {
+            // Read-safe: until a reload answers, the app goes on without knowing the login's own person.
+            // Six tries: a refusal the held key can't answer (a wrong device clock) would never end.
+            var wait = com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_INITIAL_MS
+            if (state.session.selfLocked && !needsKeys && heldEpoch != null && !OfflineState.offline && !vm.locked) repeat(6) {
+                vm.reloadSession()
+                kotlinx.coroutines.delay(wait)
+                wait = (wait * 2).coerceAtMost(com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_MAX_MS)
+            }
+        }
         LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.showPrivateOmitted(state.session) }
         PagePrivateOmittedLine(
             route,
@@ -2851,7 +2877,7 @@ private fun MainShellContent(
         }
     }
 
-        if (quickAddOpen && editable) {
+        if (quickAddOpen && canAdd) {
             QuickAddSheet(
                 session = state.session,
                 onDismiss = { quickAddOpen = false },

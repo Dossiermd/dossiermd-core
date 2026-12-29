@@ -108,7 +108,10 @@ function ConnectionsContent() {
     let timer: ReturnType<typeof setTimeout>;
     const expire = () => {
       const delay = new Date(issued.expires_at).getTime() - Date.now();
-      if (delay <= 0) { setIssued(null); setShowQr(false); }
+      if (delay <= 0) {
+        // A replacement that arrived meanwhile stays.
+        setIssued(shown => (shown === issued ? null : shown)); setShowQr(false);
+      }
       else timer = setTimeout(expire, Math.min(delay, 2_147_483_647));
     };
     expire();

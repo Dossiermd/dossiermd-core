@@ -33,12 +33,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { FormError } from "@/components/ui/form-error";
+import { FAMILY_KEY_UNREADABLE_TITLE } from "@/components/FamilyKeyGate";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import {
   VAULT_LOCKED_EVENT,
+  clearDemoSession,
   clearVaultCustody,
+  familyKeyState,
   isAwaitingFamilyKey,
+  noteNeededKeyEpoch,
   notePendingFamilyKeys,
   restoreVaultCustodyFromReloadShare,
   serverKeyPromptCopy,
@@ -62,10 +66,11 @@ interface AuthContextValue {
   // code and calls completeTwofa), `{ passkey }` when its factor is a passkey (caller then calls
   // completePasskeyFactor); returns null when login completed normally.
   login: (email: string, password: string, proof?: OwnerProof, secretKey?: string | null) => Promise<string | { passkey: string } | null>;
-  completeTwofa: (challenge: string, code: string, proof?: OwnerProof) => Promise<void>;
-  completePasskeyFactor?: (challenge: string) => Promise<void>;
+  // The sign-ins with a second step take a signal the page aborts when the person leaves it.
+  completeTwofa: (challenge: string, code: string, proof?: OwnerProof, signal?: AbortSignal) => Promise<void>;
+  completePasskeyFactor?: (challenge: string, signal?: AbortSignal) => Promise<void>;
   // Returns a challenge when an enrolled second factor is required, as password login does.
-  loginWithPasskey: (email?: string) => Promise<string | void>;
+  loginWithPasskey: (email?: string, signal?: AbortSignal) => Promise<string | void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   setFeatureVisibility?: (key: string, visible: boolean) => Promise<boolean>;
@@ -131,6 +136,23 @@ function trustedByAnswer(queued: ServerKeyConfirmRequest, answered: ServerKeyCon
   );
 }
 
+/** The browser's passkey prompt for a sign-in. Leaving the page closes it, and an answer that
+ *  comes anyway is not sent. */
+async function askForPasskey(options: unknown, signal?: AbortSignal) {
+  const webauthn = await import("@simplewebauthn/browser");
+  signal?.throwIfAborted();
+  const close = () => webauthn.WebAuthnAbortService.cancelCeremony();
+  signal?.addEventListener("abort", close);
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const credential = await webauthn.startAuthentication({ optionsJSON: options as any });
+    signal?.throwIfAborted();
+    return credential;
+  } finally {
+    signal?.removeEventListener("abort", close);
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionMessage, setSessionMessage] = useState(browserRecoveryMessage(browserSession.state()));
   const [user, setUserState] = useState<Me | null>(null);
@@ -166,6 +188,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [vaultUnlockBusy, setVaultUnlockBusy] = useState(false);
   const [vaultUnlockError, setVaultUnlockError] = useState<string | null>(null);
   const vaultUnlockOpenRef = useRef(false);
+  /** The family the open prompt was raised for, when the refusal named one. */
+  const vaultUnlockFamily = useRef<string | undefined>(undefined);
   const vaultKeysProbeInFlightRef = useRef(false);
   // Server-key confirmations queue: a second request waits for the first to be answered, so
   // neither prompt overwrites the other and every caller gets its own answer.
@@ -300,6 +324,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!sameSession() || mine <= appliedSuccess.current) return;
         appliedSuccess.current = mine;
         applied = true;
+        if (!me.is_demo) clearDemoSession();
         setUserFormatPreferences(me);
         setUser(me);
         setSessionUnverified(false);
@@ -394,9 +419,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!me || me.is_demo || signingOut.current) return;
       // A family still waiting for an owner to share its key is not locked: no password opens
       // it, so no password is asked for (components/FamilyKeyGate.tsx says what is happening).
-      const lockedFamily = (event as CustomEvent<{ family_id?: string } | undefined>).detail?.family_id;
-      if (isAwaitingFamilyKey(lockedFamily)) return;
+      // Neither is one whose key did not open here, until the family has newer keys or the person asks.
+      const detail = (event as CustomEvent<{ family_id?: string; asked?: boolean; expected_key_epoch?: number } | undefined>).detail;
+      const lockedFamily = detail?.family_id;
+      if (lockedFamily && detail.expected_key_epoch) noteNeededKeyEpoch(lockedFamily, detail.expected_key_epoch);
+      if (familyKeyState(lockedFamily) && !detail?.asked) return;
       if (vaultUnlockOpenRef.current || vaultKeysProbeInFlightRef.current) return;
+      vaultUnlockFamily.current = lockedFamily;
       vaultUnlockOpenRef.current = true;
       vaultKeysProbeInFlightRef.current = true;
       setVaultUnlockError(null);
@@ -519,10 +548,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
-  const completeTwofa = async (challenge: string, code: string, proof?: OwnerProof) => {
+  /** The person left the page while the server was still answering: its session is ended before
+   *  anybody is published. Asked here and not later, because a sign-in that works leaves the page too. */
+  const endLeftSignin = (signal: AbortSignal): never => {
+    logout();
+    throw signal.reason;
+  };
+  const unlessLeft = async <T,>(issued: Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const result = await issued;
+    if (signal?.aborted) endLeftSignin(signal);
+    return result;
+  };
+
+  const completeTwofa = async (challenge: string, code: string, proof?: OwnerProof, signal?: AbortSignal) => {
     // The key derived at the password step unlocks the vault once the code is accepted; a vault
     // that stays locked fails the sign-in (api.completeOpaqueFactor).
-    await api.completeOpaqueFactor(challenge, () => api.twofaVerify(challenge, code, proof));
+    await api.completeOpaqueFactor(challenge, () => unlessLeft(api.twofaVerify(challenge, code, proof), signal), undefined, signal);
     clearUserFormatPreferences();
     setUser(null);
     await refreshUser();
@@ -530,27 +571,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // The signed challenge carries the owner lane (`owner_attempt`), so a sign-in link needs no
   // proof here, as /2fa/verify's does not.
-  const completePasskeyFactor = async (challenge: string) => {
+  const completePasskeyFactor = async (challenge: string, signal?: AbortSignal) => {
     let answer!: { handle: string; credential: Record<string, unknown> };
-    await api.completeOpaqueFactor(challenge, () => api.passkeyFactorComplete({ challenge, ...answer }), async () => {
+    await api.completeOpaqueFactor(challenge, () => unlessLeft(api.passkeyFactorComplete({ challenge, ...answer }), signal), async () => {
       const { handle, options } = await api.passkeyFactorBegin({ challenge });
-      const { startAuthentication } = await import("@simplewebauthn/browser");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const credential = await startAuthentication({ optionsJSON: options as any });
+      const credential = await askForPasskey(options, signal);
       answer = { handle, credential: credential as unknown as Record<string, unknown> };
-    });
+    }, signal);
     clearUserFormatPreferences();
     setUser(null);
     await refreshUser();
   };
 
-  const loginWithPasskey = async (email?: string) => {
+  const loginWithPasskey = async (email?: string, signal?: AbortSignal) => {
     const { handle, options } = await api.passkeyLoginBegin(email);
-    const { startAuthentication } = await import("@simplewebauthn/browser");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startAuthentication({ optionsJSON: options as any });
+    const credential = await askForPasskey(options, signal);
     const result = await api.passkeyLoginComplete({ handle, credential });
     if ("totp_required" in result && result.totp_required && result.challenge) return result.challenge;
+    if (signal?.aborted) endLeftSignin(signal);
     clearUserFormatPreferences();
     setUser(null);
     await refreshUser();
@@ -592,8 +630,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password: vaultUnlockPassword,
         secretKey: sk,
       });
+      const unreadable = familyKeyState(vaultUnlockFamily.current) === "unreadable";
       resetVaultUnlockModal();
-      toast.success("Vault unlocked");
+      if (unreadable) toast.warning(FAMILY_KEY_UNREADABLE_TITLE);
+      else toast.success("Vault unlocked");
       // Unlocked, but the password check could not be confirmed with the server: say so.
       if (!settled) toast.warning(REAUTH_NOT_SETTLED);
       void qc?.invalidateQueries();

@@ -53,6 +53,8 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "ConnectionCreate.connection_code": _AUTH,
     "DailyCheckinCreate.toggles.<key>": _TOK,
     "EpisodesTileConfig.kinds[]": _TOK,
+    "EventCreate.screening_key": _TOK,
+    "EventUpdate.screening_key": _TOK,
     "ExplanationCreate.block_ids[]": _TOK,
     "FamilyClaimFinishIn.confirm": _AUTH,
     "FamilyClaimFinishIn.passkey_assertion.<key>": _AUTH,

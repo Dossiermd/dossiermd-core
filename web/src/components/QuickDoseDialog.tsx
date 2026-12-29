@@ -123,7 +123,7 @@ export function QuickDoseDialog({
     setDose("");
   };
   const requestClose = () => {
-    if (log.snapshot) setConfirmLeave(true);
+    if (log.unconfirmed) setConfirmLeave(true);
     else onOpenChange(false);
   };
   // Held with the rest of the form while a dose is unconfirmed, so it never skips that question.

@@ -51,7 +51,7 @@ async def hub_share_block(
     now = now or datetime.datetime.now(tz=datetime.UTC)
     tz = await user_zone(session, created_by_user_id)
     async with open_family_cipher(
-        session, family_id, principal, reason="report-link hub"
+        session, family_id, principal, reason="report-link hub", for_write=False
     ) as cipher:
         try:
             view = await get_view(session, cipher, family_id, hub_ref, exclude_private=True)

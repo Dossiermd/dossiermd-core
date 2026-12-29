@@ -80,7 +80,7 @@ async def close_account_preview(
     session: AsyncSession = Depends(get_session),
 ) -> ClosePreviewOut:
     try:
-        await lock_user_inbound_families(session, current.user_id)
+        await lock_user_inbound_families(session, current.user_id, shared=True)
     except LookupError:
         raise HTTPException(404, "account no longer exists") from None
     await refresh_current_user(session, current)

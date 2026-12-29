@@ -46,8 +46,8 @@ export function ScreeningRow({ p, onSchedule }: { p: ScreeningStatus; onSchedule
   );
 }
 
-/** Creates a screening calendar event titled with the catalog label (which is what the planner
- *  matches on), recurring on the catalog's recall interval. Shared by ScreeningPage + the hub. */
+/** Creates a screening calendar event marked with the catalog key (which is what the planner
+ *  counts), recurring on the catalog's recall interval. Shared by ScreeningPage + the hub. */
 export function ScheduleScreeningDialog({
   familyId,
   memberId,
@@ -69,6 +69,7 @@ export function ScheduleScreeningDialog({
   const eventBody = (): Schemas["EventCreate"] => ({
           member_id: memberId,
           event_type: "screening",
+          screening_key: def.key,
           title: def.label,
           scheduled_for: date,
           reminder_days_before: 30,
@@ -101,7 +102,7 @@ export function ScheduleScreeningDialog({
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => { if (!next) { if (save.snapshot) setConfirmLeave(true); else onClose(); } }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) { if (save.unconfirmed) setConfirmLeave(true); else onClose(); } }}>
       <DialogContent>
         <form aria-describedby={save.error ? errorId : undefined}
           onSubmit={(e) => {

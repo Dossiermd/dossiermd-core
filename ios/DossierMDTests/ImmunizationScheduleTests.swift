@@ -216,14 +216,46 @@ final class ImmunizationScheduleTests: XCTestCase {
         XCTAssertEqual(hasDiedLine(f.has_died.name), f.has_died.line)
     }
 
+    func testOnlyTheScreeningChosenOnAnEventCountsNeverItsTitle() throws {
+        struct Fixture: Decodable {
+            struct Row: Decodable { let event_type, title: String; let screening_key: String?; let counts_for: [String] }
+            struct Done: Decodable { let scheduled_for: String; let completed_on: String?; let last_done: String }
+            let events: [Row]
+            let last_done: [Done]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "screening_events_v1", withExtension: "json"))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        let rows = fixture.events
+        XCTAssertFalse(rows.isEmpty)
+        XCTAssertFalse(fixture.last_done.isEmpty)
+        let member = try JSONDecoder().decode(MemberDto.self, from: Data(#"""
+        {"id":"m1","display_name":"Sam","sex":"female","birth_date":"1966-01-01","journal_visibility":"private"}
+        """#.utf8))
+        for row in rows {
+            var event = try JSONDecoder().decode(EventOut.self, from: Data(#"""
+            {"id":"e1","member_id":"m1","event_type":"screening","title":"","scheduled_for":"2026-01-05","completed_on":"2026-01-05","status":"completed"}
+            """#.utf8))
+            event.event_type = row.event_type; event.title = row.title; event.screening_key = row.screening_key
+            let counted = screeningPlan(member, [event], [], "2026-09-22").filter { $0.lastDone != nil }.map(\.def.key)
+            XCTAssertEqual(counted, row.counts_for, row.title)
+        }
+        for row in fixture.last_done {
+            var event = try JSONDecoder().decode(EventOut.self, from: Data(#"""
+            {"id":"e1","member_id":"m1","event_type":"screening","title":"","screening_key":"eye_test","scheduled_for":"2026-01-05","status":"completed"}
+            """#.utf8))
+            event.scheduled_for = row.scheduled_for; event.completed_on = row.completed_on
+            XCTAssertEqual(screeningPlan(member, [event], [], "2026-09-22").first { $0.def.key == "eye_test" }?.lastDone, row.last_done)
+        }
+    }
+
     func testSomeoneWhoHasDiedKeepsPastScreeningsAndGetsNoPlan() throws {
         let member = try JSONDecoder().decode(MemberDto.self, from: Data(#"""
         {"id":"m1","display_name":"Sam","sex":"female","birth_date":"1986-01-01","is_deceased":true,"deceased_on":"2025-01-01","journal_visibility":"private"}
         """#.utf8))
         let events = try JSONDecoder().decode([EventOut].self, from: Data(#"""
-        [{"id":"e1","member_id":"m1","event_type":"screening","title":"Dental check-up","scheduled_for":"2019-05-01","completed_on":"2019-05-01","status":"completed"},
-         {"id":"e2","member_id":"m1","event_type":"screening","title":"Dental check-up","scheduled_for":"2027-01-01","status":"scheduled"},
-         {"id":"e3","member_id":"m1","event_type":"screening","title":"Eye test (sight check)","scheduled_for":"2027-02-01","status":"scheduled"}]
+        [{"id":"e1","member_id":"m1","event_type":"screening","title":"Dental check-up","screening_key":"dental_check","scheduled_for":"2019-05-01","completed_on":"2019-05-01","status":"completed"},
+         {"id":"e2","member_id":"m1","event_type":"screening","title":"Dental check-up","screening_key":"dental_check","scheduled_for":"2027-01-01","status":"scheduled"},
+         {"id":"e3","member_id":"m1","event_type":"screening","title":"Eye test (sight check)","screening_key":"eye_test","scheduled_for":"2027-02-01","status":"scheduled"}]
         """#.utf8))
         for p in screeningPlan(member, events, [], "2026-09-22") {
             let dental = p.def.key == "dental_check"

@@ -497,25 +497,29 @@ async def test_processing_consumers_serialize_current_source(
     arrived = {name: asyncio.Event() for name in ("operation", "mutation")}
     pids = {}
     acquire = locks.acquire_family_crypto_lock
+    acquire_read = locks.acquire_family_crypto_read_lock
 
-    async def observed_lock(session, family_id, *, blocking=False):
+    async def observed_lock(session, family_id, *, _lock=acquire, **kwargs):
         actor = _actor.get()
         if actor and actor not in pids:
             pids[actor] = await session.scalar(text("SELECT pg_backend_pid()"))
             arrived[actor].set()
-        result = await acquire(session, family_id, blocking=blocking)
+        result = await _lock(session, family_id, **kwargs)
         if actor == first and family_id == case.family_id and not held.is_set():
             held.set()
             await release.wait()
         return result
 
+    async def observed_read_lock(session, family_id):
+        await observed_lock(session, family_id, _lock=acquire_read)
+
     for module in tuple(sys.modules.values()):
-        if (
-            module is not None
-            and getattr(module, "__name__", "").startswith("app.")
-            and getattr(module, "acquire_family_crypto_lock", None) is acquire
-        ):
+        if module is None or not getattr(module, "__name__", "").startswith("app."):
+            continue
+        if getattr(module, "acquire_family_crypto_lock", None) is acquire:
             monkeypatch.setattr(module, "acquire_family_crypto_lock", observed_lock)
+        if getattr(module, "acquire_family_crypto_read_lock", None) is acquire_read:
+            monkeypatch.setattr(module, "acquire_family_crypto_read_lock", observed_read_lock)
 
     async def operate():
         if privacy_first:

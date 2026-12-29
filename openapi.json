@@ -10021,6 +10021,18 @@
             ],
             "title": "Scheduled Time"
           },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
+          },
           "timezone": {
             "anyOf": [
               {
@@ -10287,6 +10299,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
@@ -10584,6 +10608,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "anyOf": [
@@ -21397,6 +21433,14 @@
             },
             "default": {},
             "title": "Failed By Name",
+            "type": "object"
+          },
+          "locked_by_kind": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Locked By Kind",
             "type": "object"
           },
           "total": {
@@ -44842,6 +44886,19 @@
             "title": "Reminder Times",
             "type": "array"
           },
+          "reminder_times_by_day": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Reminder Times By Day",
+            "type": "object"
+          },
           "route": {
             "anyOf": [
               {
@@ -65888,6 +65945,24 @@
               ],
               "description": "One-use 43-character base64url ticket from POST /events/ticket.",
               "title": "Ticket"
+            }
+          },
+          {
+            "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+              "title": "Origin"
             }
           }
         ],
@@ -93938,7 +94013,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_health_ready_get",
         "responses": {
           "200": {
@@ -95719,7 +95794,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
@@ -98009,6 +98084,18 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
+              },
               "timezone": {
                 "anyOf": [
                   {
@@ -98275,6 +98362,18 @@
                   }
                 ],
                 "title": "Scheduled Time"
+              },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
               },
               "status": {
                 "$ref": "#/components/schemas/EventStatus"

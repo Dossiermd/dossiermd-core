@@ -1854,6 +1854,7 @@ data class EventOut(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val created_at: String? = null,
     // Server-resolved: this event OR its linked record/document/supplement/treatment is "Keep
     // private". Glanceable surfaces show a neutral title for it. Absent on older servers.
@@ -2421,6 +2422,7 @@ data class EventCreate(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 
@@ -4045,6 +4047,8 @@ data class SupplementOut(
     val doses_today: Int = 0,
     // The times of today's reminders that a dose in doses_today was logged from.
     val answered_times: List<String> = emptyList(),
+    // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
+    val reminder_times_by_day: Map<String, List<String>> = emptyMap(),
     val target_per_day: Int? = null,
     // adherence_30d = doses taken / the doses the SCHEDULE expected over the days the regimen was
     // active (schedule-aware: a skipped day expects nothing). Its null means TWO different things
@@ -6367,6 +6371,12 @@ data class DemoVaultBundleOut(
     val priv_vault_private_seed: String? = null,
 )
 
+data class PendingFamilyKeyOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val code: String,
+)
+
 data class VaultKeysOut(
     val user_id: String,
     val has_secret_key: Boolean,
@@ -6375,6 +6385,8 @@ data class VaultKeysOut(
     val wrapped_user_keys: String? = null,
     val wrapped_vk_journal: String? = null,
     val family_keys: List<FamilyMemberKeyOut>? = null,
+    /** Families whose key an owner still has to share with this login. */
+    val pending_family_keys: List<PendingFamilyKeyOut>? = null,
     val demo_bundles: List<DemoVaultBundleOut>? = null,
     val vault_epoch: Map<String, Any?>,
 )

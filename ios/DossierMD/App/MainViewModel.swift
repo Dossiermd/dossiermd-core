@@ -315,7 +315,14 @@ final class MainViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func adoptReminderSession(_ session: Session, onReadFailure: ((String) -> Void)? = nil) async -> Bool {
+    private func adoptReminderSession(_ loaded: Session, onReadFailure: ((String) -> Void)? = nil) async -> Bool {
+        var session = loaded
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        if loaded.selfLocked, case .LoggedIn(let previous) = auth,
+           previous.me.id == loaded.me.id, previous.activeFamilyId == loaded.activeFamilyId {
+            session.selfMemberId = previous.selfMemberId ?? loaded.selfMemberId
+            session.selfUnknown = loaded.selfUnknown && previous.selfUnknown
+        }
         if repo.tokens.requiresRefreshSignIn() { showRefreshSignIn(); return false }
         let publication = repo.tokens.reminderPublication
         guard let identity = repo.tokens.reminderAdoptionIdentity() else { return false }
@@ -798,7 +805,8 @@ final class MainViewModel: ObservableObject {
                 featureFlags: flags ?? (retain ? session.featureFlags : [:]), role: role, usage: session.usage,
                 featureFlagsLive: flags != nil || (retain && session.featureFlagsLive),
                 flagResolution: flags != nil || retain ? .resolved : policyFailure != nil ? .error : .pending,
-                featureFlagsError: flags == nil && retain && (policyFailure != nil || session.featureFlagsError), sessionEpoch: session.sessionEpoch))
+                featureFlagsError: flags == nil && retain && (policyFailure != nil || session.featureFlagsError), sessionEpoch: session.sessionEpoch,
+                selfLocked: session.selfLocked, selfUnknown: session.selfUnknown))
         }
         if accepted, flags == nil { requestRecovery() }
         if let policyFailure { throw policyFailure }
@@ -1608,6 +1616,8 @@ final class MainViewModel: ObservableObject {
                     guard current() else { return }
                     guard OfflineState.shared.markReachable() else { continue }
                     if self.startBackgroundWork { OfflineReplay.schedule() }
+                    // Without the family's key every read of the saved copy would be refused.
+                    if fresh.selfLocked { return }
                     let publication = VaultRefreshGuard()
                     self.recoveryPublication = publication
                     self.recoverySnapshotOwner = owner

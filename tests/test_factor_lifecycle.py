@@ -527,8 +527,8 @@ async def test_master_key_rewrap_covers_pending_setups(client, enforced_mode, cl
 def test_factor_and_notice_copy_is_the_shared_fixture():
     from pathlib import Path
 
-    from app.services.auth_security_notices import NOTICE_COPY
     from app.services.factors import TOTP_USED as SERVER_TOTP_USED
+    from app.services.security_mail import FIXED
 
     fixture = json.loads(
         (Path(__file__).parent / "fixtures/auth_messages_v1.json").read_text(encoding="utf-8")
@@ -540,7 +540,7 @@ def test_factor_and_notice_copy_is_the_shared_fixture():
         "twofa_disable": ("TWOFA_DISABLED_TITLE", "TWOFA_DISABLED_NOTICE"),
         "twofa_recovery_reissue": ("TWOFA_REISSUE_TITLE", "TWOFA_RECOVERY_REISSUE"),
     }.items():
-        assert NOTICE_COPY[kind] == (fixture[title], fixture[body]), kind
+        assert FIXED[kind] == (fixture[title], fixture[body]), kind
 
 
 async def test_step_up_keeps_the_typed_totp_used_refusal(client, enforced_mode, clock):

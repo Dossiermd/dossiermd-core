@@ -83,7 +83,7 @@ describe("screening", () => {
   it("never credits one person with another's checks", () => {
     deliverFixtureArchive();
     ingest(["events", 0, { rows: [
-      { ...FIXTURES.events[0], id: "s1", member_id: THEO, event_type: "screening", title: "Dental check-up",
+      { ...FIXTURES.events[0], id: "s1", member_id: THEO, event_type: "screening", title: "Dental check-up", screening_key: "dental_check",
         status: "completed", scheduled_for: "2026-02-03", completed_on: "2026-02-03" },
     ] }]);
     showMember(MAYA);
@@ -100,9 +100,9 @@ describe("screening", () => {
     ingest(["members", 0, { rows: FIXTURES.members.map((m) =>
       m.id === MAYA ? { ...m, is_deceased: true, deceased_on: "2025-01-01" } : m) }]);
     ingest(["events", 0, { rows: [
-      { ...FIXTURES.events[0], id: "s1", member_id: MAYA, event_type: "screening", title: "Smear test",
+      { ...FIXTURES.events[0], id: "s1", member_id: MAYA, event_type: "screening", title: "Smear test", screening_key: "cervical_smear",
         status: "completed", scheduled_for: "2020-02-03", completed_on: "2020-02-03" },
-      { ...FIXTURES.events[0], id: "s2", member_id: MAYA, event_type: "screening", title: "Dental check-up",
+      { ...FIXTURES.events[0], id: "s2", member_id: MAYA, event_type: "screening", title: "Dental check-up", screening_key: "dental_check",
         status: "scheduled", scheduled_for: "2027-02-03", completed_on: null },
     ] }]);
     showMember(MAYA);

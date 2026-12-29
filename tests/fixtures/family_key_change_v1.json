@@ -46,13 +46,13 @@
     }
   },
   "prompt": {
-    "title": "Your family's keys have changed",
-    "body": "Enter your password to open your family's records on this phone again. Your password is never sent to the server.",
+    "title": "Open your family's records",
+    "body": "This phone doesn't have your family's newest keys yet. Enter your password to open them. Your password is never sent to the server.",
     "password": "Password",
     "secret_key": "Secret Key",
     "action": "Open records",
     "later": "Not now",
-    "banner": "Your family's keys have changed. Enter your password to open your family's records.",
+    "banner": "Enter your password to open your family's records on this phone.",
     "banner_action": "Enter password",
     "wrong": "Incorrect password or Secret Key.",
     "failed": "We couldn't open the new keys on this phone. Please try again.",

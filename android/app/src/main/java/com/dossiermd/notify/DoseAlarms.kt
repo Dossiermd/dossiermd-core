@@ -58,6 +58,10 @@ private const val SECOND_LOOK_MS = 6 * 60 * 1000L
  *  hour late. TWIN: server `DOSE_LATE_GRACE` (app/services/schedule.py). */
 private const val DOSE_LATE_MS = 2 * 60 * 60 * 1000L
 
+/** The clock times of the reminders on [day]. TWIN: iOS Notify/DoseNotices.swift. */
+internal fun reminderTimesOn(item: SupplementOut, day: String): List<String> =
+    (item.reminder_times_by_day.orEmpty()[day] ?: item.reminder_times).distinct().sorted()
+
 /** How many more doses logged on [day] would make the reminder at [time] unnecessary, with [logged]
  *  recorded already; 0 or less when it is covered. [answered]: the times of the reminders some of
  *  those were logged from, each covering its own. The rest use up the day's earliest, after any
@@ -66,10 +70,12 @@ private const val DOSE_LATE_MS = 2 * 60 * 60 * 1000L
 internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: Int, answered: List<String> = emptyList()): Int {
     val schedule = scheduleOf(item, day)
     val target = if (isDoseDay(schedule, day)) maxOf(1, schedule.slots.size) else 1
-    val times = item.reminder_times.distinct().sorted()
+    val times = reminderTimesOn(item, day)
     if (logged >= target || time !in times) return target - logged
     if (time in answered) return 0
-    return (times - answered.toSet()).indexOf(time) + 1 + maxOf(0, target - times.size) - (logged - answered.size)
+    // A reminder a dose answered still has its time here, even moved to another day since.
+    val untimed = maxOf(0, target - (times + answered).toSet().size)
+    return (times - answered.toSet()).indexOf(time) + 1 + untimed - (logged - answered.size)
 }
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
@@ -88,7 +94,7 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
             val schedule = scheduleOf(item, day)
             if (item.started_on?.let { day < it } == true || item.ended_on?.let { day > it } == true ||
                 !isDoseDay(schedule, day)) return@day emptyList()
-            item.reminder_times.flatMap { time ->
+            reminderTimesOn(item, day).flatMap { time ->
                 val left = if (date == today) doseCover(item, day, time, item.doses_today, item.answered_times)
                     else doseCover(item, day, time, 0)
                 if (left <= 0) return@flatMap emptyList()

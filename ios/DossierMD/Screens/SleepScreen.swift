@@ -1710,7 +1710,7 @@ private struct AddSleepDialog: View {
     @State private var leaving = false
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     @State private var nightOf: String
@@ -1941,7 +1941,7 @@ private struct AddSleepDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.editsLocked == true)
+        .interactiveDismissDisabled(write?.unconfirmed == true)
         .formPresentation(isPresented)
         .presentationDetents([.medium, .large])
     }

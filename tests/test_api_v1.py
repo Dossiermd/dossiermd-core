@@ -892,6 +892,34 @@ async def test_a_vault_refusal_keeps_its_code_and_sentence_on_v1(client, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_a_document_downloads_from_a_family_connected_to_another(client):
+    from app import db
+    from app.models.connection import ConnectionStatus, UnitConnection
+
+    token, unit_id, member_id = await _ctx(client, "docs-conn@example.com")
+    _, other_unit, _ = await _ctx(client, "docs-conn-other@example.com")
+    async with db.SessionLocal() as session:
+        session.add(
+            UnitConnection(
+                requester_family_id=uuid.UUID(str(unit_id)),
+                addressee_family_id=uuid.UUID(str(other_unit)),
+                status=ConnectionStatus.accepted,
+            )
+        )
+        await session.commit()
+    upload = await client.post(
+        f"/families/{unit_id}/documents",
+        data={"member_id": str(member_id), "document_type": "other"},
+        files={"file": ("report.txt", b"hello world", "text/plain")},
+        headers=_auth(token),
+    )
+    assert upload.status_code == 201, upload.text
+    pat = await _mint(client, token, ["documents:read"])
+    r = await client.get(f"/api/v1/documents/{upload.json()[0]['id']}/content", headers=_auth(pat))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
 async def test_documents_list_and_download_and_private_block(client):
     session_token, unit_id, member_id = await _ctx(client, "docs@example.com")
     upload = await client.post(

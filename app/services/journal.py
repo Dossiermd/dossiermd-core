@@ -314,7 +314,9 @@ async def list_journal_entries(
     if not rows:
         return []
     out: list[tuple[JournalEntry, dict]] = []
-    async with open_family_cipher(session, family_id, principal, reason="read journal") as cipher:
+    async with open_family_cipher(
+        session, family_id, principal, reason="read journal", for_write=False
+    ) as cipher:
         for entry in rows:
             try:
                 out.append((entry, decrypt_journal(cipher, entry)))

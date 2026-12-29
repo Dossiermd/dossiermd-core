@@ -8107,6 +8107,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8562,6 +8565,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -12984,6 +12990,11 @@ export interface components {
             /** Scheduled Time */
             scheduled_time?: string | null;
             /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
+            /**
              * Timezone
              * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
              */
@@ -13064,6 +13075,11 @@ export interface components {
             scheduled_for: string;
             /** Scheduled Time */
             scheduled_time: string | null;
+            /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
             status: components["schemas"]["EventStatus"];
             /** Supplement Id */
             readonly supplement_id?: string | null;
@@ -13131,6 +13147,11 @@ export interface components {
             scheduled_for?: string | null;
             /** Scheduled Time */
             scheduled_time?: string | null;
+            /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
             status?: components["schemas"]["EventStatus"] | null;
             /**
              * Timezone
@@ -17020,6 +17041,13 @@ export interface components {
              * @default {}
              */
             failed_by_name: {
+                [key: string]: number;
+            };
+            /**
+             * Locked By Kind
+             * @default {}
+             */
+            locked_by_kind: {
                 [key: string]: number;
             };
             /**
@@ -25811,6 +25839,10 @@ export interface components {
             reminder_event_id?: string | null;
             /** Reminder Times */
             reminder_times?: string[];
+            /** Reminder Times By Day */
+            reminder_times_by_day?: {
+                [key: string]: string[];
+            };
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
@@ -37349,6 +37381,8 @@ export interface operations {
             query?: {
                 /** @description One-use 43-character base64url ticket from POST /events/ticket. */
                 ticket?: string | null;
+                /** @description This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`. */
+                origin?: string | null;
             };
             header?: never;
             path?: never;

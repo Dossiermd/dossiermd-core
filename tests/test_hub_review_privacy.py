@@ -18,6 +18,7 @@ from app.models.document import Document, DocumentType, RecordDocumentLink
 from app.models.schedule import CalendarEvent, EventType
 from app.schemas.hubs import HubWindow, Tile
 from app.services.hubs.resolve import resolve_tiles
+from app.services.schedule import EventContent, _encrypt_into, effective_private
 from tests.hub_helpers import add_condition, add_reading, auth, ctx, enable_flag, resolve_ctx
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
@@ -36,32 +37,14 @@ def test_screening_catalog_matches_the_web_twin():
     from app.services.hubs.screening import SCREENINGS
 
     source = (Path(__file__).resolve().parents[1] / "web/src/lib/screening.ts").read_text()
-    entries = re.findall(
-        r'key: "([^"]+)",\s+label: "([^"]+)".*?aliases: \[([^\]]*)\]', source, re.S
-    )
+    entries = re.findall(r'key: "([^"]+)",\s+label: "([^"]+)"', source)
     assert len(entries) == 13
-    assert SCREENINGS == {
-        key: (label, json.loads(f"[{aliases}]")) for key, label, aliases in entries
-    }
+    assert SCREENINGS == dict(entries)
 
 
-@pytest.mark.parametrize(
-    "title,key,want",
-    [
-        ("Annual MAMMOGRAM", "mammogram", True),
-        ("Breast screening (mammogram)", "mammogram", True),
-        ("Psychiatrist", "mammogram", False),
-        ("Mammogram", "dental_check", False),
-        ("Mammogram", "unknown", False),
-    ],
-)
-def test_screening_title_match(title, key, want):
-    from app.services.hubs.screening import matches
-
-    assert matches(title, key) is want
-
-
-async def seed_event(c, title, event_type=EventType.appointment, *, record_id=None):
+async def seed_event(
+    c, title, event_type=EventType.appointment, *, record_id=None, screening_key=None
+):
     event = CalendarEvent(
         id=uuid.uuid4(),
         family_id=c.family_id,
@@ -71,14 +54,11 @@ async def seed_event(c, title, event_type=EventType.appointment, *, record_id=No
         scheduled_for=NOW.date() + datetime.timedelta(days=1),
         title_ciphertext=b"",
     )
-    event.title_ciphertext = c.cipher.encrypt_str(
-        title, context=event.aad_context("title_ciphertext")
-    )
-    event.notes_ciphertext = c.cipher.encrypt_str(
-        SENTINEL, context=event.aad_context("notes_ciphertext")
-    )
-    event.location_ciphertext = c.cipher.encrypt_str(
-        SENTINEL, context=event.aad_context("location_ciphertext")
+    _encrypt_into(
+        c.cipher,
+        event,
+        EventContent(title, SENTINEL, SENTINEL, screening_key),
+        private=await effective_private(c.session, event),
     )
     c.session.add(event)
     return event
@@ -88,10 +68,10 @@ async def seed_event(c, title, event_type=EventType.appointment, *, record_id=No
 async def test_screening_payload_only_carries_matching_events(client):
     token, fid, me = await ctx(client, "review-screening@example.com")
     async with resolve_ctx(fid, me) as c:
-        await seed_event(c, "Psychiatrist")
         await seed_event(c, "Mammogram")
-        await seed_event(c, "Mammogram", EventType.other)
-        await seed_event(c, "Dentist", EventType.test)
+        await seed_event(c, "Mammogram results", EventType.screening)
+        await seed_event(c, "Clinic", EventType.screening, screening_key="mammogram")
+        await seed_event(c, "Dentist", EventType.screening, screening_key="dental_check")
         await c.session.commit()
     tiles = TILES.validate_python(
         [
@@ -103,7 +83,7 @@ async def test_screening_payload_only_carries_matching_events(client):
         async with resolve_ctx(fid, me, mode=mode) as c:
             out = await resolve_tiles(c, tiles, HubWindow(preset="30d"))
         assert [e.title for e in out.tiles[0].events] == [
-            "Breast screening (mammogram)" if mode == "egress" else "Mammogram"
+            "Breast screening (mammogram)" if mode == "egress" else "Clinic"
         ]
         assert out.tiles[1].events == []
         event = out.tiles[0].events[0]
@@ -117,13 +97,12 @@ async def test_screening_preview_only_names_matching_private_events(client):
     await enable_flag("hub_builder")
     private = await add_condition(client, token, fid, me, "Private condition", private=True)
     async with resolve_ctx(fid, me) as c:
-        for title, typ in [
-            ("Psychiatrist", EventType.appointment),
-            ("Mammogram", EventType.test),
-            ("Mammogram reminder", EventType.other),
-            ("Dentist", EventType.screening),
+        for title, key in [
+            ("Mammogram results", None),
+            ("Clinic", "mammogram"),
+            ("Dentist", "dental_check"),
         ]:
-            await seed_event(c, title, typ, record_id=private)
+            await seed_event(c, title, EventType.screening, record_id=private, screening_key=key)
         await c.session.commit()
     hub = await make_hub(
         client,
@@ -140,7 +119,7 @@ async def test_screening_preview_only_names_matching_private_events(client):
     )
     assert preview.status_code == 200, preview.text
     assert [(d["tile_id"], d["series_label"]) for d in preview.json()["dropped"]] == [
-        ("s", "Mammogram")
+        ("s", "Clinic")
     ]
 
 
@@ -235,7 +214,7 @@ async def test_source_free_text_never_leaves_in_hub_data_or_share(client):
         assessment.payload_ciphertext = c.cipher.encrypt_str(
             json.dumps(payload), context=assessment.aad_context("payload_ciphertext")
         )
-        await seed_event(c, "Mammogram")
+        await seed_event(c, "Mammogram", EventType.screening, screening_key="mammogram")
         sleep = SleepEntry(
             id=uuid.uuid4(), family_id=fid, member_id=me, night_of=at.date(), payload_ciphertext=b""
         )
@@ -410,15 +389,19 @@ async def test_trigger_analysis_always_uses_the_in_app_180_days(client, preset):
 
 
 @pytest.mark.asyncio
-async def test_screening_egress_uses_one_canonical_label_per_matching_key(client):
+async def test_screening_egress_names_the_screening_and_never_the_title(client):
     from app.models.schedule import EventStatus
     from app.services.hubs.screening import SCREENINGS
 
     token, fid, me = await ctx(client, "screening-egress-labels@example.com")
     await enable_flag("hub_builder")
-    titles = ["Cervical spine MRI", "Mental health check — depression", "Cervical health check"]
+    chosen = {"Seen by Dr Patel": "cervical_smear", "Second visit": "bp_check"}
+    titles = [*chosen, "Cervical health check"]
     async with resolve_ctx(fid, me) as c:
-        events = [await seed_event(c, title) for title in titles]
+        events = [
+            await seed_event(c, title, EventType.screening, screening_key=chosen.get(title))
+            for title in titles
+        ]
         events[0].status = EventStatus.completed
         events[0].completed_on = NOW.date()
         await c.session.flush()
@@ -451,19 +434,20 @@ async def test_screening_egress_uses_one_canonical_label_per_matching_key(client
     for response, data in [(printed, printed.json()), (shared, shared.json()["hub"]["data"])]:
         assert all(title not in response.text for title in titles)
         out = data["tiles"][0]["events"]
-        assert len(out) == 4
-        for i, keys in enumerate(
-            [["cervical_smear"], ["bp_check"], ["cervical_smear", "bp_check"]]
-        ):
-            matching = [e for e in out if e["id"] == expected[i][0]]
-            assert {e["title"] for e in matching} == {SCREENINGS[k][0] for k in keys}
-            for e in matching:
-                assert (e["id"], e["status"], e["scheduled_for"], e["completed_on"]) == expected[i]
-                assert e["event_type"] == "appointment"
-                assert e["notes"] is None and e["location"] is None
+        assert {e["id"] for e in out} == {expected[0][0], expected[1][0]}
+        for event_id, status, scheduled_for, completed_on in expected[:2]:
+            e = next(e for e in out if e["id"] == event_id)
+            assert e["title"] == SCREENINGS[e["screening_key"]]
+            assert (e["status"], e["scheduled_for"], e["completed_on"]) == (
+                status,
+                scheduled_for,
+                completed_on,
+            )
+            assert e["notes"] is None and e["location"] is None
+        assert {e["screening_key"] for e in out} == set(chosen.values())
     async with resolve_ctx(fid, me, mode="archive") as c:
         out = await resolve_tiles(c, TILES.validate_python(hub["tiles"]), HubWindow(preset="30d"))
-    assert sorted(e.title for e in out.tiles[0].events) == sorted(titles)
+    assert sorted(e.title for e in out.tiles[0].events) == sorted(chosen)
 
 
 @pytest.mark.asyncio
@@ -475,7 +459,7 @@ async def test_shared_visit_rows_carry_only_allowlisted_event_fields(client):
     token, fid, me = await ctx(client, "review-event-keys@example.com")
     await enable_flag("hub_builder")
     async with resolve_ctx(fid, me) as c:
-        event = await seed_event(c, "Mammogram")
+        event = await seed_event(c, "Mammogram", EventType.screening, screening_key="mammogram")
         event.metric_type = MetricType.other
         event.custom_metric = SENTINEL
         event.questionnaire_key = SENTINEL

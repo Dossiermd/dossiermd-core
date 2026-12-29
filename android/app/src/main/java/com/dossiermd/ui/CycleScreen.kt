@@ -2172,7 +2172,7 @@ private fun BbtChartCard(logs: List<CycleLogOut>) {
                 metric_type = "other",
                 custom_metric = "BBT",
                 unit = tempUnitLabel(),
-                measured_at = "${p.date}T12:00:00Z",
+                measured_at = civilNoonIso(p.date),
                 value = value,
                 value2 = null,
             )

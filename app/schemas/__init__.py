@@ -61,6 +61,7 @@ from app.schemas.sessions import SessionErrorOut as SessionErrorOut
 from app.schemas.sessions import SessionOut as SessionOut
 from app.schemas.sessions import TwofaChallengeOut as TwofaChallengeOut
 from app.services.clinical_text import PROTOCOL_TEXT_MAX, ClinicalText
+from app.services.hubs.screening import SCREENINGS
 from parser_runner.clinical_types import RoutePoint as RoutePoint
 
 
@@ -3549,6 +3550,20 @@ _EVENT_TIMEZONE_NOTE = (
 )
 
 
+_EVENT_SCREENING_KEY_NOTE = (
+    "For event_type 'screening': which screening of the catalog it is. Only an event with this "
+    "set counts on the Screening page. Ignored for other types."
+)
+
+
+def _known_screening(value: str | None) -> str | None:
+    if value is not None and value not in SCREENINGS:
+        raise ValueError("unknown screening")
+    return value
+
+
+ScreeningKey = Annotated[str | None, AfterValidator(_known_screening)]
+
 _EVENT_IS_REMINDER_NOTE = (
     "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
 )
@@ -3588,6 +3603,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
@@ -3614,6 +3630,7 @@ class EventUpdate(BaseModel):
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @field_validator(
@@ -3671,6 +3688,7 @@ class EventOut(BaseModel):
     metric_type: MetricType | None
     custom_metric: str | None = None
     questionnaire_key: str | None = None
+    screening_key: str | None = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     # Email-in document link and opaque ICS UID hash (Tier-0).
     document_id: uuid.UUID | None = None
     external_uid_hash: str | None = None
@@ -6475,6 +6493,10 @@ class SupplementOut(SupplementOutBase):
     schedule_from: datetime.date | None = None
     # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
     answered_times: list[str] = Field(default_factory=list)
+    # From yesterday to six days ahead, the days whose reminders are not at ``reminder_times``: a
+    # day without any, or a cycle's on-day whose reminder was moved. Other days use
+    # ``reminder_times``.
+    reminder_times_by_day: dict[datetime.date, list[str]] = Field(default_factory=dict)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6531,7 +6553,7 @@ class SupplementCatalogItemOut(BaseModel):
 class SupplementCatalogCreate(BaseModel):
     kind: str = Field(default="supplement", max_length=20)
     name: str = Field(min_length=1, max_length=160)
-    default_dose: float | None = Field(default=None, ge=0)
+    default_dose: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     default_unit: str | None = Field(default=None, max_length=20)
     form: str | None = Field(default=None, max_length=30)
     category: str | None = Field(default=None, max_length=30)

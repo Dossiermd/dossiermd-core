@@ -46,9 +46,9 @@ import XCTest
 
     // MARK: Me
 
-    private func me() throws -> DecimalFormHost<AnyView> {
-        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
-        let session = try session()
+    private func me(_ given: Session? = nil, vm: MainViewModel? = nil) throws -> DecimalFormHost<AnyView> {
+        let vm = vm ?? MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let session = try given ?? session()
         return DecimalFormHost(AnyView(MeScreen(vm: vm, session: session, onOpenPerson: { _ in },
             onOpenMedications: { _ in }, onOpenSupplements: { _ in }, onOpenAllergies: { _ in },
             onOpenCalendar: { _ in }, onOpenMeasurements: { _ in }, onOpenHistory: { _ in },
@@ -66,6 +66,32 @@ import XCTest
         }
         for claim in ["No active medications.", "No active supplements.", "Nothing scheduled.", "None recorded.", "No readings yet."] {
             XCTAssertFalse(has(host, claim), claim)
+        }
+    }
+
+    /// Setting up a phrase, a passkey or an authenticator app needs a connection.
+    func testMeOffersNoAccountSetUpWhileOffline() async throws {
+        var profile = try session().me
+        profile.mfa_enrolled = false
+        profile.recovery_phrase_needed = ["family-1"]
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let host = try me(Session(me: profile, activeFamilyId: "family-1", selfMemberId: "member-1", role: "owner", flagResolution: .resolved), vm: vm)
+        defer { host.close() }
+        // A finished restore puts the app online, so it must not land after `markOffline` below.
+        try await host.waitFor { if case .LoggedIn = vm.auth { return true } else { return false } }
+        try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
+
+        let clock = Date()
+        OfflineState.shared.now = { clock } // an answered read cannot end the offline state
+        defer { OfflineState.shared.now = { Date() } }
+        OfflineState.shared.markOffline(nil)
+        try await host.waitFor { !self.has(host, RECOVERY_PROMPT_TITLE) && !self.has(host, MFA_PROMPT_TITLE) }
+
+        // Again at each check: a read answered from the saved copy marks the app offline when it ends,
+        // which can be after the first call, and the stopped clock would keep it there.
+        try await host.waitFor {
+            OfflineState.shared.markOnline()
+            return self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE)
         }
     }
 
@@ -196,6 +222,43 @@ import XCTest
         XCTAssertFalse(has(host, "readings in range yet"))
         try await host.activate("Try again")
         try await host.waitFor { self.has(host, "readings in range yet") }
+    }
+
+    // The saved copy holds only recent readings. TWIN: Android OnlyRecentReadingsTest.kt.
+    private func goOffline(birthDate: String) {
+        let member = #"[{"id":"member-1","display_name":"Robert Ellison","is_self":true,"sex":"male","birth_date":"\#(birthDate)","journal_visibility":"private"}]"#
+        fixture.vault.setActiveScope("user-1", "family-1")
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, member)
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEASUREMENTS, "[]")
+        OfflineState.shared.markOffline(nil)
+    }
+
+    func testGrowthOfflineNeverTellsAnAdultThatThereAreNoChildhoodReadings() async throws {
+        goOffline(birthDate: "1984-03-01")
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Growth curves stop at age 20. \(ONLY_RECENT_READINGS)") }
+        XCTAssertFalse(has(host, "there are no readings"))
+    }
+
+    func testGrowthOfflineSpeaksOnlyOfThisDeviceForAChild() async throws {
+        goOffline(birthDate: "2024-03-01")
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "readings saved on this device.") }
+        XCTAssertTrue(has(host, ONLY_RECENT_READINGS))
+        XCTAssertFalse(has(host, "in range yet"))
+    }
+
+    func testMeasurementTableOfflineNeverSaysNoReadings() async throws {
+        goOffline(birthDate: "1984-03-01")
+        ActivePerson.shared.memberId = "member-1"
+        defer { ActivePerson.shared.memberId = nil }
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let host = DecimalFormHost(AnyView(MeasurementDataScreen(vm: vm, session: try session())))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, ONLY_RECENT_READINGS) }
+        XCTAssertFalse(has(host, "No readings."))
     }
 
     func testGrowthFailedRosterDoesNotAskForABirthDate() async throws {

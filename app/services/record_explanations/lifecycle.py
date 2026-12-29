@@ -257,7 +257,7 @@ async def load_request(
     session: AsyncSession, row: RecordExplanation, principal: Principal
 ) -> SavedRequest:
     """Internal decrypt seam; callers authorise the requester/reader before using it."""
-    await lock_source_egress_families(session, family_id=row.family_id, sources=())
+    await lock_source_egress_families(session, family_id=row.family_id, sources=(), shared=True)
     await _refresh_key(session, row.family_id)
     await guard_artifact_sources(session, row)
     await session.refresh(row, ["request_ciphertext"])
@@ -713,7 +713,9 @@ async def guard_sources(
     if identities:
         family_id = identities[0][0]
         sources = tuple(ref for _, ref in identities)
-        await lock_source_egress_families(session, family_id=family_id, sources=sources)
+        await lock_source_egress_families(
+            session, family_id=family_id, sources=sources, shared=True
+        )
         if not await processing_sources_eligible(
             session,
             family_id=family_id,

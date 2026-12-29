@@ -293,7 +293,8 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
   clearing. The dialog keeps only its fields and builds the body. Every create form asks before it
   closes over an unconfirmed save, through `components/LeaveFormDialog.tsx`; its `GuardedDialog` is
-  the ready-made frame. `CreateFormWriteRetry.test.tsx` checks each one and names the
+  the ready-made frame. A refusal that stored nothing is not unconfirmed (`unconfirmed` of
+  `useFormWrite`): the form closes at once. `CreateFormWriteRetry.test.tsx` checks each one and names the
   exceptions.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default
@@ -316,9 +317,10 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   `setRealtimeStreamLive` / `OWN_ECHO_WINDOW_MS` / `awaitOwnRefresh` — every POST/PATCH/DELETE
   `/measurements` write goes through `ownWrite(qc, familyId, "measurements", send)` and never
   invalidates `["measurements", …]` itself: `ownWrite` refreshes once and absorbs the tab's own
-  SSE echo, so a write refetches each view once. Wrap ONLY endpoints that always publish (import
-  commit, integration sync and voice publish conditionally — an owed echo would swallow someone
-  else's change). A mutation whose next tap reads the refreshed list returns
+  SSE echo, so a write refetches each view once. So do import commits, integration syncs, voice
+  saves, chart notes, reference ranges and snoozes. The server marks the echo `own`
+  (by the tab id of `lib/eventOrigin.ts`): someone else's change is never absorbed.
+  Where the answer says that nothing was published, pass the `publishes` predicate. A mutation whose next tap reads the refreshed list returns
   `awaitOwnRefresh(qc, key)` from `onSuccess`);
   `lib/lifeDates.ts` (`lifeDatesProblem`, the assist twin of the server's life-date 422);
   `lib/caregiver.ts` (`caregiverStatus`); `lib/invites.ts` (`inviteDeliveryMessage`,
@@ -428,8 +430,7 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
 - **Grants are minimal and the escalation is server-directed**: the standard key by default;
   the private key or the ingest seed only after that request's own 428, one re-send per code
   (`escalatedGrantScope`). The private ingest seed never rides without the private key.
-- **Journal prose.** `mustSealOwnJournal` is the one rule: always for a session the OPAQUE flow
-  opened (`markOpaqueSession`). A dictated note leaves as the day's whole sealed prose
+- **Journal prose.** `mustSealOwnJournal` is the one rule: always, except in the public demo. A dictated note leaves as the day's whole sealed prose
   (`sealVoiceJournalAction`); with no key the save is refused, never sent as plain text.
   Words from another journal keep their seal until they change (`sealedAsWritten`) and are never shared.
 - **Account flows (second pass).** `lib/opaqueAccount.ts` holds every flow after sign-in for a
@@ -456,7 +457,8 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
     a password.
   - **Waiting for a family key is a state, not an error.** `pending_family_keys` from
     vault-keys is kept in `vaultCustody` (`isAwaitingFamilyKey`), `components/FamilyKeyGate.tsx`
-    replaces the shell's pages with the notice, and the unlock prompt is not raised for it. An
+    replaces the shell's pages with the notice, and the unlock prompt is not raised for it. The
+    same gate names a family whose sealed copy didn't open; every other family still unlocks. An
     owner/admin shares the key from the Logins inventory (`ShareFamilyKeyDialog`): named person,
     explicit click, never automatic.
   - **Email change** rebuilds the OPAQUE record under the new address in the same proof

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { AddEventDialog } from "@/components/AddEventDialog";
@@ -14,6 +14,7 @@ import { DialogFocusScope, isFocusTargetAvailable, type DialogFocusOptions, type
 import { useRouteFocus } from "@/components/RouteFocus";
 import { useUnitRole } from "@/lib/roles";
 import { useFeatureFlags } from "@/lib/featureFlags";
+import { familyKeyState, subscribeFamilyKeys } from "@/lib/vaultCustody";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -67,10 +68,20 @@ export function useQuickActionLoading(): (action: QuickAction) => boolean {
   return (action) => loading && NEEDS_PERSON.includes(action);
 }
 
+/** Whether the shell offers to add anything: not to a viewer, and not for a family whose key isn't
+ *  here, where nothing can be saved (FamilyKeyGate says why). */
+export function useCanAdd(): boolean {
+  const { activeUnit } = useUnit();
+  const { canEdit } = useUnitRole();
+  const keyState = useSyncExternalStore(subscribeFamilyKeys, () => familyKeyState(activeUnit?.id));
+  return canEdit && !keyState;
+}
+
 export function QuickActionsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { activeUnit } = useUnit();
   const { canEdit } = useUnitRole();
+  const canAdd = useCanAdd();
   const flag = useFeatureFlags();
   const { activeMemberId } = useActiveMember();
   const navigate = useNavigate();
@@ -185,11 +196,12 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
   );
 
   // Every quick action is a create flow, so a read-only viewer gets a no-op opener and
-  // no mounted dialogs — the header QuickAdd and ⌘K action rows go quiet with it.
+  // no mounted dialogs — the header QuickAdd and ⌘K action rows go quiet with it. A family whose
+  // key went missing keeps an open dialog, with what was typed in it, but opens no new one.
   return (
     <PeopleLoadingContext.Provider value={peopleMissing && !peopleFailed}>
-    <QuickActionsContext.Provider value={canEdit ? openAction : () => false}>
-      <QuickActionHandoffContext.Provider value={canEdit ? handoff : undefined}>
+    <QuickActionsContext.Provider value={canAdd ? openAction : () => false}>
+      <QuickActionHandoffContext.Provider value={canAdd ? handoff : undefined}>
       <QuickActionRouteContext.Provider value={routeFocus}>
       <DialogFocusScope fallbackFocusRef={fallbackRef}>{children}</DialogFocusScope>
       </QuickActionRouteContext.Provider>

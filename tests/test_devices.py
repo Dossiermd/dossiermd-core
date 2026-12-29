@@ -24,7 +24,7 @@ from app.config import get_settings
 from app.models.device import UserDevice
 from app.models.user import User
 from app.security.tokens import decode_token
-from app.services.email import drain_spawned_emails
+from app.services.email_outbox import send_due_emails
 from app.services.proxy_peers import ProxyPeerSet
 from app.services.ratelimit import ClientIdentity
 from app.services.secops.actors import CLI_ACTOR
@@ -62,8 +62,8 @@ def sender(monkeypatch):
 
 
 async def _drain_email_tasks() -> None:
-    """The sign-in alert is spawned: wait for it as a shutdown does."""
-    await drain_spawned_emails(timeout=5)
+    """The sign-in alert is queued with the sign-in; the worker sends it."""
+    await send_due_emails()
 
 
 async def _register(client, email: str, device: str | None = DEV_A) -> dict:
@@ -173,6 +173,7 @@ async def test_revoking_a_device_kills_its_refresh_token(client, sender):
     assert alive.status_code == 200, alive.text
 
     # Signing in again on the revoked install re-activates it — and re-alerts.
+    await _drain_email_tasks()  # the first alert
     sender.sent.clear()
     relogin = await _login(client, "revoke@example.com", DEV_B)
     await _drain_email_tasks()

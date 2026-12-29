@@ -227,7 +227,8 @@ private fun IntakeWizardBody(
     var leaving by remember { mutableStateOf(false) }
     val requestClose = {
         if (!submit.busy) {
-            if (submit.snapshot != null) leaving = true
+            if (submit.unconfirmed) leaving = true
+            else if (submit.snapshot != null) onDismiss() // Refused: the answers stay for the next open.
             else if (state.hasAnyAnswer()) confirmDiscard = true else onDismiss()
         }
     }

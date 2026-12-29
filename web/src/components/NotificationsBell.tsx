@@ -44,6 +44,7 @@ import { api } from "@/lib/api";
 import { calendarPath } from "@/lib/calendarRoutes";
 import { regimenItemPath } from "@/lib/linkedItem";
 import { collapseNotifications } from "@/lib/notifications";
+import { ownWrite } from "@/lib/realtime";
 import { eventTypeLabel, relativeDay } from "@/lib/schedule";
 import { supplyAlertTitle } from "@/lib/supply";
 import type { ReminderNotification } from "@/lib/types";
@@ -423,14 +424,14 @@ export function useNotificationActions(familyId: string | undefined) {
   const snooze = useMutation({
     mutationFn: async ({ id, minutes }: { id: string; minutes: number }) => {
       if (isDemo) return;
-      await api.snoozeNotification(familyId!, id, minutes);
+      await ownWrite(qc, familyId!, "notifications", () =>
+        api.snoozeNotification(familyId!, id, minutes),
+      );
     },
     onSuccess: (_res, { id }) => {
       if (isDemo) {
         // The server hides a snoozed notification from the list; mirror that locally.
         qc.setQueryData<ReminderNotification[]>(key, (old) => old?.filter((n) => n.id !== id));
-      } else {
-        qc.invalidateQueries({ queryKey: key });
       }
       toast.success("Snoozed");
     },
