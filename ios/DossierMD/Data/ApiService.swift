@@ -2286,6 +2286,11 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("POST", "auth/email/confirm", body: body)
     }
 
+    /// Drops the pending email change; also succeeds when there is none.
+    func cancelEmailChange() async throws {
+        try await requestVoid("DELETE", "auth/change-email")
+    }
+
     func resendEmailCode() async throws -> VerificationSentOut {
         try await request("POST", "auth/email/resend")
     }

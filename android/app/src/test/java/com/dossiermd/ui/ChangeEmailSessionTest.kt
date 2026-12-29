@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.AppGson
@@ -400,6 +401,43 @@ class ChangeEmailSessionTest {
         assertEquals("verified", (vm.auth as AuthState.LoggedIn).session.me.email_status)
         assertEquals("owner", (vm.auth as AuthState.LoggedIn).session.role)
         compose.onNodeWithText("Verify").assertDoesNotExist()
+    }
+
+    @Test fun cancellingAPendingChangeRefetchesMeAndKeepsTheSession() {
+        val cancels = AtomicInteger()
+        val initial = testSession().let { it.copy(me = it.me.copy(pending_email = "new@example.com")) }
+        val repo = repoOver { request ->
+            when {
+                request.path == "/auth/2fa/status" -> json(200, """{"enabled":false}""")
+                request.path == "/auth/email/resend" -> json(429, "{}").setHeader("Retry-After", "120")
+                request.path == "/auth/change-email" && request.method == "DELETE" ->
+                    if (cancels.incrementAndGet() == 1) json(500, "{}") else MockResponse().setResponseCode(204)
+                request.path == "/me" ->
+                    json(200, Gson().toJson(initial.me.copy(pending_email = if (cancels.get() > 1) null else "new@example.com")))
+                else -> json(404, """{"detail":"Not Found"}""")
+            }
+        }
+        val vm = compose.loggedInTestViewModel(repo, initial)
+        compose.renderScreen { SecurityScreen(vm, (vm.auth as? AuthState.LoggedIn)?.session ?: initial) }
+
+        // A wait of the resend says nothing about the cancel: its own failure is shown.
+        compose.onNodeWithText(RESEND_COPY).performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Try again in", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(CANCEL_CHANGE_COPY).performClick()
+        compose.awaitText(CANCEL_CHANGE_FAILED_COPY)
+        compose.onNodeWithText("$PENDING_COPY: new@example.com").assertExists()
+        compose.waitForIdle()
+        compose.onNodeWithText(CANCEL_CHANGE_COPY).performClick()
+
+        compose.awaitText(CHANGE_CANCELLED_COPY)
+        compose.waitUntil(5_000) { compose.countOf("$PENDING_COPY: new@example.com") == 0 }
+        assertNull((vm.auth as AuthState.LoggedIn).session.me.pending_email)
+
+        // The next change must not look cancelled too.
+        compose.onNodeWithText("Change email").performClick()
+        compose.waitUntil(5_000) { compose.countOf(CHANGE_CANCELLED_COPY) == 0 }
     }
 
     @Test fun viewersCanVerifyAndChangeTheirOwnEmail() {

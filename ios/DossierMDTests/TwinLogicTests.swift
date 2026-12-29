@@ -5605,6 +5605,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Verified", VERIFIED_COPY)
         XCTAssertEqual("Unverified", UNVERIFIED_COPY)
         XCTAssertEqual("Waiting for confirmation", PENDING_COPY)
+        XCTAssertEqual("Cancel change", CANCEL_CHANGE_COPY)
+        XCTAssertEqual("Email change cancelled.", CHANGE_CANCELLED_COPY)
+        XCTAssertEqual("Couldn't cancel the change. Try again.", CANCEL_CHANGE_FAILED_COPY)
     }
 
     func testEmailVerificationRecognisesTheVerificationSentBody() {

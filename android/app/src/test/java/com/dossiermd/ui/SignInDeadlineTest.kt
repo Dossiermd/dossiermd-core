@@ -200,13 +200,96 @@ class SignInDeadlineTest {
         // The password round does real key stretching, so it runs on the unscaled clock; the
         // stalled read behind it is what the scaled clock measures.
         awaitSavedSignIn()
-        // 20 s + 80 s at this clock is 5 s of wall time.
-        awaitOrFail(8_500, scale = 20, what = "a stalled session read after a successful POST") {
+        // 20 s for the round and 20 s for the one read at this clock is 2 s of wall time. The read may
+        // not take the whole 80 s budget of all four, which would be 5 s.
+        awaitOrFail(4_000, scale = 20, what = "a stalled session read after a successful POST") {
             vm.auth == AuthState.Loading && vm.restoreError != null
         }
         assertFalse(vm.loggingIn)
         assertNull("this is not a sign-in failure", vm.loginError)
         assertTrue("the tokens the POST saved are kept", runBlocking { vm.repo.hasSession() })
+    }
+
+    /** A sign-in that saved its tokens and then failed to read the session: "Can't connect". */
+    private fun signedInButUnreachable() {
+        onSignIn().on("me", "{}", statusCode = 503)
+        signIn()
+        awaitOrFail(20_000, scale = 1, what = "the failed read did not reach \"Can't connect\"") {
+            !vm.loggingIn && vm.restoreError != null
+        }
+        assertEquals(AuthState.Loading, vm.auth)
+    }
+
+    private fun answerSlowly() {
+        api.on("me", Gson().toJson(testSession().me), bodyDelayMs = 1_000)
+            .on("families/$FAMILY_ID/members", "[]", bodyDelayMs = 1_000)
+            .on("feature-flags", "{}", bodyDelayMs = 1_000)
+            .on("families/$FAMILY_ID/usage", Gson().toJson(UsageOut()), bodyDelayMs = 1_000)
+    }
+
+    // Each answer takes 8 s on this clock: past a cold start's 4 s, inside one round trip's 20 s.
+    // TWIN: iOS testTryAgainWaitsForASlowLink.
+    @Test fun tryAgainWaitsForASlowLink() {
+        signedInButUnreachable()
+        answerSlowly()
+        val reads = api.requests.count { it == "GET me" }
+        compose.runOnIdle { vm.retryRestore(); vm.retryRestore() }
+        lastClockTick = System.nanoTime()
+        awaitOrFail(5_000, scale = 1, what = "Try again sent nothing") { api.requests.count { it == "GET me" } > reads }
+        val until = System.nanoTime() + 300_000_000L
+        awaitOrFail(3_000, scale = 1, what = "the clock stopped") { System.nanoTime() >= until }
+        assertEquals("a second tap starts no second read", reads + 1, api.requests.count { it == "GET me" })
+        assertTrue(vm.restoreRetrying)
+        assertTrue("the screen and its Sign out stay up", vm.restoreError != null)
+        awaitOrFail(20_000, scale = 8, what = "Try again gave up on a link that answers") { vm.auth is AuthState.LoggedIn }
+        awaitOrFail(5_000, scale = 1, what = "the retry never ended") { !vm.restoreRetrying }
+        assertNull(vm.restoreError)
+    }
+
+    // TWIN: iOS testTryAgainWaitsForASlowRefresh.
+    @Test fun tryAgainWaitsForASlowRefresh() {
+        signedInButUnreachable()
+        answerSlowly()
+        api.onMethodResponse("auth/refresh", "POST") {
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("""{"access_token":"new-access","refresh_token":"new-refresh"}""")
+                .setBodyDelay(1_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        vm.repo.tokens.setMemoryTokens(null, "fixture-refresh")
+        compose.runOnIdle { vm.retryRestore() }
+        lastClockTick = System.nanoTime()
+        awaitOrFail(20_000, scale = 8, what = "Try again gave up on a refresh that answers") { vm.auth is AuthState.LoggedIn }
+    }
+
+    // TWIN: iOS testSignOutEndsARetryAtOnce.
+    @Test fun signOutEndsARetryAtOnce() {
+        signedInButUnreachable()
+        api.on("me", Gson().toJson(testSession().me), bodyDelayMs = 9_800)
+        val reads = api.requests.count { it == "GET me" }
+        compose.runOnIdle { vm.retryRestore() }
+        awaitOrFail(5_000, scale = 1, what = "Try again sent nothing") { api.requests.count { it == "GET me" } > reads }
+        compose.runOnIdle { vm.signOutUnreachable() }
+        awaitOrFail(5_000, scale = 1, what = "Sign out waited for the retry") { vm.auth == AuthState.LoggedOut }
+        assertFalse(runBlocking { vm.repo.hasSession() })
+        assertFalse(vm.restoreRetrying)
+
+        signInAndSettle()
+    }
+
+    /** The retry's /me claims the entries held for this person, and its next read stalls. */
+    @Test fun signOutDuringARetryWarnsAboutTheEntriesItClaimed() {
+        runSessionIo {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            vault.queue("user-1").enqueueNow(com.dossiermd.data.offline.OfflineQueue.PendingWrite("held", "measurement", FAMILY_ID, "measurements", "{}", 1L))
+            vault.hold()
+        }
+        signedInButUnreachable()
+        api.on("me", Gson().toJson(testSession().me)).on("families/$FAMILY_ID/members", "[]", bodyDelayMs = 9_800)
+        compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
+        compose.onNodeWithText("Try again").performClick()
+        awaitOrFail(5_000, scale = 1, what = "the retry did not get to its second read") { api.requests.contains("GET families/$FAMILY_ID/members") }
+        compose.onNodeWithText("Sign out").performClick()
+        compose.awaitText("Sign out?")
     }
 
     /**

@@ -62,7 +62,6 @@ extension RecentAuthTests {
         let api=ApiService(tokens:tokens,session:URLSession(configuration:config),baseURL:{URL(string:"https://example.test/")!})
         let repo=DossierMDRepository(api:api,tokens:tokens)
         var completeBodies=[[String:Any]]()
-        var exchangeNonce:String?
         AuthStubURLProtocol.reset()
         AuthStubURLProtocol.respond{request in
             let path=request.url!.path
@@ -78,7 +77,6 @@ extension RecentAuthTests {
             }else{data=Data()}
             let body=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
             if path.hasSuffix("signin-link/exchange") {
-                exchangeNonce=body["preauth_nonce"] as? String
                 return .init(status:200,contentType:"application/json",body:#"{"attempt_grant":"owner-grant","expires_in":300}"#)
             }
             completeBodies.append(body)
@@ -99,24 +97,14 @@ extension RecentAuthTests {
         XCTAssertEqual(completeBodies.count,1)
         state.ownerCode.code="00000000000000000000000001"
         await state.ownerCode.request(repo,email:"owner@example.test",stage:"reauth",exchange:true)
-        XCTAssertTrue(state.ownerCode.canSubmit(state.retry,"passkey"))
-        XCTAssertFalse(admitted);XCTAssertEqual(completeBodies.count,1)
-        await state.prove(repo,"passkey",code:"123456",passkeys:StepUpPasskeys(provider:{_ in nil}))
-        XCTAssertTrue(state.ownerCode.hasGrant)
-        XCTAssertEqual(completeBodies.count,1)
+        // The server never lets a code stand in for the password, so a passkey must not spend it.
+        XCTAssertFalse(state.allowed("passkey"));XCTAssertTrue(state.allowed("password"))
         await state.prove(repo,"passkey",code:"123456",passkeys:passkeys)
-        XCTAssertFalse(state.open)
-        if state.open{state.cancel()}
+        XCTAssertTrue(state.ownerCode.hasGrant)
+        XCTAssertEqual(completeBodies.count,1);XCTAssertNil(completeBodies[0]["attempt_grant"])
+        state.cancel()
         await action.value
-        XCTAssertTrue(admitted);XCTAssertEqual(completeBodies.count,2)
-        let sent=try XCTUnwrap(completeBodies.last)
-        XCTAssertEqual(sent["attempt_grant"] as? String,"owner-grant")
-        XCTAssertEqual(sent["preauth_nonce"] as? String,try XCTUnwrap(exchangeNonce))
-        XCTAssertEqual(sent["passkey_handle"] as? String,"handle")
-        XCTAssertEqual((sent["credential"] as? [String:Any])?["id"] as? String,"credential")
-        XCTAssertEqual(sent["totp_code"] as? String,"123456")
-        XCTAssertNil(sent["current_password"])
-        XCTAssertFalse(state.ownerCode.hasGrant)
+        XCTAssertFalse(admitted)
     }
 
     @MainActor func testCancelledProofCannotCompleteNewSameOwnerPrompt() async throws {

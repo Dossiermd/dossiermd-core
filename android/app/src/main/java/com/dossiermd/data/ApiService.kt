@@ -1543,6 +1543,10 @@ interface ApiService {
     @POST("auth/email/confirm")
     suspend fun confirmEmail(@Body body: ConfirmEmailRequest): retrofit2.Response<Unit>
 
+    /** Drops the pending email change; also answers 204 when there is none. */
+    @DELETE("auth/change-email")
+    suspend fun cancelEmailChange(): retrofit2.Response<Unit>
+
     @POST("auth/email/resend")
     suspend fun resendEmailCode(): VerificationSentOut
 

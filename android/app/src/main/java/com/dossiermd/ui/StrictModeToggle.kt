@@ -121,6 +121,8 @@ internal suspend fun changeStrictMode(
 ): StrictTnoOut {
     val wrongPassword = if (hasSecretKey) STRICT_WRONG_PASSWORD_OR_KEY else STRICT_WRONG_PASSWORD
     val sealsCopy = !nextStrict && !noServerRecovery
+    // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+    val factor = secondFactor()
     if (sealsCopy) {
         val unlocked = try {
             unlockKeys()
@@ -166,7 +168,7 @@ internal suspend fun changeStrictMode(
         rebind_ke3 = ke3,
     )
     // The exchange proves the password only: the enrolled second factor rides the change.
-    return apply(if (ke3 != null) secondFactor().on(change) else change)
+    return apply(if (ke3 != null) factor.on(change) else change)
 }
 
 /** What the strict-mode confirmation shows for [error]: the wrong-password sentence, the

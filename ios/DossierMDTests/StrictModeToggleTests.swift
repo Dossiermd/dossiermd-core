@@ -191,8 +191,9 @@ final class StrictModeToggleTests: XCTestCase {
 
     /// The second factor rides only a change that carries the OPAQUE proof (the proof shows the
     /// password, never the factor); an unchallenged change keeps the server's recent-sign-in rule
-    /// and asks for nothing. TWIN: Android `theSecondFactorRidesTheChangeNotTheChallenge`.
-    func testTheSecondFactorIsAskedForOnlyWithAProof() async throws {
+    /// and carries none. It is asked for once, before the proof starts (`testACancelledPasskeyPromptStartsNoProof`).
+    /// TWIN: Android `theSecondFactorRidesTheChangeNotTheChallenge`.
+    func testTheSecondFactorGoesOnlyWithAProof() async throws {
         var asked = 0
         var sent: [StrictTnoIn] = []
         _ = try await changeStrictMode(
@@ -210,7 +211,7 @@ final class StrictModeToggleTests: XCTestCase {
             },
             secondFactor: { asked += 1; return SecondFactor(totpCode: "123456", passkey: nil) }
         )
-        XCTAssertEqual(asked, 0)
+        XCTAssertEqual(asked, 1)
         XCTAssertNil(sent.first?.totp_code, "the challenge never carries the factor")
         XCTAssertNil(sent.last?.totp_code)
 
@@ -269,6 +270,27 @@ final class StrictModeToggleTests: XCTestCase {
         }
         XCTAssertEqual(sent.count, 1, "only the challenge may have been sent")
         XCTAssertNil(sent.first?.strict_tno)
+    }
+
+    /// Parity with Android `aCancelledPasskeyPromptStartsNoProof`: a mailed code and a sign-in attempt
+    /// go with the first step of the password proof, so the passkey prompt comes before both.
+    func testACancelledPasskeyPromptStartsNoProof() async {
+        var started = 0
+        do {
+            _ = try await changeStrictMode(
+                familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
+                secretKey: nil,
+                unlockKeys: { started += 1; return true },
+                sealRecoveryCopy: { "sealed-copy" },
+                challenge: { _ in started += 1; throw SealFailed() },
+                apply: { _ in started += 1; throw SealFailed() },
+                secondFactor: { throw CancellationError() }
+            )
+            XCTFail("a closed passkey prompt must stop the change")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "unexpected error \(error)")
+        }
+        XCTAssertEqual(started, 0)
     }
 
     /// Parity with Android `anAccountWithASecretKeyNamesItInTheRefusal`.
