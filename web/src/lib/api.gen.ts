@@ -37399,6 +37399,8 @@ export interface operations {
             query?: {
                 /** @description One-use 43-character base64url ticket from POST /events/ticket. */
                 ticket?: string | null;
+                /** @description This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`. */
+                origin?: string | null;
             };
             header?: never;
             path?: never;

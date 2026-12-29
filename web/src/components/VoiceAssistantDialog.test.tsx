@@ -20,6 +20,7 @@ import type { VoiceIntentOut } from "@/lib/voice";
 import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
+import { watchOneRefetch } from "@/test/ownEcho";
 import { VOICE_OFFLINE_COPY, VoiceAssistantDialog } from "./VoiceAssistantDialog";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -419,12 +420,28 @@ describe("VoiceAssistantDialog", () => {
   it("saving releases its model and offers Undo", async () => {
     serve(async () => json(INTENT));
     vi.mocked(api.applyVoiceBatch).mockResolvedValue(APPLIED);
-    mount();
+    const onceOnly = watchOneRefetch(mount(), "fam_demo", "measurements");
     await reviewTyped();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await onceOnly();
     expect(releaseLocalSpeech).toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }));
+  });
+
+  it("a refused Undo still reads the list again, because the row may be gone already", async () => {
+    serve(async () => json(INTENT));
+    vi.mocked(api.applyVoiceBatch).mockResolvedValue(APPLIED);
+    vi.spyOn(api, "deleteMeasurement").mockRejectedValue(new ApiError(404, "not found"));
+    const qc = mount();
+    await reviewTyped();
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const { action } = vi.mocked(toast.success).mock.calls[0][1] as unknown as { action: { onClick: () => void } };
+    watchOneRefetch(qc, "fam_demo", "measurements");
+    await act(async () => action.onClick());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(qc.getQueryState(["measurements", "fam_demo", "echo-probe"])?.dataUpdateCount).toBe(2));
   });
 
   // Whose journal is the login's own comes from the roster, never from "nobody" (null) while it is
