@@ -237,7 +237,7 @@ struct ScheduleScreeningDialog: View {
         guard !submit.editsLocked else { return }
         let body = EventCreate(member_id: writeOwner.subjectId, event_type: "screening", scheduled_for: date,
             title: def.label, recurrence_interval: def.intervalYears > 0 ? def.intervalYears : nil,
-            recurrence_unit: def.intervalYears > 0 ? "year" : nil, reminder_days_before: 30)
+            recurrence_unit: def.intervalYears > 0 ? "year" : nil, reminder_days_before: 30, screening_key: def.key)
         do { dispatch(try formWriteSnapshot(body, owner: writeOwner, submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Could not prepare this screening.")) }
     }

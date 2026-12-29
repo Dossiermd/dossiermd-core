@@ -61,6 +61,7 @@ from app.schemas.sessions import SessionErrorOut as SessionErrorOut
 from app.schemas.sessions import SessionOut as SessionOut
 from app.schemas.sessions import TwofaChallengeOut as TwofaChallengeOut
 from app.services.clinical_text import PROTOCOL_TEXT_MAX, ClinicalText
+from app.services.hubs.screening import SCREENINGS
 from parser_runner.clinical_types import RoutePoint as RoutePoint
 
 
@@ -3549,6 +3550,20 @@ _EVENT_TIMEZONE_NOTE = (
 )
 
 
+_EVENT_SCREENING_KEY_NOTE = (
+    "For event_type 'screening': which screening of the catalog it is. Only an event with this "
+    "set counts on the Screening page. Ignored for other types."
+)
+
+
+def _known_screening(value: str | None) -> str | None:
+    if value is not None and value not in SCREENINGS:
+        raise ValueError("unknown screening")
+    return value
+
+
+ScreeningKey = Annotated[str | None, AfterValidator(_known_screening)]
+
 _EVENT_IS_REMINDER_NOTE = (
     "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
 )
@@ -3588,6 +3603,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
@@ -3614,6 +3630,7 @@ class EventUpdate(BaseModel):
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @field_validator(
@@ -3671,6 +3688,7 @@ class EventOut(BaseModel):
     metric_type: MetricType | None
     custom_metric: str | None = None
     questionnaire_key: str | None = None
+    screening_key: str | None = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     # Email-in document link and opaque ICS UID hash (Tier-0).
     document_id: uuid.UUID | None = None
     external_uid_hash: str | None = None

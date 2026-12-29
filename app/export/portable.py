@@ -1670,6 +1670,7 @@ async def _collect(
                     "title": ev_content.title,
                     "notes": ev_content.notes,
                     "location": ev_content.location,
+                    "screening_key": ev_content.screening_key,
                 }
             )
 
@@ -4620,6 +4621,7 @@ async def apply_portable_import(
                     title=ev["title"],
                     notes=ev.get("notes"),
                     location=ev.get("location"),
+                    screening_key=ev.get("screening_key"),
                 ),
                 private=sealed_private,
                 raw_custom_metric=raw_ev_cm,
@@ -5721,6 +5723,7 @@ async def apply_portable_import(
                         title=ev_raw["title"],
                         notes=ev_raw.get("notes"),
                         location=ev_raw.get("location"),
+                        screening_key=ev_raw.get("screening_key"),
                     ),
                     private=True,
                     raw_custom_metric=raw_ev_cm,

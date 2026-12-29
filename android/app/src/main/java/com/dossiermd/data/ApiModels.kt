@@ -1854,6 +1854,7 @@ data class EventOut(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val created_at: String? = null,
     // Server-resolved: this event OR its linked record/document/supplement/treatment is "Keep
     // private". Glanceable surfaces show a neutral title for it. Absent on older servers.
@@ -2421,6 +2422,7 @@ data class EventCreate(
     val metric_type: String? = null,
     val custom_metric: String? = null,
     val questionnaire_key: String? = null, // event_type=="assessment": which questionnaire to re-take
+    val screening_key: String? = null, // event_type=="screening": which one, a key of SCREENINGS
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 

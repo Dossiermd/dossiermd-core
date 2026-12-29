@@ -10021,6 +10021,18 @@
             ],
             "title": "Scheduled Time"
           },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
+          },
           "timezone": {
             "anyOf": [
               {
@@ -10287,6 +10299,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
@@ -10584,6 +10608,18 @@
               }
             ],
             "title": "Scheduled Time"
+          },
+          "screening_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+            "title": "Screening Key"
           },
           "status": {
             "anyOf": [
@@ -98025,6 +98061,18 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
+              },
               "timezone": {
                 "anyOf": [
                   {
@@ -98291,6 +98339,18 @@
                   }
                 ],
                 "title": "Scheduled Time"
+              },
+              "screening_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.",
+                "title": "Screening Key"
               },
               "status": {
                 "$ref": "#/components/schemas/EventStatus"
