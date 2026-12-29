@@ -112,6 +112,20 @@ def binding_for(
     )
 
 
+def ceremony_binding_for(current: CurrentUser, *, credential_fingerprint: str) -> AuthBinding:
+    """For a passkey prompt that is still open. It names the session, not the access token: the app
+    may renew its token while the person answers. ``lock_egress_binding`` never accepts it."""
+    if current.session_id is None:
+        raise recent_auth_required()
+    return AuthBinding(
+        current.user_id,
+        current.token_version,
+        credential_fingerprint,
+        f"session:{current.session_id}",
+        current.device_id,
+    )
+
+
 def credential_fingerprint_for(user: User, credentials: Sequence[WebauthnCredential]) -> str:
     try:
         recovery = json.loads(user.totp_recovery) if user.totp_recovery is not None else []

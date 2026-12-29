@@ -150,7 +150,7 @@ struct AddMemberDialog: View {
             error: submit.error,
             blockedReason: offline.offline ? "Connect to add this person. Your draft is kept." : nil,
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,

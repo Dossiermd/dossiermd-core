@@ -255,7 +255,9 @@ class VaultMembershipTest {
     }
 
     @Test fun anUnreachableOrUndecodableMeNeverWipes() {
-        for ((body, status) in listOf("{}" to 503, "<html>Sign in</html>" to 403, "<html>Sign in</html>" to 200)) {
+        // The right account, but no word about its families: not "in none".
+        val noFamilies = Gson().toJsonTree(me).asJsonObject.apply { remove("units") }.toString()
+        for ((body, status) in listOf("{}" to 503, "<html>Sign in</html>" to 403, "<html>Sign in</html>" to 200, noFamilies to 200)) {
             api.on("me", body, statusCode = status)
 
             assertTrue(runSessionIo { runCatching { repo.loadSession(refreshVault = false) }.isFailure })

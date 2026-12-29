@@ -340,7 +340,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         @ViewBuilder headerAction: @escaping () -> HeaderAction,
         @ViewBuilder topContent: @escaping ([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void, MonthRead?) -> TopContent,
         onChanged: @escaping () -> Void = {},
-        unlocked: Bool = true, todayDate: String = isoDate()
+        unlocked: Bool = true, todayDate: String = LocalDate.now().description
     ) {
         self.repo = repo
         self.session = session
@@ -660,7 +660,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         emptyText: String = "Nothing scheduled.",
         overdueLabel: String = "Overdue",
         onChanged: @escaping () -> Void = {},
-        unlocked: Bool = true, todayDate: String = isoDate()
+        unlocked: Bool = true, todayDate: String = LocalDate.now().description
     ) {
         self.repo = repo
         self.session = session

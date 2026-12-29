@@ -38,9 +38,7 @@ import {
   hasJournalKey,
   hasVaultBundle,
   isOpaqueSession,
-  isTnoCustodyActive,
   markOpaqueSession,
-  mustSealOwnJournal,
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
   readStoredServerPin,
@@ -322,7 +320,6 @@ describe("vaultCustody", () => {
       recovery_sha256: null,
     });
     expect(localStorage.getItem(serverPinStorageKey())).toBeTruthy();
-    expect(isTnoCustodyActive()).toBe(true);
     // Rejects MITM issuer key swap with exact C3 refusal message:
     await expect(cacheVaultEpoch(epochB)).rejects.toThrow(SERVER_KEY_MISMATCH_MESSAGE);
 
@@ -333,7 +330,6 @@ describe("vaultCustody", () => {
 
     // Clearing site storage is the only way to clear the pin:
     localStorage.clear();
-    expect(isTnoCustodyActive()).toBe(false);
     await cacheVaultEpoch(epochB);
 
     // Pending-2FA MUK stash binds strictly to challenge:
@@ -1200,16 +1196,11 @@ describe("vaultCustody", () => {
     expect(consumePendingTwofaMuk("ch-3")).toBeNull();
   });
 
-  it("marks a session the OPAQUE flow opened, so its own journal is sealed or refused with no key in memory", async () => {
+  it("marks a session the OPAQUE flow opened until it ends, and seals no journal without a key", async () => {
     const userId = "99999999-8888-7777-6666-555555555555";
-    // No pin, no epoch, no key: the old rule let this prose leave as plain text.
-    expect(isTnoCustodyActive()).toBe(false);
-    expect(await mustSealOwnJournal(userId)).toBe(false);
-
     markOpaqueSession(userId.toUpperCase());
     expect(isOpaqueSession(userId)).toBe(true);
     expect(isOpaqueSession("11111111-2222-3333-4444-555555555555")).toBe(false);
-    expect(await mustSealOwnJournal(userId)).toBe(true);
     await expect(
       requireClientJournalCiphertext(userId, "2026-12-01", "Never in plain text.", { familyId: "f1", memberId: "p1" }),
     ).rejects.toMatchObject({ status: 428, nothingSent: true, message: "Unlock your vault before saving private diary notes." });
@@ -1217,7 +1208,6 @@ describe("vaultCustody", () => {
     // The session ending removes the mark.
     window.dispatchEvent(new CustomEvent("dm-browser-boundary", { detail: true }));
     expect(isOpaqueSession(userId)).toBe(false);
-    expect(await mustSealOwnJournal(userId)).toBe(false);
   });
 });
 

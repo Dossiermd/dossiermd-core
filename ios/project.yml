@@ -170,6 +170,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/account_format_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/account_days_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/onboarding_goals_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/urgent_reading_v1.json

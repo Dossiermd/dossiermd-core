@@ -80,6 +80,6 @@ async def load_record_source(
         expected_member_id=expected_member_id,
     )
     async with open_family_cipher(
-        session, family_id, principal, reason="explain record source"
+        session, family_id, principal, reason="explain record source", for_write=False
     ) as cipher:
         return record_snapshot(record, cipher)

@@ -93,6 +93,7 @@ export function AddSleepDialog({
     setOpenState(o);
     // An unconfirmed night stays with its person, so reopening still offers its Retry.
     if (!o && !write.snapshot) setSubjectId(memberId);
+    if (!o) typed.current = null;
     onOpenChange?.(o);
   };
 
@@ -240,16 +241,24 @@ export function AddSleepDialog({
   });
   // An unconfirmed night waits with its person (useFormWrite parks it); its fields wait here.
   const unconfirmed = useRef(new Map<string, ReturnType<typeof initial>>());
+  // What was typed for the person on screen when the leave question showed another one's night.
+  const typed = useRef<{ id: string; form: ReturnType<typeof initial> } | null>(null);
   const pickSubject = (id: string) => {
     if (write.snapshot) {
       unconfirmed.current.set(activeMemberId, form);
       setForm(initial());
     }
-    const waiting = unconfirmed.current.get(id);
+    let waiting = unconfirmed.current.get(id);
+    if (typed.current?.id === id) {
+      waiting ??= typed.current.form;
+      typed.current = null;
+    }
     if (waiting) setForm(waiting);
     unconfirmed.current.delete(id);
     setSubjectId(id);
   };
+  const waitingWrites = [...unconfirmed.current.keys()].filter((id) => write.waitsUnconfirmed({ subjectId: id }))
+    .map((id) => ({ busy: false, unconfirmed: true, reveal: () => { typed.current = { id: activeMemberId, form }; pickSubject(id); } }));
   const mutation = useMutation({
     mutationFn: () => {
       const body = buildBody();
@@ -290,7 +299,7 @@ export function AddSleepDialog({
   });
 
   return (
-    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write]}>
+    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write, ...waitingWrites]}>
       {(!controlled || trigger) && (
         <DialogTrigger asChild>
           {trigger ?? (

@@ -28,10 +28,15 @@ export function LeaveFormDialog({ open, onOpenChange, onLeave }: {
 }
 
 /** What closing a form has to know about one of its keyed saves (a `useFormWrite` handle). */
-export type GuardedWrite = Pick<FormWriteHandle<unknown, unknown>, "busy" | "phase"> & { snapshot: unknown };
+export type GuardedWrite = Pick<FormWriteHandle<unknown, unknown>, "busy" | "unconfirmed"> & {
+  /** For a save the form no longer shows (another person's, or another meal's): shows it again, so
+   * that the question is about what is on screen. */
+  reveal?: () => void;
+};
 
 /** A create form's frame: a `Dialog` that stays open while one of its saves is on the wire, and
- * asks before it closes over one whose answer never arrived. The save and its fields stay for the
+ * asks before it closes over one whose answer never arrived. A refusal stored nothing, so it closes
+ * at once. The save and its fields stay for the
  * next open. A Cancel button inside it is a `DialogClose`, so that it follows the same rule. TWIN: Android ui/WriteDialogs.kt `leaveGuard` / iOS
  * UI/DialogSheet.swift `busy` and `unresolved`. */
 export function GuardedDialog({ open, onOpenChange, writes, children }: {
@@ -42,8 +47,8 @@ export function GuardedDialog({ open, onOpenChange, writes, children }: {
 }) {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const busy = writes.some((w) => w.busy);
-  // One taken back for editing (Add medication's duplicate review) stored nothing.
-  const unresolved = writes.some((w) => w.snapshot && w.phase !== "editing");
+  const unconfirmed = writes.filter((w) => w.unconfirmed);
+  const unresolved = unconfirmed.length > 0;
   // Nothing left to ask about: the answer arrived, or the session ended.
   useEffect(() => { if (!unresolved) setConfirmLeave(false); }, [unresolved]);
   return (
@@ -51,8 +56,10 @@ export function GuardedDialog({ open, onOpenChange, writes, children }: {
       <Dialog open={open} onOpenChange={(o) => {
         if (o) onOpenChange(true);
         else if (busy) return;
-        else if (unresolved) setConfirmLeave(true);
-        else onOpenChange(false);
+        else if (unresolved) {
+          if (unconfirmed.every((w) => w.reveal)) unconfirmed[0].reveal!();
+          setConfirmLeave(true);
+        } else onOpenChange(false);
       }}>
         {children}
       </Dialog>

@@ -188,7 +188,7 @@ describe("RealtimeBridge", () => {
     mount();
     await settle();
     expect(mints()).toBe(1);
-    expect(latest().url).toMatch(/\/events\?ticket=ticket-1$/);
+    expect(latest().url).toMatch(/\/events\?ticket=ticket-1&origin=[0-9a-f]{32}$/);
   });
 
   it("aFailedTicketMintRetriesWithBackoff", async () => {
@@ -206,7 +206,7 @@ describe("RealtimeBridge", () => {
     expect(second).toBeGreaterThan(first); // the wait doubles
     await settle();
     expect(FakeEventSource.all).toHaveLength(1);
-    expect(latest().url).toMatch(/ticket=ticket-1$/);
+    expect(latest().url).toMatch(/ticket=ticket-1&origin=[0-9a-f]{32}$/);
   });
 
   it("aMintDuringA502DoesNotKillTheStream", async () => {
@@ -603,7 +603,7 @@ describe("RealtimeBridge", () => {
     mount();
     await settle();
     const first = latest();
-    expect([...params(first.url).keys()]).toEqual(["ticket"]);
+    expect([...params(first.url).keys()]).toEqual(["ticket", "origin"]);
     expect(queryValue(first.url) === OPAQUE_1).toBe(true);
     first.open();
     first.fail();

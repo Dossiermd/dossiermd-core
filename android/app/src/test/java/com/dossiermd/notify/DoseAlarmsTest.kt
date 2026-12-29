@@ -110,6 +110,24 @@ class DoseSlotsTest {
         assertEquals("a reminder moved to a day without doses asks for one", listOf(1), covers(elsewhere, 0))
     }
 
+    @Test fun `a cycle day has its own reminder times`() {
+        // Tomorrow's evening reminder was moved to 06:00: today keeps its two.
+        val item = dose("08:00", "20:00").copy(reminder_times = listOf("06:00", "08:00", "20:00"),
+            reminder_times_by_day = mapOf("2026-10-19" to listOf("08:00", "20:00"), "2026-10-20" to listOf("06:00", "08:00")))
+        val early = Instant.parse("2026-10-19T05:00:00Z")
+        assertEquals(listOf("2026-10-19T08:00:00Z", "2026-10-19T20:00:00Z"),
+            times(item, early).filter { it.startsWith("2026-10-19") })
+        assertEquals(listOf("2026-10-20T06:00:00Z", "2026-10-20T08:00:00Z"),
+            times(item, Instant.parse("2026-10-19T21:00:00Z")))
+        assertEquals("the first dose covers the morning", listOf(0, 1),
+            listOf("08:00", "20:00").map { doseCover(item, "2026-10-19", it, 1) })
+        assertEquals("a day not named has the usual times", listOf(0, 1),
+            listOf("06:00", "08:00").map { doseCover(item, "2026-10-25", it, 1) })
+        // The morning's was moved to another day after its dose was logged: one more dose is enough.
+        val answered = item.copy(reminder_times_by_day = mapOf("2026-10-19" to listOf("20:00")))
+        assertEquals(1, doseCover(answered, "2026-10-19", "20:00", 1, listOf("08:00")))
+    }
+
     @Test fun `queued doses cover a day only once enough are logged, that day, for that item`() {
         val slot = DoseSlot(now.toEpochMilli(), "sup-1", "2026-10-19", "UTC", dosesLeft = 2)
         val one = queuedDose("sup-1", now.toEpochMilli())

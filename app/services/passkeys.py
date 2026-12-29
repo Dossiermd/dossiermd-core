@@ -840,7 +840,6 @@ async def begin_step_up(
     session: AsyncSession,
     redis: Any,
     current: CurrentUser,
-    request: Request,
     family_id: uuid.UUID,
     purpose: str,
 ) -> tuple[str, dict[str, Any]]:
@@ -851,7 +850,7 @@ async def begin_step_up(
     if redis is None:
         raise admission.security_store_unavailable()
     fingerprint = await recent.credential_fingerprint(session, current.user)
-    binding = recent.binding_for(current, request, credential_fingerprint=fingerprint)
+    binding = recent.ceremony_binding_for(current, credential_fingerprint=fingerprint)
     credentials = await _user_credentials(session, current.user_id)
     options = generate_authentication_options(
         rp_id=get_settings().webauthn_rp_id,
@@ -888,7 +887,6 @@ async def verify_step_up(
     session: AsyncSession,
     redis: Any,
     current: CurrentUser,
-    request: Request,
     family_id: uuid.UUID | None,
     purpose: str,
     handle: str,
@@ -914,7 +912,7 @@ async def verify_step_up(
             or state["purpose"] != purpose
             or state["expires_at_ms"] <= int(recent._now().timestamp() * 1000)
             or not hmac.compare_digest(binding.credential_fingerprint, fingerprint)
-            or binding != recent.binding_for(current, request, credential_fingerprint=fingerprint)
+            or binding != recent.ceremony_binding_for(current, credential_fingerprint=fingerprint)
         ):
             raise ValueError
     except (ValueError, TypeError, KeyError):

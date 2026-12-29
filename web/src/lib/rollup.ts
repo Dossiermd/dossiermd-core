@@ -24,6 +24,7 @@
 import { readBudgetCode } from "@/lib/readBudgetMessages";
 import { rangeBounds, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
 import type { Measurement, MeasurementDaily, RollupCoverage, SeriesSummary } from "@/lib/types";
+import { civilNoonIso, effectiveTimeZone, isoDateInZone, today } from "@/lib/utils";
 
 export type Grain = "raw" | "day" | "hour";
 
@@ -244,7 +245,7 @@ export function clampWindow(
   win: { start: string; end?: string },
   maxDays: number,
 ): { start: string; end?: string } {
-  const end = win.end ? new Date(`${win.end}T00:00:00`) : new Date();
+  const end = new Date(`${win.end ?? today()}T00:00:00`);
   const floor = new Date(end);
   floor.setDate(floor.getDate() - maxDays);
   const start = new Date(`${win.start}T00:00:00`);
@@ -380,12 +381,15 @@ export interface BucketPoint extends Measurement {
 /**
  * Map one bucket to a chart point. CHART ONLY — never feed these to reading-level analytics
  * (a bucket is not a reading; see MetricAnalyticsPanel's gating). An hour bucket is stamped at
- * its own UTC hour, a day bucket at midday so it can't slide onto the neighbouring calendar
- * day; the bucket's unit rides along, and a cumulative metric (steps/distance/calories) plots
+ * its own UTC hour, a day bucket at midday in the zone dates are shown in, so every label names
+ * the bucket's own day; the bucket's unit rides along, and a cumulative metric (steps/distance/calories) plots
  * the bucket's exact SUM instead of its mean, with no range band (a total has no spread).
  * `within` (the window the buckets were planned over) clamps the stamp into it: an edge bucket's
  * midday or hour can fall outside the slice it summarises (Kathmandu's first UTC day starts at
  * 18:15Z), and a chart that keeps only in-window points would drop it. Whole buckets never move.
+ * A day's total stands on its own date, or two UTC days would be added into one account day; only
+ * what the window's last day already holds of the next UTC day joins it. So east of UTC the hours of
+ * the date before the window stay with that date, outside the chart.
  */
 export function bucketToPoint(d: MeasurementDaily, cumulative = false, within?: InstantWindow): BucketPoint | null {
   if (d.count <= 0 || d.unavailable_reason || d.mixed_units) return null;
@@ -397,12 +401,14 @@ export function bucketToPoint(d: MeasurementDaily, cumulative = false, within?: 
   )) return null;
   const value = cumulative ? total : mean;
   if (value == null) return null;
-  const nominal =
-    d.grain === "hour" && d.hour >= 0
-      ? `${d.day}T${String(d.hour).padStart(2, "0")}:00:00.000Z`
-      : `${d.day}T12:00:00.000Z`;
+  const hourly = d.grain === "hour" && d.hour >= 0;
+  const dayTotal = cumulative && !hourly;
+  const lastDay = dayTotal && within ? isoDateInZone(within.endExclusiveMs - 1, effectiveTimeZone()) : null;
+  const nominal = hourly
+    ? `${d.day}T${String(d.hour).padStart(2, "0")}:00:00.000Z`
+    : civilNoonIso(lastDay != null && lastDay < d.day ? lastDay : d.day);
   const nominalMs = Date.parse(nominal);
-  const clampedMs = within
+  const clampedMs = within && !dayTotal
     ? Math.min(Math.max(nominalMs, within.startMs), within.endExclusiveMs - 1)
     : nominalMs;
   const at = clampedMs === nominalMs ? nominal : new Date(clampedMs).toISOString();

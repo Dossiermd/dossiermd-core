@@ -6,6 +6,7 @@ scanner configured (the row starts not_scanned) and then flipping the status in 
 HTTP upload → pending → scan path is tested separately.
 """
 
+import contextlib
 import datetime as dt
 import uuid
 
@@ -997,6 +998,48 @@ async def test_committed_unreadable_file_logs_its_error_class(
 
 
 @pytest.mark.security_foundation
+@pytest.mark.parametrize("with_ticket", [False, True])
+async def test_a_failed_scan_keeps_the_log_that_the_key_was_opened(scanning_pending, with_ticket):
+    import app.db as _appdb
+    from app.security.worker_ticket import ensure_sealing_key, seal_file_dek_ticket
+
+    _, _, doc_id = await _pending_doc(scanning_pending)
+    async with _appdb.SessionLocal() as s:
+        doc = await s.get(Document, doc_id)
+        # Damaged where it is stored: the key opens, the file doesn't.
+        stored = await s.scalar(select(Document.content_ciphertext).where(Document.id == doc_id))
+        doc.content_ciphertext = stored + b"\x00"
+        family_id = doc.family_id
+        assert doc.wrapped_file_dek is not None
+        await s.commit()
+    ticket = None
+    if with_ticket:
+        await ensure_sealing_key()
+        ticket = seal_file_dek_ticket(
+            family_id=family_id, file_id=doc_id, kind="document", file_dek=bytes(32)
+        )
+    opened = select(func.count(AuditLog.id)).where(
+        AuditLog.action == AuditAction.key_unwrap,
+        AuditLog.family_id == family_id,
+        AuditLog.actor_id == file_scan.SCAN_PRINCIPAL.actor_id,
+    )
+    async with _appdb.SessionLocal() as s:
+        before = await s.scalar(opened)
+    with contextlib.suppress(Exception):
+        async with _appdb.SessionLocal() as s:
+            await file_scan.scan_stored_file(
+                s,
+                "document",
+                doc_id,
+                scanner=ScriptedScanner(),
+                dispatcher=RecordingDispatcher(),
+                worker_ticket=ticket,
+            )
+    async with _appdb.SessionLocal() as s:
+        assert await s.scalar(opened) == before + 1
+        assert (await s.get(Document, doc_id)).scan_status is ScanStatus.pending
+
+
 async def test_missing_pending_photo_bytes_never_reach_scanner(scanning_pending, app_session):
     _, _, member_id = await _pending_photo(scanning_pending)
     await _set(FamilyMember, member_id, photo_ciphertext=None)

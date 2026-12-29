@@ -302,6 +302,10 @@ export function ReportShareDialog({
   });
 
   const conditions = (records.data ?? []).filter((r) => r.record_type === "condition");
+  // Picks the records that were read don't hold: they limit the report and have no chip.
+  const missingPicks = records.data
+    ? [...conditionIds].filter((id) => !conditions.some((c) => c.id === id))
+    : [];
   const toggleCondition = (id: string) =>
     setConditionIds((prev) => {
       const next = new Set(prev);
@@ -747,6 +751,20 @@ export function ReportShareDialog({
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {missingPicks.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">{DOCTOR_SHARING_COPY.MISSING_PICK}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConditionIds(new Set([...conditionIds].filter((id) => !missingPicks.includes(id))))}
+                  >
+                    {DOCTOR_SHARING_COPY.CLEAR_MISSING_PICK}
+                  </Button>
                 </div>
               )}
 

@@ -2175,7 +2175,7 @@ internal fun ExerciseProgressCard(sessions: List<WorkoutSessionOut>) {
                     metric_type = "other",
                     custom_metric = active,
                     unit = null,
-                    measured_at = "${p.date}T12:00:00",
+                    measured_at = civilNoonIso(p.date),
                     // Chart in the display unit so the axis label reads true.
                     value = if (prs.hasWeight) kgToDisplayWeight(p.e1rm, system) else p.topReps.toDouble(),
                     value2 = null,

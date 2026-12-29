@@ -232,7 +232,7 @@ struct GrowthScreen: View {
     @ObservedObject private var activePerson = ActivePerson.shared
 
     @State private var membersState: LoadState<[MemberDto]> = .loading
-    @State private var measState: LoadState<[MeasurementOut]> = .loading
+    @State private var measState: LoadState<ObservedRead<[MeasurementOut]>> = .loading
     @State private var membersRetry = 0
     @State private var measRetry = 0
     // Growth standards are sex-specific; default to the member's sex, overridable —
@@ -260,7 +260,8 @@ struct GrowthScreen: View {
                           onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else {
                 let dob = member?.birth_date
-                let readings = measState.value.map { growthReadings(dob, $0) }
+                let readings = measState.value.map { growthReadings(dob, $0.value) }
+                let onlyRecent = measState.value?.observation.failure != nil
                 let adultOnly = pastGrowthCurves(dob, member?.is_deceased == true ? member?.deceased_on : nil, readings)
                 if !adultOnly {
                     MutedText("Reference")
@@ -284,16 +285,19 @@ struct GrowthScreen: View {
                     }
                 } else if adultOnly {
                     MutedText(
+                        onlyRecent ? "Growth curves stop at age 20. \(ONLY_RECENT_READINGS)" :
                         "Growth curves stop at age 20, and there are no readings from before then to plot. " +
                             "Later readings are in Measurements."
                     )
                 } else if let readings {
+                    if onlyRecent { MutedText(ONLY_RECENT_READINGS) }
                     ForEach(GROWTH_CHARTS, id: \.metric) { chart in
                         GrowthChartCard(
                             chart: chart,
                             sex: activeSex,
                             birthDate: dob!,
-                            measurements: readings
+                            measurements: readings,
+                            onlyRecent: onlyRecent
                         )
                     }
 
@@ -314,15 +318,18 @@ struct GrowthScreen: View {
         // Growth charts plot the WHOLE history (birth → now) against percentiles, so this needs
         // an explicit far-past start — the server otherwise defaults to just the last 90 days.
         .loadTask(id: ("\(fid)|\(memberId ?? "")|growth|\(measRetry)") + "|\(displayZone().identifier)", into: $measState) {
-            guard let memberId else { return [] }
+            guard let memberId else { return ObservedRead(value: [], observation: ReadObservation()) }
+            let api = repo.api
             // Every reading: thinning can drop the weight that a height of the same day needs for BMI.
             // One read per metric, because a sensor's history can pass the size a single read may have.
             let start = measurementFetchBounds(TimeRangeSel(preset: "all")).start
-            async let weight = repo.api.measurements(fid, memberId: memberId, metricType: "weight", start: start)
-            async let height = repo.api.measurements(fid, memberId: memberId, metricType: "height", start: start)
-            async let head = repo.api.measurements(fid, memberId: memberId, metricType: "head_circumference", start: start)
-            async let bmi = repo.api.measurements(fid, memberId: memberId, metricType: "bmi", start: start)
-            return try await weight + height + head + bmi
+            return try await withReadObservation {
+                async let weight = api.measurements(fid, memberId: memberId, metricType: "weight", start: start)
+                async let height = api.measurements(fid, memberId: memberId, metricType: "height", start: start)
+                async let head = api.measurements(fid, memberId: memberId, metricType: "head_circumference", start: start)
+                async let bmi = api.measurements(fid, memberId: memberId, metricType: "bmi", start: start)
+                return try await weight + height + head + bmi
+            }
         }
         .onChange(of: memberId) { _, _ in sexOverride = nil }
     }
@@ -374,6 +381,7 @@ private struct GrowthChartCard: View {
     let sex: String
     let birthDate: String
     let measurements: [MeasurementOut]
+    let onlyRecent: Bool
 
     var body: some View {
         let points = growthPoints(chart, birthDate, measurements)
@@ -399,7 +407,7 @@ private struct GrowthChartCard: View {
             if points.isEmpty && !relevant.isEmpty {
                 MutedText("Growth chart unavailable — retained readings need review.")
             } else if points.isEmpty {
-                MutedText("No \(chart.metric == "bmi" ? chart.label : chart.label.lowercased()) readings in range yet.")
+                MutedText("No \(chart.metric == "bmi" ? chart.label : chart.label.lowercased()) readings \(onlyRecent ? "saved on this device." : "in range yet.")")
             } else {
                 GrowthCanvas(chart: chart, sex: sex, points: points)
             }

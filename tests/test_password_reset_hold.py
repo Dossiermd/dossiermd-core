@@ -457,7 +457,7 @@ def _passkey_proves(monkeypatch, credential_id: str):
     from app.services import passkeys
     from app.services.passkeys import VerifiedStepUpPasskey
 
-    async def verified(session, redis, current, request, family_id, purpose, handle, body):
+    async def verified(session, redis, current, family_id, purpose, handle, body):
         assert family_id is None and purpose == "reauth"
         row = await session.scalar(
             select(WebauthnCredential).where(WebauthnCredential.credential_id == credential_id)

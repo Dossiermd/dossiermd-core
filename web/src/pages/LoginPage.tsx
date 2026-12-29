@@ -21,6 +21,7 @@ import { clearPendingTwofaMuk } from "@/lib/vaultCustody";
 import { ERASURE_COPY } from "@/lib/erasure";
 import { INVALID_SIGNIN, PASSKEY_CANCELLED } from "@/lib/authMessages";
 import { useAuthRetry } from "@/lib/useAuthRetry";
+import { useLeaveSignal } from "@/lib/useLeaveSignal";
 import { useAuth } from "@/providers/AuthProvider";
 import { eeWeb } from "#extension/web";
 
@@ -51,6 +52,7 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
   const retry = useAuthRetry();
   const owner = useOwnerAdmission(email, "primary");
   const signupOpen = useSignupOpen();
+  const leaving = useLeaveSignal(clearPendingTwofaMuk);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +67,8 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
         : proof
           ? await login(email, password, proof)
           : await login(email, password);
+      // The key kept for the second step arrived after the person had left.
+      if (ch && leaving()?.aborted) { clearPendingTwofaMuk(); return; }
       retry.clear("password");
       if (typeof ch === "string") {
         setChallenge(ch);
@@ -87,7 +91,7 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
   const runPasskeyFactor = async (ch: string) => {
     setError(null);
     try {
-      await completePasskeyFactor!(ch);
+      await completePasskeyFactor!(ch, leaving());
       retry.clear();
       owner.clear();
       navigate(from, { replace: true });
@@ -117,7 +121,7 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await completeTwofa(challenge, code.trim());
+      await completeTwofa(challenge, code.trim(), undefined, leaving());
       retry.clear();
       owner.clear();
       navigate(from, { replace: true });
@@ -249,7 +253,7 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
                 setError(null);
                 setBusy(true);
                 try {
-                  const ch = await loginWithPasskey(email || undefined);
+                  const ch = await loginWithPasskey(email || undefined, leaving());
                   retry.clear("passkey");
                   if (ch) {
                     setChallenge(ch);

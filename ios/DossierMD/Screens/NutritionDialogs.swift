@@ -109,7 +109,7 @@ struct CreateMealPresetDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -159,7 +159,7 @@ struct CreateMealPresetDialog: View {
             .disabled(submit.editsLocked)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
     }
 }
 
@@ -386,6 +386,7 @@ struct AddFoodDialog: View {
     @State private var foodSubmit = CreateSubmit()
     @State private var catalogParent: FoodCatalogParent?
     @State private var foodRetry: FoodSender?
+    @State private var discarding = false
     @State private var leaving = false
 
     @State private var mode = "search"
@@ -482,8 +483,9 @@ struct AddFoodDialog: View {
 
     /// Cancel never abandons a write in flight, and an unresolved one asks first.
     private func close() {
-        guard !foodSubmit.saving else { return }
-        if foodSubmit.snapshot != nil { leaving = true } else { onDismiss() }
+        guard !estimateSubmit.saving, !foodSubmit.saving else { return }
+        if foodSubmit.unconfirmed || estimateSubmit.unconfirmed { leaving = true }
+        else if estimateSubmit.snapshot != nil { discarding = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -493,7 +495,7 @@ struct AddFoodDialog: View {
             valid: saveValid,
             onDismiss: close,
             onSave: { save() },
-            dismissEnabled: !estimateSubmit.editsLocked && !foodSubmit.saving
+            dismissEnabled: !estimateSubmit.saving && !foodSubmit.saving
         ) {
             FormActionMessage(error: estimateSubmit.error, onRetry: estimateSubmit.canRetry ? estimateRetryAction : nil,
                 retryEnabled: estimateSubmit.canRetry, failureRevision: estimateSubmit.failureRevision,
@@ -548,7 +550,12 @@ struct AddFoodDialog: View {
             .disabled(estimateSubmit.editsLocked || foodSubmit.editsLocked)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(estimateSubmit.snapshot != nil || foodSubmit.snapshot != nil)
+        // TWIN: Android DiscardEntryDialog. A refused batch kept here would lock the sheet for every other meal.
+        .confirmationDialog("Discard this entry?", isPresented: $discarding, titleVisibility: .visible) {
+            Button("Keep editing", role: .cancel) {}
+            Button("Discard", role: .destructive) { estimateSubmit.clear(); onDismiss() }
+        } message: { Text("Nothing here has been saved yet. Keep editing to come back to it, or discard what you have typed.") }
+        .interactiveDismissDisabled(estimateSubmit.snapshot != nil || foodSubmit.unconfirmed)
         .task(id: familyId) {
             await loadEstimateStatus()
         }
