@@ -239,14 +239,16 @@ function ReportBody({
   // Any change of people or sections remounts this body, so the next report asks again.
   const [acknowledged, setAcknowledged] = useState(false);
   const needsAck = reports?.some(({ report }) => reportNeedsHereditaryAcknowledgment(report)) ?? false;
-  // Why the hereditary section has nothing to say about someone, where that isn't "no conditions".
+  // What the hereditary section covers. An archive can hold only some of a family, so neither a
+  // short list nor an empty one may read as the whole family's history.
   // Unread relationships are reported by the alert below, never as "no relatives".
   const relationshipsStatus = datasetState("relationships").status;
-  const hereditaryGap = (memberId: string, name: string) =>
+  const hereditaryNote = (memberId: string, name: string) =>
     !sections.includes("hereditary") || relationshipsStatus === "error" ? null
-      : relationshipsStatus === "missing" ? "this archive has no record of how people are related."
-        : hasBloodRelatives(rows.members ?? [], (rows.relationships ?? []) as Relationship[], memberId) ? null
-          : `this archive has no record of blood relatives of ${name}.`;
+      : relationshipsStatus === "missing" ? "Hereditary risk is empty: this archive has no record of how people are related."
+        : hasBloodRelatives(rows.members ?? [], (rows.relationships ?? []) as Relationship[], memberId)
+          ? "Hereditary risk covers only the people and relationships in this archive."
+          : `Hereditary risk is empty: this archive has no record of blood relatives of ${name}.`;
 
   // Print only a complete, fully loaded report.
   const printable = reports != null && errors.length === 0 && (!needsAck || acknowledged);
@@ -312,9 +314,9 @@ function ReportBody({
               {report.measurement_unavailable_reason}
             </p>
           )}
-          {hereditaryGap(memberId, report.member_name) && (
+          {hereditaryNote(memberId, report.member_name) && (
             <p className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-              Hereditary risk is empty: {hereditaryGap(memberId, report.member_name)}
+              {hereditaryNote(memberId, report.member_name)}
             </p>
           )}
           <ReportView
