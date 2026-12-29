@@ -266,3 +266,73 @@ async def test_broker_pending_admission_evidence():
                     await client.delete("/parser/v1/jobs/" + response.json()["job_id"])
             assert app.state.scheduler.snapshot().pending == 0
             assert app.state.scheduler.snapshot().active == 0
+
+
+def _header():
+    from parser_runner.contract import JobHeader, Operation
+
+    return JobHeader(family_id=UUID(int=1), operation=Operation.document_extract)
+
+
+def _client(app, transport=None):
+    from app.services.parser_client import ParserClient
+
+    return ParserClient("http://broker", TOKEN, transport=transport or httpx.ASGITransport(app=app))
+
+
+async def test_a_reservation_waits_for_a_document_that_is_slow_to_read():
+    from parser_runner.contract import UploadPart
+    from parser_runner.main import create_app
+    from tests.parser_runner_helpers import LocalContractRuntime
+
+    app = create_app(runtime=LocalContractRuntime(), token=TOKEN)
+    async with app.router.lifespan_context(app):
+        async with _client(app).reserve(_header()) as reservation:
+            await asyncio.sleep(5.5)  # storage and the key service; the window was 5 s
+            result = await reservation.execute((UploadPart(b"Report", "text/plain", "a.txt"),))
+    assert result.text == "Report"
+
+
+async def test_an_unused_reservation_still_frees_its_slot(monkeypatch):
+    from parser_runner import main
+
+    monkeypatch.setattr(main, "UNUSED_RESERVATION_SECONDS", 0.05)
+    app = broker()
+    async with app.router.lifespan_context(app):
+        async with _client(app).reserve(_header()):
+            async with asyncio.timeout(5):
+                while app.state.scheduler.snapshot().active:
+                    await asyncio.sleep(0.01)
+
+
+@pytest.mark.parametrize("error", [ValueError, KeyError, TypeError])
+async def test_the_callers_own_error_is_not_reported_as_parser_unavailable(error):
+    app = broker()
+    async with app.router.lifespan_context(app):
+        with pytest.raises(error, match="caller"):
+            async with _client(app).reserve(_header()):
+                raise error("caller")
+        assert app.state.scheduler.snapshot().active == 0
+
+
+@pytest.mark.parametrize("failure", ["status", "network"])
+async def test_a_failed_clean_up_keeps_the_jobs_result(failure):
+    from parser_runner.contract import UploadPart
+    from parser_runner.main import create_app
+    from tests.parser_runner_helpers import LocalContractRuntime
+
+    app = create_app(runtime=LocalContractRuntime(), token=TOKEN)
+
+    class FailingDelete(httpx.ASGITransport):
+        async def handle_async_request(self, request):
+            if request.method != "DELETE":
+                return await super().handle_async_request(request)
+            if failure == "network":
+                raise httpx.ConnectError("synthetic")
+            return httpx.Response(503, request=request)
+
+    async with app.router.lifespan_context(app):
+        async with _client(app, FailingDelete(app=app)).reserve(_header()) as reservation:
+            result = await reservation.execute((UploadPart(b"Report", "text/plain", "a.txt"),))
+            await reservation.close()  # documents.py closes early, before its next step
+    assert result.text == "Report"

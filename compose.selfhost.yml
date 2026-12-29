@@ -181,7 +181,10 @@ services:
   migrate:
     image: ${DM_IMAGE_API:-dossiermd/api:local}
     logging: *logging
-    build: .
+    build:
+      context: .
+      args:
+        DOSSIERMD_BUILD: ${DOSSIERMD_BUILD:-}
     command: ["python", "-m", "app.cli", "migrate"]
     env_file: .env
     networks: [data_internal]
@@ -197,7 +200,10 @@ services:
   api:
     image: ${DM_IMAGE_API:-dossiermd/api:local}
     logging: *logging
-    build: .
+    build:
+      context: .
+      args:
+        DOSSIERMD_BUILD: ${DOSSIERMD_BUILD:-}
     restart: unless-stopped
     env_file: .env
     # No published port: only the edge reaches it, on the default network.
@@ -231,7 +237,10 @@ services:
   worker:
     image: ${DM_IMAGE_API:-dossiermd/api:local}
     logging: *logging
-    build: .
+    build:
+      context: .
+      args:
+        DOSSIERMD_BUILD: ${DOSSIERMD_BUILD:-}
     command: ["arq", "app.worker.main.WorkerSettings"]
     restart: unless-stopped
     env_file: .env

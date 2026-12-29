@@ -62,7 +62,7 @@
     {
       "method": "post", "path": "/events", "scope": "events:write", "group": "events",
       "operation_sha256": "a4f7628e964b611b8cf0040eeabf4f9ed083ce203235d08f22c30e9452dd7684",
-      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "For event_type screening, screening_key says which screening it is, and only then does the event count on the Screening page. An unknown key gets 422; for any other type it is ignored."]
+      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "For event_type screening, screening_key says which screening it is, and only then does the event count on the Screening page. An unknown key gets 422; for any other type it is ignored.", "Supports Idempotency-Key, stored per family in the database for 7 days: the same key again returns 201 with the first event. If that event was deleted since, it is created again."]
     },
     {
       "method": "get", "path": "/documents", "scope": "documents:read", "group": "documents",
