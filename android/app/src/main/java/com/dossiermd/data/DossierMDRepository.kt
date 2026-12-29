@@ -12,6 +12,7 @@ import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
+import com.dossiermd.data.offline.lacksFamilyKey
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.health.ScreenTimeManager
 import java.io.IOException
@@ -60,6 +61,12 @@ data class Session(
     // but never admits a new write. sessionEpoch is the accepted login generation.
     val featureFlagsError: Boolean = false,
     val sessionEpoch: Long = 0,
+    /** The server can't name the family's people without its key, so [selfMemberId] is only what the
+     *  saved copy says. The shell reads the session again once the key is here. */
+    val selfLocked: Boolean = false,
+    /** Which person this login is was never read: nobody may be picked in their place. A login that
+     *  has no person of its own is not this: that was read. */
+    val selfUnknown: Boolean = false,
 ) {
     // A feature shows iff the operator flag resolves on AND the user hasn't
     // personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
@@ -147,6 +154,8 @@ data class HealthSyncResult(
      *  holds none right now ([needsVaultKeysToReplace]). Not offered, so not in [submitted]; they
      *  hold the cursor, and the next sync that has the keys sends them. */
     val heldForKeys: Int = 0,
+    /** False when a part could not be read, or did not reach the server and still can. */
+    val complete: Boolean = true,
 )
 
 /**
@@ -162,6 +171,16 @@ data class HealthSyncResult(
  */
 internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
     row.overwrite && row.metric_type in setOf("other", "steps", "screen_time")
+
+/** How many of [rows] go in the next upload of at most [max]: never a part of the readings of one moment.
+ *  The server merges two values of one reading, the later one winning, only when they come together.
+ *  Twin: iOS `healthUploadCut`. */
+internal fun healthUploadCut(rows: List<MeasurementCreate>, max: Int): Int {
+    if (rows.size <= max) return rows.size
+    var cut = max
+    while (cut > 0 && rows[cut - 1].measured_at == rows[cut].measured_at) cut--
+    return if (cut > 0) cut else max
+}
 
 /** One `screen_time` reading per day, stamped like every day total ([dayTotalStamp]), so that a
  *  summary by UTC day shows it on its own day. `total_day` keeps the day to one reading. */
@@ -701,6 +720,23 @@ class DossierMDRepository(
             copy != null && held != null && held >= copy.key_epoch
         }
 
+    /**
+     * Whether this login can open [familyId]'s records here, asked of the server: one it still has to
+     * be given is noted for the page ([VaultUnlockPrompt.blockOf]), and a sealed copy newer than what
+     * is held asks for the password. [asked] = the person pressed the button, so the dialog opens,
+     * even for a copy that did not open before; the page's own check raises the banner only. TWIN: iOS `checkFamilyKeys`.
+     */
+    suspend fun checkFamilyKeys(familyId: String, asked: Boolean = false) {
+        val generation = tokens.sessionOwnerGeneration()
+        val vk = rawApi.vaultKeys()
+        tokens.withSessionGeneration(generation) {
+            VaultUnlockPrompt.note(vk)
+            val copy = vk.family_keys.orEmpty().firstOrNull { it.family_id.equals(familyId, ignoreCase = true) }
+            val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0
+            if (copy != null && held < copy.key_epoch) VaultUnlockPrompt.raise(familyId, copy.key_epoch, asked, quietly = !asked)
+        }
+    }
+
     /** New family keys are in memory: put them behind the app lock too, and let what waited go on.
      *  A failed seal costs one more password prompt after the next app unlock, nothing else. */
     private suspend fun keepNewVaultKeys() {
@@ -743,7 +779,7 @@ class DossierMDRepository(
             throw com.dossiermd.security.OpaqueAccount.Refusal("This account also needs its Secret Key to confirm your password.")
         }
         if ((com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0) < family.key_epoch) {
-            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch) }
+            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch, asked = true) }
             throw FamilyKeyChange.OldKeysException()
         }
         // A family without a 72-hour copy does not gain one here.
@@ -1293,7 +1329,7 @@ class DossierMDRepository(
             if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
             withContext(Dispatchers.Default) {
                 com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
-                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded, body.preauth_nonce, body.attempt_grant)) }
                 }
             }
         }
@@ -1304,6 +1340,9 @@ class DossierMDRepository(
                 opaque_ceremony_id = change.proof.ceremonyId,
                 opaque_ke3 = change.proof.ke3,
                 opaque_rebind = change.rebind,
+                // Spent on the start of the proof.
+                preauth_nonce = null,
+                attempt_grant = null,
             ),
         )
     }
@@ -1510,7 +1549,18 @@ class DossierMDRepository(
         }
         val unit = me.units.firstOrNull { it.id == preferredFamilyId }
             ?: me.units.firstOrNull { it.is_personal } ?: me.units.first()
-        val self = bounded("members") { rawApi.members(unit.id) }.firstOrNull { it.is_self }
+        // A family whose key this phone doesn't hold opens too: its pages say why ([VaultUnlockPrompt]),
+        // and Settings, Help and Support stay in reach. TWIN: iOS `loadSession`.
+        val members = try {
+            bounded("members") { rawApi.members(unit.id) }
+        } catch (refused: retrofit2.HttpException) {
+            if (background || !lacksFamilyKey(refused)) throw refused
+            null
+        }
+        // Until the key is here the saved copy says which person this login is, so going offline
+        // doesn't show someone else's records first.
+        val self = if (members != null) SelfPerson(members.firstOrNull { it.is_self }?.id)
+            else vault?.let { v -> withContext(Dispatchers.IO) { savedSelf(v, me.id, unit.id) } }
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
         requireCurrent()
@@ -1536,7 +1586,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self?.id == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
@@ -1668,8 +1718,7 @@ class DossierMDRepository(
         val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
             ?: return@withContext null
         val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
-        val refused = runCatching { v.refusedPeople.of(uid, fid) }.getOrNull()
-        val members = readVault<List<MemberDto>>(v, uid, fid, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
+        val self = savedSelf(v, uid, fid)
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
             readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)
@@ -1687,13 +1736,14 @@ class DossierMDRepository(
         Session(
             me,
             unit.id,
-            members.firstOrNull { it.is_self }?.id,
+            self?.id,
             flags ?: emptyMap(),
             unit.role ?: "member",
             null,
             featureFlagsLive = false,
             flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
             sessionEpoch = tokens.formEpoch.value,
+            selfUnknown = self == null,
         )
     }
 
@@ -1708,6 +1758,18 @@ class DossierMDRepository(
                 key to flag.asBoolean
             }
         }.getOrNull()
+    }
+
+    /** The login's own person, or that it has none. */
+    private class SelfPerson(val id: String?)
+
+    /** What the saved copy says about the login's own person; one the server has refused since is
+     *  none. Null when no people can be read there. The copy may be from before the login got its
+     *  person, so a start online without the family's key waits for the server on "none" too. */
+    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): SelfPerson? {
+        val people = readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS) ?: return null
+        val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull() ?: return null
+        return SelfPerson(people.firstOrNull { it.is_self }?.id?.takeIf { it !in refused })
     }
 
     private inline fun <reified T> readVault(
@@ -2154,7 +2216,7 @@ class DossierMDRepository(
             client.supplementIntakesCovered(familyId, supplementId = supplementId, memberId = memberId,
                 start = start, end = end, dayTimezone = dayTimezone)
         } else {
-            val today = java.time.LocalDate.now()
+            val today = com.dossiermd.ui.todayDate()
             val fetchStart = start ?: today.minusDays(366).toString()
             val fetchEnd = end ?: today.toString()
             com.dossiermd.data.offline.IntakeHistoryRead(
@@ -3240,36 +3302,19 @@ class DossierMDRepository(
      *  the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
      *  is true when we'd synced before, so a zero count means "no NEW data" rather
      *  than "Health Connect is empty". */
-    /** Clear all previously-synced Health Connect readings + reset the cursor, then sync
-     *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
-     *  correct de-duplicated daily totals. */
+    /** Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
+     *  deleted first: readings the phone no longer holds, or that are older than a year, stay. One run only:
+     *  if it is cut short, the person asks again. A later sync that finished it would undo their corrections. */
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
-        tokens.duringLogin { healthSyncLock.withLock { resyncHealthFromScratchNow(session) } }
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session, reimport = true) } }
 
-    private suspend fun resyncHealthFromScratchNow(session: Session): HealthSyncResult {
-        val memberId = session.selfMemberId ?: error("no personal record to sync into")
-        // Scope the wipe to the registered Health Connect source so FILE imports (which also carry
-        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
-        // A source we could not resolve therefore aborts: a null id is an UNSCOPED wipe.
-        val hcSourceId = ensureSource(session.activeFamilyId, memberId)
-        // The wipe is the precondition of the re-post, so its failure aborts before the cursor is
-        // cleared. The first sync below sends unique non-CGM rows with overwrite=false and the
-        // server dedups only overwrite rows, so re-posting over readings that were never deleted
-        // duplicates them. Over `rawApi`, like that sync's batch: through `api` the known-offline short-circuit
-        // failed the delete while the batch still went out.
-        rawApi.deleteMeasurementsBySource(session.activeFamilyId, memberId, "health_app", hcSourceId)
-        tokens.clearLastSync()
-        return syncHealthNow(session)
-    }
-
-    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice,
-     *  and a sync that ends during a re-import would set the cursor again and leave the wiped year behind. */
+    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice. */
     private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun syncHealth(session: Session): HealthSyncResult =
         tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
 
-    private suspend fun syncHealthNow(session: Session): HealthSyncResult {
+    private suspend fun syncHealthNow(session: Session, reimport: Boolean = false): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         val familyId = session.activeFamilyId
         val sourceId = ensureSource(familyId, memberId)
@@ -3277,17 +3322,18 @@ class DossierMDRepository(
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         val lastSyncIso = tokens.lastSync()
-        val cursor = lastSyncIso?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val cursor = lastSyncIso?.takeUnless { reimport }?.let { runCatching { Instant.parse(it) }.getOrNull() }
         val incremental = cursor != null
-        // True when a previous FIRST sync began sending and never reached the cursor advance —
-        // i.e. an unknown prefix of the window is already on the server. See the `overwrite` note.
-        val firstSyncResumed = !incremental && tokens.healthFirstSyncStarted()
+        // The first sync after a sign-in. Part of the year may be stored already: by an earlier login or
+        // another app, from an archive, or by a first sync that was cut short. Nobody asked to replace
+        // it, so it stays as it is, corrections included, and only what is missing is added.
+        val keepStored = !incremental && !reimport
         // Overlap the incremental window by a few days. Health Connect source apps (watches,
         // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
         // EARLIER time — a pure time-cursor at `since` never sees those back-dated inserts, so
         // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
         // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
-        // them. The full first pull inserts directly, except CGM may already exist from another path.
+        // them.
         val since = if (cursor != null) {
             minOf(cursor, until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
         } else {
@@ -3307,7 +3353,11 @@ class DossierMDRepository(
             try {
                 val receipt = rawApi.batchDevice(
                     familyId,
-                    MeasurementBatch(source_id = sourceId, measurements = chunk),
+                    MeasurementBatch(
+                        source_id = sourceId,
+                        keep_stored = keepStored && backgroundWrite == null,
+                        measurements = chunk,
+                    ),
                     backgroundWrite = backgroundWrite,
                 )
                 accepted += receipt.measurements.size
@@ -3330,7 +3380,7 @@ class DossierMDRepository(
         // the sync, a worker or the Sync button, and tells the server to take it keyless.
         suspend fun sendKeyless(atLeast: Int) {
             while (keylessRows.size >= atLeast) {
-                val chunk = keylessRows.take(HEALTH_BATCH)
+                val chunk = keylessRows.take(healthUploadCut(keylessRows, HEALTH_BATCH))
                 upload(chunk, Network.BACKGROUND_WRITE_VALUE)
                 keylessRows.subList(0, chunk.size).clear()
             }
@@ -3340,10 +3390,15 @@ class DossierMDRepository(
         // now: the rows stay on the phone and hold the cursor, so the next sync that has the
         // keys sends them. Any other failure fails the sync, as above.
         suspend fun sendKeyed(atLeast: Int) {
+            // Once refused, the rest would be too: a full year has many.
+            if (heldForKeys > 0) {
+                heldForKeys += keyedRows.size
+                keyedRows.clear()
+            }
             // A replacement goes after the reading it replaces, which may still wait above.
             if (keyedRows.size >= atLeast) sendKeyless(1)
             while (keyedRows.size >= atLeast) {
-                val chunk = keyedRows.take(HEALTH_BATCH)
+                val chunk = keyedRows.take(healthUploadCut(keyedRows, HEALTH_BATCH))
                 try {
                     upload(chunk, null)
                 } catch (e: retrofit2.HttpException) {
@@ -3353,19 +3408,11 @@ class DossierMDRepository(
                 keyedRows.subList(0, chunk.size).clear()
             }
         }
-        // The newest reading so far of each series and writer. Parts come in time order, so a later
-        // reading at or before it may correct one that was already sent.
-        val newest = mutableMapOf<Triple<String, String?, String?>, Instant>()
         // Each part is sent as it is read: a year of heart rate does not fit in memory.
         val readComplete = health.readSamples(since, until, grantedPermissions) { part ->
             // Collapse only exact duplicates. Identical values from different writers stay apart
             // so the server can drop the cloud-covered one and keep the other.
             val samples = part.distinct()
-            // Every row here has source=health_app. Include the persisted source_app identity so
-            // a different writer at the same timestamp never triggers a correction overwrite.
-            fun series(s: com.dossiermd.health.HcSample) = Triple(s.metricType, s.customMetric, s.originApp?.take(120))
-            val duplicateKeys = samples.groupingBy { series(it) to it.measuredAt }
-                .eachCount().filterValues { it > 1 }.keys
             val rows = samples.map {
                 MeasurementCreate(
                     member_id = memberId,
@@ -3380,30 +3427,18 @@ class DossierMDRepository(
                     // per-reading provenance. Null for aggregated daily totals (no single origin).
                     source_app = it.originApp?.take(120),
                     total_day = it.totalDay?.toString(),
-                    // `incremental` alone was wrong for a RESUMED first sync. The first pull is
-                    // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
-                    // short; the single cursor advance happens after the whole loop, so a 502 at
-                    // chunk 12 left no watermark and the automatic retry re-POSTed chunks 1-11 with
-                    // overwrite=false — and nothing else dedups (no unique constraint on
-                    // member/metric/measured_at). Cumulative metrics then read double.
-                    //
-                    // Unique non-CGM readings keep the fast insert path on a clean first run.
-                    // Same-writer corrections overwrite only AFTER server validation, including
-                    // across chunks. Incremental/resumed/CGM retries still request overwrite:
-                    // the server replaces only the same phone writer (health_app and device count as
-                    // one source family, keyed by source_app), preserving other apps' and manual
-                    // readings at the same timestamp.
-                    overwrite = incremental || firstSyncResumed || (it.metricType == "blood_glucose" && it.isCgm) ||
-                        (series(it) to it.measuredAt) in duplicateKeys ||
-                        newest[series(it)]?.let { last -> it.measuredAt <= last } == true,
+                    // The server replaces only the same phone writer (health_app and device count as one
+                    // source family, keyed by source_app), so other apps' and manual readings at the
+                    // same time stay. A day's total grows, so every sync replaces it.
+                    overwrite = !keepStored || it.totalDay != null,
                 )
             }
-            samples.forEach { newest.merge(series(it), it.measuredAt, ::maxOf) }
-            if (!incremental && found == 0) tokens.setHealthFirstSyncStarted(true)
             found += rows.size
-            rows.forEach { (if (needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
-            sendKeyless(HEALTH_BATCH)
-            sendKeyed(HEALTH_BATCH)
+            // A full year goes up with the keys: without them the server does not find a reading
+            // that came from an archive or another app, and would store it twice.
+            rows.forEach { (if (!incremental || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            sendKeyless(HEALTH_BATCH + 1)
+            sendKeyed(HEALTH_BATCH + 1)
         }
         sendKeyless(1)
         sendKeyed(1)
@@ -3489,18 +3524,16 @@ class DossierMDRepository(
             }
         }
         // Import wearable WORKOUTS as real workout-sessions (type/duration/route) — not just
-        // the flat exercise-minutes metric. Dedup mirrors the sleep import: re-syncs skip a
-        // health_app session already recorded for the same day/type/length. Route points ride
-        // the normal create path (server computes the Tier-0 summary + encrypts the track).
+        // the flat exercise-minutes metric. Re-syncs skip a session whose Health Connect ID is on
+        // the record, and one that is there without it ([StoredWorkout]). Route points ride the normal create path
+        // (server computes the Tier-0 summary + encrypts the track).
         val startDay = since.atZone(zone).toLocalDate().toString()
-        fun key(day: String, activity: String, minutes: Long) = "$day|$activity|$minutes"
         var workoutsListed = false
-        var existing: MutableSet<String>? = null
+        var existing: MutableList<StoredWorkout>? = null
         health.readExerciseSessions(since, until, grantedPermissions) { hcWorkouts ->
-            // The ONLY duplicate check a workout has: its create carries no Idempotency-Key and the
-            // server no uniqueness rule. So a lookup that failed is not "none on the server yet" —
-            // read that way, it re-POSTed every run in the window (a held cursor re-reads a whole
-            // year) as a second copy. Send none this time, and keep the window open instead.
+            // The server refuses only a second copy of the same ID. So a lookup that failed is not
+            // "none on the server yet": read that way, it would re-POST workouts that are stored
+            // without one. Send none this time, and keep the window open instead.
             if (!workoutsListed && hcWorkouts.isNotEmpty()) {
                 workoutsListed = true
                 val listed = try {
@@ -3513,18 +3546,21 @@ class DossierMDRepository(
                 }
                 existing = listed
                     ?.map {
+                        val start = runCatching { Instant.parse(it.started_at) }.getOrNull()
                         val mins = it.duration_min?.toLong()
                             ?: runCatching {
-                                java.time.Duration.between(
-                                    Instant.parse(it.started_at), Instant.parse(it.ended_at),
-                                ).toMinutes()
+                                java.time.Duration.between(start, Instant.parse(it.ended_at)).toMinutes()
                             }.getOrDefault(0L)
-                        key(it.performed_on, it.activity_type, mins)
+                        StoredWorkout(
+                            it.external_id, it.activity_type, it.performed_on, start,
+                            end = runCatching { Instant.parse(it.ended_at) }.getOrNull(), minutes = mins,
+                        )
                     }
-                    ?.toMutableSet()
+                    ?.toMutableList()
             }
             val known = existing
-            hcWorkouts.forEach { w ->
+            // Of two copies of one workout the first is stored: let it be the one with the GPS track.
+            hcWorkouts.sortedBy { it.route.isEmpty() }.forEach { w ->
                 val minutes = java.time.Duration.between(w.start, w.end).toMinutes()
                 if (minutes <= 0) return@forEach
                 if (known == null) {
@@ -3533,8 +3569,14 @@ class DossierMDRepository(
                     return@forEach
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
-                val k = key(day, w.activityType, minutes)
-                if (k in known) return@forEach
+                val workout = StoredWorkout(w.id.ifEmpty { null }, w.activityType, day, w.start, w.end, minutes)
+                if (known.any { it.id != null && it.id == workout.id || it.overlaps(workout) }) return@forEach
+                // One workout typed in by hand stands for one session, not for each like it that day.
+                val typedIn = known.indexOfFirst { it.isTypedIn(workout) }
+                if (typedIn >= 0) {
+                    known[typedIn] = workout
+                    return@forEach
+                }
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3555,11 +3597,15 @@ class DossierMDRepository(
                             route = w.route
                                 .map { RoutePoint(lat = it.lat, lng = it.lng, ele = it.ele, t = it.t.epochSecond.toDouble()) }
                                 .ifEmpty { null },
+                            // Past these the server refuses the whole workout.
+                            distance_m = w.distanceM?.takeIf { it in 0.0..1_000_000.0 },
+                            calories = w.calories?.takeIf { it in 0.0..100_000.0 },
+                            external_id = w.id.ifEmpty { null },
                         ),
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += k
+                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += workout
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> workoutsFailed++
                     HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
@@ -3586,9 +3632,6 @@ class DossierMDRepository(
                 }
             }
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
-            // The cursor now covers this window, so a later run is incremental by definition and
-            // the resume flag has done its job.
-            tokens.setHealthFirstSyncStarted(false)
         }
         return HealthSyncResult(
             count = accepted,
@@ -3601,7 +3644,31 @@ class DossierMDRepository(
             skippedCloud = skippedCloud + readingsSkippedCloud,
             skippedStored = skippedStored,
             heldForKeys = heldForKeys,
+            complete = readComplete && unsent == 0 && heldForKeys == 0,
         )
+    }
+
+    /** A workout on the record, as far as the Health Connect sync needs it to know it again. */
+    private class StoredWorkout(
+        val id: String?, val activity: String, val day: String,
+        val start: Instant?, end: Instant?, val minutes: Long,
+    ) {
+        // [minutes] can be moving time, which leaves out the pauses.
+        private val end = end ?: start?.plusSeconds(minutes * 60)
+
+        /** One workout recorded twice, by two apps or here and on a watch: one type, and at least
+         *  half of the longer one is in both. */
+        fun overlaps(other: StoredWorkout): Boolean {
+            if (activity != other.activity || start == null || end == null) return false
+            if (other.start == null || other.end == null) return false
+            val shared = java.time.Duration.between(maxOf(start, other.start), minOf(end, other.end)).seconds
+            val longer = maxOf(java.time.Duration.between(start, end), java.time.Duration.between(other.start, other.end))
+            return shared > 0 && shared * 2 >= longer.seconds
+        }
+
+        /** This one was typed in without a start, and has the type, day and length of [other]. */
+        fun isTypedIn(other: StoredWorkout): Boolean = start == null && activity == other.activity &&
+            day == other.day && kotlin.math.abs(minutes - other.minutes) <= 1
     }
 
     /** How one Health Connect sleep session's or workout's POST ended. */
@@ -3655,16 +3722,12 @@ class DossierMDRepository(
     /** Reuse this device's registered Health Connect source, or create one once. Over `rawApi`
      *  for the reason the batch upload is: the sync runs headless.
      *
-     *  A failed lookup aborts: read as "no source yet" it registered a SECOND one. Adopting a source
-     *  the server already holds with no cursor (after a logout wiped it) marks the first sync as
-     *  resumed, so it posts overwrite=true — the server dedups only overwrite rows, and a year of
-     *  readings already under that source was otherwise stored twice. A fresh source keeps the fast
-     *  insert path. Twin: iOS DossierMDRepository.swift `ensureSource` (same adopt → resume-flag rule). */
+     *  A failed lookup aborts: read as "no source yet" it registered a SECOND one.
+     *  Twin: iOS DossierMDRepository.swift `ensureSource`. */
     private suspend fun ensureSource(familyId: String, memberId: String): String {
         tokens.healthSourceId()?.let { return it }
         val existing = rawApi.healthSources(familyId, memberId)
             .firstOrNull { it.kind == "google_health" }
-        if (existing != null && tokens.lastSync() == null) tokens.setHealthFirstSyncStarted(true)
         val id = existing?.id ?: rawApi.registerHealthSource(
             familyId,
             HealthSourceCreate(
@@ -3682,29 +3745,32 @@ class DossierMDRepository(
     // Keystore ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
     // /measurements/batch seam as Health Connect. This is the only LibreView live path.
 
-    private data class IngestOutcome(val created: Int, val maxMillis: Long?)
+    /** [stored] are the minutes the server has now; [early] the ones it refused only because its
+     *  clock is behind this phone's. */
+    private data class IngestOutcome(val stored: Set<Long>, val early: Set<Long>) {
+        val created: Int get() = stored.size
+        val maxMillis: Long? get() = stored.maxOrNull()?.times(60_000L)
+    }
 
     private suspend fun ingestGlucose(
         familyId: String,
         memberId: String,
         readings: List<GlucoseReading>,
         watermark: Long?,
-        // Which app the readings came from, for provenance. Null for the LibreView pull (they came
-        // from us); set for pushed broadcasts. Already length-capped by `broadcastSourceApp`.
-        sourceApp: String? = null,
     ): IngestOutcome {
         val drafts = buildGlucoseDrafts(readings, memberId, watermark)
-            .let { if (sourceApp == null) it else it.map { d -> d.copy(source_app = sourceApp) } }
-        if (drafts.isEmpty()) return IngestOutcome(0, null)
+        if (drafts.isEmpty()) return IngestOutcome(emptySet(), emptySet())
         val sourceId = ensureCgmSource(familyId, memberId)
+        val stored = mutableSetOf<Long>()
+        val early = mutableSetOf<Long>()
         drafts.chunked(2000).forEach { chunk ->
-            try {
+            val receipt = try {
                 // `rawApi`: the broadcast receiver and the CGM worker run with no screen, in a process
                 // that may have been left marked offline, where `repo.api` fails every call without
                 // trying — and a 1-minute feed then rolls unsent readings out of its buffer. They
                 // retry on their own schedule, so they always make the attempt; `connectCgm`, the
                 // one foreground caller, pays it too.
-                rawApi.batch(
+                rawApi.batchDevice(
                     familyId,
                     MeasurementBatch(source = "device", source_id = sourceId, measurements = chunk),
                     backgroundWrite = Network.BACKGROUND_WRITE_VALUE, // write-only: no keys ride it
@@ -3714,9 +3780,14 @@ class DossierMDRepository(
                 if (e.code() == 404) tokens.clearCgmSourceId()
                 throw e
             }
+            // The server answers 200 even when it leaves every row out, for a person who is not in
+            // this family for one. Only what it has counts as sent. TWIN: iOS ingestGlucose.
+            check(receipt.skipped_invalid < chunk.size) { "no reading was stored" }
+            val minutes = chunk.map { Instant.parse(it.measured_at).epochSecond / 60L }
+            stored += minutes - receipt.rejected.mapTo(HashSet()) { minutes[it.index] }
+            receipt.rejected.filter { it.detail.loc == listOf("measured_at") }.mapTo(early) { minutes[it.index] }
         }
-        val maxMillis = drafts.maxOf { Instant.parse(it.measured_at).toEpochMilli() }
-        return IngestOutcome(drafts.size, maxMillis)
+        return IngestOutcome(stored, early)
     }
 
     /** Connect this device to LibreView: validate the credentials with a live pull, and ONLY on
@@ -3815,43 +3886,46 @@ class DossierMDRepository(
     }
 
     /**
-     * Ingest readings that were PUSHED to us by another app on the phone (the `glucodata.Minute`
-     * broadcast — see [com.dossiermd.notify.GlucoseBroadcastReceiver]).
+     * Send the readings another app PUSHED to us (the `glucodata.Minute` broadcast — see
+     * [com.dossiermd.notify.GlucoseBroadcastReceiver]), oldest first, in [flushSlices]. False when
+     * some still wait: the caller tries again.
      *
-     * Deliberately goes through the same [ingestGlucose] as the LibreView pull, so minute-dedup,
-     * the watermark filter, mg/dL→mmol/L and `overwrite=true` all apply unchanged — one glucose
-     * stream, one dedup cursor. `source_app` is stamped by copying the finished drafts rather than
-     * by adding a parameter to `buildGlucoseDrafts`, which is a 1:1 twin of iOS
-     * `Data/LibreLinkUpClient.swift` and should stay one.
-     *
-     * Swallows its own errors like [syncCgm]: the caller is a BroadcastReceiver with nowhere to
-     * report to, and a failed flush must leave the buffer intact rather than throw.
+     * Goes through the same [ingestGlucose] as the LibreView pull, but has no watermark: a slice
+     * leaves the buffer once the server has it. Each path only knows what it sent itself, so a pull
+     * fills the gaps of the feed ([storedSourceApp] keeps a minute that both send to one reading).
      */
-    suspend fun ingestBroadcastGlucose(
-        familyId: String,
-        memberId: String,
-        readings: List<GlucoseReading>,
-        sourceApp: String?,
-    ): CgmSyncResult =
-        tokens.duringLogin { ingestBroadcastGlucoseNow(familyId, memberId, readings, sourceApp) }
+    suspend fun sendBroadcastGlucose(sliceDeadlineMs: Long = FLUSH_SLICE_DEADLINE_MS): Boolean =
+        tokens.duringLogin { sendBroadcastGlucoseNow(sliceDeadlineMs) }
 
-    private suspend fun ingestBroadcastGlucoseNow(
-        familyId: String,
-        memberId: String,
-        readings: List<GlucoseReading>,
-        sourceApp: String?,
-    ): CgmSyncResult {
-        if (readings.isEmpty()) return CgmSyncResult(0, null)
-        return try {
-            val outcome = ingestGlucose(familyId, memberId, readings, tokens.cgmWatermark(), sourceApp)
-            outcome.maxMillis?.let { tokens.setCgmWatermark(it) }
-            tokens.addCgmReadingCount(outcome.created)
-            // Only when something was sent: a slice already delivered by an earlier cut-off flush
-            // filters to nothing without a request, and must not report a sync that didn't happen.
-            if (outcome.created > 0) tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
-            CgmSyncResult(outcome.created, null)
-        } catch (e: Exception) {
-            CgmSyncResult(0, "Could not save readings", e)
+    private suspend fun sendBroadcastGlucoseNow(sliceDeadlineMs: Long): Boolean {
+        while (true) {
+            val (target, waiting) = tokens.cgmBroadcastOutbox(hasSession()) ?: return true
+            val slice = flushSlices(waiting).firstOrNull() ?: return true
+            val libreMember = tokens.cgmMemberId()
+            val outcome = try {
+                kotlinx.coroutines.withTimeoutOrNull(sliceDeadlineMs) {
+                    ingestGlucose(
+                        target.familyId, target.memberId,
+                        slice.map { it.copy(sourceApp = storedSourceApp(it.sourceApp, target.memberId, libreMember)) },
+                        watermark = null,
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (outcome == null) {
+                tokens.restartCgmBroadcastDebounce(System.currentTimeMillis())
+                return false
+            }
+            val done = slice.filterNot { it.minute in outcome.early }
+            tokens.clearCgmBroadcastReadings(target, done, outcome.stored)
+            if (outcome.created > 0) {
+                tokens.addCgmReadingCount(outcome.created)
+                tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            }
+            if (outcome.early.isNotEmpty()) return false
         }
     }
 

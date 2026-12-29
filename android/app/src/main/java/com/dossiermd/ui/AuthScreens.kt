@@ -76,6 +76,7 @@ import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readableWhenDisabled
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.SheetShape
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -139,7 +140,7 @@ internal fun BiometricLockScreen(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             vm.lockError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             // Without this the post-fingerprint session restore looked identical to "nothing
             // happened" — a static screen with a dead button.
@@ -338,7 +339,7 @@ internal fun PinLockScreen(vm: MainViewModel) {
                 keyboardActions = KeyboardActions(onDone = { submit() }),
             )
             vm.pinError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             UnlockProgress(vm.unlocking)
             Button(onClick = submit, enabled = canSubmit, shape = RoundedCornerShape(12.dp)) { Text("Unlock") }
@@ -738,7 +739,7 @@ internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) 
                         "a duress PIN is armed.",
                 )
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
                 Spacer(Modifier.height(4.dp))
             }

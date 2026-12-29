@@ -52,6 +52,7 @@ func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
         metric_type: event.metric_type,
         custom_metric: event.custom_metric,
         questionnaire_key: event.questionnaire_key,
+        screening_key: event.screening_key,
         record_id: event.record_id
     )
 }
@@ -340,7 +341,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         @ViewBuilder headerAction: @escaping () -> HeaderAction,
         @ViewBuilder topContent: @escaping ([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void, MonthRead?) -> TopContent,
         onChanged: @escaping () -> Void = {},
-        unlocked: Bool = true, todayDate: String = isoDate()
+        unlocked: Bool = true, todayDate: String = LocalDate.now().description
     ) {
         self.repo = repo
         self.session = session
@@ -601,6 +602,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 },
                 defaultType: quickAdd?.kind.eventType ?? addDefaultType,
                 customReminder: quickAdd?.kind == .custom,
+                offerScreenings: session.operatorFlag("screening"),
                 writeOwner: addOwner,
                 isPresented: $addOpen,
                 onAcknowledged: { addOpenRevision += 1 }, tokens: repo.tokens)
@@ -642,7 +644,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                     editEvent = nil
                     bump()
                 },
-                existing: e, tokens: repo.tokens)
+                existing: e, offerScreenings: session.operatorFlag("screening"), tokens: repo.tokens)
         }
     }
 }
@@ -660,7 +662,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         emptyText: String = "Nothing scheduled.",
         overdueLabel: String = "Overdue",
         onChanged: @escaping () -> Void = {},
-        unlocked: Bool = true, todayDate: String = isoDate()
+        unlocked: Bool = true, todayDate: String = LocalDate.now().description
     ) {
         self.repo = repo
         self.session = session

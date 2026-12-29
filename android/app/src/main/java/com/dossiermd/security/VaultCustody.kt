@@ -704,6 +704,8 @@ object VaultCustody {
             verifyRecoveryKeyAgainstPin(originUrl ?: return 0, pubRec, context)
             val address = email()
             for (fk in stale) {
+                // An older key would make a recovery copy that opens nothing.
+                if (heldKeyEpoch(fk.family_id) != fk.key_epoch) continue
                 val (dkStd, pvSeed) = getUnlockedTier1ForEscrow(fk.family_id) ?: continue
                 val sealed = try {
                     TnoCrypto.sealTier1ToRecovery(
@@ -1294,6 +1296,114 @@ object VaultCustody {
         return if (stored > 0) heldKeyEpoch(familyId) else null
     }
 
+    /**
+     * One family's keys out of the copy sealed to this login: the signature over the context and the
+     * wrap, the unwrap itself, then the public keys they must match. Throws on any of them.
+     * TWIN: web `openFamilyKeyWrap` ↔ iOS `openFamilyKeyWrap`.
+     */
+    private fun openFamilyKeyWrap(
+        fk: com.dossiermd.data.FamilyMemberKeyOut,
+        userId: String,
+        userKp: TnoCrypto.XWingKeyPair,
+        ownEdPub: ByteArray,
+    ): TnoCrypto.VaultKeyBundle {
+        val aad = "fmk:v3:${fk.family_id}:$userId:${fk.key_epoch}"
+            .toByteArray(Charsets.US_ASCII)
+        val wrappedBytes = TnoCrypto.b64uDecode(fk.wrapped_vk)
+        val sigB64 = fk.signature?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("Missing FamilyMemberKey signature for ${fk.family_id}")
+        val sigBytes = TnoCrypto.b64uDecode(sigB64)
+        require(sigBytes.size == 64) { "Invalid FamilyMemberKey signature length for ${fk.family_id}" }
+        val isSelfSigned = fk.signer_user_id.isNullOrBlank() ||
+            fk.signer_user_id.equals(userId, ignoreCase = true)
+        val signerPubBytes = if (isSelfSigned) {
+            if (!fk.signer_pub_user_sign.isNullOrBlank()) {
+                require(
+                    TnoCrypto.constantTimeEqual(
+                        TnoCrypto.b64uDecode(fk.signer_pub_user_sign),
+                        ownEdPub,
+                    ),
+                ) { "Self-signed FamilyMemberKey signer key mismatch for ${fk.family_id}" }
+            }
+            ownEdPub
+        } else {
+            val sp = fk.signer_pub_user_sign?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Missing signer key for ${fk.family_id}")
+            TnoCrypto.b64uDecode(sp)
+        }
+        val sigMsg = TnoCrypto.concat(
+            "dm-fmk-sig-v3|".toByteArray(Charsets.US_ASCII),
+            aad,
+            "|".toByteArray(Charsets.US_ASCII),
+            wrappedBytes,
+        )
+        require(TnoCrypto.ed25519Verify(signerPubBytes, sigMsg, sigBytes)) {
+            "Invalid FamilyMemberKey signature for ${fk.family_id}"
+        }
+        val raw = TnoCrypto.unwrapKeyFromXwing(userKp, wrappedBytes, aad)
+        return try {
+            require(raw.size == 128 || raw.size == 64) {
+                "Invalid unwrapped FamilyMemberKey length for ${fk.family_id}"
+            }
+            val privVaultSeed = raw.copyOfRange(32, 64)
+            if (!fk.pub_vault.isNullOrBlank()) {
+                val pvKp = TnoCrypto.xwingKeygenDerand(privVaultSeed)
+                try {
+                    require(
+                        TnoCrypto.constantTimeEqual(
+                            pvKp.publicKey,
+                            TnoCrypto.b64uDecode(fk.pub_vault),
+                        ),
+                    ) { "pub_vault mismatch for ${fk.family_id}" }
+                } finally {
+                    pvKp.zeroize()
+                }
+            }
+            if (raw.size == 128) {
+                val privVaultPrivateSeed = raw.copyOfRange(96, 128)
+                if (!fk.pub_vault_private.isNullOrBlank()) {
+                    val pvpKp = TnoCrypto.xwingKeygenDerand(privVaultPrivateSeed)
+                    try {
+                        require(
+                            TnoCrypto.constantTimeEqual(
+                                pvpKp.publicKey,
+                                TnoCrypto.b64uDecode(fk.pub_vault_private),
+                            ),
+                        ) { "pub_vault_private mismatch for ${fk.family_id}" }
+                    } finally {
+                        pvpKp.zeroize()
+                    }
+                }
+                TnoCrypto.VaultKeyBundle(
+                    familyId = fk.family_id,
+                    keyEpoch = fk.key_epoch,
+                    dkStandard = raw.copyOfRange(0, 32),
+                    privVaultSeed = privVaultSeed,
+                    dkPrivate = raw.copyOfRange(64, 96),
+                    privVaultPrivateSeed = privVaultPrivateSeed,
+                )
+            } else {
+                TnoCrypto.VaultKeyBundle(
+                    familyId = fk.family_id,
+                    keyEpoch = fk.key_epoch,
+                    dkStandard = raw.copyOfRange(0, 32),
+                    privVaultSeed = privVaultSeed,
+                    dkPrivate = null,
+                    privVaultPrivateSeed = null,
+                )
+            }
+        } finally {
+            raw.fill(0)
+        }
+    }
+
+    /**
+     * Opens what a `GET auth/vault-keys` answer seals to this login and returns how many families
+     * were stored. One family whose copy does not open (or fails any check) never blocks the others:
+     * nothing of it is stored, and its pages say so ([com.dossiermd.data.VaultUnlockPrompt.blockOf])
+     * unless keys of that epoch are already held. A failure of the login's OWN keys fails the whole
+     * unlock. TWIN: web `unlockFromVaultKeys` ↔ iOS `unlockFromVaultKeys`.
+     */
     fun unlockFromVaultKeys(
         vaultKeys: VaultKeysOut,
         muk: ByteArray? = null,
@@ -1306,7 +1416,9 @@ object VaultCustody {
             // (fail closed): nothing is unwrapped or held before the server's issuer key is
             // authenticated ([storeBundles] checks again when the bundles land).
             if (!issuerAuthenticated(epoch, context)) throw ServerKeyUnverifiedException()
+            com.dossiermd.data.VaultUnlockPrompt.note(vaultKeys)
             val unlocked = mutableListOf<TnoCrypto.VaultKeyBundle>()
+            val refused = mutableListOf<Pair<String, Int>>()
 
             // Unwrapped demo keys are taken only in a demo session ([acceptDemoBundles]), and
             // never for a family this answer also wraps to the login: a server must not swap a
@@ -1357,97 +1469,10 @@ object VaultCustody {
                         }
                     }
                     for (fk in vaultKeys.family_keys.orEmpty()) {
-                        val aad = "fmk:v3:${fk.family_id}:${vaultKeys.user_id}:${fk.key_epoch}"
-                            .toByteArray(Charsets.US_ASCII)
-                        val wrappedBytes = TnoCrypto.b64uDecode(fk.wrapped_vk)
-                        val sigB64 = fk.signature?.takeIf { it.isNotBlank() }
-                            ?: throw IllegalArgumentException("Missing FamilyMemberKey signature for ${fk.family_id}")
-                        val sigBytes = TnoCrypto.b64uDecode(sigB64)
-                        require(sigBytes.size == 64) { "Invalid FamilyMemberKey signature length for ${fk.family_id}" }
-                        val isSelfSigned = fk.signer_user_id.isNullOrBlank() ||
-                            fk.signer_user_id.equals(vaultKeys.user_id, ignoreCase = true)
-                        val signerPubBytes = if (isSelfSigned) {
-                            if (!fk.signer_pub_user_sign.isNullOrBlank()) {
-                                require(
-                                    TnoCrypto.constantTimeEqual(
-                                        TnoCrypto.b64uDecode(fk.signer_pub_user_sign),
-                                        ownEdPub,
-                                    ),
-                                ) { "Self-signed FamilyMemberKey signer key mismatch for ${fk.family_id}" }
-                            }
-                            ownEdPub
-                        } else {
-                            val sp = fk.signer_pub_user_sign?.takeIf { it.isNotBlank() }
-                                ?: throw IllegalArgumentException("Missing signer key for ${fk.family_id}")
-                            TnoCrypto.b64uDecode(sp)
-                        }
-                        val sigMsg = TnoCrypto.concat(
-                            "dm-fmk-sig-v3|".toByteArray(Charsets.US_ASCII),
-                            aad,
-                            "|".toByteArray(Charsets.US_ASCII),
-                            wrappedBytes,
-                        )
-                        require(TnoCrypto.ed25519Verify(signerPubBytes, sigMsg, sigBytes)) {
-                            "Invalid FamilyMemberKey signature for ${fk.family_id}"
-                        }
-                        val raw = TnoCrypto.unwrapKeyFromXwing(userKp, wrappedBytes, aad)
                         try {
-                            require(raw.size == 128 || raw.size == 64) {
-                                "Invalid unwrapped FamilyMemberKey length for ${fk.family_id}"
-                            }
-                            val privVaultSeed = raw.copyOfRange(32, 64)
-                            if (!fk.pub_vault.isNullOrBlank()) {
-                                val pvKp = TnoCrypto.xwingKeygenDerand(privVaultSeed)
-                                try {
-                                    require(
-                                        TnoCrypto.constantTimeEqual(
-                                            pvKp.publicKey,
-                                            TnoCrypto.b64uDecode(fk.pub_vault),
-                                        ),
-                                    ) { "pub_vault mismatch for ${fk.family_id}" }
-                                } finally {
-                                    pvKp.zeroize()
-                                }
-                            }
-                            if (raw.size == 128) {
-                                val privVaultPrivateSeed = raw.copyOfRange(96, 128)
-                                if (!fk.pub_vault_private.isNullOrBlank()) {
-                                    val pvpKp = TnoCrypto.xwingKeygenDerand(privVaultPrivateSeed)
-                                    try {
-                                        require(
-                                            TnoCrypto.constantTimeEqual(
-                                                pvpKp.publicKey,
-                                                TnoCrypto.b64uDecode(fk.pub_vault_private),
-                                            ),
-                                        ) { "pub_vault_private mismatch for ${fk.family_id}" }
-                                    } finally {
-                                        pvpKp.zeroize()
-                                    }
-                                }
-                                unlocked.add(
-                                    TnoCrypto.VaultKeyBundle(
-                                        familyId = fk.family_id,
-                                        keyEpoch = fk.key_epoch,
-                                        dkStandard = raw.copyOfRange(0, 32),
-                                        privVaultSeed = privVaultSeed,
-                                        dkPrivate = raw.copyOfRange(64, 96),
-                                        privVaultPrivateSeed = privVaultPrivateSeed,
-                                    ),
-                                )
-                            } else {
-                                unlocked.add(
-                                    TnoCrypto.VaultKeyBundle(
-                                        familyId = fk.family_id,
-                                        keyEpoch = fk.key_epoch,
-                                        dkStandard = raw.copyOfRange(0, 32),
-                                        privVaultSeed = privVaultSeed,
-                                        dkPrivate = null,
-                                        privVaultPrivateSeed = null,
-                                    ),
-                                )
-                            }
-                        } finally {
-                            raw.fill(0)
+                            unlocked.add(openFamilyKeyWrap(fk, vaultKeys.user_id, userKp, ownEdPub))
+                        } catch (_: Exception) {
+                            refused.add(fk.family_id to fk.key_epoch)
                         }
                     }
                 } finally {
@@ -1468,6 +1493,11 @@ object VaultCustody {
                     it.familyId.equals(onlyFamilyId, ignoreCase = true) && it.keyEpoch >= floor &&
                         (held == null || it.keyEpoch > held)
                 }
+            }
+            if (onlyFamilyId == null) (unlocked - accepted.toSet()).mapTo(refused) { it.familyId to it.keyEpoch }
+            // Before the others are stored, while the dialog still answers for the family it asked about.
+            for ((family, epochRefused) in refused) {
+                if ((heldKeyEpoch(family) ?: 0) < epochRefused) com.dossiermd.data.VaultUnlockPrompt.unreadable(family, epochRefused)
             }
             if (accepted.isNotEmpty() || (muk != null && onlyFamilyId == null)) {
                 storeBundles(accepted, epoch, context = context, appLockEnabled = appLockEnabled)

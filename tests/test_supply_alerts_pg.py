@@ -8,6 +8,7 @@ SQLite has no advisory lock, so two readers at once are proven here, on the real
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import uuid
 
 import pytest
@@ -72,7 +73,11 @@ async def test_the_list_does_not_wait_out_a_writer_that_comes_after_it(pg_client
     async with db.SessionLocal() as writer:
 
         async def after_the_writer(session, family_id, now, principal):
-            await acquire_family_crypto_lock(writer, family_id, blocking=True)
+            # Its own context: the writer is another request, not part of this GET.
+            await asyncio.create_task(
+                acquire_family_crypto_lock(writer, family_id, blocking=True),
+                context=contextvars.Context(),
+            )
             return await real(session, family_id, now, principal)
 
         monkeypatch.setattr(supply, "find_supply_alerts", after_the_writer)

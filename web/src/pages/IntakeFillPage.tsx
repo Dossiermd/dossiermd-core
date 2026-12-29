@@ -255,7 +255,7 @@ function PasswordGate({
             placeholder="Password"
             aria-label="Form password"
           />
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button type="submit" className="w-full" disabled={!value.trim() || loading}>
             Open form
           </Button>
@@ -309,10 +309,10 @@ function Errored() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Something went wrong</CardTitle>
+        <CardTitle>Couldn&rsquo;t load this form</CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
-        We couldn't load this form. Please try again later.
+        Check your connection and try refreshing the page, or try again in a few minutes.
       </CardContent>
     </Card>
   );

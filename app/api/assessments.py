@@ -240,6 +240,7 @@ async def create_assessment(
             answers=req.answers,
             notes=req.notes,
             principal=current.principal,
+            recorded_at=req.recorded_at,
         )
     except ValueError as exc:
         # Unknown questionnaire or invalid answers (validated against the catalog).

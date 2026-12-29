@@ -26,10 +26,10 @@ let SIDE_LABEL: [String: String] = ["left": "Left", "right": "Right", "both": "B
 
 let DIAPER_LABEL: [String: String] = ["wet": "Wet", "dirty": "Dirty", "both": "Wet + dirty"]
 
-/// Local DEVICE-day YYYY-MM-DD key for a timestamp — day grouping follows the device
-/// day, matching how a parent thinks about "today's feeds". TWIN: web `newbornDayKey`.
+/// YYYY-MM-DD key for a timestamp: the day it falls on in the account's zone, the one the
+/// entry's own time is shown in. TWIN: web `newbornDayKey`.
 func newbornDayKey(_ iso: String) -> String {
-    isoDate(Date(timeIntervalSince1970: Double(measuredMillis(iso)) / 1000.0))
+    accountDay(iso)
 }
 
 /// Java `Math.round` parity (half-up) — matches the Kotlin `roundToInt`/web `Math.round` twins.
@@ -500,7 +500,7 @@ private struct BottleDialog: View {
     private var locked: Bool { write?.editsLocked == true }
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -547,7 +547,7 @@ private struct BottleDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.saving == true || write?.snapshot != nil)
+        .interactiveDismissDisabled(write?.saving == true || write?.unconfirmed == true)
         .presentationDetents([.medium])
     }
 }

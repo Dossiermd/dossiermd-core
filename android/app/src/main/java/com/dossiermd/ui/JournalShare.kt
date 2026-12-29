@@ -24,6 +24,7 @@ import com.dossiermd.security.VaultCustody
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -273,7 +274,7 @@ internal fun JournalVisibilityCard(
                 Text(JournalElsewhereCopy.notShared(elsewhere.size, fmtDate(it)), style = MaterialTheme.typography.bodyMedium)
             }
             if (needsKey && state.error != JournalShareCopy.NO_KEY) Text(JournalShareCopy.NO_KEY, style = MaterialTheme.typography.bodyMedium)
-            state.error?.takeIf { !state.asking }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            state.error?.takeIf { !state.asking }?.let { WriteError(it) }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 enabled = !state.busy,

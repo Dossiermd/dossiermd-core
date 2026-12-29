@@ -450,7 +450,7 @@ class OfflineFallbackApi(
         familyId: String, supplementId: String? = null, memberId: String? = null,
         start: String? = null, end: String? = null, limit: Int? = null, dayTimezone: String? = null,
     ): IntakeHistoryRead {
-        val today = java.time.LocalDate.now()
+        val today = com.dossiermd.ui.todayDate()
         val fetchStart = start ?: today.minusDays(366).toString()
         val fetchEnd = end ?: today.toString()
         var coverage: IntakeCoverage? = liveIntakeCoverage(fetchStart, fetchEnd, limit, dayTimezone)

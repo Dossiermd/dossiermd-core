@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.ai_job import AiJob
 from app.models.api_key import PersonalAccessToken
-from app.models.audit import AuditLog
+from app.models.audit import AuditAction, AuditLog
 from app.models.device import UserDevice
 from app.models.document import Document, DocumentCollection
 from app.models.family import Family, FamilyMember, Membership, Role
@@ -168,7 +168,9 @@ class UploadHarness:
         )
 
     async def stored_snapshot(self):
-        """Upload-domain state only, read independently of request identity maps."""
+        """Upload-domain state only, read independently of request identity maps. A refused
+        upload keeps its ``key_unwrap`` entry, so those are left out
+        (``test_upload_that_ends_early_keeps_its_key_use_entry``)."""
         async with self.sessions() as session:
             documents = tuple(
                 (
@@ -211,7 +213,10 @@ class UploadHarness:
                 (
                     await session.execute(
                         select(AuditLog.id, AuditLog.action)
-                        .where(AuditLog.family_id == self.family_id)
+                        .where(
+                            AuditLog.family_id == self.family_id,
+                            AuditLog.action != AuditAction.key_unwrap,
+                        )
                         .order_by(AuditLog.id)
                     )
                 ).all()

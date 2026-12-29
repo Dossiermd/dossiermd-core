@@ -57,6 +57,7 @@ from app.services.erasure.cut import (
 from app.services.erasure.guard import pending_login_erasure
 from app.services.erasure.preparation import prepare_erasure
 from app.services.family_erase import locked_login_memberships
+from app.services.family_live import going_from, publish_going
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.moveout import (
     MoveOutError,
@@ -79,7 +80,7 @@ async def close_account_preview(
     session: AsyncSession = Depends(get_session),
 ) -> ClosePreviewOut:
     try:
-        await lock_user_inbound_families(session, current.user_id)
+        await lock_user_inbound_families(session, current.user_id, shared=True)
     except LookupError:
         raise HTTPException(404, "account no longer exists") from None
     await refresh_current_user(session, current)
@@ -391,13 +392,14 @@ async def leave_family(
                 new_family_id = await session.scalar(
                     select(Membership.family_id).where(Membership.user_id == current.user.id)
                 )
+            going = await going_from(session, family_id)
             await session.commit()
             await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
             if prepared is not None:
                 await dispatch_move_out_scans(session, prepared, dispatcher)
             await wake_erasure_safely(dispatcher)
-            for resource in ("members", "tree", "notifications"):
-                await publish_change(redis, family_id, resource)
+            await publish_change(redis, family_id, "notifications")
+            await publish_going(redis, going)
             return LeaveFamilyOut(
                 request_id=request_id,
                 copy_family_id=copy_family_id,

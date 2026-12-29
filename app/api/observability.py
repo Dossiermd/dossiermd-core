@@ -68,6 +68,9 @@ class JobMetrics(BaseModel):
     by_name: dict[str, float] = {}
     durations_ms: dict[str, float] = {}  # p95 per job name
     failed_by_name: dict[str, float] = {}  # per-job failure counts
+    # Jobs ended because the family's keys were not available, per job kind. The API also runs
+    # queued jobs, so this adds its own count to the worker's.
+    locked_by_kind: dict[str, float] = {}
 
 
 class RedisHealth(BaseModel):
@@ -151,6 +154,7 @@ async def live(
     worker = await latest_snapshot(session, "worker")
     worker_pool = None
     jobs = JobMetrics()
+    locked = {k.split("|", 1)[1]: v for k, v in counters.items() if k.startswith("job_locked|")}
     worker_age_s = None
     if worker is not None:
         wp = worker.get("pool", {})
@@ -170,6 +174,9 @@ async def live(
                 k.split("|", 1)[1]: v for k, v in wc.items() if k.startswith("job_failed|")
             },
         )
+        for k, v in wc.items():
+            if k.startswith("job_locked|"):
+                locked[k.split("|", 1)[1]] = locked.get(k.split("|", 1)[1], 0) + v
         try:
             captured = datetime.datetime.fromisoformat(worker["captured_at"])
             worker_age_s = round(
@@ -178,6 +185,7 @@ async def live(
         except Exception:  # noqa: BLE001
             worker_age_s = None
 
+    jobs.locked_by_kind = locked
     rh = await redis_health(redis_conn)
     ap = pool_stats(engine)
     return LiveObservability(

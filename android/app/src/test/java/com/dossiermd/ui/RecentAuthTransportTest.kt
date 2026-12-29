@@ -28,6 +28,10 @@ class RecentAuthTransportTest {
         val passkeys=StepUpPasskeys{"""{"id":"credential","type":"public-key"}"""}
         try {
             withTimeout(10_000){while(state.pending==null || state.busy)delay(10)}
+            // A phone without passkeys says so and starts no check.
+            state.prove("passkey",null,"123456",StepUpPasskeys(supported=false){error("no prompt")})
+            assertEquals(RECENT_AUTH_PASSKEY_UNAVAILABLE,state.error)
+            assertEquals(0,fake.requests.count{it.contains("auth/step-up")})
             state.prove("passkey",null,"123456",passkeys)
             assertFalse(state.retry.canRetry("passkey"))
             state.prove("passkey",null,"123456",passkeys)

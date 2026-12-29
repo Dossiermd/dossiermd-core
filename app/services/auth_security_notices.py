@@ -15,8 +15,8 @@ Two phases, never one transaction:
    missing target leaves the notice pending for the next run, and the cron's batch
    skips it; a crash before commit leaves it retryable.
 
-``deliver_security_notices`` is the minute cron (app/worker/main.py). Mail and realtime
-hints follow delivery best-effort and can never undo a notice or the access cut.
+``deliver_security_notices`` is the minute cron (app/worker/main.py). The mail
+is queued with the delivery; the realtime hint follows it, best effort.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from app.models.auth_security_notice import SECURITY_NOTICE_KINDS, AuthSecurityN
 from app.models.family import Family, FamilyMember, Membership
 from app.models.schedule import Notification
 from app.models.user import User
+from app.services.email_outbox import queue_email
 
 logger = logging.getLogger("dossiermd.security_notices")
 
@@ -49,31 +50,6 @@ BELL_KINDS: dict[str, str] = {
     "twofa_enable": "twofa_enable",
     "twofa_disable": "twofa_disable",
     "twofa_recovery_reissue": "twofa_reissue",
-}
-
-# Fixed copy. Clients render their own twins (authMessages); mail uses these.
-NOTICE_COPY: dict[str, tuple[str, str]] = {
-    "session_reuse": (
-        "A DossierMD session was signed out",
-        "We signed out this session because its sign-in credential was used again. "
-        "Sign in again and review Settings → Security if this wasn't you.",
-    ),
-    "twofa_enable": (
-        "Two-factor authentication turned on",
-        "Two-factor authentication was turned on for your DossierMD account. If this "
-        "wasn't you, change your password and review your signed-in devices.",
-    ),
-    "twofa_disable": (
-        "Two-factor authentication turned off",
-        "Two-factor authentication was turned off for your DossierMD account. If this "
-        "wasn't you, change your password and review your signed-in devices.",
-    ),
-    "twofa_recovery_reissue": (
-        "New recovery codes created",
-        "New recovery codes were created for your DossierMD account. All earlier recovery "
-        "codes were replaced. If this wasn't you, change your password and review your "
-        "signed-in devices.",
-    ),
 }
 
 
@@ -208,12 +184,12 @@ async def project_security_notice(
         # The account too, BEFORE the notice: a login deletion takes the users row and its
         # cascade then needs this notice. Taking the bell insert's FK KEY SHARE on users
         # only after the notice lock would deadlock against it; this order serializes.
-        owner = (
+        owner_email = (
             await session.execute(
-                select(User.id).where(User.id == hint.user_id).with_for_update(key_share=True)
+                select(User.email).where(User.id == hint.user_id).with_for_update(key_share=True)
             )
         ).scalar_one_or_none()
-        if owner is None:
+        if owner_email is None:
             raise NoticeTargetUnavailable
         notice = (
             await session.execute(
@@ -255,6 +231,14 @@ async def project_security_notice(
                     due_on=now.date(),
                 )
             )
+        # The mail commits with the delivery, once per notice.
+        await queue_email(
+            session,
+            notice.kind,
+            user_id=notice.user_id,
+            to=owner_email,
+            dedupe_id=f"security-notice:{notice.id}",
+        )
         notice.delivered_at = now
         await session.flush()
         return DeliveredNotice(notice.id, notice.user_id, family_id, notice.kind)
@@ -271,45 +255,15 @@ async def pending_notice_id(session: AsyncSession, event_key: str) -> uuid.UUID 
     ).scalar_one_or_none()
 
 
-async def notice_delivered_mail(session: AsyncSession, notice_id: uuid.UUID) -> None:
-    """Post-commit, best-effort: one budgeted mail per delivered notice, deduplicated by id.
-
-    Never awaited on a request path: the send is spawned, and its failure leaves the
-    delivered notice and the committed access cut untouched.
-    """
-    from app.services.email import MailIntent, send_email, spawn_email
-
-    row = (
-        await session.execute(
-            select(AuthSecurityNotice.kind, AuthSecurityNotice.delivered_at, User.id, User.email)
-            .join(User, User.id == AuthSecurityNotice.user_id)
-            .where(AuthSecurityNotice.id == notice_id)
-        )
-    ).one_or_none()
-    await session.rollback()
-    if row is None or row.delivered_at is None:
-        return
-    subject, text = NOTICE_COPY[row.kind]
-    spawn_email(
-        send_email(
-            MailIntent("security", row.email, f"security-notice:{notice_id}", row.id, None),
-            subject=subject,
-            text=text,
-        ),
-        label=f"security notice {row.kind}",
-    )
-
-
 async def after_notice_delivered(
     session: AsyncSession, delivered: DeliveredNotice, *, redis: Any = None
 ) -> None:
-    """Post-commit, best-effort: a realtime hint and the notice's mail."""
+    """Post-commit, best-effort: a realtime hint."""
     from app.realtime import publish_change
 
     if redis is not None:
         with contextlib.suppress(Exception):  # realtime is advisory
             await publish_change(redis, delivered.family_id, "notifications")
-    await notice_delivered_mail(session, delivered.notice_id)
 
 
 async def deliver_security_notices(

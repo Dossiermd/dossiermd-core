@@ -897,7 +897,7 @@ class SleepAdaptiveTest {
         compose.onNodeWithText("Awakenings", substring = false).assertExists()
         compose.onNodeWithText("Sleep efficiency", substring = false).assertExists()
         compose.onNodeWithText("93.8%", substring = false).assertExists()
-        compose.onNodeWithText("Nocturia", substring = false).assertExists()
+        compose.onNodeWithText("Times up to pee", substring = false).assertExists()
         compose.onNodeWithText(FIRST_JOURNAL, substring = false).assertExists()
         compose.onNodeWithContentDescription(HYPNOGRAM_DESCRIPTION, substring = true)
             .assertExists()
@@ -911,7 +911,7 @@ class SleepAdaptiveTest {
         compose.onNodeWithText("Awakenings", substring = false).assertExists()
         compose.onNodeWithText("Sleep efficiency", substring = false).assertExists()
         compose.onNodeWithText("Sleep efficiency unavailable — awake time wasn't measured.", substring = false).assertExists()
-        compose.onNodeWithText("Nocturia", substring = false).assertExists()
+        compose.onNodeWithText("Times up to pee", substring = false).assertExists()
         compose.onNodeWithText(SECOND_JOURNAL, substring = false).assertExists()
     }
 

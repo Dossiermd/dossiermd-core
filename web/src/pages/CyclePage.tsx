@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useRouteHeading } from "@/components/RouteFocus";
 import { QuickActionRouteScope } from "@/components/QuickActions";
 import type { Schemas } from "@/lib/schema";
@@ -16,8 +17,8 @@ import { PollReadError } from "@/components/PollReadError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -79,7 +80,7 @@ import {
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
-import { parseNumber, formatDecimalInput, cn, formatDate, tempUnitLabel } from "@/lib/utils";
+import { civilNoonIso, parseNumber, formatDecimalInput, cn, effectiveTimeZone, formatDate, isoDateInZone, tempUnitLabel } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 const MARK_STYLE: Record<Exclude<DayMark, null>, { dot: string; tint: string; label: string }> = {
@@ -157,7 +158,7 @@ export function IntimacyPage() {
 
 export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const routeHeading = useRouteHeading();
-  useFormatPreferences();
+  const formatContext = useFormatPreferences();
   const intimacyOnly = intimacy;
   const { activeUnit } = useUnit();
   const { user } = useAuth();
@@ -202,7 +203,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         metric_type: "other" as const,
         custom_metric: "BBT",
         unit: tempUnitLabel(),
-        measured_at: `${p.date}T12:00:00Z`,
+        measured_at: civilNoonIso(p.date),
         // Stored in °C; chart in the user's preferred unit.
         value: metricValueOrNull("temperature",p.value,"°C",tempUnitLabel())!,
         value2: null,
@@ -211,7 +212,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         source_id: null,
         source_label: null,
       })),
-    [logs, activeMember],
+    [logs, activeMember, formatContext],
   );
 
   // First-run state: no logged days yet → show a blurred dummy preview + a prompt to log.
@@ -245,11 +246,12 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // nothing but the follicular baseline. Two cycles always show at least one completed shift.
   // "This cycle" and "All" remain as explicit choices.
   const [bbtSel, setBbtSel] = useState<TimeRangeSel>({ preset: "recent" });
+  const bbtDay = (p: Measurement) => isoDateInZone(p.measured_at, effectiveTimeZone()) ?? "";
   const chartedBbt = useMemo(() => {
     if (!hasData) return displayBbt;
     if (bbtSel.preset === "custom") {
       return displayBbt.filter((p) => {
-        const d = p.measured_at.slice(0, 10);
+        const d = bbtDay(p);
         return (!bbtSel.start || d >= bbtSel.start) && (!bbtSel.end || d <= bbtSel.end);
       });
     }
@@ -258,11 +260,11 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
       // Back to the start of the previous cycle (or the whole series if we don't have one).
       const startOfPrev =
         stats.periodStarts[stats.periodStarts.length - 2] ?? stats.lastPeriodStart;
-      const recent = displayBbt.filter((p) => p.measured_at.slice(0, 10) >= startOfPrev);
+      const recent = displayBbt.filter((p) => bbtDay(p) >= startOfPrev);
       return recent.length >= 2 ? recent : displayBbt;
     }
     const start = stats.lastPeriodStart;
-    const cycle = displayBbt.filter((p) => p.measured_at.slice(0, 10) >= start);
+    const cycle = displayBbt.filter((p) => bbtDay(p) >= start);
     return cycle.length >= 2 ? cycle : displayBbt;
   }, [hasData, bbtSel, stats.lastPeriodStart, stats.periodStarts, displayBbt]);
 
@@ -708,14 +710,20 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
           })()}
 
           {/* Day-logger modal (the design's "Log today" dialog) + the calendar below. */}
-          <QuickActionRouteScope><Dialog open={logOpen} onOpenChange={setLogOpen}>
+          <QuickActionRouteScope><GuardedDialog open={logOpen} onOpenChange={setLogOpen} writes={[save]}>
             {/* pb-0: the sticky save footer supplies the bottom inset, so it can sit flush
                 against the dialog edge (a padded parent would cap the sticky range short). */}
             <DialogContent className="pb-0">
               <DialogHeader>
                 <DialogTitle className="font-serif text-lg font-semibold">
-                  Log {formatDate(date, { weekday: "short", month: "short", day: "numeric" })}
+                  {canEdit || user?.is_demo ? "Log " : ""}
+                  {formatDate(date, { weekday: "short", month: "short", day: "numeric" })}
                 </DialogTitle>
+                {members.data && members.data.length > 1 && members.data.find((m) => m.id === activeMember) && (
+                  <DialogDescription>
+                    For {members.data.find((m) => m.id === activeMember)?.display_name}.
+                  </DialogDescription>
+                )}
               </DialogHeader>
               <fieldset disabled={save.editsLocked || clearingDay} aria-describedby={saveErrorId} className={cn("space-y-4", !(canEdit || user?.is_demo) && "pb-6")}>
               <Field label="Date" htmlFor="cy-date">
@@ -735,7 +743,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   </Button>
                 </div>
               ) : <Spinner />)}
-              <fieldset disabled={dayUnread} className="space-y-4">
+              {/* A viewer can still change the date and read a day again, both above. */}
+              <fieldset disabled={dayUnread || !(canEdit || user?.is_demo)} className="space-y-4">
               <div>
                 <p className="mb-1.5 text-sm font-medium">Flow</p>
                 <ChoiceChipGroup
@@ -897,7 +906,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   demo-mode wrapper sits inside it (block mode keeps the buttons full-width). */}
               {/* Viewers get no save controls — skip the strip entirely so they don't see an
                   empty sticky footer (WriteGate would render null inside it). */}
-              {(canEdit || user?.is_demo) && (
+              {(canEdit || user?.is_demo) ? (
               <div className="sticky bottom-0 -mx-6 space-y-2 border-t bg-card px-6 py-3">
                 <WriteGate block className="space-y-2">
                   <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy || !privacyReady}>
@@ -918,12 +927,16 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   {!pendingDelete && del.variables?.id === current?.id && <FormError message={deleteError} />}
                 </WriteGate>
               </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  View-only access — ask a family owner or admin to make changes.
+                </p>
               )}
               </fieldset>
               </fieldset>
               <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
             </DialogContent>
-          </Dialog></QuickActionRouteScope>
+          </GuardedDialog></QuickActionRouteScope>
 
           {hasData && (
             <CycleCalendar

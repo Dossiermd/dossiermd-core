@@ -328,3 +328,21 @@ def test_imported_html_scanner_preserves_unclosed_span():
     from app.services.extract import _strip_html
 
     assert _strip_html("a <b>x</b> c <unclosed <<") == "a  x  c <unclosed <<"
+
+
+def test_pages_past_the_output_budget_keep_the_ones_that_fitted(monkeypatch):
+    import os
+    import sys
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from app.services.extract import rasterize_pages
+
+    noise = os.urandom(100 * 100 * 3)  # does not compress: about 30 KB a page
+    pages = [Image.frombytes("RGB", (100, 100), noise) for _ in range(3)]
+    fake = SimpleNamespace(convert_from_bytes=lambda *a, **k: pages)
+    monkeypatch.setitem(sys.modules, "pdf2image", fake)
+    out = rasterize_pages("application/pdf", "scan.pdf", b"%PDF", output_bytes=70_000)
+    assert len(out) == 2 and all(page.startswith(b"\x89PNG") for page in out)
+    assert rasterize_pages("application/pdf", "scan.pdf", b"%PDF", output_bytes=100) == []

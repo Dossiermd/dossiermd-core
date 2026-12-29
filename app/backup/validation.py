@@ -162,7 +162,8 @@ _POLICY_FIELDS = {
     ),
     "supplement_intakes": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id taken_on "
-        "taken_at? source dose_ciphertext? reminder_event_id? reminder_on? id created_at updated_at"
+        "taken_at? source dose_ciphertext? reminder_event_id? reminder_on? "
+        "reminder_time? id created_at updated_at"
     ),
     "supplement_spans": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id started_on "
@@ -241,6 +242,10 @@ _POLICY_FIELDS = {
         "sodium_mg cholesterol_mg potassium_mg vitamin_a_ug vitamin_c_mg vitamin_d_iu "
         "vitamin_b12_ug "
         "folate_ug iron_mg calcium_mg magnesium_mg zinc_mg id created_at updated_at"
+    ),
+    "supplement_catalog_items": (
+        "family_id?=families.id kind name default_dose? default_unit? form? category? source "
+        "external_id? unii? id created_at updated_at"
     ),
     "meal_photos": (
         "family_id=families.id member_id=family_members.id logged_on meal image_content_type "

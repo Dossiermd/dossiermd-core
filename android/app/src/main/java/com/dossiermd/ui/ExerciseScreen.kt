@@ -51,7 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +124,9 @@ import com.dossiermd.data.QuestionnaireDefOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -203,7 +205,7 @@ fun ExerciseScreen(
         // One read state for all three cases — loading, a failed member read, and a unit whose
         // only people belong to a linked unit (the filtered list is then empty).
         ScreenColumn("Exercise", eyebrow = "Track · Exercise") {
-            ListState(members?.map { localMembers }, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members?.map { localMembers }, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -965,7 +967,7 @@ private fun RoutinesCard(
                     MutedText("Share with connected family")
                 }
                 if (sharing.busy) MutedText("Updating sharing…")
-                sharing.error?.let { Text(if (it == VIEW_ONLY_MESSAGE) it else "Could not change routine sharing. Try again.", color = MaterialTheme.colorScheme.error) }
+                sharing.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Could not change routine sharing. Try again.") }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
@@ -1689,7 +1691,7 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
         else -> ochre
     }
     val desc = if (r != null) {
-        "Acute to chronic training load ${"%.2f".format(r)} — $status. Optimal band 0.8 to 1.3."
+        "This week's training load is ${"%.2f".format(r)} times your 4-week average — $status. Optimal band 0.8 to 1.3."
     } else {
         "Training load: building your baseline"
     }
@@ -1700,11 +1702,11 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
         val enlarged = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.6f
         val verdict = if(r == null) "Building baseline" else "${"%.2f".format(r)} · $status"
         if(enlarged) {
-            Text("ACUTE : CHRONIC LOAD", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
+            Text("LOAD VS 4-WEEK AVERAGE", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
                 lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
             Text(verdict, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.cardGap), verticalAlignment = Alignment.Bottom) {
-            Text("ACUTE : CHRONIC LOAD", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
+            Text("LOAD VS 4-WEEK AVERAGE", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
                 lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             Text(verdict, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -1876,7 +1878,7 @@ private fun RouteSection(repo: DossierMDRepository, familyId: String, s: Workout
             RouteMapView(points)
             ElevationCanvas(points)
         }
-        route == null -> CenteredLoader()
+        route == null -> SectionLoading()
         route?.isFailure == true -> SectionReadError(sectionReadError("this route"), onRetry = { routeRetry++ })
     }
 }
@@ -2173,7 +2175,7 @@ internal fun ExerciseProgressCard(sessions: List<WorkoutSessionOut>) {
                     metric_type = "other",
                     custom_metric = active,
                     unit = null,
-                    measured_at = "${p.date}T12:00:00",
+                    measured_at = civilNoonIso(p.date),
                     // Chart in the display unit so the axis label reads true.
                     value = if (prs.hasWeight) kgToDisplayWeight(p.e1rm, system) else p.topReps.toDouble(),
                     value2 = null,
@@ -2250,32 +2252,33 @@ private fun WorkoutGoalDialog(
     FormDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         confirmButton = {
-            Column {
-                FormActionMessage(if (offline) null else error, networkFormBlockReason(offline))
-                TextButton(enabled = !saving && !offline, onClick = {
-                    if (OfflineState.offline || saving) return@TextButton
-                    onSave(
-                        WorkoutGoalUpdate(
-                            weekly_sessions_target = sessions.toIntOrNull() ?: goal.weekly_sessions_target,
-                            weekly_active_minutes_target = minutes.toIntOrNull() ?: goal.weekly_active_minutes_target,
-                            weekly_sets_target = goal.weekly_sets_target,
-                            weekly_distance_m_target = goal.weekly_distance_m_target,
-                            max_hr_override = maxHr.toIntOrNull(),
-                            resting_hr = restingHr.toIntOrNull(),
-                        ),
-                    )
-                }) { Text(if (saving) "Saving…" else "Save") }
-            }
+            TextButton(enabled = !saving && !offline, onClick = {
+                if (OfflineState.offline || saving) return@TextButton
+                onSave(
+                    WorkoutGoalUpdate(
+                        weekly_sessions_target = sessions.toIntOrNull() ?: goal.weekly_sessions_target,
+                        weekly_active_minutes_target = minutes.toIntOrNull() ?: goal.weekly_active_minutes_target,
+                        weekly_sets_target = goal.weekly_sets_target,
+                        weekly_distance_m_target = goal.weekly_distance_m_target,
+                        max_hr_override = maxHr.toIntOrNull(),
+                        resting_hr = restingHr.toIntOrNull(),
+                    ),
+                )
+            }) { Text(if (saving) "Saving…" else "Save") }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Weekly training goal") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
-                MutedText("The WHO recommends at least 150 active minutes a week.")
-                NumWField("Workouts per week", sessions, enabled = !saving) { sessions = it }
-                NumWField("Active minutes per week", minutes, enabled = !saving) { minutes = it }
-                NumWField("Max heart rate (optional)", maxHr, enabled = !saving) { maxHr = it }
-                NumWField("Resting heart rate (optional)", restingHr, enabled = !saving) { restingHr = it }
+            Column {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
+                    MutedText("The WHO recommends at least 150 active minutes a week.")
+                    NumWField("Workouts per week", sessions, enabled = !saving) { sessions = it }
+                    NumWField("Active minutes per week", minutes, enabled = !saving) { minutes = it }
+                    NumWField("Max heart rate (optional)", maxHr, enabled = !saving) { maxHr = it }
+                    NumWField("Resting heart rate (optional)", restingHr, enabled = !saving) { restingHr = it }
+                }
+                // Outside the scrolling fields, so a refusal is seen wherever the form stands.
+                FormActionMessage(if (offline) null else error, networkFormBlockReason(offline))
             }
         },
     )
@@ -3714,7 +3717,7 @@ private fun SetNumField(
         label = { Text(label) },
         enabled = !LocalWorkoutEditorLocked.current,
         isError = invalid,
-        supportingText = { if (invalid) Text(if (duration) "Enter minutes or mm:ss." else "Enter a whole number.") },
+        supportingText = if (invalid) ({ Text(if (duration) "Enter minutes or mm:ss." else "Enter a whole number.") }) else null,
         singleLine = true,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (duration) KeyboardType.Text else KeyboardType.Number,
@@ -3883,7 +3886,7 @@ private fun WorkoutFinishSummary(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.barSides)) {
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)

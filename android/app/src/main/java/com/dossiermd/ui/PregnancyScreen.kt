@@ -19,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import com.dossiermd.data.AppGson
@@ -52,6 +51,8 @@ import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import kotlinx.coroutines.delay
 
 // ===========================================================================
@@ -336,7 +337,7 @@ private fun PregnancyContent(
     ScreenColumn("Pregnancy", eyebrow = "Track · Life stages") {
 
         if (memberId == null) {
-            ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { CenteredLoader() }
+            ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { SectionLoading() }
             return@ScreenColumn
         }
 
@@ -355,7 +356,7 @@ private fun PregnancyContent(
             )
         val pregFailure = pregState?.exceptionOrNull()
         if (pregState == null) {
-            CenteredLoader()
+            SectionLoading()
             return@ScreenColumn
         }
         if (pregFailure != null) {

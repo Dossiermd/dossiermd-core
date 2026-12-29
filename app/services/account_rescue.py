@@ -20,8 +20,8 @@ import contextlib
 import logging
 import os
 import secrets
-from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request, status
@@ -50,7 +50,6 @@ from app.services.email import (
     MailReservation,
     reserve_email,
     spawn_email,
-    web_base_url,
 )
 from app.services.factors import clear_factor
 from app.services.inbound_mail.retention import lock_user_inbound_families
@@ -67,7 +66,6 @@ from app.services.share_link import hash_token
 
 logger = logging.getLogger("dossiermd.account_rescue")
 
-RESCUE_TTL_HOURS = 72
 # Copy twin of the /secure-account page (web only: the link opens in a browser everywhere).
 RESCUE_INVALID = (
     "This link is no longer valid. If you're worried, sign in and review Settings → Security."
@@ -78,9 +76,6 @@ RESCUE_EMAIL_TAKEN = "That address is in use by another account. Contact support
 RESCUE_FACTOR_REMOVED = "factor_removed"
 _SWEEP_PURPOSES = ("email_change", "new_device")
 _TOKEN_MAX = 128
-
-RescuePurpose = Literal["email_change", "new_device", "reset_hold"]
-
 
 RESCUE_HOLD_REASON = "account_rescued"
 
@@ -93,31 +88,6 @@ def _rescue_invalid() -> HTTPException:
 
 def _utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-async def issue_rescue_link(
-    session: AsyncSession, user: User, purpose: RescuePurpose, restore_email: str | None = None
-) -> str:
-    """Stage one link and return its raw token, which leaves only in mail. Caller commits."""
-    token = secrets.token_urlsafe(32)
-    now = datetime.now(UTC)
-    session.add(
-        AccountRescueLink(
-            user_id=user.id,
-            purpose=purpose,
-            token_hash=hash_token(token),
-            restore_email=restore_email,
-            expires_at=now + timedelta(hours=RESCUE_TTL_HOURS),
-            created_at=now,
-        )
-    )
-    await session.flush()
-    return token
-
-
-def rescue_url(token: str) -> str:
-    """A fragment, never a query string: it stays out of server logs and Referer headers."""
-    return f"{web_base_url()}/secure-account#token={token}"
 
 
 async def email_reserved(session: AsyncSession, email: str, *, holder: UUID | None = None) -> bool:
@@ -264,13 +234,14 @@ async def _cancel_held_reset(
 ) -> AccountRescueOut:
     """The hold only: the secure steps don't run. With no hold left the reset already applied
     or was cancelled, so saying "your password hasn't changed" could be false: the link is dead."""
-    from app.services.password_reset_hold import CANCELLED_BY_LINK, cancel_hold
+    from app.services.password_reset_hold import CANCELLED_BY_LINK, cancel_hold, recovery_released
 
     await session.rollback()
     now = datetime.now(UTC)
     try:
-        await lock_credential_user(session, user_id)
+        user = await lock_credential_user(session, user_id)
         link = await _locked_link(session, link_id, now)
+        released = recovery_released(user)
         # ``cancel_hold`` queues, in this transaction, the end of each recovery-service hold
         # it lets go of: the one the api hold names, and the one a released escrow's staged
         # grant came from; never "every hold of this login".
@@ -289,7 +260,7 @@ async def _cancel_held_reset(
     await send_hold_ends(session, user_id=user_id)
     with contextlib.suppress(Exception):  # realtime is best-effort
         await publish_user_change(redis, user_id, "profile")
-    return AccountRescueOut(outcome="reset_cancelled")
+    return AccountRescueOut(outcome="keys_released" if released else "reset_cancelled")
 
 
 async def _send_reset_link(redis: Any, session: AsyncSession, user_id: UUID) -> None:

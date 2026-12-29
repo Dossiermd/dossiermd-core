@@ -261,8 +261,9 @@ private fun StockDialog(
     val retry: (() -> Unit)? = if (write.canRetry) {
         { write.snapshot?.decoded<StockEventIn>()?.let { send(it) } }
     } else null
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onClose)
     FormDialog(
-        onDismissRequest = { if (!write.busy) onClose() },
+        onDismissRequest = close,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,7 +288,7 @@ private fun StockDialog(
                 Text(if (write.busy) "Saving…" else button)
             }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = onClose) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
     )
 }
 

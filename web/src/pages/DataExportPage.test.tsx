@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { UnitUsage, ExportJob } from "@/lib/types";
@@ -25,6 +25,8 @@ vi.mock("@/components/EraseFamilyDialog", () => ({ EraseFamilyCard: () => null }
 vi.mock("@/components/ClaimSelfDialog", () => ({ ClaimSelfDialog: () => null }));
 vi.mock("@/lib/opaqueAccount", async (original) =>
   (await import("@/test/passwordProof")).withoutExchange(await original()));
+const decode = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const archiveFile = () => new File([decode(journalArchive.zip)], "a.zip", { type: "application/zip" });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); owner.id = "family"; owner.role = "member"; });
 function mount() { vi.spyOn(api, "unitUsage").mockResolvedValue({ archive_import_enabled: true } as never); vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }); render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><DataExportPage /></MemoryRouter></QueryClientProvider>); }
 it("does not reuse family's A import capability when B is selected", async () => {
@@ -56,7 +58,7 @@ it("asks for the agreement again when a protected archive becomes a readable one
 it("retains archive acknowledgement, passphrase and duplicate import file through proof cancellation", async () => {
   const download = vi.spyOn(api, "downloadArchive");
   let refuseImport: (error: unknown) => void = () => { };
-  const file = new File(["archive"], "a.zip", { type: "application/zip" });
+  const file = archiveFile();
   const imported = vi.spyOn(api, "importArchive").mockImplementationOnce(() => new Promise((_resolve, reject) => { refuseImport = reject; }));
   mount();
   await userEvent.upload(await screen.findByLabelText("Import archive file"), file);
@@ -300,6 +302,7 @@ it("deleting a prepared export uses the existing mutation without a bulk-egress 
   renderYourData(portabilityStates[3], [readyJob("archive")]);
   fireEvent.click(screen.getByText("Taking too long? Prepare it in the background"));
   fireEvent.click(await screen.findByRole("button", { name: "Delete export" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(requests[0].method).toBe("DELETE");
   expect(new Headers(requests[0].headers).has("X-Step-Up-Token")).toBe(false);
@@ -376,7 +379,6 @@ it("refuses a passphrase the archive format can't take before downloading anythi
   expect(download).not.toHaveBeenCalled();
 });
 it("imports a protected archive without its passphrase or the journal words in it", async () => {
-  const decode = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
   await storeJournalKey(journalArchive.user_id, decode(journalArchive.vk_journal), { persistReload: false });
   const { blob } = await addJournalWords(new Blob([decode(journalArchive.zip)]), journalArchive.user_id);
   expect(await blob.text()).toContain("Walked by the lake.");
@@ -402,7 +404,7 @@ it("doesn't send an import after the person who started it signed out", async ()
   const send = vi.spyOn(api, "importArchive");
   mount();
   let opened = () => {};
-  const file = new File(["PK"], "a.zip");
+  const file = archiveFile();
   vi.spyOn(file, "slice").mockImplementation(() => ({ arrayBuffer: () => new Promise<ArrayBuffer>((done) => { opened = () => done(new ArrayBuffer(28)); }) }) as Blob);
   await userEvent.upload(await screen.findByLabelText("Import archive file"), file);
   await waitFor(() => expect(file.slice).toHaveBeenCalled());

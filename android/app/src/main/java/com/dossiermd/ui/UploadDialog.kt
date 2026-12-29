@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
 import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.plural
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import androidx.compose.foundation.layout.Box
@@ -61,6 +63,7 @@ import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -345,20 +348,20 @@ internal fun UploadDocumentDialog(
                     }
                     Box(Modifier.weight(1f)) { SearchablePickerField("Type", type, DOC_TYPES, { if (!locked) type = it }, enabled = !locked) }
                 }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                WriteError(transferError)
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
                 pickedLabel?.let { MutedText("Ready to upload: $it") }
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = docName, onValueChange = { docName = it.take(400) }, enabled = !locked,
                     label = { Text("Name (optional)") },
                     supportingText = { Text("For example, Sleep test results. Leave it blank to use the file name.") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 if (needsPassword) MutedText("This file is password-protected. The password is used once and isn't saved.")
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = password, onValueChange = { password = it }, enabled = !locked,
-                    label = { Text("Password") }, placeholder = { Text("Not needed") },
+                    label = { Text("Password") }, placeholder = if (needsPassword) null else ({ Text("Not needed") }),
                     supportingText = { Text(pwError ?: "Only if the file itself is protected.") },
                     singleLine = true, isError = pwError != null,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
@@ -471,7 +474,7 @@ internal fun UploadCollectionDialog(
             ) {
                 Text(
                     if (busy) "Uploading…"
-                    else "Upload ${uris.size.takeIf { it > 0 }?.let { "$it file(s)" } ?: "study"}",
+                    else "Upload ${uris.size.takeIf { it > 0 }?.let { plural(it, "file") } ?: "study"}",
                 )
             }
         },
@@ -483,15 +486,15 @@ internal fun UploadCollectionDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MutedText(
-                    "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're stored " +
-                        "together as one study and encrypted before upload.",
+                    "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're kept " +
+                        "together as one study and encrypted before they're stored.",
                 )
                 OutlinedButton(
                     onClick = { pick.launch("*/*") },
                     enabled = !locked,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Choose files or a .zip") }
-                if (uris.isNotEmpty()) MutedText("${uris.size} file(s) selected")
+                if (uris.isNotEmpty()) MutedText("${plural(uris.size, "file")} selected")
                 field(name, "Study name (e.g. Brain MRI 2024)", enabled = !locked) { name = it }
                 if (members.isNotEmpty()) {
                     MutedText("For")
@@ -500,7 +503,7 @@ internal fun UploadCollectionDialog(
                 MutedText("Type")
                 ChipRow(DOC_TYPES, type, enabled = !locked) { type = it }
                 DateField("Scan date (optional)", date, enabled = !locked) { date = it }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                transferError?.let { WriteError(it) }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
             }

@@ -8,6 +8,7 @@ import { PollReadError } from "@/components/PollReadError";
 import { ClaimSelfDialog } from "@/components/ClaimSelfDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { api, ApiError } from "@/lib/api";
 import { importSummary } from "@/lib/archiveImport";
 import { addJournalWords, journalWordsNote } from "@/lib/archiveJournal";
@@ -37,6 +38,7 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
   const qc = useQueryClient();
   // An import job's suggested "is this you?" person, once one is picked — opens ClaimSelfDialog.
   const [claimMemberId, setClaimMemberId] = useState<string | null>(null);
+  const [confirmDeleteJob, setConfirmDeleteJob] = useState<ExportJob | null>(null);
   // Jobs the server refused with a 409. Until the nightly prune the list still says "ready"
   // with the same expires_at, so the refetch changes nothing and would never redraw the row.
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
@@ -79,6 +81,7 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
         ? EXPORT_DELETE_RETRY_MESSAGE
         : "Could not delete the export.",
     ),
+    onSettled: () => setConfirmDeleteJob(null),
   });
 
   async function downloadJob(job: ExportJob) {
@@ -216,7 +219,8 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
                   variant="ghost"
                   className="size-8"
                   aria-label="Delete export"
-                  onClick={() => del.mutate(job.id)}
+                  disabled={del.isPending}
+                  onClick={() => setConfirmDeleteJob(job)}
                 >
                   <Trash2 className="size-4" />
                 </Button>
@@ -235,6 +239,19 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
           }}
         />
       )}
+      <ConfirmDialog
+        open={!!confirmDeleteJob}
+        onOpenChange={(o) => !o && !del.isPending && setConfirmDeleteJob(null)}
+        destructive
+        title={confirmDeleteJob ? `Delete this ${confirmDeleteJob.kind}?` : ""}
+        // Copy TWIN: Android ui/BackgroundExports.kt ↔ iOS Screens/BackgroundExports.swift.
+        description={confirmDeleteJob?.kind === "import"
+          ? "This removes the import from the list and deletes its uploaded file. Anything already imported stays in your records."
+          : "This deletes the prepared file. Your records in DossierMD aren't affected."}
+        confirmLabel="Delete"
+        loading={del.isPending}
+        onConfirm={() => confirmDeleteJob && del.mutate(confirmDeleteJob.id)}
+      />
     </div>
   );
 }

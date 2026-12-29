@@ -45,6 +45,13 @@ export const ResetHold: Story = {
   },
 };
 
+export const KeysReleased: Story = {
+  decorators: [withEmailUser({ ...demoMe, keys_released: [{ family_id: demoUnit.id, released_at: "2026-11-09T12:00:00Z", can_change: true }] })],
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/a 72-hour recovery gave a device a copy of/)).toBeInTheDocument();
+  },
+};
+
 export const UnverifiedEmail: Story = {
   decorators: [withEmailUser({ ...demoMe, email_status: "unverified" })],
   play: async ({ canvasElement }) => {

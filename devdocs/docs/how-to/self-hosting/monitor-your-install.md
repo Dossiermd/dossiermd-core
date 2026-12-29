@@ -7,9 +7,9 @@ description: "What to watch on a self-hosted DossierMD: the health endpoints, th
 
 # Monitor your installation
 
-This guide lists the signals a self-hosted DossierMD gives you and how to read each one. There is
-no Prometheus or other metrics endpoint. The signals are two health endpoints, the container logs,
-the operator console's **Observability** page and your own backup files.
+This guide lists the signals a self-hosted DossierMD gives you and how to read each one: two health
+endpoints, the container logs, the operator console's **Observability** page, an optional
+Prometheus endpoint and your own backup files.
 
 ## Health endpoints
 
@@ -30,6 +30,11 @@ A `200` answer also carries `redis`, which is `ok` or `degraded`. `degraded` mea
 answer within a second. The API keeps serving without it, so the status code stays `200`, but live
 updates stop, background jobs wait or run inside requests, and most rate limits are not enforced.
 Alert on the word `degraded` as well if your checker can match text.
+
+It also carries `build`, the commit the API image was built from, or `unknown` when a build from
+source did not name one. Use it to [check an upgrade](upgrade.md#6-start-the-new-release).
+Anyone who can reach the server can read it. The source is public, so the commit is not a secret,
+but it does show who runs an old release: upgrade soon after a security fix.
 
 To be alerted when the installation is down, point an uptime checker that runs somewhere other than
 your server at:
@@ -87,10 +92,11 @@ sent, including sign-up codes and invitation links. Keep that log as private as 
 | Service | Line | Meaning |
 | --- | --- | --- |
 | `api` | `Insecure production configuration:` | The API refused to start. See [Troubleshooting](troubleshooting.md#insecure-production-configuration). |
+| `api`, `worker` | `starting process=` | The build and the newest database migration of the image that started. |
 | `api` | `ARQ unavailable (…); running background tasks inline and retrying Redis` | Redis is down. Background work runs inside requests until it is back. |
 | `api` | `readiness: KMS probe failed` | The API cannot reach the key service. |
 | `kms` | `kms.alert` | The key service saw unusual key use. [Sidecars and isolated runners](../../explanation/architecture/sidecars.md) explains the alerts. |
-| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a family and did nothing. This is expected while no member has been active. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-family-keys). |
+| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a family and did nothing. This is expected while no member has been active. `GET /admin/observability` counts these per job kind, as `jobs.locked_by_kind`. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-family-keys). |
 | `worker` | `scan pending too long` | With malware scanning on, files have waited hours for a scan. Check `clamav`. |
 
 ### Keep the logs from filling the disk
@@ -147,6 +153,67 @@ An error that happens while Redis is down is only in the API's log.
 The API figures come from the one API process that answered the page, and they reset when it
 restarts. The worker figures come from the snapshot the worker writes to the database every
 minute.
+
+## Prometheus metrics
+
+If you already run Prometheus, the worker can serve the main figures to it. The endpoint is off
+until you give it a token ([`app/observability/exporter.py`](gh:app/observability/exporter.py)).
+
+:::warning
+Never expose this port to the internet. No Compose file publishes it and the web proxy has no
+route to it. Keep it that way, and let only your Prometheus server reach it.
+:::
+
+1. Generate a token:
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+
+2. Put it in `.env` as `DM_METRICS_TOKEN`, then run `docker compose up -d`. The worker's log says
+   `metrics endpoint listening port=9464`.
+3. Run Prometheus on the same Docker network as DossierMD. `docker network ls` lists it as the
+   project's name followed by `_default`.
+4. Save the token in a file that only Prometheus can read, and add a job to `prometheus.yml`:
+
+   ```yaml
+   scrape_configs:
+     - job_name: dossiermd
+       authorization:
+         credentials_file: /etc/prometheus/dossiermd-token
+       static_configs:
+         - targets: ["worker:9464"] # "server:9464" on the quick start
+   ```
+
+The endpoint speaks plain HTTP, so the token is readable on the network it crosses. If Prometheus
+runs on another machine, reach the port through a VPN or an SSH tunnel.
+
+| Metric | What it counts |
+| --- | --- |
+| `dossiermd_http_requests_total` | Requests by `status` (`2xx` to `5xx`) |
+| `dossiermd_http_request_duration_seconds_sum`, `_count` | Time to answer a request |
+| `dossiermd_jobs_total`, `dossiermd_jobs_failed_total` | Background jobs started and failed, by `job` |
+| `dossiermd_job_duration_seconds_sum`, `_count` | Time a job took, by `job` |
+| `dossiermd_jobs_locked_total` | Jobs that found no usable key ticket, by `kind` |
+| `dossiermd_queue_depth` | Jobs waiting in Redis |
+| `dossiermd_db_pool_in_use`, `dossiermd_db_pool_capacity` | Each process's database connections |
+| `dossiermd_db_connections`, `dossiermd_db_size_bytes` | The database's connections and size |
+| `dossiermd_process_uptime_seconds`, `dossiermd_snapshot_timestamp_seconds` | When a process started, and when it saved its figures |
+
+Every API process and the worker save their figures once a minute, and the endpoint serves the
+newest ones of each, with a `process` label. So scrape once a minute, and add the processes up in
+the query:
+
+```text
+sum(rate(dossiermd_http_requests_total{status="5xx"}[10m]))
+```
+
+A process that has saved nothing for three minutes is left out. When the scrape itself fails, the
+worker is down.
+
+The endpoint never serves names, addresses, ids or health data. It also leaves out the count per
+route, because on a family's own server that shows which parts of the app a person uses. The
+operator console still has it.
 
 ## The worker
 

@@ -152,6 +152,13 @@ class RecoveryEscrowTest {
         }
     }
 
+    @Test fun tellsTheOwnerOfReleasedKeys() {
+        for (row in rows("released_notice")) {
+            val got = keysReleasedNotice(row.str("date")!!, row.str("family")!!, row["active"].asBoolean, row["can_change"].asBoolean, row["change_off"].asBoolean)
+            assertEquals(row.str("text"), got)
+        }
+    }
+
     @Test fun opensTheGrantWithTheDeviceKey() {
         for (row in rows("grant_unseal")) {
             val kp = TnoCrypto.xwingKeygenDerand(TnoCrypto.b64uDecode(row.str("device_seed")!!))

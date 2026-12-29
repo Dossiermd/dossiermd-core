@@ -21,6 +21,7 @@ import {
   measurementSoftPrompt,
 } from "@/components/MeasurementReadingFields";
 import type { CaptureDraft } from "@/lib/measurementSummary";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { MeasurementUnitField } from "@/components/MeasurementUnitField";
 import { MemberSelect } from "@/components/MemberSelect";
 import { Button } from "@/components/ui/button";
@@ -364,7 +365,6 @@ export function AddMeasurementDialog({
   const afterAcknowledged = (body: Body, familyOfWrite: string) => {
     if (body.unit) rememberUnit(body.metric_type, body.unit);
     qc.invalidateQueries({ queryKey: ["events", familyOfWrite] });
-    qc.invalidateQueries({ queryKey: ["notifications", familyOfWrite] });
   };
   // A reading's time put right after the server refused it as future. Every Retry sends it again.
   const corrected = useRef<{ key: string; from: string; to: string } | null>(null);
@@ -373,7 +373,7 @@ export function AddMeasurementDialog({
   const write = useFormWrite<Body, Created>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
-      qc, snapshot.owner.familyId, "measurements", async () => {
+      qc, snapshot.owner.familyId, ["measurements", "notifications"], async () => {
         const { body, key, capturedAtMs, capturedMonoMs } = snapshot, from = body.measured_at!;
         const fixed = () => (corrected.current?.key === key && corrected.current.from === from ? corrected.current.to : null);
         const send = () => api.createMeasurement(snapshot.owner.familyId, { ...body, measured_at: fixed() ?? from }, { idempotencyKey: key });
@@ -391,7 +391,9 @@ export function AddMeasurementDialog({
         // Fence the local refresh as well as the hook's success callback.
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
-      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
+      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true),
+      // The bell is the whole family's: a change of person must not hold back its refresh.
+      (resource) => resource === "notifications" || isCurrent(snapshot.owner),
     ) }),
     failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: (ack, snapshot) => {
@@ -434,6 +436,7 @@ export function AddMeasurementDialog({
   });
   const dayUnresolved = running || Object.entries(rowStates).some(([id, r]) => r.attempted && !confirmedRows.has(id));
   const unresolved = write.snapshot !== null || dayUnresolved;
+  const unconfirmed = write.unconfirmed || running || Object.entries(rowStates).some(([id, r]) => r.unconfirmed && !confirmedRows.has(id));
   // Rows whose answer can still be had (Retry, in flight). A spent or expired row is history
   // review, not a reason to hold the sheet.
   const dayRetryable = running || Object.entries(rowStates).some(([id, r]) =>
@@ -442,14 +445,16 @@ export function AddMeasurementDialog({
   const serverError = measurementServerRefusal(write.fieldErrors);
   const displayedError = formError ?? serverError;
   const requestOpen = (next: boolean) => {
-    if (!next && unresolved) { setConfirmLeave(true); return; }
+    if (!next && unconfirmed) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next) { write.clear(); resetFields(); }
+    if (!next && !unresolved) { write.clear(); resetFields(); }
   };
   // Leaving for the importer goes through the same close confirmation.
   const goTo = (href: string) => {
-    if (unresolved) { setLeaveTo(href); setConfirmLeave(true); return; }
-    setOpen(false); write.clear(); resetFields(); navigate(href);
+    if (unconfirmed) { setLeaveTo(href); setConfirmLeave(true); return; }
+    setOpen(false);
+    if (!unresolved) { write.clear(); resetFields(); }
+    navigate(href);
   };
 
   // A controlled launcher can request a close too; the same confirmation owns every exit.
@@ -669,6 +674,7 @@ export function AddMeasurementDialog({
       {members && (
         <MemberSelect id="ms-member" members={members} value={subject.id} onChange={setSubjectId} />
       )}
+      <DeceasedNotice person={subject} />
       <Field label="Measurement" htmlFor="ms-metric">
         <Select id="ms-metric" value={metric} onChange={(e) => onMetricChange(e.target.value as MetricType)}>
           {METRICS.map((m) => (

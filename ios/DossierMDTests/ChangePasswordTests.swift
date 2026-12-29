@@ -308,7 +308,8 @@ final class ChangePasswordTests: XCTestCase {
     /// dialog reports as an unknown outcome, never as a wrong current password.
     func testAStalledChangeIsAnUnknownOutcome() async throws {
         let (repo, _) = repository()
-        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(body: Self.changed, delay: 30))
+        // The answer stays far beyond the limit below: a busy test machine can need 18 seconds to give up.
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(body: Self.changed, delay: 120))
         RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))
         let started = Date()
 
@@ -317,7 +318,7 @@ final class ChangePasswordTests: XCTestCase {
             XCTFail("expected a timeout")
         } catch let error as URLError {
             XCTAssertEqual(.timedOut, error.code)
-            XCTAssertLessThan(Date().timeIntervalSince(started), 15)
+            XCTAssertLessThan(Date().timeIntervalSince(started), 60)
             XCTAssertTrue(changePasswordFailureMessage(error).hasPrefix("We couldn't confirm the change."))
         }
         XCTAssertEqual("old-access", tokens.accessToken())

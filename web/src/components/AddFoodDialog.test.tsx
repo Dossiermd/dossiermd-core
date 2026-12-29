@@ -279,6 +279,28 @@ describe("saved meals", () => {
     expect(api.logMealPreset.mock.calls[2][1]).toBe("p-oats");
     expect(key(2)).toBe(key(0));
   });
+  it("asks before closing while another saved meal's log waits for its answer", async () => {
+    api.listMealPresets.mockResolvedValue([
+      { id: "p-oats", name: "Oats", meal: "breakfast", nutrients: food },
+      { id: "p-soup", name: "Soup", meal: "lunch", nutrients: food },
+    ]);
+    api.logMealPreset.mockRejectedValueOnce(new Error("fixture connection lost"))
+      .mockRejectedValueOnce(new ApiError(403, "refused", undefined, true));
+    await open("Saved");
+    await screen.findByText("Soup");
+    const logs = () => screen.getAllByRole("button", { name: "Log" }) as HTMLButtonElement[];
+    fireEvent.click(logs()[0]);
+    await waitFor(() => expect(logs()[1].disabled).toBe(false));
+    await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(logs()[1]);
+    await waitFor(() => expect(api.logMealPreset).toHaveBeenCalledTimes(2));
+    await screen.findByText(/Couldn't save this entry/);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    // Oats' own unconfirmed log is on screen again.
+    expect(screen.getByText(/couldn't confirm whether this was saved/)).toBeTruthy();
+    expect(logs()[0].disabled).toBe(true);
+  });
 });
 
 // DECIMAL_FORM_CASE D13.quantity

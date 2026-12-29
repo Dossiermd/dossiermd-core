@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,6 +61,7 @@ import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import kotlinx.coroutines.CancellationException
 
 // Shared genetics presentation helpers. TWIN: web/src/lib/genetics.ts
@@ -782,7 +782,7 @@ private fun VariantDialog(
                     label = { Text("Notes (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                 enabled = !locked,)
-                ToggleRow("Allow processing (off = Tier-2, recommended)", allowProcessing, enabled = !locked) {
+                ToggleRow("Allow processing (off = kept private, recommended)", allowProcessing, enabled = !locked) {
                     if (!locked) allowProcessing = it
                 }
             }

@@ -6,6 +6,7 @@ import com.dossiermd.ui.GOAL_IDS
 import com.dossiermd.ui.GOAL_STEPS
 import com.dossiermd.ui.StepContext
 import com.dossiermd.ui.availableGoals
+import com.dossiermd.ui.birthYearOk
 import com.dossiermd.ui.firstStepKeys
 import com.dossiermd.ui.normalizeGoals
 import com.google.gson.Gson
@@ -84,5 +85,11 @@ class OnboardingGoalsTest {
                 firstStepKeys(strings(row["goals"].asJsonArray), ctx(row["ctx"].asJsonObject)),
             )
         }
+    }
+
+    // Twin of web lifeDates.test.ts `birthYearProblem` and iOS WelcomeSetupTests.swift.
+    @Test fun birthYearIsBlankOrWithinALivingPersonsAge() {
+        for (year in listOf("", "1906", "1990", "2026")) assertEquals(year, true, birthYearOk(year, 2026))
+        for (year in listOf("199", "1905", "2027")) assertEquals(year, false, birthYearOk(year, 2026))
     }
 }

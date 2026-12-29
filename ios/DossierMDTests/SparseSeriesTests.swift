@@ -366,12 +366,15 @@ final class SparseSeriesTests: XCTestCase {
 
     func testChartNotesReachTheEndOfTheFetchedWindow() {
         let hour: Int64 = 3_600_000
-        // A preset at noon: a note dated today is stamped T12:00:00Z, so the bound is the UTC end
-        // of the window's last date (2026-09-26T23:59:59.999Z), not "now".
+        let previous = DateFormatPrefs.timeZone
+        defer { DateFormatPrefs.timeZone = previous }
+        // The date ends in the account's zone (2026-09-27T06:59:59.999Z), not at its UTC end.
+        DateFormatPrefs.timeZone = "America/Los_Angeles"
+        XCTAssertEqual(now + 19 * hour - 1, notesUntilMs(now + 15 * hour, "2026-09-26"))
+        DateFormatPrefs.timeZone = "UTC"
+        // A preset at noon: a note added later today is after this "now", so the bound is the end
+        // of the window's last date (2026-09-26T23:59:59.999Z).
         XCTAssertEqual(now + 12 * hour - 1, notesUntilMs(now, "2026-09-26"))
-        // A UTC-minus evening: the device's date is still the 26th, but "now" (2026-09-27T03:00Z) is
-        // past its UTC end — a note another client stamped at a real instant this evening is inside.
-        XCTAssertEqual(now + 15 * hour, notesUntilMs(now + 15 * hour, "2026-09-26"))
         // A custom range: the domain already ends at the end of its last date (2026-09-20T23:59:59.999Z),
         // so a note after the chosen range never stretches it.
         let customEnd = now - 6 * day + 12 * hour - 1
@@ -483,5 +486,13 @@ final class SparseSeriesTests: XCTestCase {
         XCTAssertEqual("2026-09-25 07:05 · Manual", recentReadingLine(morning))
         XCTAssertEqual("2026-09-25 20:40 · Manual", recentReadingLine(evening))
         XCTAssertEqual("82.4 kg on 2026-09-25 20:40 will be removed.", deleteReadingPrompt(evening))
+    }
+
+    /// The line breaks at every gap, so a reading with a gap on both sides had nothing drawn for it.
+    func testAReadingTheLineCannotReachIsMarked() {
+        XCTAssertEqual(isolatedPoints([], 10), [])
+        XCTAssertEqual(isolatedPoints([5], 10), [0])
+        XCTAssertEqual(isolatedPoints([0, 20, 30, 50], 10), [0, 3])
+        XCTAssertEqual(isolatedPoints([0, 10, 20], 10), [])
     }
 }

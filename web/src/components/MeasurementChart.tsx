@@ -14,6 +14,7 @@ import {
   grainAdjective,
   grainLabel,
   grainNoun,
+  isolatedPoints,
   SPARSE_READINGS,
   type BucketPoint,
   type Grain,
@@ -27,11 +28,11 @@ import {
   metricLabel,
   metricUnit,
 } from "@/lib/schedule";
-import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOverlay";
+import { laneAriaLabel, laneDetailFor, lanesInView, type RegimenLane } from "@/lib/regimenOverlay";
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
-import { addDaysIso, civilNoonIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
+import { addDaysIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedHhmm, zonedIso } from "@/lib/utils";
 
 const H = 208;
 // Regimen lane strip (rendered as a sibling svg below the plot; see `regimenLanes`).
@@ -273,33 +274,25 @@ export function MeasurementChart({
   }, []);
 
   // For cumulative metrics, collapse readings to one synthetic per calendar day (the
-  // day's sum, from one source per day), stamped at local midday, so the chart shows daily totals not raw points.
+  // day's sum, from one source per day), stamped at the day's midday, so the chart shows daily totals not raw points.
   const prepared = useMemo(() => {
     const members = measurementWindow ? data.filter(m => measurementContains(Date.parse(m.measured_at), measurementWindow)) : data;
     if (!cumulative) return members;
     const byDay = new Map<string, BucketPoint>();
-    const dayKey = (m: BucketPoint) => {
-      const d = new Date(m.measured_at);
-      return (measurementWindow
-        ? isoDateInZone(d.getTime(), measurementWindow.tz)
-        : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`) ?? "";
-    };
+    const zone = measurementWindow?.tz ?? effectiveTimeZone();
+    const dayKey = (m: BucketPoint) => isoDateInZone(m.measured_at, zone) ?? "";
     for (const m of countedInDayTotal(members.filter((m) => m.value != null), dayKey)) {
-      const d = new Date(m.measured_at);
       const key = dayKey(m);
       if (!key) continue;
       const existing = byDay.get(key);
       if (existing) {
         existing.value += m.value ?? 0;
       } else {
-        const midday = measurementWindow
-          ? new Date(zonedIso(key, "12:00", measurementWindow.tz))
-          : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
-        byDay.set(key, { ...m, value: m.value ?? 0, value2: null, measured_at: midday.toISOString() });
+        byDay.set(key, { ...m, value: m.value ?? 0, value2: null, measured_at: zonedIso(key, "12:00", zone) });
       }
     }
     return [...byDay.values()];
-  }, [data, cumulative, measurementWindow]);
+  }, [data, cumulative, measurementWindow, formatContext]);
 
   const sorted = useMemo(
     () =>
@@ -400,14 +393,13 @@ export function MeasurementChart({
       // Anchor the window on the latest reading (not "now") and clamp its start to the first
       // reading — so e.g. the default 14D shows the last 14 days OF DATA, or the whole series
       // when it's shorter ("14D or max, whichever is less"), never an empty stretch of axis.
-      // Whole-day points count calendar days, so a clock change never cuts off the one at the edge.
-      const start = dateOnly
-        ? Date.parse(civilNoonIso(addDaysIso(isoDateInZone(dataMax, effectiveTimeZone())!, -days)))
-        : dataMax - days * DAY;
+      // Counted in calendar days, so a clock change never cuts off a whole-day point at the edge.
+      const start = Date.parse(zonedIso(
+        addDaysIso(isoDateInZone(dataMax, effectiveTimeZone())!, -days), zonedHhmm(new Date(dataMax).toISOString()), effectiveTimeZone()));
       return { winMin: Math.max(start, dataMin), winMax: reach(dataMax) };
     }
     return { winMin: dataMin, winMax: reach(dataMax) }; // "all"
-  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext, dateOnly]);
+  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext]);
 
   // Tell a parent the visible window changed (e.g. to refetch just that span).
   useEffect(() => {
@@ -697,8 +689,21 @@ export function MeasurementChart({
       offAbove,
       offBelow,
       ranged,
+      gapThreshold,
     };
   }, [sorted, view, W, band, band2, target, cumulative, minSpan, formatAxisTick, yDomain, grain, fit, breakGapMs, formatContext, pointRanges]);
+
+  // Which points get a marker. Every reading of a discrete or sparse series: there the markers ARE
+  // the data. Otherwise the latest (the editorial look; hover still works via the crosshair), and
+  // a reading with a gap on both sides: no line reaches it, so without a marker it is not drawn at
+  // all. A paired series (BP) is TWO series, and the diastolic points need their own.
+  const markedPoints = (key: "value" | "value2"): BucketPoint[] => {
+    const ps = (chart?.pts ?? []).filter((m) => m[key] != null);
+    if (!chart || markEvery) return ps;
+    const marked = new Set(isolatedPoints(ps.map((m) => new Date(m.measured_at).getTime()), chart.gapThreshold));
+    if (key === "value") marked.add(ps.length - 1);
+    return ps.filter((_, i) => marked.has(i));
+  };
 
   const readingLabel = (m: BucketPoint) => formatValue
     ? `${formatValue(m.value)}${!formatValueIncludesUnit && m.unit ? ` ${m.unit}` : ""}`
@@ -1202,41 +1207,30 @@ export function MeasurementChart({
                 strokeWidth={discrete ? 1 : 2}
                 strokeLinejoin="round"
               />
-              {/* Every reading is its own event, so every reading gets a marker — and so does
-                  every reading of a sparse series, where the markers ARE the data. */}
-              {markEvery &&
-                chart.pts
-                  .filter((m) => m.value != null)
-                  .map((m) => (
-                    <circle
-                      key={m.id}
-                      cx={chart.x(new Date(m.measured_at).getTime())}
-                      cy={chart.y(m.value as number)}
-                      r={3.5}
-                      className="fill-primary stroke-card"
-                      strokeWidth={1.5}
-                    >
-                      <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
-                    </circle>
-                  ))}
-              {/* A paired series (BP) is TWO series: the diastolic point is data too, so it gets
-                  its own marker — otherwise a single BP reading drew only the systolic dot. */}
-              {markEvery &&
-                chart.paired &&
-                chart.pts
-                  .filter((m) => m.value2 != null)
-                  .map((m) => (
-                    <circle
-                      key={`${m.id}-v2`}
-                      cx={chart.x(new Date(m.measured_at).getTime())}
-                      cy={chart.y(m.value2 as number)}
-                      r={3.5}
-                      className="fill-muted-foreground stroke-card"
-                      strokeWidth={1.5}
-                    >
-                      <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
-                    </circle>
-                  ))}
+              {markedPoints("value").map((m) => (
+                <circle
+                  key={m.id}
+                  cx={chart.x(new Date(m.measured_at).getTime())}
+                  cy={chart.y(m.value as number)}
+                  r={3.5}
+                  className="fill-primary stroke-card"
+                  strokeWidth={1.5}
+                >
+                  <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
+                </circle>
+              ))}
+              {chart.paired && markedPoints("value2").map((m) => (
+                <circle
+                  key={`${m.id}-v2`}
+                  cx={chart.x(new Date(m.measured_at).getTime())}
+                  cy={chart.y(m.value2 as number)}
+                  r={3.5}
+                  className="fill-muted-foreground stroke-card"
+                  strokeWidth={1.5}
+                >
+                  <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
+                </circle>
+              ))}
               {trendLine && (
                 <path
                   d={chart.trend()}
@@ -1248,24 +1242,6 @@ export function MeasurementChart({
                   opacity={0.9}
                 />
               )}
-              {/* Otherwise only the latest point gets a marker (the editorial look) — hover still
-                  works via the overlay crosshair, so dropping per-point dots loses nothing. */}
-              {(() => {
-                const vp = chart.pts.filter((m) => m.value != null);
-                const last = vp[vp.length - 1];
-                if (markEvery || !last) return null;
-                return (
-                  <circle
-                    cx={chart.x(new Date(last.measured_at).getTime())}
-                    cy={chart.y(last.value as number)}
-                    r={3.5}
-                    className="fill-primary stroke-card"
-                    strokeWidth={1.5}
-                  >
-                    <title>{`${readingLabel(last)} · ${formatDate(last.measured_at)}`}</title>
-                  </circle>
-                );
-              })()}
             </>,
             )
           )}
@@ -1402,7 +1378,7 @@ export function MeasurementChart({
               aria-label={laneAriaLabel(regimenLanes)}
               className="select-none"
             >
-              {regimenLanes.map((lane, i) => {
+              {lanesInView(regimenLanes, view.winMin, view.winMax).map((lane, i) => {
                 const barY = LANE_GAP + i * LANE_H + 7;
                 return (
                   <g key={lane.id}>

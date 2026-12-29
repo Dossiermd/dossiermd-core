@@ -90,7 +90,7 @@ async def authorize_source[SourceRow: MedicalRecord | LabPanel | Supplement | Do
     ):
         raise ExplanationUnavailable("source_not_found")
     source = ProcessingSourceRef(row.__tablename__, row.id, row.member_id)
-    await lock_source_egress_families(session, family_id=family_id, sources=(source,))
+    await lock_source_egress_families(session, family_id=family_id, sources=(source,), shared=True)
     if not await processing_sources_eligible(
         session, family_id=family_id, sources=(source,), member_ids=frozenset({row.member_id})
     ):

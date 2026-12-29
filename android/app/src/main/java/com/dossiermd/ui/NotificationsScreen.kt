@@ -25,7 +25,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
@@ -56,6 +55,8 @@ import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -211,7 +212,7 @@ fun NotificationsScreen(
         },
     ) {
         NotificationsOffBanner()
-        (actionWrite.error ?: actionError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        (actionWrite.error ?: actionError)?.let { WriteError(it) }
         takeReceipt?.text(captures)?.let { MutedText(it) }
         if (actionError?.startsWith("Dose saved.") == true) TextButton(onClick = { refresh++ }) { Text("Retry marking read") }
         captures.filter { it.familyId == fid && it.notificationId != null && it.failureStatus != null }.forEach { write ->

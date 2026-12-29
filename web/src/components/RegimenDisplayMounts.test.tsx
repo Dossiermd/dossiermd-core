@@ -17,7 +17,7 @@ import { SupplementReminderDialog } from "./SupplementReminderDialog";
 import type { CalendarEvent } from "@/lib/types";
 
 vi.mock("@/components/UnitSwitcher", () => ({ UnitSwitcher: () => null }));
-vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => true }));
+vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => true, useOptionalOperatorFlag: () => () => true }));
 const self = demoMembers[0];
 const item = { ...demoSupplements[0], id: "s05-private", member_id: self.id, name: "Zinnia private name", dose: 7.5, dose_unit: "mg", kind: "medication", active: false, exclude_from_processing: true };
 const event = Object.freeze({ id: "s05-event", member_id: self.id, supplement_id: item.id, title: "Medication reminder", event_type: "supplement", status: "scheduled", scheduled_for: "2026-09-07", scheduled_time: "08:00:00", recurrence_unit: "day", recurrence_interval: 1, reminder_days_before: 0 } as CalendarEvent);

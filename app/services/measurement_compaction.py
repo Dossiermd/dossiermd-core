@@ -557,17 +557,21 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
     if get_settings().measurement_compaction != "on":
         return False
     now = datetime.datetime.now(tz=datetime.UTC)
-    look_at, since = _ON_READ_NEXT.get(family_id, (now, datetime.date.min))
-    if now < look_at:
+    first_look = (now, datetime.date.min)
+    if now < _ON_READ_NEXT.get(family_id, first_look)[0]:
         return False
     if not await may_write_on_read(session, family_id, principal):
         return False
     if not await chunks_available(session) or family_id in await demo_family_ids(session):
         return False
+    # A page's reads arrive together, and another may have begun during the awaits above. Nothing
+    # is awaited from here until the family is taken, so only one request of this process packs.
+    look_at, since = _ON_READ_NEXT.get(family_id, first_look)
+    if now < look_at:
+        return False
+    _ON_READ_NEXT[family_id] = (now + _ON_READ_PAUSE, since)
     await session.commit()
 
-    # Set before the work, so that no other request of this process starts the same.
-    _ON_READ_NEXT[family_id] = (now + _ON_READ_PAUSE, since)
     tomorrow = _midnight(now.date() + datetime.timedelta(days=1))
     deadline = time.monotonic() + _ON_READ_SECONDS
     watermark, settle = _cutoffs(now)

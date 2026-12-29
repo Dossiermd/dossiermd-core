@@ -361,13 +361,21 @@
   }
   body {
     background: #fff;
+    color: hsl(var(--foreground));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .print\:hidden {
     display: none !important;
   }
-  section,
-  .rounded-md,
-  .rounded-lg {
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+  /* A block holding a table may split between rows; every other block and each row stays whole. */
+  .rounded-md:not(:has(tr)),
+  tr {
     break-inside: avoid;
   }
 }
