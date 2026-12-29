@@ -98,7 +98,8 @@ fun MeasurementDataScreen(
         if (metricFilter.isBlank()) listOf(null to null)
         else {
             // From the key, so readings older than the chips' window count too; the sample only adds
-            // another casing of a name. Read-safe: the table shows its own read state.
+            // another casing of a name.
+            // Read-safe: the table shows its own read state.
             val seen = seriesReadings?.getOrNull().orEmpty().filter { seriesKeyOf(it) == metricFilter }
                 .map { it.metric_type to it.custom_metric }
             val known = if (metricFilter.startsWith("other:")) listOf("other" to metricFilter.removePrefix("other:"))
