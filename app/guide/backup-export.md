@@ -95,6 +95,9 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
     time into `StagedReadings` (`app/export/staged_readings.py`), a private temporary SQLite
     database that also drops duplicates. `data["measurements"]` is that object, not a list: it
     can be read again and again, always by series and then by time. Never turn it into a list.
+    An import is the same the other way round: `ImportedReadings` (same file) checks
+    `data/measurements.json` a row at a time and keeps one line for each reading in a
+    temporary file. That member alone may pass `DM_MAX_ARCHIVE_MB`; it has a row limit instead.
     The images set `SQLITE_TMPDIR` so that it lands on the `/tmp` scratch volume.
   - **DICOM previews.** Nothing offline can decode a scan, so `_collect` rasterises each
     exported slice to `viewer/previews/<doc-id>.png` in a **spawned child process holding
