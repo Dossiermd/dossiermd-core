@@ -56,6 +56,7 @@ from app.services.inbound_mail.types import MemberRef, Proposal, SplitPart, Spli
 from app.services.malware import MalwareFound, ScanInconclusive, get_email_in_scanner
 from app.services.parser_algorithms import extract_candidates_isolated
 from app.services.processing_names import processing_name as opaque_processing_name
+from parser_runner.contract import ParserCode, ParserFailure
 
 if TYPE_CHECKING:
     from app.services.ai_queue import AiJobClaim
@@ -520,11 +521,15 @@ async def process_inbound_message(
                 part.content_type, processing_name, part.data, family_id=family_id
             )
         )
-        hint = (
-            len((await extract_candidates_isolated(text, family_id=family_id, wait=True)).labs)
-            if text
-            else 0
-        )
+        hint = 0
+        if text:
+            try:
+                found = await extract_candidates_isolated(text, family_id=family_id, wait=True)
+                hint = len(found.labs)
+            except ParserFailure as exc:
+                # Only a hint: text past the reader's limits never costs the person the email.
+                if exc.code != ParserCode.input_limit_exceeded:
+                    raise
         if text:
             texts.append(text[:AI_TEXT_MAX])
         parts.append(

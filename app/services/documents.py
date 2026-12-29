@@ -17,6 +17,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import httpx
 from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -55,6 +56,9 @@ if TYPE_CHECKING:
     from app.services.parser_client import ClientReservation
 
 logger = logging.getLogger("mm.documents")
+
+#: Pages one extraction renders for the vision model (the ``max_pages`` default).
+_VISION_MAX_PAGES = 8
 
 if TYPE_CHECKING:
     from app.services.ai_queue import AiJobClaim
@@ -656,7 +660,10 @@ async def prepare_document_parse(
         # the owning context still guarantees cleanup if preparation is cancelled.
         await reservation.close()
     text, coverage = parsed.text, parsed.coverage
-    vision_text = await vision_read(parsed.pages, redis)
+    # Pages can be missing when their images passed the output budget. The vision text replaces
+    # the whole text, so it must not cover fewer pages than the local OCR already read.
+    whole = len(parsed.pages) >= min(coverage.pages_read or 0, _VISION_MAX_PAGES)
+    vision_text = await vision_read(parsed.pages, redis) if whole else ""
     if vision_text.strip():
         text = vision_text
         coverage = ExtractionCoverage(
@@ -876,8 +883,12 @@ async def parse_document(
             if (
                 retry_transient
                 and not immediate
-                and isinstance(exc, ParserFailure)
-                and exc.code in (ParserCode.parser_busy, ParserCode.parser_unavailable)
+                and (
+                    # The key service or storage did not answer.
+                    isinstance(exc, httpx.HTTPError)
+                    or isinstance(exc, ParserFailure)
+                    and exc.code in (ParserCode.parser_busy, ParserCode.parser_unavailable)
+                )
             ):
                 raise
             result = None

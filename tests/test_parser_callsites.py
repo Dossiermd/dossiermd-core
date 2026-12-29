@@ -1406,8 +1406,9 @@ async def test_api_dicom_admission_evidence(client):
     await test_slices_render_to_png_the_boot_payload_names(client)
 
 
-async def test_a_document_with_one_very_long_line_keeps_its_text(client, configured_parser_client):
-    """No suggestions, but a parsed document whose review opens."""
+async def test_one_very_long_line_does_not_cost_a_document_its_readings(
+    client, configured_parser_client
+):
     import app.db as db
     from app.models.document import ParseStatus
     from app.security.principal import Principal
@@ -1415,7 +1416,7 @@ async def test_a_document_with_one_very_long_line_keeps_its_text(client, configu
     from tests.test_documents import _ctx, _upload_bytes
 
     token, family, member = await _ctx(client, "parser-long-line@example.com")
-    data = b"BP 128/82 mmHg\n" + b"A" * 70_000
+    data = b"A" * 70_000 + b"\nBP 128/82 mmHg\n"
     response = await _upload_bytes(client, token, family, member, "long.txt", data, "text/plain")
     ident = UUID(response.json()[0]["id"])
     async with db.SessionLocal() as session:
@@ -1426,24 +1427,77 @@ async def test_a_document_with_one_very_long_line_keeps_its_text(client, configu
         f"/families/{family}/documents/{ident}/extract",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert (review.status_code, review.json()["candidates"]) == (200, [])
+    assert review.status_code == 200, review.text
+    assert [(c["value"], c["value2"]) for c in review.json()["candidates"]] == [(128, 82)]
 
 
-@pytest.mark.parametrize("code", ["parser_busy", "input_limit_exceeded"])
-async def test_only_the_limit_error_means_no_suggestions(
-    configured_parser_client, monkeypatch, code
+async def test_a_refused_or_killed_candidate_reader_still_raises(
+    configured_parser_client, monkeypatch
 ):
+    """The runner reports a killed job as a limit too: never "read, and nothing found"."""
     from app.services import parser_algorithms, parser_client
-    from app.services.extract import CandidateResult
     from parser_runner.contract import ParserCode, ParserFailure
 
-    async def refuse(*args, **kwargs):
-        raise ParserFailure(ParserCode(code))
+    async def killed(*args, **kwargs):
+        raise ParserFailure(ParserCode.input_limit_exceeded)
 
-    monkeypatch.setattr(parser_client.ClientReservation, "execute", refuse)
-    read = parser_algorithms.extract_candidates_isolated("text", family_id=UUID(int=1))
-    if code == "input_limit_exceeded":
-        assert await read == CandidateResult((), (), None)
-    else:
-        with pytest.raises(ParserFailure, match=code):
-            await read
+    monkeypatch.setattr(parser_client.ClientReservation, "execute", killed)
+    with pytest.raises(ParserFailure, match="input_limit_exceeded"):
+        await parser_algorithms.extract_candidates_isolated("text", family_id=UUID(int=1))
+
+
+@pytest.mark.parametrize(("pages", "expected"), [(3, "every page"), (8, "vision")])
+async def test_vision_text_never_replaces_more_pages_than_it_read(monkeypatch, pages, expected):
+    from types import SimpleNamespace
+
+    from app.services import documents, parser_algorithms
+    from app.services.blob_codec import compress_blob
+    from app.services.extract import CandidateResult
+    from app.services.sandbox import ExtractionCoverage, ParsedDocument
+
+    async def parse(*args, **kwargs):
+        coverage = ExtractionCoverage(method="ocr", pages_total=8, pages_read=8)
+        return ParsedDocument("every page", (b"png",) * pages, coverage)
+
+    async def vision(rendered, redis=None):
+        return "vision" if rendered else ""
+
+    async def candidates(*args, **kwargs):
+        return CandidateResult((), (), None)
+
+    monkeypatch.setattr(documents, "parse_document_isolated", parse)
+    monkeypatch.setattr(documents, "vision_read", vision)
+    monkeypatch.setattr(documents, "vision_ocr_available", lambda: True)
+    monkeypatch.setattr(parser_algorithms, "extract_candidates_isolated", candidates)
+    revision = SimpleNamespace(file_revision=SimpleNamespace(family_id=UUID(int=1)))
+    snapshot = documents.DocumentParseSnapshot(
+        revision, compress_blob(b"%PDF"), "application/pdf", "scan.pdf"
+    )
+    assert (await documents.prepare_document_parse(snapshot)).text == expected
+
+
+async def test_a_key_service_or_storage_outage_is_retried_not_a_failed_parse(
+    client, configured_parser_client, monkeypatch
+):
+    import httpx
+
+    import app.db as db
+    from app.security.principal import Principal
+    from app.services import documents
+    from tests.test_documents import _ctx, _upload_bytes
+
+    token, family, member = await _ctx(client, "parser-outage@example.com")
+    response = await _upload_bytes(
+        client, token, family, member, "report.txt", b"BP 128/82 mmHg", "text/plain"
+    )
+    ident = UUID(response.json()[0]["id"])
+
+    async def down(*args):
+        raise httpx.ConnectError("synthetic")
+
+    monkeypatch.setattr(documents, "load_document_blob", down)
+    async with db.SessionLocal() as session:
+        with pytest.raises(httpx.ConnectError):
+            await documents.parse_document(
+                session, ident, Principal.worker("outage"), retry_transient=True
+            )

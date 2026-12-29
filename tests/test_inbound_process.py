@@ -32,6 +32,7 @@ from app.services.inbound_mail.constants import AI_TEXT_MAX
 from app.services.inbound_mail.trust import classify as real_classify
 from app.services.inbound_mail.types import Proposal
 from app.services.malware import MalwareFound, ScannerUnavailable
+from parser_runner.contract import ParserCode, ParserFailure
 from tests.inbound_mail_fixtures import (
     forward_with_text_attachment,
     ics_request,
@@ -121,6 +122,23 @@ async def test_an_attachment_with_one_very_long_line_only_loses_its_lab_hint(cli
     assert msg.status == InboundStatus.ready
     hints = {p.filename: p.lab_hint for p in (await summary_of(msg.id)).parts}
     assert (hints["results.txt"], hints["long.txt"]) == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_lab_hint_past_the_readers_limits_never_fails_the_email(client, monkeypatch):
+    ctx = await setup_account(client, monkeypatch, "proc-hint-limit@example.com")
+    await trust(ctx.user_id, SENDER)
+    patch_trust(monkeypatch)
+
+    async def limited(*args, **kwargs):
+        raise ParserFailure(ParserCode.input_limit_exceeded)
+
+    monkeypatch.setattr(inbound_process, "extract_candidates_isolated", limited)
+    raw = forward_with_text_attachment(sender=SENDER, filename="results.txt", text=LAB_TEXT)
+    assert (await deliver(raw, ctx.address)).accepted == 1
+    assert await drain() == 1
+    msg = await only_item(ctx.user_id)
+    assert (msg.status, msg.lab_hint_count) == (InboundStatus.ready, 0)
 
 
 @pytest.mark.asyncio
