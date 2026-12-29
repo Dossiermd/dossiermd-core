@@ -24,15 +24,16 @@ private func ageYears(_ birthDate: String?) -> Int? {
     guard let birthDate, !birthDate.isEmpty else { return nil }
     let parts = birthDate.split(separator: "-").compactMap { Int($0) }
     guard parts.count == 3 else { return nil }
-    let t = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-    guard let ty = t.year, let tm = t.month, let td = t.day else { return nil }
-    var a = ty - parts[0]
-    if tm < parts[1] || (tm == parts[1] && td < parts[2]) { a -= 1 }
+    let now = LocalDate.now()
+    var a = now.year - parts[0]
+    if now.month < parts[1] || (now.month == parts[1] && now.day < parts[2]) { a -= 1 }
     return a
 }
 
 private func greeting() -> String {
-    let h = Calendar.current.component(.hour, from: Date())
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = displayZone()
+    let h = calendar.component(.hour, from: Date())
     if h < 12 { return "Good morning" }
     return h < 18 ? "Good afternoon" : "Good evening"
 }
