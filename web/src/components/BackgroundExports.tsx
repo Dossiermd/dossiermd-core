@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { api, ApiError } from "@/lib/api";
 import { importSummary } from "@/lib/archiveImport";
-import { addJournalWords, journalWordsNote } from "@/lib/archiveJournal";
+import { addJournalWords, journalWordsNote, leftOutDaysNote } from "@/lib/archiveJournal";
 import { exportJobErrorMessage } from "@/lib/foregroundAdmission";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
@@ -93,7 +93,7 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
           ? await addJournalWords(download.blob, user.id)
           : { blob: download.blob, unopened: 0 };
         publishRecentDownload({ ...download, blob }, valid, action.jobId, "zip");
-        const note = journalWordsNote(unopened);
+        const note = [leftOutDaysNote(download.unreadableDays), journalWordsNote(unopened)].filter(Boolean).join(" ");
         if (note) toast.warning(note);
       });
     } catch (e) {

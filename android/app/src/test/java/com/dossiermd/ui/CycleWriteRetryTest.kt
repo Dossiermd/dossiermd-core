@@ -130,6 +130,207 @@ class CycleWriteRetryTest {
         Assert.assertEquals(listOf("r1", "r2"), asked.toList())
     }
 
+    private val damagedDay = """{"id":"c1","member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}"""
+
+    @Test fun aDamagedDaySaysSoAndIsReplacedOnlyAfterAQuestion() {
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        open()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Written again")
+        compose.onNodeWithText(JournalUnreadableCopy.REPLACE_CONFIRM).performScrollTo().performClick()
+        compose.awaitText(JournalUnreadableCopy.REPLACE_TITLE)
+        Assert.assertEquals(0, writes("POST", "cycle-logs").size)
+        compose.onAllNodesWithText(JournalUnreadableCopy.REPLACE_CONFIRM).onLast().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
+        Assert.assertTrue(json["replace_unreadable"].asBoolean)
+        Assert.assertEquals("r1", json["expected_updated_at"].asString)
+        Assert.assertEquals("Written again", json["notes"].asString)
+    }
+
+    /** The form empties with the day: what is typed before the list is read again is a new day's. */
+    private fun deletedDayLeavesAnEmptyForm(typedBefore: Boolean, delete: () -> Unit, status: Int = 204) {
+        val otherDay = damagedDay.replace("c1", "c9").replace("08-30", "08-29").replace("[]", "[\"other day\"]").replace(",\"unreadable\":\"damaged\"", "")
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        val read = java.util.concurrent.CountDownLatch(1)
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
+            api.onMethodResponse("$base/cycle-logs", "GET") {
+                read.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                okhttp3.mockwebserver.MockResponse().setHeader("content-type", "application/json").setBody("[$otherDay]")
+            }
+            okhttp3.mockwebserver.MockResponse().setResponseCode(status)
+                .apply { if (status == 404) setHeader("content-type", "application/json").setBody("""{"detail":"not found"}""") }
+        }
+        open()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        if (typedBefore) compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed before")
+        try {
+            delete()
+            compose.onNodeWithText("Delete day").performClick()
+            compose.awaitText("Save day")
+            compose.onNodeWithText("Typed before").assertDoesNotExist()
+            compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed after")
+        } finally { read.countDown() }
+        compose.awaitText("other day")
+        compose.onNodeWithText("Save day").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
+        Assert.assertEquals("Typed after", json["notes"].asString)
+        Assert.assertFalse(json.has("expected_updated_at"))
+        Assert.assertFalse(json.has("replace_unreadable"))
+    }
+    /** Typed while the day's first read was still on its way, so the form never held the day. */
+    @Test fun deletingADayTypedOverBeforeItWasReadLeavesAnEmptyForm() {
+        val read = java.util.concurrent.CountDownLatch(1)
+        api.onMethodResponse("$base/cycle-logs", "GET") {
+            read.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            okhttp3.mockwebserver.MockResponse().setHeader("content-type", "application/json").setBody("[$damagedDay]")
+        }
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
+            api.onMethodResponse("$base/cycle-logs", "GET") {
+                okhttp3.mockwebserver.MockResponse().setHeader("content-type", "application/json").setBody("[]")
+            }
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        try {
+            open()
+            compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+            compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed before")
+        } finally { read.countDown() }
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.awaitText("Typed before")
+        deleteListed()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText("No entries yet — log a day above to get started.")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Typed before").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** A reviewed capture builds on the saved day, so the list doesn't delete that day under it. */
+    @Test fun theListKeepsADayWhoseRefusedCaptureIsOpen() {
+        api.on("$base/cycle-logs", revised("Server note", "r2"))
+        api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        val repo = api.repository(vault)
+        open(repo = repo) {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+                idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
+                bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true,"expected_updated_at":"r1"}""",
+                capturedAtEpochMs = 1L, failureStatus = 409)) }
+        }
+        compose.awaitText("Review day")
+        compose.onNodeWithText("Review day").performScrollTo().performClick()
+        compose.awaitText("My capture")
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("My longer capture")
+        deleteListed()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText(CYCLE_DAY_ENTRY_OPEN)
+        compose.onNodeWithText("Delete day").assertDoesNotExist()
+        Assert.assertTrue(writes("DELETE", "cycle-logs/c1").isEmpty())
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
+        Assert.assertEquals("My longer capture", json["notes"].asString)
+        Assert.assertEquals("r2", json["expected_updated_at"].asString)
+        Assert.assertTrue(json["exclude_from_processing"].asBoolean)
+    }
+
+    /** An unconfirmed save holds its own day only. */
+    @Test fun theListKeepsADayWithAnUnconfirmedSaveAndDeletesAnother() {
+        val other = damagedDay.replace("c1", "c9").replace("08-30", "08-29").replace(",\"unreadable\":\"damaged\"", "")
+        api.on("$base/cycle-logs", "[$entry,$other]")
+        api.onMethod("$base/cycle-logs", "POST", "{}", 503)
+        api.onMethodResponse("$base/cycle-logs/c9", "DELETE") { okhttp3.mockwebserver.MockResponse().setResponseCode(204) }
+        open()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onAllNodesWithContentDescription("Delete entry").onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText(CYCLE_DAY_ENTRY_OPEN)
+        Assert.assertTrue(writes("DELETE", "cycle-logs/c1").isEmpty())
+        compose.onAllNodesWithContentDescription("Delete entry").onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("DELETE", "cycle-logs/c9").size == 1 }
+    }
+
+    /** The held save's form is not the deleted day's: a later refusal still shows what was typed. */
+    @Test fun deletingAnotherOpenDayKeepsTheHeldForm() {
+        val other = damagedDay.replace("c1", "c9").replace("08-30", "08-29").replace(",\"unreadable\":\"damaged\"", "")
+        api.on("$base/cycle-logs", "[$entry,$other]")
+        api.onMethod("$base/cycle-logs", "POST", "{}", 429)
+        api.onMethodResponse("$base/cycle-logs/c9", "DELETE") { okhttp3.mockwebserver.MockResponse().setResponseCode(204) }
+        open()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed for the 30th")
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.awaitText("Retry")
+        val rows = { compose.onAllNodes(hasText(fmtDate("2026-08-29"), substring = false) and hasClickAction()) }
+        rows().onLast().performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Delete entry").onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("DELETE", "cycle-logs/c9").size == 1 }
+        compose.onAllNodes(hasText(fmtDate("2026-08-30"), substring = false) and hasClickAction()).onLast().performScrollTo().performClick()
+        api.onMethod("$base/cycle-logs", "POST", "{}", 422)
+        compose.onNodeWithText("Retry", substring = false).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 2 }
+        compose.awaitText("Update day")
+        compose.onNodeWithText("Typed for the 30th").assertExists()
+    }
+
+    private val clearDay = { compose.onNodeWithText("Clear this day").performScrollTo().performClick(); Unit }
+    private val deleteListed = { compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick(); Unit }
+    @Test fun aClearedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay)
+    @Test fun clearingADayThatIsAlreadyGoneLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay, status = 404)
+    @Test fun clearingAnUntouchedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = false, clearDay)
+    @Test fun deletingTheOpenDayFromTheListLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, deleteListed)
+    @Test fun deletingAListedDayThatIsAlreadyGoneLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, deleteListed, status = 404)
+
+    @Test fun aDamagedDayIsDeletedOnPurposeAndALockedOneIsOnlyListed() {
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") { request ->
+            asked += request.requestUrl!!.queryParameter("expected_updated_at")
+            api.on("$base/cycle-logs", "[${damagedDay.replace("\"damaged\"", "\"locked\"").replace("\"c1\"", "\"c2\"")}]")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        open()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
+        compose.awaitText(CYCLE_DAMAGED_DELETE)
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 1 }
+        Assert.assertEquals(listOf<String?>("r1"), asked.toList())
+        compose.awaitText(JournalUnreadableCopy.LOCKED)
+        compose.onNodeWithContentDescription("Delete entry").assertDoesNotExist()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Update day").assertIsNotEnabled()
+        compose.onNodeWithText("Clear this day").assertDoesNotExist()
+    }
+
+    /** The phone's list was older than the damage: the refusal shows the day as it is now, although
+     *  its revision never moved, and the next save asks. */
+    @Test fun aDayFoundDamagedOnSaveIsShownAndAskedAboutNext() {
+        api.on("$base/cycle-logs", "[${entry.replace("\"r0\"", "\"r1\"")}]")
+        api.onMethodResponse("$base/cycle-logs", "POST") {
+            api.on("$base/cycle-logs", "[$damagedDay]")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(409).setHeader("content-type", "application/json")
+                .setBody("""{"detail":{"code":"cycle_day_unreadable","message":"${JournalUnreadableCopy.REFUSED}"}}""")
+        }
+        open()
+        compose.awaitText("Private")
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Changed")
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.awaitText(JournalUnreadableCopy.REFUSED)
+        compose.awaitText(JournalUnreadableCopy.REPLACE_CONFIRM)
+        Assert.assertFalse(JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject.has("replace_unreadable"))
+    }
+
     /** The form shows the person's own refused capture, so clearing must show the saved day first. */
     @Test fun clearingWhileReviewingARefusedCaptureShowsTheSavedDayFirst() {
         api.on("$base/cycle-logs", revised("Server note", "r2"))
@@ -150,6 +351,12 @@ class CycleWriteRetryTest {
         compose.awaitText("Review day")
         compose.onNodeWithText("Review day").performScrollTo().performClick()
         compose.awaitText("My capture")
+        // What an update would replace is on screen before anything is saved.
+        compose.onNodeWithText(CYCLE_DAY_REPLACES).performScrollTo().assertExists()
+        compose.onNodeWithText("Flow: Light").assertExists()
+        compose.onNodeWithText("Basal temp: 36.6°C").assertExists()
+        compose.onNodeWithText("Notes: Server note").performScrollTo().assertExists()
+        compose.capture("cycle-day-review-saved")
         compose.onNodeWithText("Clear this day").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
         compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
@@ -159,6 +366,35 @@ class CycleWriteRetryTest {
         compose.onNodeWithText("Delete day").performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 1 }
         Assert.assertEquals(listOf("r2"), asked.toList())
+    }
+
+    /** Nothing is replaced on a day nobody saved. */
+    @Test fun aRefusedSaveOfAnUnsavedDayShowsNoSavedDay() {
+        reviewARefusedCapture()
+        compose.onNodeWithText(CYCLE_DAY_REPLACES).assertDoesNotExist()
+    }
+
+    /** What a damaged day held can't be listed, so its note stands alone. */
+    @Test fun aRefusedSaveOfADamagedDayShowsItsNoteAndNoSavedDay() {
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        reviewARefusedCapture()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithText(CYCLE_DAY_REPLACES).assertDoesNotExist()
+    }
+
+    private fun reviewARefusedCapture() {
+        val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        val repo = api.repository(vault)
+        open(repo = repo) {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+                idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
+                bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true}""",
+                capturedAtEpochMs = 1L, failureStatus = 422)) }
+        }
+        compose.awaitText("Review day")
+        compose.onNodeWithText("Review day").performScrollTo().performClick()
+        compose.awaitText("My capture")
     }
 
     @Test fun deletingAListedDayThatChangedAsksAgainAboutTheNewerDay() {

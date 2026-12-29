@@ -315,7 +315,7 @@ describe("BackgroundExports journal words", () => {
     const decode = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
     await storeJournalKey(me.id, decode(journalArchive.vk_journal), { persistReload: false });
     const zip = new Blob([decode(journalArchive.zip)]);
-    vi.mocked(api.downloadExportJob).mockResolvedValue({ blob: zip, filename: "a.zip" });
+    vi.mocked(api.downloadExportJob).mockResolvedValue({ blob: zip, filename: "a.zip", unreadableDays: kind === "archive" ? 2 : 0 });
     const publish = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -328,7 +328,7 @@ describe("BackgroundExports journal words", () => {
     expect(saved.includes("Walked by the lake.")).toBe(kind === "archive");
     // The entry sealed under another key stays closed.
     if (kind === "archive") await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
-      "The words of 1 journal entry could not be opened on this device, so they are not in this file."));
+      "2 journal or cycle days could not be opened, so they are not in this file. The README in the file lists them. The words of 1 journal entry could not be opened on this device, so they are not in this file."));
     else expect(toast.warning).not.toHaveBeenCalled();
     clearVaultCustody();
   });

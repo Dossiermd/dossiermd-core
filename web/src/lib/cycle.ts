@@ -34,6 +34,9 @@ function isCycleDayRefusal(err: unknown, code: string): boolean {
 }
 export const isCycleDayConflict = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_conflict");
 export const isCycleDayPrivate = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_private");
+/** 409 `cycle_day_unreadable`: the saved day can't be opened, and the save didn't say it means to
+ * replace it. Its words are the journal's (`JOURNAL_UNREADABLE_COPY.refused`). */
+export const isCycleDayUnreadable = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_unreadable");
 
 /** Whether the day editor must read `day` itself. The list read holds the newest days only (two
  * years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
@@ -46,6 +49,8 @@ export function cycleDayNeedsRead(day: string, listed: readonly { logged_on: str
 /** TWIN (copy byte-identical): Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`. */
 export const CYCLE_DAY_UNREAD = "Couldn't load this day, so it can't be saved yet.";
 export const LOAD_CYCLE_DAY_AGAIN = "Load this day again";
+/** The question before a damaged day is deleted: nobody can say what it holds. */
+export const CYCLE_DAMAGED_DELETE = "What it says can't be shown. Deleting it removes it for good.";
 
 export const FLOW_OPTIONS: Flow[] = ["spotting", "light", "medium", "heavy"];
 
@@ -192,6 +197,8 @@ export interface CycleStats {
   completedCycles: number;
   avgCycleLength: number | null;
   avgPeriodLength: number | null;
+  /** The length every phase and prediction uses: measured, else declared, else 28 days. */
+  cycleLength: number;
   cycleLengthRange: [number, number] | null;
   regularity: "regular" | "irregular" | "unknown";
   /** ISO date of the most recent period start. */
@@ -217,6 +224,8 @@ export interface CycleStats {
   /** Which signal confirmed it, for labelling ("confirmed" vs "predicted"). */
   ovulationSource: "bbt" | "lh" | null;
   fertileWindow: [string, string] | null;
+  /** The person's contraception stops ovulation: no day of theirs, past ones included, is fertile. */
+  suppressesOvulation: boolean;
   /** True when the prediction used the 28-day fallback (too little history). */
   predictionIsEstimate: boolean;
   /** Spread of observed cycle lengths in days (max−min); drives the confidence range. */
@@ -264,22 +273,41 @@ function mean(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
+/** The days with a flow, and one or two damaged days between two of them: what such a day said is
+ *  unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the time
+ *  between two periods.
+ *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift` `bleedingDays`, server
+ *  `app/services/cycle.py` `bleeding_days`. */
+export function bleedingDays(logs: Pick<CycleLog, "logged_on" | "flow" | "unreadable">[]): Set<string> {
+  const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
+  const unreadable = new Set(logs.filter((l) => l.unreadable).map((l) => l.logged_on));
+  for (const day of [...unreadable].sort()) {
+    const next = addDaysIso(day, 1);
+    const gap = unreadable.has(next) ? [day, next] : [day];
+    if (bleeding.has(addDaysIso(day, -1)) && bleeding.has(addDaysIso(gap[gap.length - 1], 1))) gap.forEach((d) => bleeding.add(d));
+  }
+  return bleeding;
+}
+
 /** Period starts = a bleeding day whose previous calendar day had no bleeding — but spotting
  *  alone doesn't open a period. Ovulation spotting, implantation spotting and breakthrough
  *  bleeding on contraception each forge a false cycle start, which shortens the measured
  *  average, widens the range, and can flip the regularity verdict to "irregular". A start must
- *  reach `light` (FLOW_RANK ≥ 2), or be the first day of a run that does.
- *  TWIN: app/services/report_share.py `_cycle_summary` + app/rag/structured.py `_cycle_text`. */
+ *  reach `light` (FLOW_RANK ≥ 2), or its next day that opens must.
+ *  TWIN: app/services/cycle.py `period_starts`, Android and iOS `detectPeriodStarts`. */
 export function detectPeriodStarts(logs: CycleLog[]): string[] {
-  const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
+  const bleeding = bleedingDays(logs);
   const strong = new Set(
     logs.filter((l) => l.flow && FLOW_RANK[l.flow] >= FLOW_RANK.light).map((l) => l.logged_on),
   );
+  const unreadable = new Set(logs.filter((l) => l.unreadable).map((l) => l.logged_on));
+  const nextOpen = (day: string) => {
+    let next = addDaysIso(day, 1);
+    while (unreadable.has(next) && bleeding.has(next)) next = addDaysIso(next, 1);
+    return next;
+  };
   const days = [...bleeding].sort();
-  return days.filter(
-    (d) =>
-      !bleeding.has(addDaysIso(d, -1)) && (strong.has(d) || strong.has(addDaysIso(d, 1))),
-  );
+  return days.filter((d) => !bleeding.has(addDaysIso(d, -1)) && (strong.has(d) || strong.has(nextOpen(d))));
 }
 
 /** The day a sustained BBT rise confirms ovulation already happened, or null.
@@ -326,7 +354,7 @@ export function analyzeCycles(
   today = todayIso(),
   opts: CycleOptions = {},
 ): CycleStats {
-  const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
+  const bleeding = bleedingDays(logs);
   const starts = detectPeriodStarts(logs);
 
   const cycleLengths: number[] = [];
@@ -447,6 +475,7 @@ export function analyzeCycles(
     completedCycles: cycleLengths.length,
     avgCycleLength,
     avgPeriodLength,
+    cycleLength: cycleLen,
     cycleLengthRange,
     regularity,
     lastPeriodStart,
@@ -461,6 +490,7 @@ export function analyzeCycles(
     ovulationSource,
     ovulation,
     fertileWindow,
+    suppressesOvulation: opts.suppressesOvulation ?? false,
     predictionIsEstimate,
     cycleVariability,
     insight,
@@ -488,7 +518,10 @@ export interface SymptomPattern {
 }
 
 /** Which cycle phase a given date falls in, relative to the period starts (for back-dating a
- *  symptom to the phase it occurred in). Returns "unknown" outside any known cycle. */
+ *  symptom to the phase it occurred in). Returns "unknown" outside any known cycle. With
+ *  contraception that stops ovulation there is no fertile phase, and the cycle splits in half as
+ *  today's phase in `analyzeCycles` does.
+ *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift` `phaseOfDay`. */
 export function phaseOfDay(iso: string, s: CycleStats): Phase {
   const starts = s.periodStarts;
   if (starts.length === 0) return "unknown";
@@ -496,14 +529,22 @@ export function phaseOfDay(iso: string, s: CycleStats): Phase {
   let start: string | null = null;
   for (const ps of starts) if (daysBetween(iso, ps) >= 0) start = ps;
   if (start === null) return "unknown";
-  const cycleLen = s.avgCycleLength ?? DEFAULT_CYCLE;
+  const cycleLen = s.cycleLength;
   const day = daysBetween(iso, start) + 1; // 1-based cycle day
   const periodLen = s.avgPeriodLength ?? 5;
   const ovDay = cycleLen - LUTEAL; // ovulation cycle-day
   if (day <= periodLen) return "menstrual";
+  if (s.suppressesOvulation) return day > cycleLen / 2 ? "luteal" : "follicular";
   if (day >= ovDay - FERTILE_BEFORE && day <= ovDay) return "fertile";
   if (day > ovDay) return "luteal";
   return "follicular";
+}
+
+/** The phases symptom patterns are sorted into, in cycle order. TWIN: Android / iOS `patternPhases`. */
+export function patternPhases(s: CycleStats): Phase[] {
+  return s.suppressesOvulation
+    ? ["menstrual", "follicular", "luteal"]
+    : ["menstrual", "follicular", "fertile", "luteal"];
 }
 
 /** For each logged symptom, how its occurrences distribute across cycle phases — surfaces
@@ -533,10 +574,9 @@ export function symptomPhasePatterns(logs: CycleLog[], s: CycleStats): SymptomPa
   for (const [symptom, byPhase] of map) {
     const total = Object.values(byPhase).reduce((a, b) => a + b, 0);
     if (total < 2) continue; // need a couple of occurrences to call a pattern
-    const phases: Phase[] = ["menstrual", "follicular", "fertile", "luteal"];
     let topPhase: Phase | null = null;
     let best = 0;
-    for (const p of phases) {
+    for (const p of patternPhases(s)) {
       if (byPhase[p] > best) {
         best = byPhase[p];
         topPhase = p;
@@ -565,7 +605,8 @@ export function classifyDay(iso: string, logByDay: Map<string, CycleLog>, s: Cyc
   // tracker's calendar must not read as "not logged".
   if (
     log &&
-    ((log.symptoms?.length ?? 0) > 0 ||
+    (log.unreadable ||
+      (log.symptoms?.length ?? 0) > 0 ||
       log.mood ||
       log.notes ||
       log.bbt != null ||

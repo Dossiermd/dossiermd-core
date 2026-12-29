@@ -25,6 +25,13 @@ enum KeyChangeCopy {
     static let RUNNING_ELSEWHERE = "Your family's keys are being changed. This was started somewhere else."
     static let DONE = "Your family's keys have changed."
     static let DONE_ELSEWHERE = "If you didn't save the new recovery phrase, make a new one with Reissue recovery phrase."
+    static let UNREADABLE_DAY = "1 journal or cycle day was damaged and couldn't be opened, so what it said can no longer be recovered. It stays listed as damaged until somebody replaces or deletes it."
+    static let UNREADABLE_DAYS = "{count} journal or cycle days were damaged and couldn't be opened, so what they said can no longer be recovered. They stay listed as damaged until somebody replaces or deletes them."
+    /// What a finished change says about the damaged days it could not open; nil when there were none.
+    static func unreadable(_ attempt: FamilyKeyChangeAttempt?) -> String? {
+        guard let attempt, attempt.status == "done", let count = attempt.unreadable_days, count > 0 else { return nil }
+        return count == 1 ? UNREADABLE_DAY : UNREADABLE_DAYS.replacingOccurrences(of: "{count}", with: String(count))
+    }
     static let NOT_RECEIVED = "We couldn't reach the server, so nothing has changed. Please try again."
     static let NOT_PREPARED = "We couldn't make the new keys on this device, so nothing has changed. Please try again."
     static let PHRASE_READY = "Your family's new recovery phrase is ready. Save it on the Security page."

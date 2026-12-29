@@ -117,6 +117,7 @@ import com.dossiermd.data.archivePassphraseAccepted
 import com.dossiermd.data.archiveForImport
 import com.dossiermd.data.archivePassphraseTooShort
 import com.dossiermd.data.journalWordsNote
+import com.dossiermd.data.leftOutDaysNote
 import com.dossiermd.data.protectArchive
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.offline.OfflinePolicy
@@ -1702,6 +1703,7 @@ private fun DataPortabilityCard(
                                 val action = captured as RecentAuthAction.Archive
                                 val format = if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP
                                 var note: String? = null
+                                var leftOut: String? = null
                                 // Both on this phone: the server never sees the words of a sealed journal, or the passphrase.
                                 val finish = { download: java.io.File ->
                                     note = journalWordsNote(addJournalWords(download, userId))
@@ -1710,8 +1712,9 @@ private fun DataPortabilityCard(
                                 }
                                 val file = downloadZip(context, exportFileId, format, repo.tokens, valid, finish) {
                                     repo.api.downloadArchive(action.familyId, token, action.memberIds)
+                                        .also { leftOut = leftOutDaysNote(it.headers()[com.dossiermd.data.UNREADABLE_DAYS_HEADER]?.toIntOrNull()) }
                                 }
-                                ReadyExport(file, format, listOfNotNull(DataPortabilityCopy.archiveReady(action.passphrase != null), note).joinToString(" "))
+                                ReadyExport(file, format, listOfNotNull(DataPortabilityCopy.archiveReady(action.passphrase != null), leftOut, note).joinToString(" "))
                             }
                         }
                         busy = false
@@ -2565,7 +2568,11 @@ fun IntimacyDialog(
                         repo.logIntimacy(frozen.owner.familyId, frozen.decoded<IntimacyLogCreate>(), idempotencyKey = frozen.key)
                     } }
                 } catch (e: retrofit2.HttpException) {
-                    throw if (isCycleDayPrivate(e)) LocalWriteRefusal(CYCLE_DAY_PRIVATE) else e
+                    throw when {
+                        isCycleDayPrivate(e) -> LocalWriteRefusal(CYCLE_DAY_PRIVATE)
+                        isCycleDayUnreadable(e) -> LocalWriteRefusal(JournalUnreadableCopy.REFUSED)
+                        else -> e
+                    }
                 }
                 captured!!.outcome
             },

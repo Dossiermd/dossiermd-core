@@ -1892,7 +1892,7 @@
     "function": "rotate_tno_family_keys",
     "action": "AuditAction.key_rewrap_recovery",
     "arguments": {
-      "reason": "f\"tno family keys rotated: {fields_reencrypted} fields re-encrypted, \" f\"{chunks_dropped} RAG chunks dropped, \" f\"key_epoch {old_epoch}->{new_epoch}\""
+      "reason": "f\"tno family keys rotated: {fields_reencrypted} fields re-encrypted, \" f\"{damaged_days} damaged days kept, \" f\"{chunks_dropped} RAG chunks dropped, \" f\"key_epoch {old_epoch}->{new_epoch}\""
     },
     "argument_class": "dynamic",
     "classification": "D"

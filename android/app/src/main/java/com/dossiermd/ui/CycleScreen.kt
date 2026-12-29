@@ -74,6 +74,7 @@ import com.dossiermd.data.CycleLogCreate
 import com.dossiermd.data.CycleLogOut
 import com.dossiermd.data.CyclePreferenceOut
 import com.dossiermd.data.CyclePreferenceUpdate
+import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.EventOut
 import com.dossiermd.data.MeasurementOut
@@ -227,6 +228,8 @@ data class CycleStats(
     val completedCycles: Int,
     val avgCycleLength: Int?,
     val avgPeriodLength: Int?,
+    // The length every phase and prediction uses: measured, else declared, else 28 days.
+    val cycleLength: Int,
     val cycleLengthRange: Pair<Int, Int>?,
     val regularity: String, // "regular" | "irregular" | "unknown"
     val lastPeriodStart: String?,
@@ -249,6 +252,8 @@ data class CycleStats(
     val ovulationSource: String?,
     val ovulation: String?,
     val fertileWindow: Pair<String, String>?,
+    // The person's contraception stops ovulation: no day of theirs, past ones included, is fertile.
+    val suppressesOvulation: Boolean,
     val predictionIsEstimate: Boolean,
     // Spread of observed cycle lengths in days (max−min); drives the confidence range.
     val cycleVariability: Int?,
@@ -283,19 +288,40 @@ private const val LH_SURGE_TO_OVULATION = 1L // a positive LH test precedes ovul
 // the user's own variability, then floored so a very regular cycle still gets a day's grace.
 private const val LATE_GRACE_DAYS = 1
 
+/** The days with a flow, and one or two damaged days between two of them: what such a day said is
+ *  unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the time
+ *  between two periods.
+ *  TWIN: web `lib/cycle.ts` / iOS `Screens/CycleScreen.swift` `bleedingDays`, server
+ *  `app/services/cycle.py` `bleeding_days`. */
+fun bleedingDays(logs: List<CycleLogOut>): Set<String> {
+    val bleeding = logs.filter { !it.flow.isNullOrBlank() }.map { it.logged_on }.toMutableSet()
+    val unreadable = logs.filter { it.unreadable != null }.map { it.logged_on }.toSet()
+    for (day in unreadable.sorted()) {
+        val next = addDaysIso(day, 1)
+        val gap = if (next in unreadable) listOf(day, next) else listOf(day)
+        if (addDaysIso(day, -1) in bleeding && addDaysIso(gap.last(), 1) in bleeding) bleeding += gap
+    }
+    return bleeding
+}
+
 /** Period starts = a bleeding day whose previous calendar day had no bleeding — but spotting
  *  alone doesn't open a period. Ovulation spotting, implantation spotting and breakthrough
  *  bleeding on contraception each forge a false cycle start, which shortens the measured
  *  average, widens the range, and can flip the regularity verdict to "irregular". A start must
  *  reach `light` (FLOW_RANK ≥ 2), or be the first day of a run that does. */
 fun detectPeriodStarts(logs: List<CycleLogOut>): List<String> {
-    val bleeding = logs.filter { !it.flow.isNullOrBlank() }.map { it.logged_on }.toSet()
+    val bleeding = bleedingDays(logs)
     val strong = logs.filter { (FLOW_RANK[it.flow.orEmpty()] ?: 0) >= FLOW_RANK.getValue("light") }
         .map { it.logged_on }.toSet()
+    val unreadable = logs.filter { it.unreadable != null }.map { it.logged_on }.toSet()
+    fun nextOpen(day: String): String {
+        var next = addDaysIso(day, 1)
+        while (next in unreadable && next in bleeding) next = addDaysIso(next, 1)
+        return next
+    }
     val days = bleeding.sorted()
     return days.filter {
-        !bleeding.contains(addDaysIso(it, -1)) &&
-            (strong.contains(it) || strong.contains(addDaysIso(it, 1)))
+        !bleeding.contains(addDaysIso(it, -1)) && (strong.contains(it) || strong.contains(nextOpen(it)))
     }
 }
 
@@ -341,7 +367,7 @@ fun analyzeCycles(
     today: String = cycleTodayIso(),
     opts: CycleOptions = CycleOptions(),
 ): CycleStats {
-    val bleeding = logs.filter { !it.flow.isNullOrBlank() }.map { it.logged_on }.toSet()
+    val bleeding = bleedingDays(logs)
     val starts = detectPeriodStarts(logs)
 
     val cycleLengths = mutableListOf<Int>()
@@ -453,6 +479,7 @@ fun analyzeCycles(
         completedCycles = cycleLengths.size,
         avgCycleLength = avgCycleLength,
         avgPeriodLength = avgPeriodLength,
+        cycleLength = cycleLen.toInt(),
         cycleLengthRange = cycleLengthRange,
         regularity = regularity,
         lastPeriodStart = lastPeriodStart,
@@ -467,6 +494,7 @@ fun analyzeCycles(
         ovulationSource = ovulationSource,
         ovulation = ovulation,
         fertileWindow = fertileWindow,
+        suppressesOvulation = opts.suppressesOvulation,
         predictionIsEstimate = predictionIsEstimate,
         cycleVariability = cycleVariability,
         insight = insight,
@@ -495,7 +523,10 @@ data class SymptomPattern(
 )
 
 /** Which cycle phase a given date falls in, relative to the period starts (for back-dating a
- *  symptom to the phase it occurred in). Returns UNKNOWN outside any known cycle. */
+ *  symptom to the phase it occurred in). Returns UNKNOWN outside any known cycle. With
+ *  contraception that stops ovulation there is no fertile phase, and the cycle splits in half as
+ *  today's phase in [analyzeCycles] does.
+ *  TWIN: web `lib/cycle.ts` / iOS `Screens/CycleScreen.swift` `phaseOfDay`. */
 fun phaseOfDay(iso: String, s: CycleStats): Phase {
     val starts = s.periodStarts
     if (starts.isEmpty()) return Phase.UNKNOWN
@@ -503,17 +534,23 @@ fun phaseOfDay(iso: String, s: CycleStats): Phase {
     var start: String? = null
     for (ps in starts) if (daysBetween(iso, ps) >= 0) start = ps
     if (start == null) return Phase.UNKNOWN
-    val cycleLen = s.avgCycleLength ?: DEFAULT_CYCLE.toInt()
+    val cycleLen = s.cycleLength
     val day = daysBetween(iso, start) + 1 // 1-based cycle day
     val periodLen = s.avgPeriodLength ?: 5
     val ovDay = cycleLen - LUTEAL.toInt() // ovulation cycle-day
     return when {
         day <= periodLen -> Phase.MENSTRUAL
+        s.suppressesOvulation -> if (day > cycleLen / 2.0) Phase.LUTEAL else Phase.FOLLICULAR
         day >= ovDay - FERTILE_BEFORE.toInt() && day <= ovDay -> Phase.FERTILE
         day > ovDay -> Phase.LUTEAL
         else -> Phase.FOLLICULAR
     }
 }
+
+/** The phases symptom patterns are sorted into, in cycle order. TWIN: web / iOS `patternPhases`. */
+fun patternPhases(s: CycleStats): List<Phase> =
+    if (s.suppressesOvulation) listOf(Phase.MENSTRUAL, Phase.FOLLICULAR, Phase.LUTEAL)
+    else listOf(Phase.MENSTRUAL, Phase.FOLLICULAR, Phase.FERTILE, Phase.LUTEAL)
 
 /** For each logged symptom, how its occurrences distribute across cycle phases — surfaces
  *  patterns like "headaches cluster in your luteal phase". */
@@ -542,10 +579,9 @@ fun symptomPhasePatterns(logs: List<CycleLogOut>, s: CycleStats): List<SymptomPa
     for ((symptom, byPhase) in map) {
         val total = byPhase.values.sum()
         if (total < 2) continue // need a couple of occurrences to call a pattern
-        val phases = listOf(Phase.MENSTRUAL, Phase.FOLLICULAR, Phase.FERTILE, Phase.LUTEAL)
         var topPhase: Phase? = null
         var best = 0
-        for (p in phases) {
+        for (p in patternPhases(s)) {
             val c = byPhase[p] ?: 0
             if (c > best) {
                 best = c
@@ -578,7 +614,8 @@ fun classifyDay(iso: String, logByDay: Map<String, CycleLogOut>, s: CycleStats):
     // Fertility-only days (BBT / LH / mucus / activity) count as logged too — a daily BBT
     // tracker's calendar must not read as "not logged".
     if (log != null && (
-            log.symptoms.isNotEmpty() ||
+            log.unreadable != null ||
+                log.symptoms.isNotEmpty() ||
                 !log.mood.isNullOrBlank() ||
                 !log.notes.isNullOrBlank() ||
                 log.bbt != null ||
@@ -632,7 +669,8 @@ fun CycleScreen(
 
 // TWIN: iOS CycleScreen.swift intimacyHistory. Vault rows may contain the whole cycle day.
 internal fun intimacyHistory(logs: List<CycleLogOut>): List<CycleLogOut> = logs
-    .filter { it.sexual_activity in setOf("protected", "unprotected") }
+    // A day that can't be opened may be one of them, so it is listed.
+    .filter { it.sexual_activity in setOf("protected", "unprotected") || it.unreadable != null }
     .map { it.copy(flow = null, symptoms = emptyList(), mood = null, notes = null,
         bbt = null, lh_test = null, cervical_mucus = null) }
     .sortedByDescending { it.logged_on }
@@ -680,7 +718,8 @@ private fun IntimacyHistory(vm: MainViewModel, session: Session, preselectMember
         }
         ListState(state, empty = "No intimacy days yet. Entries are saved here, and never included in reports or shares.", onRetry = { refresh++ }) { logs ->
             RecentEntriesCard(logs = intimacyHistory(logs), selectionEnabled = false,
-                onSelectDay = {}, onDelete = null, intimacyOnly = true)
+                onSelectDay = {}, onDelete = if (!editable) null else { day -> deleteDay(vm.repo, fid, day) { refresh++ } },
+                intimacyOnly = true)
         }
     }
 }
@@ -741,8 +780,10 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     val prefState by load(Triple(fid, memberId, "cyclepref-$refresh")) {
         if (memberId == null) null else repo.api.cyclePreference(fid, memberId)
     }
+    // Days deleted here are gone at once: `load` keeps the last answer while the list is read again.
+    var deletedDays by remember { mutableStateOf(emptySet<String>()) }
     // Read-safe: the status card shows a failed read, and the cards that say "none" are not drawn.
-    val logs = (logsState?.getOrNull()) ?: emptyList()
+    val logs = logsState?.getOrNull()?.filterNot { it.id in deletedDays } ?: emptyList()
     val prefFact = prefState.readFact()
     // The Person page's rule: a failed preference read is a "Fertile window" told to someone on the
     // pill, a failed pregnancy read a period predicted for someone pregnant. No answer from all
@@ -796,7 +837,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     var toolsOpen by remember { mutableStateOf(false) }
     // Which "Log a day" chip opened the editor — "" when the calendar or a row opened it.
     var logChip by remember { mutableStateOf("") }
-    val current = logByDay[date] ?: olderDay?.log
+    val current = logByDay[date] ?: olderDay?.log?.takeIf { it.id !in deletedDays }
     // TWIN: iOS CycleScreen `dayLanded`.
     val dayRead = listRead == refresh && logsState?.isSuccess == true && (!olderDayNeeded || (olderDay != null && olderDayRead == refresh))
     val unsentChange = unsentDay?.let { unsentDayChange(it, pending, current, dayRead && !OfflineState.offline) }
@@ -812,6 +853,16 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
     // once a read brings a newer revision than the one it holds (DayEditorCard).
     var dayReseed by dayMemory.state("reseed") { false }
+    // Set when the open day was deleted here: the editor lets go of it (DayEditorCard).
+    var dayGone by dayMemory.state("gone") { false }
+    // The open day's form empties with the day, before the next read: what is typed after that is a
+    // new day's. TWIN: iOS `dayDeleted`.
+    val dayDeleted = { day: CycleLogOut ->
+        deletedDays = deletedDays + day.id
+        // Under a held save of another day the form is that day's, and stays.
+        if (day.logged_on == date && !dayWrite.editsLocked) dayGone = true
+        refresh++
+    }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
     // The add sheet's "Cycle day" (and Today's way in) lands here with PendingAdd.target = "cycle":
@@ -950,14 +1001,15 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                             throw LocalWriteRefusal(CYCLE_DAY_BEING_SENT)
                         } catch (e: retrofit2.HttpException) {
                             if (isCycleDayPrivate(e)) throw LocalWriteRefusal(CYCLE_DAY_PRIVATE)
-                            if (!isCycleDayConflict(e)) throw e
+                            val unreadable = isCycleDayUnreadable(e)
+                            if (!unreadable && !isCycleDayConflict(e)) throw e
                             // Nothing was stored: show the saved day again for review (not the
                             // refused capture), under the same key.
                             dayReseed = true
                             reviewDayKey = null
                             unsentPick = null
                             refresh++
-                            throw LocalWriteRefusal(CYCLE_DAY_CONFLICT)
+                            throw LocalWriteRefusal(if (unreadable) JournalUnreadableCopy.REFUSED else CYCLE_DAY_CONFLICT)
                         }
                     }, onSuccess = { outcome ->
                         if (outcome == com.dossiermd.data.QuickLogOutcome.SYNCED) {
@@ -983,7 +1035,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                         try {
                             // Filled from a refused capture, or before any day was saved: the person has not seen this one.
                             if (seen == null) throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
-                            repo.deleteCycle(fid, c.id, seen)
+                            deleteSavedDay(repo, fid, c.id, seen)
                         } catch (e: Exception) {
                             if (e !is LocalWriteRefusal && !isCycleDayConflict(e)) throw e
                             // Nothing was deleted: show the day as it is saved now, for review.
@@ -992,7 +1044,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                             refresh++
                             throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
                         }
-                        refresh++
+                        dayDeleted(c)
                     }
                 },
             ) }
@@ -1108,15 +1160,12 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 null
             } else {
                 { day ->
-                    try {
-                        repo.deleteCycle(fid, day.id, day.updated_at.orEmpty())
-                    } catch (e: retrofit2.HttpException) {
-                        if (!isCycleDayConflict(e)) throw e
-                        // Nothing was deleted: the list shows the day as it is saved now.
-                        refresh++
-                        throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
-                    }
-                    refresh++
+                    // The editor holds something that builds on a saved day. TWIN: iOS `deleteBlocked`.
+                    val openEntry = day.logged_on == date && (reviewDay != null || unsentDay != null)
+                    val heldDay = dayWrite.snapshot?.takeIf { dayWrite.editsLocked }?.decoded<CycleLogCreate>()?.logged_on
+                    if (openEntry || heldDay == day.logged_on) throw LocalWriteRefusal(CYCLE_DAY_ENTRY_OPEN)
+                    deleteDay(repo, fid, day) { refresh++ }
+                    dayDeleted(day)
                 }
             },
         )
@@ -1370,7 +1419,7 @@ internal fun unsentDayChange(
 internal fun isSentCycleDay(day: CycleLogOut, sent: CycleLogCreate): Boolean {
     val a = day.bbt
     val b = sent.bbt
-    return day.flow == sent.flow && day.symptoms.toSet() == sent.symptoms.toSet() && day.mood == sent.mood &&
+    return day.unreadable == null && day.flow == sent.flow && day.symptoms.toSet() == sent.symptoms.toSet() && day.mood == sent.mood &&
         (day.notes ?: "").trim() == (sent.notes ?: "").trim() && day.lh_test == sent.lh_test &&
         day.cervical_mucus == sent.cervical_mucus && day.sexual_activity == sent.sexual_activity &&
         (if (a == null || b == null) a == b else kotlin.math.abs(a - b) < 0.005) &&
@@ -1378,6 +1427,9 @@ internal fun isSentCycleDay(day: CycleLogOut, sent: CycleLogCreate): Boolean {
 }
 
 internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+/** Deleting a listed day while the editor holds a reviewed capture, or a save not sent or not
+ *  confirmed yet. TWIN (copy byte-identical): iOS `CYCLE_DAY_ENTRY_OPEN`. */
+internal const val CYCLE_DAY_ENTRY_OPEN = "An unfinished cycle day is open above. Finish it first, or open another day."
 internal const val CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
 /** 409 `cycle_day_private`: the day was left out of what this phone reads, so the editor showed it
  *  as empty. Nothing was stored and another try can't help; the editor keeps what was typed.
@@ -1390,6 +1442,21 @@ private fun isCycleDayRefusal(e: Throwable, code: String): Boolean {
 }
 internal fun isCycleDayConflict(e: Throwable): Boolean = isCycleDayRefusal(e, "cycle_day_conflict")
 internal fun isCycleDayPrivate(e: Throwable): Boolean = isCycleDayRefusal(e, "cycle_day_private")
+/** 409 `cycle_day_unreadable`: the saved day can't be opened, and the save didn't say it means to
+ *  replace it. Its words are the journal's ([JournalUnreadableCopy.REFUSED]). */
+internal fun isCycleDayUnreadable(e: Throwable): Boolean = isCycleDayRefusal(e, "cycle_day_unreadable")
+
+/** The question before a damaged day is deleted: nobody can say what it holds.
+ *  TWIN (copy byte-identical): web `lib/cycle.ts` / iOS `CYCLE_DAMAGED_DELETE`. */
+internal const val CYCLE_DAMAGED_DELETE = "What it says can't be shown. Deleting it removes it for good."
+internal val CycleLogOut.isDamaged: Boolean get() = unreadable == "damaged"
+
+/** What a day that can't be opened says in place of its content. The words are the journal's. */
+internal fun unreadableNote(day: CycleLogOut): String? = when {
+    day.isDamaged -> JournalUnreadableCopy.DAMAGED
+    day.unreadable != null -> JournalUnreadableCopy.LOCKED
+    else -> null
+}
 
 // Twin: ios/DossierMD/Screens/CycleScreen.swift. New days can queue; existing-day edits need a connection.
 internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean = !existing || !offline
@@ -1404,7 +1471,7 @@ internal fun showsSameCycleDay(
     val typed = parseNumber(bbt)
     val saved = day.bbt?.let { metricValueOrNull("temperature", it, "°C", tempUnitLabel()) }
     if ((typed == null) != (saved == null) || (typed != null && saved != null && kotlin.math.abs(typed - saved) >= 0.005)) return false
-    return flow == day.flow && symptoms == day.symptoms.toSet() && mood == day.mood &&
+    return day.unreadable == null && flow == day.flow && symptoms == day.symptoms.toSet() && mood == day.mood &&
         notes.trim() == (day.notes ?: "").trim() && lhTest == day.lh_test && mucus == day.cervical_mucus &&
         activity == day.sexual_activity && keepPrivate == day.exclude_from_processing
 }
@@ -1435,6 +1502,23 @@ internal fun unsentCycleDays(
  *  unknown. TWIN: iOS `Screens/CycleScreen.swift` `cycleDayPrivacy`. */
 internal fun cycleDayPrivacy(chosen: Boolean?, reviewed: Boolean?, stored: Boolean?, familyDefault: Boolean?): Boolean =
     chosen ?: if (stored == true) true else reviewed ?: stored ?: familyDefault ?: true
+
+/** Said above the saved day while a refused save of it is reviewed: the fields below are the
+ *  refused save's, and updating the day replaces everything saved. TWIN (copy byte-identical): iOS
+ *  `Screens/CycleScreen.swift` `CYCLE_DAY_REPLACES`. */
+internal const val CYCLE_DAY_REPLACES = "This day is already saved. If you update it, this is replaced:"
+
+/** What a saved day holds, one line a field, under the editor's own names. TWIN: iOS `savedDayLines`. */
+internal fun savedDayLines(day: CycleLogOut): List<String> = listOfNotNull(
+    day.flow?.let { "Flow: ${FLOW_LABEL[it] ?: it}" },
+    day.symptoms.takeIf { it.isNotEmpty() }?.let { "Symptoms: ${it.joinToString(", ")}" },
+    day.mood?.let { "Mood: $it" },
+    day.bbt?.let { "Basal temp: ${bbtText(tidyNumber(metricValueOrNull("temperature", it, "°C", tempUnitLabel())!!))}${tempUnitLabel()}" },
+    day.lh_test?.let { "Ovulation (LH) test: ${if (it == "positive") "Positive" else "Negative"}" },
+    day.cervical_mucus?.let { "Cervical mucus: ${MUCUS_LABEL[it] ?: it}" },
+    day.sexual_activity?.let { "Sex: ${ACTIVITY_LABEL[it] ?: it}" },
+    day.notes?.takeIf { it.isNotBlank() }?.let { "Notes: $it" },
+).ifEmpty { listOf("No details") }
 
 /** One day read by itself, tagged with what it was read for; [log] is null when none is saved. */
 private data class OlderCycleDay(val memberId: String, val date: String, val log: CycleLogOut?)
@@ -1508,11 +1592,18 @@ private fun DayEditorCard(
     // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
     // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
     val reseed by memory.state("reseed") { false }
+    // The open day was deleted here: its form empties, and the next save names no revision.
+    val gone by memory.state("gone") { false }
     fun fieldsNow() = listOf<Any?>(flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, chosenPrivacy)
-    LaunchedEffect(date, current, draft, prefill, reseed, write.busy) {
+    LaunchedEffect(date, current, draft, prefill, reseed, gone, write.busy) {
         if (write.editsLocked || write.busy) return@LaunchedEffect
-        val from = seeded
         val source = listOf<Any?>(date, draft, prefill)
+        if (gone) {
+            memory.resetFields()
+            seeded = CycleDaySeed(source, fieldsNow())
+            return@LaunchedEffect
+        }
+        val from = seeded
         // The unsent save these fields came from is the saved day now: typed input stays, and
         // replaces that day. TWIN: iOS `adoptLandedSave`.
         val sent = from?.source?.getOrNull(1) as? CycleLogCreate
@@ -1521,7 +1612,8 @@ private fun DayEditorCard(
             seeded = CycleDaySeed(source, from.fields)
             return@LaunchedEffect
         }
-        val newer = reseed && current?.updated_at != base?.updated_at
+        // A day found damaged, or readable after all, may keep its revision.
+        val newer = reseed && (current?.updated_at != base?.updated_at || current?.unreadable != base?.unreadable)
         val edited = from != null && from.source == source && from.fields != fieldsNow()
         if (!newer && edited) {
             // Typed input stays. It takes the read's revision only when it shows exactly the
@@ -1553,7 +1645,13 @@ private fun DayEditorCard(
     // Offline the save is create-only, so it can't replace a saved day.
     val dayHeld = dayUnread && !OfflineState.offline
     // Nothing is typed into a day whose unsent save is not on screen: "Edit unsent save" shows it.
-    val fieldsEnabled = !write.editsLocked && !dayHeld && (held == null || editingUnsent)
+    // Listed only: its key isn't here, so the day is neither replaced nor deleted.
+    val dayLocked = current?.unreadable != null && !current.isDamaged
+    // The day these fields were filled from: one that opens after all is never replaced by a form
+    // that couldn't show it.
+    val damaged = base?.isDamaged == true
+    var askReplace by remember(date) { mutableStateOf(false) }
+    val fieldsEnabled = !write.editsLocked && !dayHeld && !dayLocked && (held == null || editingUnsent)
 
     SectionCard(title = if (chipLabel != null) "Log a day · $chipLabel" else "Log a day") {
         personName?.let { MutedText("For $it.") }
@@ -1583,6 +1681,8 @@ private fun DayEditorCard(
                 TextButton(onClick = onRetryDay) { Text("Load this day again") }
             } else SectionLoading()
         }
+        if (draft != null && !editingUnsent && current != null && current.unreadable == null) SavedDayPanel(current)
+        current?.let(::unreadableNote)?.let { Announced(it) }
 
         Text(
             "Flow",
@@ -1677,7 +1777,7 @@ private fun DayEditorCard(
             }
         } else if (dayExists && OfflineState.offline && !replacesUnsent) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = fieldsEnabled && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && held == null && !unsentUnread && (replacesUnsent || cycleDaySubmitAllowed(dayExists, OfflineState.offline)), onClick = {
+            fun save() {
                 // An "off" nobody chose is left out: the server applies the setting as it is when the
                 // day is saved, however long it waited in the queue.
                 val privacy = keepPrivate.takeIf { it || chosenPrivacy != null || storedPrivacy != null }
@@ -1697,10 +1797,14 @@ private fun DayEditorCard(
                         sexual_activity = activity,
                         exclude_from_processing = privacy,
                         expected_updated_at = base?.updated_at,
+                        // Only the confirmation leads here for a damaged day.
+                        replace_unreadable = true.takeIf { damaged },
                     )
                 onSave(captured)
-            }) { Text(if (write.busy) "Saving…" else if (dayExists) "Update day" else "Save day") }
-            if (current != null && !editingUnsent) {
+            }
+            Button(enabled = fieldsEnabled && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && held == null && !unsentUnread && (replacesUnsent || cycleDaySubmitAllowed(dayExists, OfflineState.offline)), onClick = { if (damaged) askReplace = true else save() }) { Text(if (write.busy) "Saving…" else if (damaged) JournalUnreadableCopy.REPLACE_CONFIRM else if (dayExists) "Update day" else "Save day") }
+            if (askReplace && damaged) ReplaceDamagedDialog(onConfirm = { askReplace = false; save() }, onDismiss = { askReplace = false })
+            if (current != null && !editingUnsent && !dayLocked) {
                 // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes —
                 // irreversible, so it asks first.
                 TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = { write.clear(); clearing = base?.updated_at.takeIf { draft == null }; confirmClear = true }) { Text("Clear this day") }
@@ -1727,11 +1831,27 @@ private fun DayEditorCard(
                 FormActionMessage(write.error, onRetry = if (write.canRetry) ({ write.retry() }) else null, retryEnabled = write.canRetry, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
                 if (OfflineState.offline) MutedText("Connect to delete this cycle day.")
                 MutedText(
-                    "Everything logged on ${fmtDate(date)} — flow, symptoms, mood, temperature " +
+                    if (current?.unreadable != null) CYCLE_DAMAGED_DELETE
+                    else "Everything logged on ${fmtDate(date)} — flow, symptoms, mood, temperature " +
                         "and fertility notes — is removed. This can't be undone.",
                 )
             } },
         )
+    }
+}
+
+/** The saved day a reviewed save would replace. TWIN: iOS `SavedDayPanel`. */
+@Composable
+private fun SavedDayPanel(day: CycleLogOut) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(CYCLE_DAY_REPLACES, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        savedDayLines(day).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -2210,7 +2330,7 @@ private val PHASE_BAR_TONE = mapOf(
 private fun SymptomPatternsCard(logs: List<CycleLogOut>, stats: CycleStats) {
     val patterns = remember(logs, stats) { symptomPhasePatterns(logs, stats) }
     if (patterns.isEmpty()) return
-    val phases = listOf(Phase.MENSTRUAL, Phase.FOLLICULAR, Phase.FERTILE, Phase.LUTEAL)
+    val phases = patternPhases(stats)
     val shown = patterns.take(8)
     // Bar LENGTH encodes how often the symptom occurs, scaled to the most frequent one; the
     // phase split rides inside that length. Normalising every bar to full width made a 14-day
@@ -2269,6 +2389,30 @@ private fun SymptomPatternsCard(logs: List<CycleLogOut>, stats: CycleStats) {
     }
 }
 
+/** A day that is already gone is deleted: an earlier attempt whose answer was lost, or another
+ *  device. TWIN: iOS `ActionWrites.run(deleting:)`. */
+private suspend fun deleteSavedDay(repo: DossierMDRepository, familyId: String, id: String, revision: String) {
+    try {
+        repo.deleteCycle(familyId, id, revision)
+    } catch (e: retrofit2.HttpException) {
+        val gone = com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e, setOf(404)) &&
+            policyDeniedMessage(com.dossiermd.data.errorDetailCode(e)) == null
+        if (!gone) throw e
+    }
+}
+
+private suspend fun deleteDay(repo: DossierMDRepository, familyId: String, day: CycleLogOut, onChanged: () -> Unit) {
+    try {
+        deleteSavedDay(repo, familyId, day.id, day.updated_at.orEmpty())
+    } catch (e: retrofit2.HttpException) {
+        if (!isCycleDayConflict(e)) throw e
+        // Nothing was deleted: the list shows the day as it is saved now.
+        onChanged()
+        throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
+    }
+    onChanged()
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentEntriesCard(
@@ -2282,11 +2426,15 @@ private fun RecentEntriesCard(
     val write = rememberFormWrite("cycle-history")
     var confirmDelete by remember { mutableStateOf<CycleLogOut?>(null) }
     SectionCard(title = if (intimacyOnly) "Intimacy days" else "Recent entries") {
-        if (onDelete != null && OfflineState.offline) MutedText("Connect to delete cycle entries.")
+        // The Intimacy list deletes only a damaged day: any other holds more than it shows.
+        val deletable = { l: CycleLogOut -> onDelete != null && (l.isDamaged || !intimacyOnly && l.unreadable == null) }
+        if (onDelete != null && OfflineState.offline && (!intimacyOnly || logs.any(deletable))) {
+            MutedText(if (intimacyOnly) "Connect to delete damaged entries." else "Connect to delete cycle entries.")
+        }
         if (confirmDelete == null) write.error?.let { WriteError(it) }
         if (logs.isEmpty()) {
             MutedText(
-                if (onDelete != null) "No entries yet — log a day above to get started."
+                if (onDelete != null && !intimacyOnly) "No entries yet — log a day above to get started."
                 else "No entries yet.",
             )
             return@SectionCard
@@ -2315,9 +2463,10 @@ private fun RecentEntriesCard(
                         l.sexual_activity?.takeIf { it != "none" }?.let { TagChip(ACTIVITY_LABEL[it] ?: it) }
                         if (l.exclude_from_processing) TagChip("Private")
                     }
+                    unreadableNote(l)?.let { MutedText(it) }
                     if (l.symptoms.isNotEmpty()) MutedText(l.symptoms.joinToString(", "))
                 }
-                if (onDelete != null) {
+                if (deletable(l)) {
                     IconButton(enabled = !write.busy && !OfflineState.offline, onClick = { write.clear(); confirmDelete = l }) {
                         Icon(
                             Icons.Outlined.Delete,
@@ -2350,7 +2499,8 @@ private fun RecentEntriesCard(
                 write.error?.let { WriteError(it) }
                 if (OfflineState.offline) MutedText("Connect to delete this cycle day.")
                 MutedText(
-                    "Everything logged on ${fmtDate(l.logged_on)} — flow, symptoms, mood, " +
+                    if (l.unreadable != null) CYCLE_DAMAGED_DELETE
+                    else "Everything logged on ${fmtDate(l.logged_on)} — flow, symptoms, mood, " +
                         "temperature and fertility notes — is removed. This can't be undone.",
                 )
             } },

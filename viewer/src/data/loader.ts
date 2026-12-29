@@ -166,10 +166,25 @@ export function rangeDelivered(key: string, range?: LoadRange): boolean {
   return filesForRange(entry, range).every((file) => have?.has(entry.files.indexOf(file)) === true);
 }
 
+/** The days of this dataset the export had to leave out, as the app itself lists such a day: with
+ *  no content and marked `unreadable`, so no page takes it for a day with nothing logged. */
+function leftOutRows(key: string): unknown[] {
+  return (bootOrNull()?.manifest.unreadable_days ?? [])
+    .filter((day) => day.dataset === key)
+    .map((day) => ({
+      id: `${key}:${day.member_id}:${day.date}`,
+      member_id: day.member_id,
+      unreadable: day.reason,
+      ...(day.dataset === "cycle_logs"
+        ? { logged_on: day.date, symptoms: [], exclude_from_processing: day.private }
+        : { entry_date: day.date, text: "", tags: [], record_ids: [] }),
+    }));
+}
+
 function rowsFor(key: string): unknown[] {
   const parts = delivered.get(key);
-  if (!parts) return [];
-  return [...parts.entries()].sort((a, b) => a[0] - b[0]).flatMap(([, rows]) => rows);
+  const rows = parts ? [...parts.entries()].sort((a, b) => a[0] - b[0]).flatMap(([, part]) => part) : [];
+  return [...rows, ...leftOutRows(key)];
 }
 
 /** Refresh a key's rows in the store. Status only moves to "ready" here for a dataset

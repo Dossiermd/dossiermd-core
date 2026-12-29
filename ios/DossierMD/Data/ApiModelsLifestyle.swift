@@ -131,6 +131,8 @@ struct CycleLogOut: Codable, Hashable, Identifiable {
     // The day's revision: sent back as CycleLogCreate.expected_updated_at to replace this day.
     // Nil only in an offline copy saved before the server sent one.
     var updated_at: String? = nil
+    // "damaged" | "locked": the saved day can't be opened, so everything it says is missing here.
+    var unreadable: String? = nil
 }
 
 struct CyclePreferenceOut: Codable, Hashable {
@@ -170,6 +172,9 @@ struct CycleLogCreate: Codable, Hashable {
     // The revision of the saved day this whole-day write replaces (nil: none was saved). A
     // stale one is refused with 409 `cycle_day_conflict`, so a late capture can't erase a newer day.
     var expected_updated_at: String? = nil
+    // True only after the person agreed to replace a damaged day; without it DossierMD answers 409
+    // `cycle_day_unreadable`.
+    var replace_unreadable: Bool? = nil
 }
 
 /// Partial update of one logged day (PATCH) — only the fields sent are written, so a quick

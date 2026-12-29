@@ -51,6 +51,7 @@ from app.audit.log import (
 from app.db import RestoreGuardedSession, side_session
 from app.export.portable import (
     PreparedPortableImport,
+    UnreadableDayError,
     apply_portable_import,
     build_portable_archive,
     prepare_portable_import,
@@ -233,19 +234,33 @@ async def prepare_move_out(
                     family_engine=recovery_preparation_engine(session),
                     kdf=recovery_kdf,
                 )
-                spool, _filename = await build_portable_archive(
-                    staging,
-                    family_id,
-                    _TRANSPORT_PRINCIPAL,
-                    member_ids={member_id},
-                    include_pending=True,
-                    export_actor=PolicyActor(
-                        None,
-                        export_mode="transport",
-                        member_ids=frozenset({member_id}),
-                        allow_pending_person=allow_pending_person,
-                    ),
-                )
+                try:
+                    spool, _filename = await build_portable_archive(
+                        staging,
+                        family_id,
+                        _TRANSPORT_PRINCIPAL,
+                        member_ids={member_id},
+                        include_pending=True,
+                        export_actor=PolicyActor(
+                            None,
+                            export_mode="transport",
+                            member_ids=frozenset({member_id}),
+                            allow_pending_person=allow_pending_person,
+                        ),
+                    )
+                except UnreadableDayError as exc:
+                    # Not which day or person: whoever runs the move may not read their journal.
+                    raise MoveOutError(
+                        409,
+                        {
+                            "code": "unreadable_day",
+                            "message": "A journal or cycle entry of this person is damaged and "
+                            "can't be moved. Replace or delete that entry, then try again."
+                            if exc.reason == "damaged"
+                            else "A journal or cycle entry of this person can't be opened, because "
+                            "its key is missing. This person can't be moved while it is here.",
+                        },
+                    ) from None
                 await staging.commit()
             try:
                 archive = await prepare_portable_import(spool, get_scanner(), family_id=family_id)

@@ -726,6 +726,7 @@ async def resolve_sleep(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
 
 async def resolve_mood(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     from app.services.journal import decrypt_journal
+    from app.services.unreadable_day import unreadable_reason
 
     if not ctx.journal_readable:
         raise TileError("forbidden", "journal_private")
@@ -749,8 +750,10 @@ async def resolve_mood(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     for r in rows:
         try:
             p = decrypt_journal(ctx.cipher, r)  # text is read by the decrypt and dropped here
-        except PRIVATE_UNREADABLE:
-            continue
+        except Exception as exc:
+            if unreadable_reason(ctx.cipher, r.payload_ciphertext, exc) is None:
+                raise
+            continue  # the journal lists the day as one that can't be opened
         points.append(
             MoodPoint(entry_date=r.entry_date, mood=p.get("mood"), tags=list(p.get("tags") or []))
         )

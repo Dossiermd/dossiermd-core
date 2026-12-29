@@ -1501,6 +1501,10 @@ export const SIGNUP_NOT_STARTED = "We couldn't start your sign-up. Select Create
 /** The one request primitive, for the hosted calls of a client extension. */
 export const apiRequest = request;
 
+/** `unreadableDays`: see `leftOutDaysNote` in `lib/archiveJournal.ts`. */
+type ArchiveDownload = { blob: Blob; filename: string; unreadableDays?: number };
+const unreadableDaysOf = (res: Response) => Number(res.headers.get("x-archive-unreadable-days") ?? 0);
+
 export const api = {
   // Public (pre-auth) instance info — exactly {demo_enabled}, nothing more. Drives the
   // "Try the demo" button on the login page.
@@ -3917,14 +3921,14 @@ export const api = {
   downloadArchive: async (
     familyId: string,
     options?: { stepUpToken?: string; memberIds?: readonly string[] },
-  ): Promise<{ blob: Blob; filename: string }> => {
+  ): Promise<ArchiveDownload> => {
     const res = await request<Response>(`/families/${seg(familyId)}/archive${options?.memberIds?.length ? `?${new URLSearchParams(options.memberIds.map(id => ["member_id", id]))}` : ""}`, {
       raw: true,
       headers: options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : undefined,
     });
     const disp = res.headers.get("content-disposition") ?? "";
     const match = /filename="?([^"]+)"?/.exec(disp);
-    return { blob: await readBlob(res), filename: match?.[1] ?? "dossiermd-archive.zip" };
+    return { blob: await readBlob(res), filename: match?.[1] ?? "dossiermd-archive.zip", unreadableDays: unreadableDaysOf(res) };
   },
   // The ENCRYPTED, restorable backup (still-ciphertext ZIP) — restore needs the recovery
   // phrase. Distinct from the decrypted, readable portable archive above.
@@ -3996,13 +4000,13 @@ export const api = {
     familyId: string,
     jobId: string,
     options?: { stepUpToken?: string },
-  ): Promise<{ blob: Blob; filename: string }> => {
+  ): Promise<ArchiveDownload> => {
     const res = await request<Response>(`/families/${seg(familyId)}/exports/${seg(jobId)}/download`, {
       raw: true, headers: options?.stepUpToken ? {"X-Step-Up-Token": options.stepUpToken} : undefined,
     });
     const disp = res.headers.get("content-disposition") ?? "";
     const match = /filename="?([^"]+)"?/.exec(disp);
-    return { blob: await readBlob(res), filename: match?.[1] ?? "export.zip" };
+    return { blob: await readBlob(res), filename: match?.[1] ?? "export.zip", unreadableDays: unreadableDaysOf(res) };
   },
   linkDocument: (familyId: string, documentId: string, record_id: string) =>
     request<DocumentMeta>(`/families/${seg(familyId)}/documents/${seg(documentId)}/links`, {

@@ -80,6 +80,7 @@ from app.services.sleep import (
 )
 from app.services.supplement import decrypt_payload as decrypt_supplement
 from app.services.triggers import _measurement_spec
+from app.services.unreadable_day import unreadable_reason
 
 
 def _aware(dt: datetime.datetime) -> datetime.datetime:
@@ -895,8 +896,10 @@ async def _mood(ctx: ResolveContext, ref: SeriesRef, win: Win) -> DaySeries:
     for r in rows:
         try:
             mood = _num(decrypt_journal(ctx.cipher, r).get("mood"))  # text is never kept
-        except PRIVATE_UNREADABLE:
-            continue
+        except Exception as exc:
+            if unreadable_reason(ctx.cipher, r.payload_ciphertext, exc) is None:
+                raise
+            continue  # the journal lists the day as one that can't be opened
         if mood is not None:
             values[r.entry_date] = mood
     return DaySeries("Mood", None, False, values, len(rows))

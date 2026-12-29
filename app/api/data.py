@@ -98,6 +98,7 @@ from app.services.export_jobs import (
     list_export_jobs,
     load_artifact,
     require_archive_release,
+    unreadable_days_header,
 )
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import FILE_SECURITY_HEADERS
@@ -447,6 +448,7 @@ async def download_archive(
     from app import db
 
     response = _stream_spooled_zip(spool, filename)
+    response.headers.update(unreadable_days_header(release))
 
     async def ready(authority: AsyncSession) -> Response:
         await require_archive_release(authority, release)
@@ -871,7 +873,9 @@ async def _ready_artifact_response(
         else f"dossiermd-{job.kind}.zip"
     )
 
-    return _stream_spooled_zip(artifact, filename)
+    response = _stream_spooled_zip(artifact, filename)
+    response.headers.update(unreadable_days_header(job))
+    return response
 
 
 @router.get("/exports/{job_id}/download", responses=BULK_RESPONSES)

@@ -125,3 +125,16 @@ it("points a family you do not own back to the one whose phrase is waiting", () 
   expect(screen.getByRole("status").textContent).toContain("Switch back to it for its new recovery phrase.");
   expect(screen.queryByText(/alpha/)).toBeNull();
 });
+
+it("says how many damaged days a finished change could not open", async () => {
+  vi.mocked(api.familyKeyChange).mockResolvedValue({
+    ...idle, attempt: { attempt_id: "a", status: "done", status_at: "2026-12-22T00:00:00Z", error: null, unreadable_days: 2 },
+  } as never);
+  mount();
+  expect(await screen.findByText(/^2 journal or cycle days were damaged and couldn't be opened/)).toBeTruthy();
+  cleanup();
+  vi.mocked(api.familyKeyChange).mockResolvedValue(attempt("done"));
+  mount();
+  await start();
+  expect(screen.queryByText(/damaged/)).toBeNull();
+});

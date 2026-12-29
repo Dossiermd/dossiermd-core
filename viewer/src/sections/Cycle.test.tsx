@@ -32,6 +32,20 @@ describe("the cycle page", () => {
     expect(screen.getByText("Protected")).toBeTruthy();
     expect(screen.queryByText("No cycle days in this archive")).toBeNull();
   });
+  it("lists a day the export had to leave out, and keeps the period around it whole", () => {
+    const gone = FIXTURES.cycle_logs.find((c) => c.logged_on === "2026-07-02")!;
+    const boot = fixtureBoot();
+    ingest(["boot", 0, { ...boot, manifest: { ...boot.manifest, unreadable_days: [{
+      dataset: "cycle_logs", member_id: gone.member_id, date: gone.logged_on, reason: "damaged", private: true, person: "",
+    }] } }]);
+    for (const [key, rows] of Object.entries(FIXTURES)) {
+      if (rows.length) ingest([key, 0, { rows: key === "cycle_logs" ? FIXTURES.cycle_logs.filter((c) => c !== gone) : rows }]);
+    }
+    show();
+    expect(screen.getByText("The entry saved for this day is damaged and can't be opened.")).toBeTruthy();
+    expect(screen.getByText("28 d")).toBeTruthy();
+    expect(screen.getByText("5 d")).toBeTruthy();
+  });
   it("averages the logged cycles with the app's own maths", () => {
     deliverFixtureArchive();
     show();
@@ -85,6 +99,23 @@ describe("the cycle page", () => {
     showWith([{ ...FIXTURES.cycle_preferences[0], suppresses_ovulation: true }], []);
     expect(fertileDays()).toHaveLength(0);
     expect(screen.getByText(/The next period was expected around/)).toBeTruthy();
+  });
+
+  it("sorts no symptom into the fertile phase over that contraception", () => {
+    const rows = [
+      ...["2026-06-01", "2026-06-29"].map((d) => ({ ...FIXTURES.cycle_logs[0], id: d, logged_on: d, flow: "medium", symptoms: [] })),
+      ...["2026-06-11", "2026-06-12"].map((d) => ({ ...FIXTURES.cycle_logs[0], id: d, logged_on: d, flow: null, symptoms: ["headache"] })),
+    ];
+    const mostlyIn = (suppresses_ovulation: boolean) => {
+      ingest(["boot", 0, fixtureBoot()]);
+      ingest(["members", 0, { rows: FIXTURES.members }]);
+      ingest(["cycle_logs", 0, { rows }]);
+      ingest(["cycle_preferences", 0, { rows: [{ ...FIXTURES.cycle_preferences[0], suppresses_ovulation }] }]);
+      ingest(["pregnancies", 0, { rows: [] }]);
+      show();
+      return within(screen.getByRole("region", { name: "Where symptoms fell" })).getAllByRole("cell").pop()?.textContent;
+    };
+    expect(mostlyIn(true)).toBe("Follicular");
   });
 
   it("pauses predictions after a birth until a period follows it", () => {

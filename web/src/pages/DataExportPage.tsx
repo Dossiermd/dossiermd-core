@@ -20,7 +20,7 @@ import { DividedList, ListRow, SectionCard, SectionLabel } from "@/components/ui
 import { api, ApiError, sessionIdentity } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
 import { useUnitRole } from "@/lib/roles";
-import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
+import { addJournalWords, archiveForImport, journalWordsNote, leftOutDaysNote } from "@/lib/archiveJournal";
 import { ARCHIVE_PASSPHRASE_REFUSED, ArchiveRefused, archivePassphraseAccepted, archivePassphraseTooShort, protectArchive } from "@/lib/archivePassphrase";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
@@ -129,17 +129,17 @@ function DataExportContent() {
       if (passphrase && !archivePassphraseAccepted(passphrase)) throw new Error(ARCHIVE_PASSPHRASE_REFUSED);
       const fileId = newFileId();
       const isProtected = !!passphrase;
-      let note: string | null = null;
+      const notes: (string | null | false)[] = [];
       await recentAuth.run({kind: "archive", familyId: activeUnit.id, passphrase: passphrase || undefined}, async (stepUpToken, action, valid) => {
         if (action.kind !== "archive") return;
-        const { blob, filename } = await api.downloadArchive(action.familyId, {stepUpToken, memberIds: action.memberIds});
+        const { blob, filename, unreadableDays } = await api.downloadArchive(action.familyId, {stepUpToken, memberIds: action.memberIds});
         // Both on this device: the server never sees the words of a sealed journal, or the passphrase.
         const archive = await addJournalWords(blob, user.id);
         const file = action.passphrase ? await protectArchive(archive.blob, action.passphrase) : archive.blob;
         publishRecentDownload({ blob: file, filename }, valid, fileId, action.passphrase ? "enc" : "zip");
-        note = journalWordsNote(archive.unopened);
+        notes.push(leftOutDaysNote(unreadableDays), journalWordsNote(archive.unopened));
       });
-      return [note, isProtected && dataPortabilityCopy.unlockReminder].filter(Boolean).join(" ");
+      return [...notes, isProtected && dataPortabilityCopy.unlockReminder].filter(Boolean).join(" ");
     },
     onSuccess: (description) => toast.success("Archive downloaded", description ? { description } : undefined),
     onError: (err) =>
