@@ -162,6 +162,17 @@ class AuditClientTest {
         } finally { fake.stop() }
     }
 
+    @Test fun aPhoneWithoutPasskeysStartsNoCheck() = runBlocking {
+        val fake = FakeApi().on("auth/step-up/passkey/begin", """{"handle":"h","options":{}}""")
+        try {
+            val refusal = runCatching {
+                reauthPasskeyProof(fake.service(), "family", StepUpPasskeys(supported = false) { fail("no prompt"); null })
+            }.exceptionOrNull()
+            assertEquals(PASSKEY_FACTOR_UNAVAILABLE, (refusal as ReauthPasskeyRefusal).message)
+            assertTrue(fake.requests.isEmpty())
+        } finally { fake.stop() }
+    }
+
     @Test fun reauthRefusalsReadLikeLeave() {
         assertEquals("That password didn't match.", reauthRefusalMessage(http(400, """{"detail":"current password is required"}""")))
         assertEquals("That password didn't match.", reauthRefusalMessage(http(400, """{"detail":"current password is incorrect"}""")))
