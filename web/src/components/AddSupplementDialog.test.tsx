@@ -164,7 +164,7 @@ describe("saving a custom regimen for next time", () => {
   }
 
   it("a corrected entry carries the copy with its corrected details", async () => {
-    state.addSupplement.mockRejectedValueOnce(new ApiError(422, "Check the name")).mockResolvedValue({});
+    state.addSupplement.mockRejectedValueOnce(new ApiError(422, "Check the name", undefined, true)).mockResolvedValue({});
     await open("medication");
     fireEvent.click(screen.getByRole("checkbox", { name: "Save to my medications for next time" }));
     const add = screen.getByRole("button", { name: "Add medication" }) as HTMLButtonElement;
