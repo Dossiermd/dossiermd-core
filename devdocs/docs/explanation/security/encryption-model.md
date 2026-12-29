@@ -232,7 +232,7 @@ Files can live outside PostgreSQL (`DM_BLOB_BACKEND=fs` or `s3`). The blob store
 DossierMD does not use searchable or deterministic encryption. Search works by decrypting inside the boundary.
 
 - **The retrieval index for the assistant (RAG)** stores each chunk's text and its embedding vector, both AES-256-GCM encrypted under `DK_Standard`. There is no plaintext vector column and no approximate-nearest-neighbour index. A query decrypts the family's candidate vectors inside the boundary and ranks them by cosine distance in memory ([`app/rag/retrieval.py`](gh:app/rag/retrieval.py), [`app/models/embedding.py`](gh:app/models/embedding.py)). A database dump therefore yields no vectors that could be inverted or matched against a dictionary. The cost is linear scanning per family, which is a few milliseconds at family scale.
-- **In-app search** builds a per-family index of decrypted short fields, held in the memory of the API process only, never in Redis, with a short time-to-live and a byte budget ([`app/services/search_index.py`](gh:app/services/search_index.py)). Building it goes through the boundary and is audited.
+- **In-app search** builds a per-family index of decrypted short fields, held in the memory of the API process only, never in Redis, with a short time-to-live and a byte budget ([`app/services/search_index.py`](gh:app/services/search_index.py)). Building it goes through the boundary and is audited. Document texts are not in the index: each search decrypts them in small batches, matches them and drops them, within a byte and a time limit.
 
 Both exclude private items. See [Data tiers and the processing opt-out](data-tiers.md).
 

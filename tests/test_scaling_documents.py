@@ -219,9 +219,8 @@ async def test_search_truncated_when_corpus_exceeds_row_cap(client, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_search_doc_text_cap_zero_excludes_bodies(client, monkeypatch):
+async def test_search_without_a_text_budget_reads_document_names_only(client, monkeypatch):
     from app.config import get_settings
-    from app.services import search_index
 
     token, unit_id, self_id = await _ctx(client, "budget@example.com")
     await _upload(
@@ -234,17 +233,121 @@ async def test_search_doc_text_cap_zero_excludes_bodies(client, monkeypatch):
         content_type="text/plain",
     )
 
-    # By default document bodies are folded into the index → a body word matches.
+    # By default document texts are read → a body word matches.
     res = (await client.get(f"/families/{unit_id}/search?q=zebra", headers=_auth(token))).json()
     assert any(h["kind"] == "document" for h in res["hits"])
     assert res["truncated"] is False
 
-    # search_doc_text_cap=0 excludes document BODIES from the RAM index (filenames stay
-    # Tier-0-searchable); a body-only word no longer matches.
-    monkeypatch.setattr(get_settings(), "search_doc_text_cap", 0, raising=False)
-    search_index.clear_all()
+    # A budget of 0 leaves them out; a body-only word no longer matches.
+    monkeypatch.setattr(get_settings(), "search_doc_scan_bytes", 0)
     capped = (await client.get(f"/families/{unit_id}/search?q=zebra", headers=_auth(token))).json()
     assert not any(h["kind"] == "document" for h in capped["hits"])
+    assert capped["truncated"] is False
+
+
+async def _documents_with_texts(client, texts: list[str], *, private: int | None = None):
+    """One document per text, newest first, all in one family."""
+    import datetime
+
+    from app import db
+    from app.models.document import DocumentType
+    from app.security.boundary import open_family_cipher
+    from app.security.principal import Principal
+
+    token, unit_id, self_id = await _ctx(client, "texts@example.com")
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        async with open_family_cipher(
+            session, uuid.UUID(unit_id), Principal.user("test"), reason="test"
+        ) as cipher:
+            for i, text in enumerate(texts):
+                doc = Document(
+                    id=uuid.uuid4(),
+                    family_id=uuid.UUID(unit_id),
+                    member_id=uuid.UUID(self_id),
+                    filename=f"report-{i}.txt",
+                    content_type="text/plain",
+                    size_bytes=len(text),
+                    document_type=DocumentType.other,
+                    exclude_from_processing=i == private,
+                    created_at=now - datetime.timedelta(minutes=i),
+                )
+                doc.content_ciphertext = b"unused"
+                doc.text_ciphertext = cipher.encrypt_str(
+                    text, context=doc.aad_context("text_ciphertext")
+                )
+                session.add(doc)
+        await session.commit()
+
+    async def search(q: str) -> tuple[list[str], bool]:
+        res = await client.get(f"/families/{unit_id}/search?q={q}", headers=_auth(token))
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert all(h["kind"] == "document" for h in body["hits"])
+        return [h["title"] for h in body["hits"]], body["truncated"]
+
+    return search
+
+
+@pytest.mark.asyncio
+async def test_search_reads_the_whole_text_of_every_document(client):
+    texts = ["nothing here"] * 330
+    texts[0] = "x " * 5_000 + "Zebra finding"  # past byte 10,000
+    texts[310] = "an old zebra"
+    search = await _documents_with_texts(client, texts)
+    assert await search("zebra") == (["report-0.txt", "report-310.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_search_never_matches_the_text_of_a_private_document(client):
+    search = await _documents_with_texts(client, ["zebra one", "zebra two"], private=0)
+    assert await search("zebra") == (["report-1.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_search_holds_one_small_batch_of_document_texts_at_a_time(client, monkeypatch):
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    batches: list[int] = []
+    match = search_index._match_texts  # noqa: SLF001
+
+    def measured(cipher, rows, needle):
+        batches.append(sum(len(row.text_ciphertext) for row in rows))
+        return match(cipher, rows, needle)
+
+    monkeypatch.setattr(search_index, "_match_texts", measured)
+    search = await _documents_with_texts(client, ["y" * 20_000] * 20 + ["zebra"])
+    assert await search("zebra") == (["report-20.txt"], False)
+    assert max(batches) <= 50_000
+    assert len(batches) == 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "limit",
+    [
+        ("search_doc_scan_bytes", 60_000, ["report-0.txt"]),
+        ("search_doc_scan_seconds", 0.0, []),
+    ],
+)
+async def test_search_says_when_it_did_not_read_every_document(client, monkeypatch, limit):
+    from app.config import get_settings
+    from app.services import search_index
+
+    setting, value, found = limit
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    monkeypatch.setattr(get_settings(), setting, value)
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
+    assert await search("zebra") == (found, True)
+
+
+@pytest.mark.asyncio
+async def test_search_stops_reading_documents_when_the_list_is_full(client):
+    search = await _documents_with_texts(client, ["zebra"] * 60)
+    titles, truncated = await search("zebra")
+    assert len(titles) == 50
+    assert truncated
 
 
 # --- (e) incremental reindex ------------------------------------------------------

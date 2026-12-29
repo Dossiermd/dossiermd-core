@@ -182,7 +182,6 @@ def test_regimen_search_unnamed_item_uses_its_stored_kind(monkeypatch, kind, lab
         events=[],
         lab_panels=[],
         docs=[],
-        doc_texts={},
         series=([], []),
         settings=get_settings(),
     )
