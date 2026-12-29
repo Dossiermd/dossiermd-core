@@ -77,6 +77,14 @@ internal class CreateFormMemory(parentScope: CoroutineScope, private var onClear
         })
     }
 
+    /** What the form shows now, by field name. */
+    fun fields(): Map<String, Any?> = states.mapValues { (it.value as MutableState<*>).value }
+
+    /** Opens this form on [fields] typed for someone else; one holding an attempt keeps its own. */
+    fun adopt(fields: Map<String, Any?>) {
+        if (!holdsAttempt()) fields.forEach { (name, value) -> states[name] = mutableStateOf(value) }
+    }
+
     fun resetFields() { if (writes.values.none { it.editsLocked || it.busy }) resets.values.forEach { it() } }
 
     /** An attempt in flight or unresolved (frozen snapshot retained): what a person switch parks. */

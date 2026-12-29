@@ -312,7 +312,7 @@ class HealthConnectManager(private val context: Context) {
         client.permissionController.getGrantedPermissions().containsAll(cyclePermissions)
 
     /** Read every supported metric in [since, until], normalize it and hand it to [emit] a few
-     *  thousand readings at a time, in record order within a type. A year of a watch's heart rate is
+     *  thousand readings at a time, in order of time within a type. A year of a watch's heart rate is
      *  hundreds of thousands of readings: held at once, they do not fit in the app's memory. Each
      *  record type is isolated so a single missing permission/type can't sink the whole sync; a
      *  failure of [emit] ends the read. False when a type was capped or failed: the caller keeps
@@ -333,12 +333,17 @@ class HealthConnectManager(private val context: Context) {
         var total = 0
         DevLog.i(TAG) { "readSamples window $since .. $until" }
 
-        suspend fun flush() {
-            if (out.isEmpty()) return
-            total += out.size
+        // In order of time, or two values of one moment could go up in two uploads: the server keeps the
+        // later one only when both come together. Of one moment, record order stays (a stable sort).
+        // Readings from [before] on wait for the next records, which can still hold one of their time.
+        suspend fun flush(before: Instant = Instant.MAX) {
+            out.sortBy { it.measuredAt }
+            val ready = out.takeWhile { it.measuredAt < before }
+            if (ready.isEmpty()) return
+            total += ready.size
             lastSources += sources
-            emit(out.toList())
-            out.clear()
+            emit(ready)
+            out.subList(0, ready.size).clear()
         }
 
         // Local function (not inline — Kotlin forbids local inline funcs); the record
@@ -372,7 +377,10 @@ class HealthConnectManager(private val context: Context) {
                     for (i in recStart until out.size) {
                         if (out[i].originApp == null) out[i] = out[i].copy(originApp = app)
                     }
-                    if (out.size >= EMIT_SAMPLES) flush()
+                    // Records come by their start, and no reading is stamped before its record's first minute.
+                    if (out.size >= EMIT_SAMPLES) {
+                        recordSpan(rec)?.let { (start) -> flush(before = start.truncatedTo(ChronoUnit.MINUTES)) }
+                    }
                 }
                 token = page.pageToken
                 if (token == null) {

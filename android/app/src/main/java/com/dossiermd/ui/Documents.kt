@@ -827,7 +827,7 @@ private fun DocumentsContent(
                 MutedText("Person")
                 ChipRow(
                     // Read-safe: people's names and the picker; a failed roster only drops names.
-                    listOf("" to "All people") + (members?.getOrNull().orEmpty().map { it.id to it.display_name }),
+                    listOf("" to "All people") + personOptions(members?.getOrNull().orEmpty()),
                     memberId,
                 ) {
                     clearSelection()

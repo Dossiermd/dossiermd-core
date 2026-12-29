@@ -589,9 +589,9 @@ private fun ManualReadingPage(
                     expanded = memberMenuOpen,
                     onDismissRequest = { memberMenuOpen = false },
                 ) {
-                    memberOptions.forEach { member ->
+                    memberOptions.sortedBy { it.is_deceased }.forEach { member ->
                         DropdownMenuItem(
-                            text = { Text(member.display_name) },
+                            text = { Text(personLabel(member.display_name, member.is_deceased)) },
                             onClick = {
                                 memberMenuOpen = false
                                 if (member.id != memberId) onMemberChange?.invoke(member.id)
@@ -619,6 +619,7 @@ private fun ManualReadingPage(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeceasedNotice(memberOptions.find { it.id == memberId })
             SectionLabel("Metric")
             if (metricLocked) {
                 Text(prettyMetric(metric, customMetric), style = MaterialTheme.typography.titleMedium)

@@ -1053,7 +1053,7 @@ private fun MoneyField(label: String, value: String, enabled: Boolean = true, on
 @Composable
 private fun MemberPicker(members: List<MemberDto>, value: String, enabled: Boolean = true, onChange: (String) -> Unit) {
     MutedText("Covers")
-    ChipRow(listOf("" to "Whole family") + members.map { it.id to it.display_name }, value, enabled = enabled, onSelect = onChange)
+    ChipRow(listOf("" to "Whole family") + personOptions(members), value, enabled = enabled, onSelect = onChange)
 }
 
 // --- Policy dialog -----------------------------------------------------------

@@ -565,7 +565,7 @@ private struct VoiceRowEditor: View {
                 if row.personLocked {
                     Text(row.memberName).font(.subheadline)
                 } else {
-                    ChipRow(options: members.map { ($0.id, $0.display_name) }, selected: row.memberId) { id in
+                    ChipRow(options: personOptions(members), selected: row.memberId) { id in
                         row.memberId = id
                         row.memberName = members.first { $0.id == id }?.display_name ?? row.memberName
                     }
