@@ -197,7 +197,7 @@ import UIKit
         var presented: [String] = []
         var next = controller.presentedViewController
         while let shown = next { presented.append("\(type(of: shown))\(shown.isBeingDismissed ? " (dismissing)" : "")"); next = shown.presentedViewController }
-        XCTFail("Decimal form did not settle within 30 seconds\(where_(file, line)). On screen: \(Array(shown)); fields: \(typed); disabled: \(disabled); presented: \(presented); sent: \(sent)", file: file, line: line)
+        XCTFail("Decimal form did not settle within 30 seconds\(where_(file, line)). On screen: \(Array(shown)); fields: \(typed); disabled: \(disabled); presented: \(presented); app offline: \(OfflineState.shared.offline); sent: \(sent)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 
