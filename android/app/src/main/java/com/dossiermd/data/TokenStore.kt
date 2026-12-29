@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -743,6 +745,13 @@ class TokenStore(
     private val cgmBroadcastMember = stringPreferencesKey("cgm_broadcast_member")
     private val cgmBroadcastBuffer = stringPreferencesKey("cgm_broadcast_buffer")
     private val cgmBroadcastSince = stringPreferencesKey("cgm_broadcast_since")
+    // Readings that were dropped unsaved. The count and time stay on the card after readings go
+    // through again, or nobody would see them; the next loss after that starts a new count.
+    private val cgmBroadcastDropped = intPreferencesKey("cgm_broadcast_dropped")
+    private val cgmBroadcastDroppedAt = longPreferencesKey("cgm_broadcast_dropped_at")
+    private val cgmBroadcastDropping = booleanPreferencesKey("cgm_broadcast_dropping")
+    // The latest minutes sent, so that a repeat is not sent again (see bufferReading).
+    private val cgmBroadcastSent = stringPreferencesKey("cgm_broadcast_sent")
     // Newest reading already patched into the widget/Wear snapshot, so a re-broadcast of the same
     // value doesn't re-write the snapshot and re-push to the watch (see [cgmGlanceAt]).
     private val cgmGlanceAt = stringPreferencesKey("cgm_glance_at")
@@ -1796,6 +1805,8 @@ class TokenStore(
         context.dataStore.data.first().let { it[cgmBroadcastFamily] to it[cgmBroadcastMember] }
 
     suspend fun setCgmBroadcastTarget(familyId: String, memberId: String) = editPrefs {
+        // What waits was read from someone else's sensor.
+        if (it[cgmBroadcastFamily] != familyId || it[cgmBroadcastMember] != memberId) it.clearBroadcastReadings()
         it[cgmBroadcastFamily] = familyId
         it[cgmBroadcastMember] = memberId
     }.let { }
@@ -1807,10 +1818,40 @@ class TokenStore(
     suspend fun clearCgmBroadcastTarget() = editPrefs {
         it.remove(cgmBroadcastFamily)
         it.remove(cgmBroadcastMember)
-        it.remove(cgmBroadcastBuffer)
-        it.remove(cgmBroadcastSince)
-        it.remove(cgmGlanceAt)
+        it.clearBroadcastReadings()
     }.let { }
+
+    private fun MutablePreferences.clearBroadcastReadings() {
+        remove(cgmBroadcastBuffer)
+        remove(cgmBroadcastSince)
+        remove(cgmGlanceAt)
+        remove(cgmBroadcastDropped)
+        remove(cgmBroadcastDroppedAt)
+        remove(cgmBroadcastDropping)
+        remove(cgmBroadcastSent)
+    }
+
+    private fun Preferences.sentMinutes(): List<Long> =
+        this[cgmBroadcastSent].orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+
+    private fun MutablePreferences.addDropped(count: Int) {
+        if (count <= 0) return
+        this[cgmBroadcastDropped] = count + if (this[cgmBroadcastDropping] == true) this[cgmBroadcastDropped] ?: 0 else 0
+        this[cgmBroadcastDroppedAt] = System.currentTimeMillis()
+        this[cgmBroadcastDropping] = true
+    }
+
+    /** What waits to be sent and whom it is for, read at once: the person can be changed meanwhile. */
+    internal suspend fun cgmBroadcastOutbox(hasSession: Boolean): Pair<BroadcastTarget, List<GlucoseReading>>? =
+        context.dataStore.data.first().let {
+            val target = broadcastTarget(it[cgmBroadcastEnabled] == "1", hasSession, it[cgmBroadcastFamily], it[cgmBroadcastMember])
+            target?.to(decodeBufferedReadings(it[cgmBroadcastBuffer]))
+        }
+
+    /** Pushed readings lost in the latest outage, or null when none were. */
+    suspend fun cgmBroadcastDropped(): DroppedReadings? = context.dataStore.data.first().let {
+        DroppedReadings(it[cgmBroadcastDropped] ?: return null, it[cgmBroadcastDroppedAt] ?: return null)
+    }
 
     /**
      * Append one received reading to the pending flush buffer and report whether it is now due.
@@ -1831,23 +1872,40 @@ class TokenStore(
                 existingSince = prefs[cgmBroadcastSince]?.toLongOrNull(),
                 reading = reading,
                 receivedAtMillis = receivedAtMillis,
+                sentMinutes = prefs.sentMinutes().toSet(),
             )
+            if (state.pending.isEmpty()) return@editPrefs
             prefs[cgmBroadcastBuffer] = encodeBufferedReadings(state.pending)
             prefs[cgmBroadcastSince] = state.since.toString()
+            prefs.addDropped(state.dropped)
         }
         return state
     }
 
     /**
-     * Flush succeeded — drop the readings it [sent], and only those (see `remainingAfterFlush`).
+     * Flush succeeded — drop the readings it [sent] for [target], and only those (see
+     * `remainingAfterFlush`). Does nothing when the person was changed meanwhile.
      *
      * One transform for the same reason as [appendCgmBroadcastReading]: a reading an overlapping
      * receiver appended during the POST must survive the clear. The debounce marker goes only when
-     * the buffer is empty; otherwise it restarts at now, since what remains arrived during the flush.
+     * the buffer is empty; otherwise it restarts at now. The ones not in [storedMinutes] are lost.
      */
-    suspend fun clearCgmBroadcastReadings(sent: List<GlucoseReading>) = editPrefs { prefs ->
-        val remaining = remainingAfterFlush(decodeBufferedReadings(prefs[cgmBroadcastBuffer]), sent)
+    internal suspend fun clearCgmBroadcastReadings(
+        target: BroadcastTarget, sent: List<GlucoseReading>, storedMinutes: Set<Long>,
+    ) = editPrefs { prefs ->
+        if (prefs[cgmBroadcastFamily] != target.familyId || prefs[cgmBroadcastMember] != target.memberId) return@editPrefs
+        val before = decodeBufferedReadings(prefs[cgmBroadcastBuffer])
+        val remaining = remainingAfterFlush(before, sent)
+        // One that rolled out of the full buffer while it was on its way was counted as lost.
+        val rolledOut = sent.size - (before.size - remaining.size)
+        prefs[cgmBroadcastDropped]?.let {
+            if (it > rolledOut) prefs[cgmBroadcastDropped] = it - rolledOut
+            else { prefs.remove(cgmBroadcastDropped); prefs.remove(cgmBroadcastDroppedAt) }
+        }
+        prefs.addDropped((sent.map { it.minute } - storedMinutes).distinct().size)
+        prefs[cgmBroadcastSent] = (prefs.sentMinutes() + storedMinutes).takeLast(BUFFER_MAX).joinToString(",")
         if (remaining.isEmpty()) {
+            prefs.remove(cgmBroadcastDropping)
             prefs.remove(cgmBroadcastBuffer)
             prefs.remove(cgmBroadcastSince)
         } else {
@@ -1931,9 +1989,10 @@ class TokenStore(
                 cgmWatermark, cgmLastSync, cgmLastError, cgmReadingCount,
                 // The broadcast/live keys go too: a stale family+member would otherwise keep a
                 // pushed reading flowing into a family the user has disconnected from or left.
-                cgmBroadcastEnabled, cgmBroadcastFamily, cgmBroadcastMember, cgmBroadcastBuffer,
-                cgmBroadcastSince, cgmGlanceAt, cgmLiveEnabled, cgmLiveInterval, cgmLiveHeartbeat,
+                cgmBroadcastEnabled, cgmBroadcastFamily, cgmBroadcastMember,
+                cgmLiveEnabled, cgmLiveInterval, cgmLiveHeartbeat,
             ).forEach { k -> it.remove(k) }
+            it.clearBroadcastReadings()
         }
     }
 

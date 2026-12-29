@@ -27,8 +27,8 @@
     <!-- Opt-in live CGM pull (notify/CgmLiveService), OFF by default. "specialUse" because no
          other foreground-service type fits: it is neither location, media nor dataSync in the
          platform's sense — it is a user-initiated polling loop against a glucose provider that
-         must beat WorkManager's 15-minute periodic floor. WAKE_LOCK keeps the loop ticking with
-         the screen off. -->
+         must beat WorkManager's 15-minute periodic floor. WAKE_LOCK lets a check that
+         has begun finish with the screen off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

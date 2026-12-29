@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.dossiermd.DossierMDApp
@@ -41,11 +42,13 @@ fun ensureCgmLiveChannel(context: Context) {
  * Opt-in foreground service that pulls LibreView faster than WorkManager's 15-minute periodic
  * floor, for users with no app broadcasting `glucodata.Minute` to receive instead.
  *
- * **Off by default.** A permanent notification and a wake-locked poll loop are a real battery cost,
- * so this is only ever running because the user asked for it in Integrations.
+ * **Off by default.** A permanent notification and a poll loop are a real battery cost, so this is
+ * only ever running because the user asked for it in Integrations.
  *
- * Deliberately a plain coroutine loop with `delay()` rather than AlarmManager: the service is
- * already alive and foreground, so there is nothing for an alarm to wake.
+ * A wake lock covers each check, so that one that has begun also finishes with the screen off. It
+ * does not cover the wait between checks: a phone kept awake day and night drains its battery, and
+ * Google Play ranks apps down for it. `delay()` stands still while the phone sleeps, so a check can
+ * come later than the interval. The Integrations card says so.
  */
 class CgmLiveService : Service() {
     private var job: Job? = null
@@ -60,6 +63,9 @@ class CgmLiveService : Service() {
                 val repo = app.repository
                 while (isActive) {
                     val minutes = runCatching { repo.tokens.cgmLiveIntervalMin() }.getOrDefault(5)
+                    val awake = getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dossiermd:cgm-live")
+                    awake.acquire(CHECK_AWAKE_MS)
                     runCatching {
                         repo.tokens.duringLogin {
                             if (runCatching { repo.hasSession() }.getOrDefault(false)) {
@@ -81,6 +87,7 @@ class CgmLiveService : Service() {
                             runCatching { repo.tokens.setCgmLiveHeartbeat(System.currentTimeMillis()) }
                         }
                     }
+                    if (awake.isHeld) awake.release()
                     delay(minutes.coerceIn(1, 60) * 60_000L)
                 }
             }
@@ -119,6 +126,9 @@ class CgmLiveService : Service() {
 
     companion object {
         private const val NOTIF_ID = 4712
+
+        /** The most one check may keep the phone awake. */
+        private const val CHECK_AWAKE_MS = 3 * 60_000L
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, CgmLiveService::class.java))
