@@ -7,14 +7,15 @@ dies, and it writes to disk only what does not fit its small cache.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
+import math
+import re
 import sqlite3
 import tempfile
 from collections.abc import Iterable, Iterator
 from typing import IO, Any
-
-import ijson
 
 from app.services.archive_import import ArchiveTooLarge
 
@@ -133,31 +134,80 @@ class StagedReadings:
 _WHERE = "data/measurements.json"
 _READ_BYTES = 64 * 1024
 # Far above a reading with the longest note.
-_ROW_BYTES = 4 * 1024 * 1024
+_ROW_CHARACTERS = 1024 * 1024
+_BLANK = re.compile(r"[ \t\n\r]*")
+_BROKEN_TEXT = re.compile("[\ud800-\udfff]")
+_JSON = json.JSONDecoder()
 
 
-class _Bounded:
-    """The member's decompressed bytes for the JSON parser, counted as they come."""
+class _NotAList(ValueError):
+    pass
+
+
+class _JsonRows:
+    """The values of a JSON list, one at a time. Python's own decoder reads each, so they are
+    what ``json.loads`` would give, and it stops at deep nesting instead of using up memory."""
 
     def __init__(self, source: IO[bytes], max_bytes: int) -> None:
         self._source = source
         self._left = max_bytes
-        self._started = False
-        self.since_row = 0
+        self._decoder = codecs.getincrementaldecoder("utf-8-sig")()
+        self._text = ""
+        self._at = 0
 
-    def read(self, size: int = -1) -> bytes:
-        if size == 0:  # ijson asks whether it gets text or bytes
-            return b""
+    def _more(self) -> bool:
         chunk = self._source.read(_READ_BYTES)
         self._left -= len(chunk)
-        self.since_row += len(chunk)
-        if self._left < 0 or self.since_row > _ROW_BYTES:
+        if self._left < 0 or len(self._text) - self._at > _ROW_CHARACTERS:
             raise ArchiveTooLarge()
-        if not self._started and (start := chunk.lstrip()):
-            self._started = True
-            if not start.startswith(b"["):
-                raise ValueError(f"{_WHERE} is not a list")
-        return chunk
+        self._text = self._text[self._at :] + self._decoder.decode(chunk, final=not chunk)
+        self._at = 0
+        return bool(chunk)
+
+    def _next(self) -> str:
+        """Move to the next character that is not blank; empty at the end."""
+        while True:
+            self._at = _BLANK.match(self._text, self._at).end()  # type: ignore[union-attr]
+            if self._at < len(self._text):
+                return self._text[self._at]
+            if not self._more():
+                return ""
+
+    def _value(self) -> Any:
+        self._next()
+        while True:
+            try:
+                value, self._at = _JSON.raw_decode(self._text, self._at)
+                return value
+            except ValueError:  # it may go on in the next piece
+                if not self._more():
+                    raise
+
+    def __iter__(self) -> Iterator[Any]:
+        if self._next() != "[":
+            raise _NotAList(f"{_WHERE} is not a list")
+        self._at += 1
+        closing = self._next() == "]"
+        while not closing:
+            yield self._value()
+            separator = self._next()
+            if separator not in ("]", ","):
+                raise ValueError("no separator")
+            closing = separator == "]"
+            self._at += not closing
+        self._at += 1
+        if self._next():
+            raise ValueError("text after the list")
+
+
+def _storable(value: Any) -> bool:
+    if isinstance(value, str):
+        return not _BROKEN_TEXT.search(value)
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, int):
+        return -(2**63) <= value < 2**63
+    return value is None
 
 
 class ImportedReadings:
@@ -169,21 +219,25 @@ class ImportedReadings:
 
     def load(self, source: IO[bytes], *, max_bytes: int, max_rows: int) -> None:
         """Slow: call it in a thread. A refusal names the row, never a value."""
-        bounded = _Bounded(source, max_bytes)
-        try:
-            for row in ijson.items(bounded, "item", use_float=True, buf_size=_READ_BYTES):
-                bounded.since_row = 0
-                self._count += 1
-                if self._count > max_rows:
-                    raise ArchiveTooLarge()
-                if not isinstance(row, dict):
-                    raise ValueError(f"{_WHERE}, row {self._count} is not an object")
-                known = {field: row[field] for field in FIELDS if field in row}
-                if any(isinstance(value, (dict, list)) for value in known.values()):
-                    raise ValueError(f"{_WHERE}, row {self._count} has a value of the wrong type")
-                self._file.write(json.dumps(known).encode() + b"\n")
-        except ijson.JSONError:
-            raise ValueError(f"{_WHERE} can't be read after row {self._count}") from None
+        rows = iter(_JsonRows(source, max_bytes))
+        while True:
+            try:
+                row = next(rows)
+            except StopIteration:
+                return
+            except (ArchiveTooLarge, _NotAList):
+                raise
+            except (ValueError, RecursionError):
+                raise ValueError(f"{_WHERE} can't be read after row {self._count}") from None
+            self._count += 1
+            if self._count > max_rows:
+                raise ArchiveTooLarge()
+            if not isinstance(row, dict):
+                raise ValueError(f"{_WHERE}, row {self._count} is not an object")
+            known = {field: row[field] for field in FIELDS if field in row}
+            if not all(map(_storable, known.values())):
+                raise ValueError(f"{_WHERE}, row {self._count} has a value that cannot be stored")
+            self._file.write(json.dumps(known).encode() + b"\n")
 
     def __len__(self) -> int:
         return self._count

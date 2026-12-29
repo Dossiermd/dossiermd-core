@@ -49,20 +49,41 @@ def test_values_and_their_types_are_kept():
 @pytest.mark.parametrize(
     ("raw", "refusal"),
     [
-        (b'{"item": {"id": "a"}}', "is not a list"),
+        (b'{"id": "a"}', "is not a list"),
+        (b"", "is not a list"),
         (b'[{"id": "a"}, 7]', "row 2 is not an object"),
-        (b'[{"id": "a", "value": [1]}]', "row 1 has a value of the wrong type"),
-        (b'[{"id": "secret"}, {"value": NaN}]', "can't be read after row 1"),
-        (b'[{"value": 1180591620717411303424}]', "can't be read after row 0"),
+        (b'[{"id": "a", "value": [1]}]', "row 1 has a value that cannot be stored"),
+        (b'[{"id": "a"}, {"value": NaN}]', "row 2 has a value that cannot be stored"),
+        (b'[{"value": 1e999}]', "row 1 has a value that cannot be stored"),
+        (b'[{"value": 1180591620717411303424}]', "row 1 has a value that cannot be stored"),
+        (b'[{"notes": "x\\ud800y"}]', "row 1 has a value that cannot be stored"),
+        (b'[{"notes": "x\\udc00y"}]', "row 1 has a value that cannot be stored"),
+        (b'[{"notes": "\xff"}]', "can't be read after row 0"),
         (b'[{"id": "a"}] x', "can't be read after row 1"),
         (b'[{"id": "a"}', "can't be read after row 1"),
-        (b"", "can't be read after row 0"),
+        (b'[{"id": "a"},]', "can't be read after row 1"),
+        (b'[{"id": "a"} {"id": "b"}]', "can't be read after row 1"),
+        (b"[" * 200_000, "can't be read after row 0"),
+        (b'[{"later": ' + b"[" * 200_000, "can't be read after row 0"),
     ],
 )
 def test_a_broken_file_is_refused_by_place(raw, refusal):
-    with pytest.raises(ValueError) as refused:
-        _load(raw)
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError) as refused:
+            _load(raw)
+        assert tracemalloc.get_traced_memory()[1] < 20 * 2**20
+    finally:
+        tracemalloc.stop()
     assert str(refused.value).removeprefix(_NAME).lstrip(", ") == refusal
+
+
+@pytest.mark.parametrize("piece", [1, 2, 7])
+def test_rows_cut_anywhere_are_read_the_same(monkeypatch, piece):
+    monkeypatch.setattr("app.export.staged_readings._READ_BYTES", piece)
+    rows = [{"id": "é\U0001f600", "notes": 'a"]},{\\', "value": -1.5e-7}, {}, {"value": 12}]
+    for raw in (json.dumps(rows, ensure_ascii=False), json.dumps(rows, indent=2)):
+        assert _load(raw.encode()) == rows
 
 
 def test_rows_bytes_and_one_huge_row_are_capped():

@@ -3449,6 +3449,8 @@ class PreparedPortableImport:
         return self.spool.read(size)
 
     def close(self) -> None:
+        if self.closed:
+            return
         self.closed = True
         self.spool.close()
         self.rows["measurements"].close()
@@ -3616,7 +3618,9 @@ async def _prepare_portable_import_zip(
     verdicts: dict[str, MalwareFound | None] = {}
     try:
         # Decompression is blocking CPU work: off the event loop.
-        readings = await thread_work_to_completion(partial(_read_readings, z))
+        readings = await thread_work_to_completion(
+            partial(_read_readings, z), on_late_result=ImportedReadings.close
+        )
         files = await asyncio.to_thread(_spool_imported_files, z, spool)
         for entry in food_entries:
             path = entry.get("meal_photo_path")

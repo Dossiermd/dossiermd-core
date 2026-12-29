@@ -2327,7 +2327,8 @@ async def test_row_and_chunk_unit_provenance_survives_archive_import_and_reexpor
     ]
 
 
-async def test_a_reading_that_could_not_be_exported_again_is_refused(client):
+@pytest.mark.parametrize("change", [{"value": 2**70}, {"notes": "x\ud800y"}])
+async def test_a_reading_that_could_not_be_exported_again_is_refused(client, change):
     token, family, member = await _ctx(client, "archive-odd-reading@example.com")
     response = await client.post(
         f"/families/{family}/measurements",
@@ -2338,12 +2339,12 @@ async def test_a_reading_that_could_not_be_exported_again_is_refused(client):
     archive = await client.get(
         f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
     )
-    blob = _rewrite_dataset(
-        archive.content, "measurements", lambda rows: [rows[0] | {"value": 2**70}]
-    )
+    blob = _rewrite_dataset(archive.content, "measurements", lambda rows: [rows[0] | change])
     refused = await _import_file(client, token, family, blob)
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == "data/measurements.json can't be read after row 0"
+    assert refused.json()["detail"] == (
+        "data/measurements.json, row 1 has a value that cannot be stored"
+    )
 
 
 async def _assert_archive_provenance_is_only_a_unit(client):
