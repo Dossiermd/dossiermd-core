@@ -404,7 +404,15 @@ enum CreateRetryFixtures {
                 func kept() -> String? {
                     input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }
                 }
-                for _ in 0..<1500 where kept() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+                let t0 = Date(); var rounds = 0; var last: String?; var walk = 0.0
+                for _ in 0..<1500 {
+                    let w = Date(); let k = kept(); walk += Date().timeIntervalSince(w)
+                    if k == value { break }
+                    if k != last || rounds == 0 { NSLog("SCRATCH round %d label=%@ want=%@ kept=%@ typed=%@ window=%d shown=%d frame=%@ first=%d", rounds, label, value, k ?? "nil", current() ?? "nil", field.window == nil ? 0 : 1, isShown(field) ? 1 : 0, NSCoder.string(for: field.accessibilityFrame), field.isFirstResponder ? 1 : 0) }
+                    last = k; rounds += 1
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                NSLog("SCRATCH done label=%@ rounds=%d seconds=%.2f walk=%.2f elements=%d typed=%@", label, rounds, Date().timeIntervalSince(t0), walk, elements().count, current() ?? "nil")
                 XCTAssertEqual(kept(), value,
                     "\(id): the form did not keep \(label) (the typed field is \(field.window == nil ? "gone" : "still shown"))")
             }
