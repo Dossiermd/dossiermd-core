@@ -1033,14 +1033,7 @@ async def search_document_text(
     all_read = True
     searcher = (family_id, session_id)
     turn = _scan_turns[searcher] = _Turn()
-    async with (
-        _scan_slot(settings.search_doc_scan_seconds) as admitted,
-        side_session(session) as side,
-    ):
-        if not admitted:  # too many long searches at once: answer with what the index holds
-            return [], False
-        # From here on: a search that waited for a slot gets its full time.
-        deadline = time.monotonic() + settings.search_doc_scan_seconds
+    async with side_session(session) as side:
         await acquire_family_crypto_read_lock(side, family_id)
         await authorize(side)
         waiting = [
@@ -1053,52 +1046,61 @@ async def search_document_text(
             if row[0] not in found
         ]
         await side.commit()
-        start = 0
-        while start < len(waiting):
-            if (
-                len(matches) >= limit
-                or time.monotonic() >= deadline
-                or _scan_turns.get(searcher) is not turn
-            ):
-                return matches[:limit], False
-            end, size, room = start, 0, min(_DOC_BATCH_BYTES, budget)
-            while end < len(waiting) and end - start < _DOC_BATCH_ROWS:
-                if end > start and size + waiting[end][2] > room:
-                    break
-                size += waiting[end][2]
-                end += 1
-            batch, start = waiting[start:end], end
-            if size > budget:  # a single text over what is left: a smaller one may still fit
-                all_read = False
-                continue
-            budget -= size
-            await acquire_family_crypto_read_lock(side, family_id)
-            await authorize(side)
-            async with open_family_cipher(
-                side, family_id, principal, reason="search document text", for_write=False
-            ) as cipher:
-                allowed = await eligible_processing_sources(
-                    side,
-                    family_id=family_id,
-                    sources=tuple(SourceRef("documents", doc_id, mid) for doc_id, mid, _ in batch),
-                    member_ids=frozenset(mid for _, mid, _ in batch if mid is not None),
-                )
-                rows = (
-                    await side.execute(
-                        select(
-                            Document.id,
-                            Document.member_id,
-                            Document.filename,
-                            Document.display_name,
-                            Document.filename_ciphertext,
-                            Document.text_ciphertext,
-                        )
-                        .where(Document.id.in_([ref.source_id for ref in allowed]), *live)
-                        .order_by(*newest)
+        if not waiting:
+            return [], True
+        async with _scan_slot(settings.search_doc_scan_seconds) as admitted:
+            if not admitted:  # too many long searches at once: answer with what the index holds
+                return [], False
+            # From here on: a search that waited for a slot gets its full time.
+            deadline = time.monotonic() + settings.search_doc_scan_seconds
+            start = 0
+            while start < len(waiting):
+                if (
+                    len(matches) >= limit
+                    or time.monotonic() >= deadline
+                    or _scan_turns.get(searcher) is not turn
+                ):
+                    return matches[:limit], False
+                end, size, room = start, 0, min(_DOC_BATCH_BYTES, budget)
+                while end < len(waiting) and end - start < _DOC_BATCH_ROWS:
+                    if end > start and size + waiting[end][2] > room:
+                        break
+                    size += waiting[end][2]
+                    end += 1
+                batch, start = waiting[start:end], end
+                if size > budget:  # a single text over what is left: a smaller one may still fit
+                    all_read = False
+                    continue
+                budget -= size
+                await acquire_family_crypto_read_lock(side, family_id)
+                await authorize(side)
+                async with open_family_cipher(
+                    side, family_id, principal, reason="search document text", for_write=False
+                ) as cipher:
+                    allowed = await eligible_processing_sources(
+                        side,
+                        family_id=family_id,
+                        sources=tuple(
+                            SourceRef("documents", doc_id, mid) for doc_id, mid, _ in batch
+                        ),
+                        member_ids=frozenset(mid for _, mid, _ in batch if mid is not None),
                     )
-                ).all()
-                matches += await asyncio.to_thread(_match_texts, cipher, rows, needle)
-            await side.commit()
+                    rows = (
+                        await side.execute(
+                            select(
+                                Document.id,
+                                Document.member_id,
+                                Document.filename,
+                                Document.display_name,
+                                Document.filename_ciphertext,
+                                Document.text_ciphertext,
+                            )
+                            .where(Document.id.in_([ref.source_id for ref in allowed]), *live)
+                            .order_by(*newest)
+                        )
+                    ).all()
+                    matches += await asyncio.to_thread(_match_texts, cipher, rows, needle)
+                await side.commit()
     return matches[:limit], all_read and len(matches) <= limit
 
 

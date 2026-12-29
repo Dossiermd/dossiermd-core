@@ -440,7 +440,8 @@ async def test_search_answers_without_texts_when_every_scan_slot_is_taken(client
     monkeypatch.setattr(get_settings(), "search_doc_scan_seconds", 0.05)
     monkeypatch.setattr(search_index, "_scan_sem", asyncio.Semaphore(0))
     assert await search("zebra") == ([], True)
-    assert await search("report") == (["report-0.txt"], True)
+    # Nothing is left to read: the answer is whole, and doesn't wait.
+    assert await search("report") == (["report-0.txt"], False)
 
 
 @pytest.mark.asyncio
