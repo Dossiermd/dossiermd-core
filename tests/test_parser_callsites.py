@@ -1457,12 +1457,37 @@ async def test_a_refused_or_killed_candidate_reader_still_raises(
 def test_only_a_line_past_the_readers_limit_is_skipped():
     from app.services.parser_algorithms import readable_lines
 
-    long = "word " * 14_000
+    long, gap = "word " * 14_000, "-" * 250
     assert readable_lines("a\r\nb\n") == "a\r\nb\n"
-    assert readable_lines(f"a\n{long}\nb") == "a\n\nb"
-    assert readable_lines(f"{long}\rGlucose 95 mg/dL") == "\nGlucose 95 mg/dL"
+    assert readable_lines(f"a\n{long}\nb") == f"a\n{gap}\nb"
+    assert readable_lines(f"{long}\rGlucose 95 mg/dL") == f"{gap}\nGlucose 95 mg/dL"
     rows = "Glucose 95 mg/dL\r" * 5_000  # rows that end in CR alone are not one long line
     assert readable_lines(rows) == ("Glucose 95 mg/dL\n" * 5_000)[:-1]
+
+
+def test_text_around_a_skipped_line_is_never_read_as_one():
+    from app.services.extract import extract_lab_results, extract_measurements
+    from app.services.parser_algorithms import readable_lines
+
+    long = "word " * 14_000
+    split = readable_lines(f"Heart rate\n{long}\n95 mL contrast given")
+    assert extract_measurements(split) == []
+    alone = extract_lab_results("Potassium 5.4 mmol/L")
+    split = readable_lines(f"Potassium 5.4 mmol/L\n{long}\n(3.5 - 5.0)")
+    assert [(c.value, c.ref_low) for c in extract_lab_results(split)] == [
+        (c.value, c.ref_low) for c in alone
+    ]
+
+
+async def test_stored_suggestions_stay_when_the_text_is_one_long_line(configured_parser_client):
+    from app.services.parser_algorithms import review_candidates_isolated
+    from parser_runner.algorithms import candidate_json
+
+    payload = candidate_json(
+        {"measurements": [{"metric_type": "weight", "value": 70, "unit": "kg"}], "labs": []}
+    )
+    found = await review_candidates_isolated("word " * 14_000, payload, family_id=UUID(int=1))
+    assert [c.value for c in found.measurements] == [70]
 
 
 async def test_a_document_without_text_has_no_suggestions(configured_parser_client):
@@ -1475,10 +1500,17 @@ async def test_a_document_without_text_has_no_suggestions(configured_parser_clie
 @pytest.mark.parametrize(
     ("method", "total", "text", "pages", "expected"),
     [
-        ("ocr", 8, "local text", 5, "local text"),
+        ("ocr", 8, "the local OCR text", 5, "the local OCR text"),
         ("ocr", 8, "local text", 8, "vision"),
         ("ocr", 8, "", 5, "vision"),
-        ("unknown", None, "local text", 5, "local text"),  # a damaged PDF: how many is unknown
+        ("unknown", None, "Page 1", 5, "vision"),
+        (
+            "unknown",
+            None,
+            "the local OCR text",
+            5,
+            "the local OCR text",
+        ),  # a damaged PDF: how many is unknown
         ("ocr", None, "local text", 1, "vision"),  # a photo
     ],
 )

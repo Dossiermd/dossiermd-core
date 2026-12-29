@@ -669,12 +669,12 @@ async def prepare_document_parse(
     text, coverage = parsed.text, parsed.coverage
     # Pages can be missing when their images passed the output budget. The vision text replaces
     # the whole text, so it is only used when every page it should cover was rendered, or when
-    # there is no text to lose. A photo ("ocr" without a page count) is one page.
+    # there is next to no text to lose. A photo ("ocr" without a page count) is one page.
     if coverage.pages_total is None:
         whole = coverage.method == "ocr"
     else:
         whole = len(parsed.pages) >= min(coverage.pages_total, _VISION_MAX_PAGES)
-    whole = whole or not text.strip()
+    whole = whole or len(text.strip()) < 16  # the reader's own "has text" threshold
     vision_text = await vision_read(parsed.pages, redis) if whole else ""
     if vision_text.strip():
         text = vision_text

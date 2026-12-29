@@ -124,9 +124,9 @@ def candidate_header(
 
 def readable_lines(text: str) -> str:
     """The text without the lines the reader refuses. Such a line (a minified file, base64, a
-    section on one line) is left empty, never cut: a cut can take a value from its name, unit or
-    date. The lab reader skips far shorter lines too, and the apps never say that a document
-    holds no result."""
+    section on one line) is never cut: a cut can take a value from its name, unit or date. A row
+    of dashes takes its place, longer than any reader looks across, so the text before and after
+    it is never read as one."""
     from app.services.parser_limits import CONTEXT_BYTES
 
     def fits(line: str) -> bool:
@@ -134,7 +134,7 @@ def readable_lines(text: str) -> str:
 
     return "\n".join(
         # Rows can end in CR alone.
-        line if fits(line) else "\n".join(r if fits(r) else "" for r in line.splitlines())
+        line if fits(line) else "\n".join(r if fits(r) else "-" * 250 for r in line.splitlines())
         for line in text.split("\n")
     )
 
@@ -152,9 +152,7 @@ async def _candidates(
     from app.services.parser_limits import MAX_SECOND_READER_BYTES, admit_text
 
     admit_text(text, 4 * 1024**2)
-    text = readable_lines(text)
-    if not text:
-        return CandidateResult((), (), None)  # e.g. a photo without text: nothing to read
+    text = readable_lines(text) or "\n"  # a photo can have no text; the runner needs a byte
     # Optional corrupt/oversized stored content is discarded, never a partial JSON prefix.
     if payload is not None and len(payload) > MAX_SECOND_READER_BYTES:
         payload = None
