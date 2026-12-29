@@ -495,6 +495,8 @@ async def test_cors_exposes_exact_response_headers_and_rejects_foreign_origins(b
         # Zero-standing-key custody: a 428 vault_locked answer carries the signed grant epoch
         # the browser seals its next X-Vault-Grant to (web/src/lib/api.ts reads it).
         "x-vault-epoch",
+        # A reading refused as future is put right by it (web/src/lib/readingClock.ts reads it).
+        "date",
         # Says that a list left private entries out (web/src/lib/privateOmitted.ts reads it).
         "x-vault-private-omitted",
     }

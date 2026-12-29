@@ -52,9 +52,12 @@ enum ApiError: Error, LocalizedError {
     // Keep receipt-time authority separate from the HTTP payload. In particular, draining a
     // stream or awaiting the main actor must not restart the server's wait.
     indirect case retry(http: ApiError, retry: AuthRetry)
+    /// DossierMD refused a reading's time as future; `serverMs` is its own clock (`futureReadingServerMs`).
+    indirect case futureReading(http: ApiError, serverMs: Int64)
 
     var httpError: ApiError {
         if case .retry(let http, _) = self { return http.httpError }
+        if case .futureReading(let http, _) = self { return http.httpError }
         return self
     }
 
@@ -1226,7 +1229,7 @@ class ApiService: @unchecked Sendable {
 
     func replayQuickLogReceipt(
         _ method: String, _ familyId: String, _ path: String, _ idempotencyKey: String, _ body: Data
-    ) async throws -> (status: Int, contentType: String?, id: String?, failureBody: String?) {
+    ) async throws -> (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?) {
         // `path` is used pre-encoded (Retrofit `encoded = true` parity) — its slash in
         // "supplements/<id>/log" must stay a path separator.
         var request = makeRequest(
@@ -1284,7 +1287,9 @@ class ApiService: @unchecked Sendable {
         }
         // Same strict acknowledgement as the typed queue adapters; no read DTO or PHI retained.
         let receipt = try? JSONDecoder().decode(CreateReceipt.self, from: data)
-        return (response.statusCode, response.value(forHTTPHeaderField: "Content-Type"), receipt?.id, response.statusCode >= 400 ? String(decoding: data, as: UTF8.self) : nil)
+        let failureBody = response.statusCode >= 400 ? String(decoding: data, as: UTF8.self) : nil
+        return (response.statusCode, response.value(forHTTPHeaderField: "Content-Type"), receipt?.id, failureBody,
+                failureBody.flatMap { futureReadingServerMs(response, $0) })
     }
 
     // --- signed-in devices (sessions; Settings → Security devices list) ---

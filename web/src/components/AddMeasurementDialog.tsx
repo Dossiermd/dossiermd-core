@@ -37,7 +37,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Field } from "@/components/ui/label";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
-import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useFormWrite, type WriteAck, type WriteOwner, type WriteSnapshot } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
@@ -68,6 +68,7 @@ import {
   metricUnitOptions,
   seriesLabel,
 } from "@/lib/schedule";
+import { CLOCK_AHEAD, refusedAsFuture } from "@/lib/readingClock";
 import { useMeasurementBounds } from "@/lib/useMeasurementBounds";
 import type { Measurement, Member, MetricType } from "@/lib/types";
 import { measurementForComputation, normaliseMeasurementUnit } from "@/lib/units";
@@ -75,14 +76,6 @@ import { DECIMAL_HINT, effectiveTimeZone, parseNumber, tempUnitLabel, today as t
 import { useAuth } from "@/providers/AuthProvider";
 
 type UnitSystem = "metric" | "imperial";
-
-/** This device's clock runs ahead: a future time typed in never leaves the dialog. */
-const CLOCK_AHEAD = "This time is in the future. Check the date and time set on this device.";
-
-/** The server's own refusal of a reading's time, which stored nothing. */
-const refusedAsFuture = (failure: unknown): failure is ApiError =>
-  failure instanceof ApiError && failure.status === 422 && failure.isApiResponse && Array.isArray(failure.detail)
-  && failure.detail.some((d: { loc?: unknown[] }) => d.loc?.length === 2 && d.loc[0] === "body" && d.loc[1] === "measured_at");
 
 // The user's last-used unit per metric becomes their default — so someone who logs
 // weight in lb or height in ft only picks it once. Stored locally (display-only).

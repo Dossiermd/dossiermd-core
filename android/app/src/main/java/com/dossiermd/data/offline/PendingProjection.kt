@@ -39,7 +39,7 @@ class PendingProjection<T> {
 }
 
 private inline fun <reified T> body(write: OfflineQueue.PendingWrite): T? =
-    runCatching { AppGson.fromJson(write.bodyJson, T::class.java) }.getOrNull()
+    runCatching { AppGson.fromJson(write.sentBodyJson, T::class.java) }.getOrNull()
 
 // TWIN: iOS Data/Offline/PendingProjection.swift doseChangeCaptures.
 fun doseChangeCaptures(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String): List<OfflineQueue.PendingWrite> =

@@ -20,12 +20,25 @@ internal fun replayIsPut(method: String): Boolean = method.equals("PUT", ignoreC
  * Extracted from [ReplayWorker] so the dispatch decision is testable without WorkManager.
  */
 internal suspend fun sendReplay(api: ApiService, entry: OfflineQueue.PendingWrite): Response<ResponseBody> {
-    val body = entry.bodyJson.toRequestBody("application/json".toMediaType())
+    val body = entry.sentBodyJson.toRequestBody("application/json".toMediaType())
     return if (replayIsPut(entry.method)) {
         api.replayQuickLogPut(entry.familyId, entry.pathSuffix, entry.idempotencyKey, body)
     } else {
         api.replayQuickLog(entry.familyId, entry.pathSuffix, entry.idempotencyKey, body)
     }
+}
+
+/** [sendReplay], and once more when DossierMD refused a reading's time because this phone's clock runs
+ *  fast. [current]: whether the drain still holds its session and queue; a lock ends it. TWIN: iOS ReplayWorker `sendPuttingTimeRight`. */
+internal suspend fun sendReplayPuttingTimeRight(api: ApiService, queue: OfflineQueue, entry: OfflineQueue.PendingWrite,
+    current: suspend () -> Boolean): Response<ResponseBody> {
+    val answer = sendReplay(api, entry)
+    val serverMs = futureReadingServerMs(answer)?.takeIf { current() } ?: return answer
+    // When it can't be stored the refusal stands: left waiting, the wrong time would be accepted once it is past.
+    val corrected = try { queue.putTimeRight(entry.idempotencyKey, serverMs) } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+    } catch (_: Exception) { null } ?: return answer
+    answer.errorBody()?.close()
+    return sendReplay(api, corrected)
 }
 
 /**
