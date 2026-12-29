@@ -14,7 +14,7 @@ import math
 import re
 import sqlite3
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Set
 from typing import IO, Any
 
 from app.services.archive_import import ArchiveTooLarge
@@ -135,6 +135,7 @@ _WHERE = "data/measurements.json"
 _READ_BYTES = 64 * 1024
 # Far above a reading with the longest note.
 _ROW_CHARACTERS = 1024 * 1024
+_MAX_SERIES = 10_000
 _BLANK = re.compile(r"[ \t\n\r]*")
 _BROKEN_TEXT = re.compile("[\ud800-\udfff]")
 _JSON = json.JSONDecoder()
@@ -203,8 +204,8 @@ class _JsonRows:
 
 def _storable(field: str, value: Any) -> bool:
     if isinstance(value, str):
-        # Only a note is long. The longest other column holds 256 characters.
-        return (field == "notes" or len(value) <= 1000) and not _BROKEN_TEXT.search(value)
+        longest = {"notes": _ROW_CHARACTERS, "custom_metric": 60}.get(field, 4000)
+        return len(value) <= longest and not _BROKEN_TEXT.search(value)
     if isinstance(value, float):
         return math.isfinite(value)
     if isinstance(value, int):
@@ -220,9 +221,14 @@ class ImportedReadings:
         self._count = 0
         self.series_names: dict[str, set[str]] = {}  # custom series by the archive's person id
 
-    def load(self, source: IO[bytes], *, max_bytes: int, max_rows: int) -> None:
-        """Slow: call it in a thread. A refusal names the row, never a value."""
+    def load(
+        self, source: IO[bytes], *, member_ids: Set[str], max_bytes: int, max_rows: int
+    ) -> None:
+        """Keep the readings of ``member_ids``, the people of the archive.
+
+        Slow: call it in a thread. A refusal names the row, never a value."""
         rows = iter(_JsonRows(source, max_bytes))
+        number = series = 0
         while True:
             try:
                 row = next(rows)
@@ -231,18 +237,25 @@ class ImportedReadings:
             except (ArchiveTooLarge, _NotAList):
                 raise
             except (ValueError, RecursionError):
-                raise ValueError(f"{_WHERE} can't be read after row {self._count}") from None
-            self._count += 1
-            if self._count > max_rows:
+                raise ValueError(f"{_WHERE} can't be read after row {number}") from None
+            number += 1
+            if number > max_rows:
                 raise ArchiveTooLarge()
             if not isinstance(row, dict):
-                raise ValueError(f"{_WHERE}, row {self._count} is not an object")
+                raise ValueError(f"{_WHERE}, row {number} is not an object")
             known = {field: row[field] for field in FIELDS if field in row}
             if not all(_storable(*item) for item in known.items()):
-                raise ValueError(f"{_WHERE}, row {self._count} has a value that cannot be stored")
-            if known.get("custom_metric"):
-                names = self.series_names.setdefault(str(known.get("member_id")), set())
-                names.add(str(known["custom_metric"]))
+                raise ValueError(f"{_WHERE}, row {number} has a value that cannot be stored")
+            person, name = known.get("member_id"), known.get("custom_metric")
+            if person not in member_ids:
+                continue
+            if name:
+                names = self.series_names.setdefault(person, set())
+                series += name not in names
+                if series > _MAX_SERIES:
+                    raise ValueError(f"{_WHERE} has more than {_MAX_SERIES} custom series")
+                names.add(name)
+            self._count += 1
             self._file.write(json.dumps(known, ensure_ascii=False).encode() + b"\n")
 
     def __len__(self) -> int:

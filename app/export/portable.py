@@ -3328,7 +3328,7 @@ def _objects(rows: Any, where: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _read_readings(z: zipfile.ZipFile) -> ImportedReadings:
+def _read_readings(z: zipfile.ZipFile, member_ids: set[str]) -> ImportedReadings:
     """The one member that may pass the per-file cap: a few million readings do. Its bytes
     still count towards the total, and its rows have a limit of their own."""
     from app.config import get_settings
@@ -3339,6 +3339,7 @@ def _read_readings(z: zipfile.ZipFile) -> ImportedReadings:
         with contextlib.suppress(KeyError), z.open(_READINGS_MEMBER) as member:
             readings.load(
                 member,
+                member_ids=member_ids,
                 max_bytes=int(max_mb * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER),
                 max_rows=int(max_mb * _READINGS_PER_MB),
             )
@@ -3619,7 +3620,8 @@ async def _prepare_portable_import_zip(
     try:
         # Decompression is blocking CPU work: off the event loop.
         readings = await thread_work_to_completion(
-            partial(_read_readings, z), on_late_result=ImportedReadings.close
+            partial(_read_readings, z, {str(m.get("id")) for m in members}),
+            on_late_result=ImportedReadings.close,
         )
         files = await asyncio.to_thread(_spool_imported_files, z, spool)
         for entry in food_entries:
