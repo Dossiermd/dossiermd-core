@@ -1137,7 +1137,6 @@
     "ios/DossierMD/UI/Analytics.swift": {
       "average": ["Double ( xs . count )"],
       "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"],
-      "dailySeriesMap.grouped": ["Double ( measuredMillis ( $0 . measured_at ) )"],
       "n": ["Double ( Int64 ( v ) )"],
       "partOfDayFromSummary": ["Double ( counts [ i ] )", "Double ( h . n )"],
       "quantile.pos": ["Double ( sortedAsc . count - 1 )"],
