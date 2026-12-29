@@ -14,6 +14,7 @@ import com.dossiermd.data.liveSyncActive
 import com.dossiermd.data.parseGlucodataBroadcast
 import com.dossiermd.data.remainingAfterFlush
 import com.dossiermd.data.shouldFlush
+import com.dossiermd.data.storedSourceApp
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -75,11 +76,8 @@ class GlucoseBroadcastTest {
 
     @Test
     fun clamps_a_future_timestamp_to_now() {
-        // WATERMARK POISONING. A future-dated reading must never be stored with that timestamp:
-        // ingest advances the SHARED CGM watermark to it, buildGlucoseDrafts then filters
-        // `ms > watermark`, and every genuine reading up to that time is silently discarded — with
-        // an empty draft list reporting SUCCESS, so the buffer is cleared and they are gone. Both
-        // apps read the same device clock, so a future stamp is never legitimate skew.
+        // Both apps read the same device clock, so a future stamp is never legitimate skew, and
+        // the server refuses one.
         // Clamping (not rejecting) keeps the reading itself, which is real data.
         for (ahead in listOf(60 * 1000L, 10 * 60 * 1000L, 365L * 24 * 60 * 60 * 1000L)) {
             val r = parseGlucodataBroadcast(payload(126, now + ahead), now)
@@ -173,10 +171,8 @@ class GlucoseBroadcastTest {
     fun caps_an_over_long_source_app_including_the_unknown_package_fallback() {
         // THE trap: healthConnectAppLabel's unmapped branch returns `substringAfterLast('.')`, so
         // a long DOTLESS package comes back at full length. `source_app` is String(120) server-side
-        // and the batch endpoint validates PER ROW AND SKIPS, returning 200 — it does not 422. This
-        // label is stamped on every draft, so one over-long value makes the server drop the ENTIRE
-        // batch, report success, and leave the client clearing its buffer: silent total data loss,
-        // with nothing surfaced anywhere. The cap is the only thing preventing that.
+        // and the batch endpoint validates PER ROW, so an over-long label makes the server refuse
+        // every reading this sender ever pushes.
         val long = "a".repeat(200)
         val label = broadcastSourceApp(mapOf("gdh.source.package" to long), null)
         assertNotNull(label)
@@ -202,7 +198,7 @@ class GlucoseBroadcastTest {
         // Persisted because the feed is push-only: anything we drop is gone for good. A corrupt
         // pref must read as "nothing pending" rather than throwing inside the receiver.
         val readings = listOf(
-            GlucoseReading(Instant.parse("2026-07-30T11:58:00Z"), 120.0),
+            GlucoseReading(Instant.parse("2026-07-30T11:58:00Z"), 120.0, "Juggluco"),
             GlucoseReading(Instant.parse("2026-07-30T11:59:00Z"), 126.5),
         )
         assertEquals(readings, decodeBufferedReadings(encodeBufferedReadings(readings)))
@@ -312,12 +308,12 @@ class GlucoseBroadcastTest {
         // waits for the clock like any other (see repeatedFailuresDoNotDegradeToOnePostPerReading
         // for why the count may not pre-empt it). A real 1-minute feed is unaffected — the
         // 5-minute clock is due at the sixth reading, long before a tenth arrives.
-        val nine = (1..9).map { GlucoseReading(Instant.ofEpochMilli(now - it * 1000L), 100.0) }
+        val nine = (1..9).map { GlucoseReading(Instant.ofEpochMilli(now - it * 60_000L), 100.0) }
         assertTrue(!bufferReading(nine, opened, r, now).flush)
         assertTrue(bufferReading(nine, now - FLUSH_DEBOUNCE_MS, r, now).flush)
         assertTrue(!bufferReading(nine.take(8), opened, r, now).flush)
         // And the buffer stays bounded even if flushes keep failing.
-        val many = (1..200).map { GlucoseReading(Instant.ofEpochMilli(now - it * 1000L), 100.0) }
+        val many = (1..200).map { GlucoseReading(Instant.ofEpochMilli(now - it * 60_000L), 100.0) }
         assertEquals(60, bufferReading(many, opened, r, now).pending.size)
     }
 
@@ -353,9 +349,8 @@ class GlucoseBroadcastTest {
 
     @Test
     fun aFlushSendsTheOldestReadingsFirstInSlicesItCanFinish() {
-        // Two senders interleave, so the buffer is not in time order. Each slice that lands moves
-        // the shared watermark to its newest reading and the retry drops everything at or below
-        // it — so a slice sent out of order would pass older readings that never arrived.
+        // Two senders interleave, so the buffer is not in time order. The oldest readings are the
+        // next to roll out of it.
         val times = (0 until BUFFER_MAX).map { now - it * 60_000L }.shuffled(java.util.Random(7))
         val buffer = times.map { GlucoseReading(Instant.ofEpochMilli(it), 100.0) }
 
@@ -384,6 +379,23 @@ class GlucoseBroadcastTest {
         // Same time, different value: another sender's reading, not the one we sent.
         val other = GlucoseReading(b.measuredAt, 140.0)
         assertEquals(listOf(other), remainingAfterFlush(listOf(b, other), sent = listOf(b)))
+    }
+
+    @Test
+    fun aRepeatedReadingDoesNotPushARealOneOut() {
+        // Senders repeat a reading, about five times on a Libre 2: an hour's buffer held 12 minutes.
+        val full = (1..BUFFER_MAX).map { GlucoseReading(Instant.ofEpochMilli(now - it * 60_000L), 100.0) }
+        val again = bufferReading(full, now, full.first(), now)
+        assertEquals(full, again.pending)
+        assertEquals(0, again.dropped)
+        assertEquals(1, bufferReading(full, now, GlucoseReading(Instant.ofEpochMilli(now), 101.0), now).dropped)
+    }
+
+    @Test
+    fun theLabelIsLeftOutOnlyWhereLibreViewFilesToTheSamePerson() {
+        assertEquals("Juggluco", storedSourceApp("Juggluco", "m1", null))
+        assertEquals("Juggluco", storedSourceApp("Juggluco", "m1", "m2"))
+        assertNull(storedSourceApp("Juggluco", "m1", "m1"))
     }
 
     // --- Live-service handover (never zero pollers) -------------------------------------------
