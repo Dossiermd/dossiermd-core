@@ -9,23 +9,36 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import datetime
+import io
+import json
 import threading
 import uuid
+import zipfile
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.engine.base import RootTransaction
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 from app.config import get_settings
 from app.models.blob_delete import BlobDelete
-from app.services import blobstore
-from app.services.blob_mutation import run_due_blob_deletes, stage_blob
+from app.models.document import Document
+from app.models.exercise import WorkoutSession
+from app.models.family import FamilyMember
+from app.models.nutrition import MealPhoto
+from app.services import blob_mutation, blobstore
+from app.services.blob_mutation import run_due_blob_deletes, stage_blob, stage_blobs
 from app.services.blobstore import FsBlobStore
+from tests.recent_auth_cases import proof_headers
+from tests.test_food_estimate import _upload_photo
 from tests.test_idempotency import _auth, _ctx
+from tests.test_portable import _import_file, _lab_and_workout_archive, _rewrite_dataset
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
@@ -225,3 +238,206 @@ def test_every_new_file_is_staged():
             ):
                 found.add(path.relative_to(root).as_posix())
     assert found == reviewed
+
+
+async def _archive_with_every_kind_of_file(client, email):
+    """A document, a photo of a person, a meal photo and a workout route."""
+    token, unit, _, blob = await _lab_and_workout_archive(client, email)
+    member = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()[0]["id"]
+    photo = await client.put(
+        f"/families/{unit}/members/{member}/photo",
+        files={"file": ("photo.png", _PNG, "image/png")},
+        headers=_auth(token),
+    )
+    assert photo.status_code == 200, photo.text
+    document = await client.post(
+        f"/families/{unit}/documents",
+        data={"member_id": member, "document_type": "other"},
+        files={"file": ("letter.txt", b"a letter " * 50, "text/plain")},
+        headers=_auth(token),
+    )
+    assert document.status_code == 201, document.text
+    meal = await _upload_photo(client, token, unit, member)
+    assert meal.status_code == 201, meal.text
+    food = await client.post(
+        f"/families/{unit}/food-entries",
+        json={
+            "member_id": member,
+            "logged_on": "2026-08-24",
+            "meal": "lunch",
+            "name": "Soup",
+            "nutrients": {},
+            "meal_photo_id": meal.json()["id"],
+        },
+        headers=_auth(token),
+    )
+    assert food.status_code == 201, food.text
+    blob = await _export(client, token, unit)
+
+    def add_route(rows):
+        rows[0]["route"] = [{"lat": 51.5 + i / 1000, "lng": -0.1} for i in range(20)]
+        return rows
+
+    return _rewrite_dataset(blob, "workouts", add_route)
+
+
+async def _export(client, token, unit):
+    answer = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.content
+
+
+def _contents(blob):
+    """The bytes of every file in an archive, and its workout routes."""
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        files = [
+            archive.read(name)
+            for name in archive.namelist()
+            if name.startswith(("documents/", "photos/", "meal-photos/"))
+        ]
+        routes = [row["route"] for row in json.loads(archive.read("data/workouts.json"))]
+    return sorted(files), routes
+
+
+async def _stored_files(unit):
+    """Backend, ref and column value of each imported file."""
+    family = uuid.UUID(unit)
+    async with db.SessionLocal() as session:
+        rows = [
+            (await session.execute(select(*columns).where(table.family_id == family, had))).all()
+            for table, had, columns in (
+                (
+                    Document,
+                    Document.file_available,
+                    (Document.storage_backend, Document.storage_ref, Document.content_ciphertext),
+                ),
+                (
+                    FamilyMember,
+                    FamilyMember.has_photo,
+                    (
+                        FamilyMember.photo_storage_backend,
+                        FamilyMember.photo_storage_ref,
+                        FamilyMember.photo_ciphertext,
+                    ),
+                ),
+                (
+                    MealPhoto,
+                    MealPhoto.image_size_bytes > 0,
+                    (
+                        MealPhoto.image_storage_backend,
+                        MealPhoto.image_storage_ref,
+                        MealPhoto.image_ciphertext,
+                    ),
+                ),
+                (
+                    WorkoutSession,
+                    WorkoutSession.has_route,
+                    (
+                        WorkoutSession.route_storage_backend,
+                        WorkoutSession.route_storage_ref,
+                        WorkoutSession.route_ciphertext,
+                    ),
+                ),
+            )
+        ]
+    assert [len(found) for found in rows] == [1, 1, 1, 1]
+    return [tuple(found[0]) for found in rows]
+
+
+@pytest.mark.parametrize("backend", ["db", "fs"])
+async def test_an_import_stores_files_on_the_configured_backend(
+    client, blob_root, monkeypatch, backend
+):
+    monkeypatch.setattr(get_settings(), "blob_backend", "db")
+    blob = await _archive_with_every_kind_of_file(client, "import-files-src@example.com")
+    monkeypatch.setattr(get_settings(), "blob_backend", backend)
+    monkeypatch.setattr("app.export.portable._FILE_BATCH", 3)  # one full batch and a rest
+    token, unit, _ = await _ctx(client, "import-files-dst@example.com")
+    imported = await _import_file(client, token, unit, blob)
+    assert imported.status_code == 200, imported.text
+    stored = await _stored_files(unit)
+    assert {where for where, _, _ in stored} == {backend}
+    if backend == "fs":
+        assert {ref.rsplit("/", 1)[-1] for _, ref, _ in stored} == _files(blob_root)
+        assert not any(column for _, _, column in stored)
+    else:
+        assert not any(ref for _, ref, _ in stored) and all(column for _, _, column in stored)
+        assert not _files(blob_root)
+    assert _contents(await _export(client, token, unit)) == _contents(blob)
+
+
+@pytest.mark.pg
+async def test_a_failed_import_leaves_no_files(pg_client, blob_root, monkeypatch):
+    monkeypatch.setattr("app.api.data._require_archive_import_enabled", AsyncMock())
+    tag = uuid.uuid4().hex
+    blob = await _archive_with_every_kind_of_file(pg_client, f"import-fail-src-{tag}@example.com")
+    before = _files(blob_root)
+    token, unit, _ = await _ctx(pg_client, f"import-fail-dst-{tag}@example.com")
+    commit, failed = AsyncSession.commit, []
+
+    async def failing_commit(self):
+        if len(_files(blob_root) - before) == 4 and not failed:
+            failed.append(True)
+            raise OperationalError("COMMIT", {}, ConnectionError("connection is closed"))
+        await commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+    refused = await _import_file(pg_client, token, unit, blob)
+    assert refused.status_code == 500 and failed
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == before
+
+
+async def test_an_archive_that_names_one_file_twice_is_refused(client, blob_root):
+    blob = await _archive_with_every_kind_of_file(client, "import-twice-src@example.com")
+    token, unit, _ = await _ctx(client, "import-twice-dst@example.com")
+    before = _files(blob_root)
+    refused = await _import_file(
+        client,
+        token,
+        unit,
+        _rewrite_dataset(blob, "documents", lambda rows: [*rows, rows[0] | {"id": "other"}]),
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == "archive names one file in more than one place"
+    assert _files(blob_root) == before
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("fails", [False, True])
+async def test_files_stored_together_are_all_kept_or_all_removed(
+    pg_client, blob_root, monkeypatch, fails
+):
+    refs = [f"{uuid.uuid4().hex}.bin" for _ in range(20)]
+    put, now, most, holds = FsBlobStore.put, 0, 0, []
+    queue = blob_mutation._queue_apart
+
+    async def counted_put(self, ref, data):
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await put(self, ref, data)
+        now -= 1
+        if fails and ref == refs[3]:
+            raise OSError("connection reset")
+
+    async def counted_queue(session, rows):
+        holds.append(len(rows))
+        await queue(session, rows)
+
+    monkeypatch.setattr(FsBlobStore, "put", counted_put)
+    monkeypatch.setattr(blob_mutation, "_queue_apart", counted_queue)
+    async with db.SessionLocal() as session:
+        with pytest.raises(OSError) if fails else contextlib.nullcontext():
+            await stage_blobs(
+                session, store=FsBlobStore(str(blob_root)), files=dict.fromkeys(refs, b"new")
+            )
+        assert now == 0  # no write is still under way
+        await session.commit()
+    assert holds == [20] and 1 < most <= 3
+    written = _files(blob_root)
+    assert len(written) < 10 if fails else written == set(refs)  # it stops at the first failure
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == (set() if fails else set(refs))

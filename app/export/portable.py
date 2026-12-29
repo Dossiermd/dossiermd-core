@@ -138,6 +138,8 @@ from app.security.rls import grant_session_rls_family
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
+from app.services.blob_mutation import stage_blobs
+from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import (
     ReminderEventSpec,
@@ -3528,6 +3530,11 @@ async def _prepare_portable_import_zip(
     stand_tests = _read_json(z, "data/stand_tests.json")
     events = _read_json(z, "data/events.json")
     documents = _read_json(z, "data/documents.json")
+    # Each row stores its own copy, so one small file named by many rows could fill the store.
+    stored = [str(m["photo_path"]) for m in members if m.get("photo_path")]
+    stored += [str(d["file_path"]) for d in documents if d.get("file_path")]
+    if len(set(stored)) != len(stored):
+        raise ValueError("archive names one file in more than one place")
     collections = _read_json(z, "data/collections.json")
     lab_panels = _read_json(z, "data/lab_panels.json")
     _check_lab_rows(lab_panels)
@@ -3677,6 +3684,10 @@ _SCHEDULE_LOSS_COUNTS = {
     "unreadable": "schedules_unreadable",
 }
 
+
+# Imported files written to an external store together.
+_FILE_BATCH = 200
+_FILE_BATCH_BYTES = 32 * 1024 * 1024
 
 _RECURRENCE_DAYS = {
     RecurrenceUnit.day: 1,
@@ -3986,6 +3997,25 @@ async def apply_portable_import(
         await session.flush()
         _pending = 0
 
+    store = get_blob_store()
+    unstored: dict[str, bytes] = {}
+
+    async def _store_files() -> None:
+        if unstored:
+            await stage_blobs(session, store=store, files=unstored)
+            unstored.clear()
+
+    async def _place_file(ciphertext: bytes) -> tuple[str, str | None, bytes | None]:
+        """An imported file's backend, ref and column value, as an uploaded one has them. Files
+        for an external store are written a batch at a time."""
+        if store.backend == BACKEND_DB:
+            return store.backend, None, ciphertext
+        ref = new_ref(target_family_id)
+        unstored[ref] = ciphertext
+        if len(unstored) >= _FILE_BATCH or sum(map(len, unstored.values())) >= _FILE_BATCH_BYTES:
+            await _store_files()
+        return store.backend, ref, None
+
     async with family_cipher_scope(
         session, target_family_id, principal, reason="import portable archive", cipher=cipher
     ) as cipher:
@@ -4029,9 +4059,14 @@ async def apply_portable_import(
                     raw_photo[:SIGNATURE_BYTES],
                 ).content_type
                 member.photo_size_bytes = len(raw_photo)
-                member.photo_ciphertext = cipher.encrypt(
+                ciphertext = cipher.encrypt(
                     compress_blob(raw_photo), context=member.photo_aad("photo_ciphertext")
                 )
+                (
+                    member.photo_storage_backend,
+                    member.photo_storage_ref,
+                    member.photo_ciphertext,
+                ) = await _place_file(ciphertext)
                 member.has_photo = True
                 member.photo_scan_status = scan_status
                 if scan_status is ScanStatus.pending:
@@ -4972,9 +5007,14 @@ async def apply_portable_import(
             )
             session.add(photo)
             await session.flush()  # the AAD binds the blob to this row
-            photo.image_ciphertext = cipher.encrypt(
+            ciphertext = cipher.encrypt(
                 compress_blob(sanitized.jpeg), context=photo.aad_context("image_ciphertext")
             )
+            (
+                photo.image_storage_backend,
+                photo.image_storage_ref,
+                photo.image_ciphertext,
+            ) = await _place_file(ciphertext)
             meal_photo_id_map[rel] = photo.id
             counts["meal_photos"] += 1
         # "FoodEntry" < "MealPhoto" in mapper class-name order, so a shared flush would insert
@@ -5360,9 +5400,14 @@ async def apply_portable_import(
                 ws.moving_seconds = summary["moving_seconds"]
                 ws.break_count = summary["break_count"]
                 route_plaintext = json.dumps({"points": points}).encode()
-                ws.route_ciphertext = cipher.encrypt(
+                ciphertext = cipher.encrypt(
                     compress_blob(route_plaintext), context=ws.route_aad_context("route_ciphertext")
                 )
+                (
+                    ws.route_storage_backend,
+                    ws.route_storage_ref,
+                    ws.route_ciphertext,
+                ) = await _place_file(ciphertext)
                 # Imported routes are charged like any other (logical bytes).
                 ws.route_size_bytes = len(route_plaintext)
             provider = w.get("source")
@@ -5613,16 +5658,20 @@ async def apply_portable_import(
                         target_family_id,
                         bytes(file_dek),
                     )
-                    document.content_ciphertext = encrypt_with_file_dek(
+                    ciphertext = encrypt_with_file_dek(
                         file_dek,
                         compress_blob(raw),
                         family_id=str(target_family_id),
                         doc_id=document.id,
                     )
                 else:
-                    document.content_ciphertext = cipher.encrypt(
+                    ciphertext = cipher.encrypt(
                         compress_blob(raw), context=document.aad_context("content_ciphertext")
                     )
+                document.storage_backend, document.storage_ref, stored = await _place_file(
+                    ciphertext
+                )
+                document.content_ciphertext = stored or b""
             doc_id_map[d["id"]] = document.id
             for new_rec in _linked_records(d.get("linked_record_ids"), member_id):
                 session.add(
@@ -5856,6 +5905,7 @@ async def apply_portable_import(
             counts["intake_submissions"] += 1
             await _added()
 
+    await _store_files()
     await record_audit(
         session,
         actor_type=principal.actor_type,
