@@ -270,8 +270,9 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 3]) + b"x" * 40, "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 2]) + b"x" * 40, "locked"),
         (InvalidTag(), bytes([2]) + b"x" * 40, "damaged"),
-        # Refused by a strict cipher without trying a key.
-        (InvalidTag(), b"x" * 40, "locked"),
+        # Nothing is written with this version byte, or with none.
+        (InvalidTag(), bytes([ENVELOPE_V2_1 ^ 0x80, 2, 0, 3]) + b"x" * 40, "damaged"),
+        (InvalidTag(), b"", "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V3, 1]) + b"x" * 60, "locked"),
         (ValueError("not an entry"), b"", "damaged"),
         (LockedPrivateEpochError(), b"", "locked"),

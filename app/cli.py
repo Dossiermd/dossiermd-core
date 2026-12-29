@@ -1156,7 +1156,7 @@ async def _archive(args: argparse.Namespace) -> None:
     print(f"wrote {out} ({size} bytes)", file=sys.stderr)
     if left_out:
         print(
-            f"warning: {left_out} damaged journal or cycle day(s) could not be opened and are not "
+            f"warning: {left_out} journal or cycle day(s) could not be opened and are not "
             "in this archive; its README.md lists them",
             file=sys.stderr,
         )

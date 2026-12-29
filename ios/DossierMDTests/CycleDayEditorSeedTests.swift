@@ -101,6 +101,39 @@ import CryptoKit
         XCTAssertEqual(answers.asked, ["r1", "r2"])
     }
 
+    /// The deleted day's revision and damage go with it, so the next save is an ordinary new day.
+    func testAClearedDayLeavesAnEmptyFormThatSavesANewDay() async throws {
+        let damaged = #"[{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}]"#
+        let saved = #"{"id":"c2","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { return .init(status: 204, contentType: "application/json", body: "") }
+            let deleted = !RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs/c1", method: "DELETE").isEmpty
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : deleted ? "[]" : damaged) : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.reveal(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Heavy")
+        try await host.activate("Clear this day")
+        try await host.activate("Delete day")
+        try await host.reveal("Save day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+        XCTAssertNil(sent["flow"])
+        XCTAssertNil(sent["expected_updated_at"])
+        XCTAssertNil(sent["replace_unreadable"])
+    }
+
     /// "Try again" could only resend the refused revision: the list shows the newer day instead.
     func testDeletingAListedDayThatChangedAsksAgainAboutTheNewerDay() async throws {
         let answers = DayAnswers(cycleTodayIso())

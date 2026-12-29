@@ -22,8 +22,8 @@ func journalWordsNote(_ unopened: Int?) -> String? {
 func leftOutDaysNote(_ count: Int?) -> String? {
     switch count {
     case nil, 0: return nil
-    case 1: return "1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
-    case let count?: return "\(count) damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them."
+    case 1: return "1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
+    case let count?: return "\(count) journal or cycle days could not be opened, so they are not in this file. The README in the file lists them."
     }
 }
 

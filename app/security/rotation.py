@@ -124,6 +124,7 @@ from app.security.xwing import XWING_CT_LEN, xwing_keygen_derand
 from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes, stage_blob
 from app.services.blobstore import BACKEND_DB, blob_store_for, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
+from app.services.unreadable_day import unreadable_reason
 
 _REWRAP_BATCH = 200
 # Rows a DEK rotation holds in memory at a time. asyncpg's cursor fetches at least 50 at once,
@@ -734,13 +735,16 @@ async def _reencrypt_model(
                     private = _is_private_slot(blob)
                     try:
                         plaintext = old.decrypt(blob, context=aad)
-                    except (InvalidTag, LockedPrivateEpochError):
-                        if not spec.keeps_damaged:
+                    except (InvalidTag, LockedPrivateEpochError) as exc:
+                        # A locked day may still have a key somewhere, and this change would end
+                        # that: it refuses like any other row.
+                        if not spec.keeps_damaged or (
+                            unreadable_reason(old, blob, exc, private=bool(row[-1])) != "damaged"
+                        ):
                             raise
                         # The old bytes are sealed again rather than left alone: much of a damaged
                         # entry can still be read with the old key. Its header may be the damaged
-                        # part, so the row says which key it goes under. A day of another epoch is
-                        # final too: only the bundle that is replaced here could still open one.
+                        # part, so the row says which key it goes under.
                         plaintext, private = DAMAGED_PREFIX + blob, bool(row[-1])
                         damaged += 1
                     values[f.attr] = new.encrypt(plaintext, context=aad, private=private)

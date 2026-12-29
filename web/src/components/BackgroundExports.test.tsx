@@ -328,7 +328,7 @@ describe("BackgroundExports journal words", () => {
     expect(saved.includes("Walked by the lake.")).toBe(kind === "archive");
     // The entry bound to another family's id stays closed here, beside the one under another key.
     if (kind === "archive") await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
-      "2 damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them. The words of 2 journal entries could not be opened on this device, so they are not in this file."));
+      "2 journal or cycle days could not be opened, so they are not in this file. The README in the file lists them. The words of 2 journal entries could not be opened on this device, so they are not in this file."));
     else expect(toast.warning).not.toHaveBeenCalled();
     clearVaultCustody();
   });

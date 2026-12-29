@@ -8,6 +8,12 @@ import XCTest
 /// See android/app/src/test/java/com/dossiermd/TwinLogicTest.kt — kept in lockstep.
 final class TwinLogicTests: XCTestCase {
 
+    // TWIN: Android RangeMenuTest, web RangeMenu.test.tsx.
+    func testRangeMenuNamesEachWindowInWords() {
+        XCTAssertEqual(TIME_RANGE_PRESETS.map { rangeMenuLabel($0.key) },
+                       ["7 days", "14 days", "30 days", "90 days", "1 year", "All time"])
+    }
+
     // TWIN: web units.test.ts ↔ Android TwinLogicTest.
     func testIntervalScalesAreTheTemperatures() {
         let vectors: [(String, String?, Bool)] = [

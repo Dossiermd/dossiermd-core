@@ -891,6 +891,12 @@ struct CycleScreen: View {
                                         }
                                         throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
                                     }
+                                } onLanded: {
+                                    // The day is gone: once that is read back the form empties, and
+                                    // the next save names no revision.
+                                    guard date == c.logged_on, memberId == clearedMember else { return }
+                                    daySubmit.clear()
+                                    dayReseedOnRead = true
                                 } onDone: { refresh += 1 }
                             }
                         }
@@ -2314,13 +2320,13 @@ private struct CycleSettingsCard: View {
                 Field(
                     "Cycle (days)",
                     text: Binding(get: { cycle }, set: { cycle = $0.filter(\.isNumber) }),
-                    placeholder: "28",
+                    placeholder: "e.g. 28",
                     keyboard: .numberPad
                 )
                 Field(
                     "Period (days)",
                     text: Binding(get: { period }, set: { period = $0.filter(\.isNumber) }),
-                    placeholder: "5",
+                    placeholder: "e.g. 5",
                     keyboard: .numberPad
                 )
             }

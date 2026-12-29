@@ -150,6 +150,30 @@ class CycleWriteRetryTest {
         Assert.assertEquals("Written again", json["notes"].asString)
     }
 
+    /** The deleted day's revision and damage go with it, so the next save is an ordinary new day. */
+    @Test fun aClearedDayLeavesAnEmptyFormThatSavesANewDay() {
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
+            api.on("$base/cycle-logs", "[]")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        open()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed before")
+        compose.onNodeWithText("Clear this day").performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Typed before").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed after")
+        compose.onNodeWithText("Save day").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
+        Assert.assertEquals("Typed after", json["notes"].asString)
+        Assert.assertFalse(json.has("expected_updated_at"))
+        Assert.assertFalse(json.has("replace_unreadable"))
+    }
+
     @Test fun aDamagedDayIsDeletedOnPurposeAndALockedOneIsOnlyListed() {
         api.on("$base/cycle-logs", "[$damagedDay]")
         val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()

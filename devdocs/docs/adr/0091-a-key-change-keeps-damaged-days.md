@@ -54,12 +54,14 @@ A journal or cycle day that no longer opens doesn't stop a key change.
   names no person and no date, because the owner may not be allowed to see them.
 - More than 50 such days stop the change. That many look like a fault in DossierMD, not like
   damage.
+- A day that is only locked, because its key is missing, stops the change. A copy of that key may
+  still exist, and the change would make the loss final.
 - Any other row that doesn't open still stops the change. No page would tell the person about it.
 
 ## Consequences
 
-- A day listed as locked, because its key is missing, becomes damaged too. The key change replaces
-  the last keys that could still have opened it.
+- A family with a locked day, for example after a 72-hour recovery, can't change its keys. That is
+  the same for every other private entry whose key is missing.
 - One damaged day can't keep a family on keys that someone who left still has.
 - Before the change, somebody with the old keys might have recovered part of a damaged day. After
   it, nobody can without an older copy of the database, and the apps say so.
