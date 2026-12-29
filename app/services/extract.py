@@ -490,7 +490,7 @@ def rasterize_pages(
     """
     from PIL import Image
 
-    from parser_runner.contract import BinarySink, ParserFailure
+    from parser_runner.contract import BinarySink, ParserCode, ParserFailure
 
     name = (filename or "").lower()
     ct = (content_type or "").lower()
@@ -518,8 +518,10 @@ def rasterize_pages(
             buf = BinarySink(output_bytes - sum(map(len, out)))
             page.save(buf, format="PNG", optimize=True)
             out.append(buf.getvalue())
-        except ParserFailure:
-            raise
+        except ParserFailure as exc:
+            if exc.code != ParserCode.input_limit_exceeded:
+                raise
+            break  # The shared budget is spent: keep the pages that fitted.
         except Exception:  # noqa: BLE001, S112 - skip an unencodable page, keep the rest
             continue
     return out

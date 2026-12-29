@@ -439,6 +439,76 @@ class ChangeEmailSessionTest {
         assertEquals(2, writes.get())
     }
 
+    /** Another device replaced the change while this dialog was open: Resend shows the new address. */
+    @Test fun anOpenCodeDialogFollowsAChangeFromAnotherDevice() {
+        val waiting = java.util.concurrent.atomic.AtomicReference<String?>("b@example.com")
+        val base = testSession()
+        val initial = base.copy(me = base.me.copy(pending_email = "b@example.com"))
+        val repo = repoOver { request ->
+            when (request.path) {
+                "/auth/2fa/status" -> json(200, """{"enabled":false}""")
+                "/auth/email/resend" -> json(200, """{"status":"verification_sent"}""")
+                "/me" -> json(200, Gson().toJson(base.me.copy(pending_email = waiting.get())))
+                "/feature-flags" -> json(200, "{}")
+                "/families/$FAMILY_ID/members" -> json(200, "[]")
+                "/families/$FAMILY_ID/usage" -> json(200, "{}")
+                else -> json(404, """{"detail":"Not Found"}""")
+            }
+        }
+        val vm = compose.loggedInTestViewModel(repo, initial)
+        compose.renderScreen { SecurityScreen(vm, (vm.auth as? AuthState.LoggedIn)?.session ?: initial) }
+        val inDialog = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        compose.awaitText("Waiting for confirmation: b@example.com")
+        compose.onNodeWithText("Enter code").performClick()
+        compose.awaitText("If this address can be used, we sent a 6-digit code to b@example.com.")
+        compose.onNodeWithContentDescription("6-digit code").performTextInput("012345")
+        compose.onNodeWithText("Confirm").assertIsEnabled()
+
+        waiting.set("c@example.com")
+        compose.onNode(androidx.compose.ui.test.hasText(RESEND_COPY) and inDialog).performClick()
+
+        compose.awaitText("If this address can be used, we sent a 6-digit code to c@example.com.")
+        assertEquals(0, compose.countOf("6-digit code to b@example.com"))
+        compose.onNodeWithText("Confirm").assertIsNotEnabled()
+        compose.awaitText("Sent.")
+    }
+
+    /** The verify code became the code of a change: the dialog asks for that one instead. */
+    @Test fun anOpenVerifyDialogTurnsIntoTheChangeFromAnotherDevice() {
+        val waiting = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val base = testSession()
+        val initial = base.copy(me = base.me.copy(email_status = "unverified"))
+        val repo = repoOver { request ->
+            when (request.path) {
+                "/auth/2fa/status" -> json(200, """{"enabled":false}""")
+                "/auth/email/verify", "/auth/email/resend" -> json(202, """{"status":"verification_sent"}""")
+                "/me" -> json(200, Gson().toJson(initial.me.copy(pending_email = waiting.get())))
+                "/feature-flags" -> json(200, "{}")
+                "/families/$FAMILY_ID/members" -> json(200, "[]")
+                "/families/$FAMILY_ID/usage" -> json(200, "{}")
+                else -> json(404, """{"detail":"Not Found"}""")
+            }
+        }
+        val vm = compose.loggedInTestViewModel(repo, initial)
+        compose.renderScreen { SecurityScreen(vm, (vm.auth as? AuthState.LoggedIn)?.session ?: initial) }
+        compose.onNodeWithText("Verify").performClick()
+        compose.awaitText("We sent a 6-digit code to robert@example.com.")
+        compose.onNodeWithContentDescription("6-digit code").performTextInput("012345")
+
+        waiting.set("c@example.com")
+        compose.onNodeWithText(RESEND_COPY).performClick()
+
+        compose.awaitText("If this address can be used, we sent a 6-digit code to c@example.com.")
+        assertEquals(0, compose.countOf("6-digit code to robert@example.com"))
+        compose.onNodeWithText("Confirm").assertIsNotEnabled()
+
+        // That change ended: the dialog asks for the verify code again.
+        waiting.set(null)
+        compose.onNode(androidx.compose.ui.test.hasText(RESEND_COPY) and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.awaitText("We sent a 6-digit code to robert@example.com.")
+    }
+
     @Test fun startingVerificationThenCancellingClearsTheSupersededPendingChange() {
         val initial = testSession().let {
             it.copy(me = it.me.copy(email_status = "unverified", pending_email = "old-pending@example.com"))

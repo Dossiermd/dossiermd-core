@@ -13,6 +13,7 @@ import { UnitContext } from "@/providers/UnitProvider";
 import type { ImportRun } from "@/lib/types";
 import { FeatureFlagProvider } from "@/lib/featureFlags";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
+import { watchOneRefetch } from "@/test/ownEcho";
 import { FORMATS, ImportDataPage, importRunsKey, importStagingKey, type ImportStaging } from "./ImportDataPage";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -152,10 +153,13 @@ describe("ImportDataPage", () => {
       qc.setQueryData(importRunsKey("fam_demo", 20), { runs: [], limits });
       qc.setQueryData(["health-sources", "fam_demo", "mem_self"], []);
     });
+    const readings = watchOneRefetch(cache, "fam_demo", "measurements");
+    const runs = watchOneRefetch(cache, "fam_demo", "import-runs");
     const file = new File(["metric,value\nweight,70"], "fixture.csv", { type: "text/csv" });
     fireEvent.change(screen.getByLabelText("Choose a health export file"), { target: { files: [file] } });
     fireEvent.click(await screen.findByRole("button", { name: "Import 1 reading" }));
     await screen.findByRole("button", { name: "Import another file" });
+    await Promise.all([readings(), runs()]);
     const calls = fetch.mock.calls.filter(([input]) => String(input).includes("/measurements/import"));
     expect(calls).toHaveLength(2);
     expect(String(calls[0][0])).toContain("/measurements/import/preview");

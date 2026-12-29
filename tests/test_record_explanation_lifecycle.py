@@ -21,6 +21,7 @@ from app.models.user import User
 from app.schemas.record_explanations import ExplanationCreate, SourceRef
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from app.services.private_egress import lock_source_egress_families
 from app.services.record_explanations.generation import basic_result
 from app.services.record_explanations.sources import (
     ExplanationUnavailable,
@@ -77,6 +78,9 @@ async def _persist(session, ctx, uid, ref, *, related=(), state="basic", block_i
     from app.services.record_explanations.lifecycle import create_artifact, store_result
 
     principal = Principal.user(str(uid))
+    # A write starts its own transaction with the writer's freeze, as ``request_explanation`` does.
+    await session.commit()
+    await lock_source_egress_families(session, family_id=UUID(ctx[1]), sources=())
     sources = [
         await load_source(session, UUID(ctx[1]), r, principal, user_id=uid) for r in [ref, *related]
     ]
@@ -123,7 +127,7 @@ async def _read(session, ctx, uid, explanation_id):
     user = await session.get(User, uid)
     from app.services.record_explanations.generation import GenerationContext
 
-    return await read_explanation(
+    out = await read_explanation(
         session,
         UUID(ctx[1]),
         explanation_id,
@@ -132,6 +136,8 @@ async def _read(session, ctx, uid, explanation_id):
             configuration_id="a" * 64, available=True, reason=None
         ),
     )
+    await session.commit()  # A request ends here: a write after it starts its own transaction.
+    return out
 
 
 async def test_encrypted_request_result_and_source_links_survive_restart(client):
@@ -169,7 +175,7 @@ async def test_encrypted_request_result_and_source_links_survive_restart(client)
         assert sources[0].revision.encode() not in row.request_ciphertext
         assert blocks[0].id.encode() not in row.request_ciphertext
         async with open_family_cipher(
-            session, UUID(ctx[1]), Principal.user(str(uid)), reason="verify AAD"
+            session, UUID(ctx[1]), Principal.user(str(uid)), reason="verify AAD", for_write=False
         ) as cipher:
             for blob in [row.request_ciphertext, row.payload_ciphertext]:
                 with pytest.raises(InvalidTag):
@@ -229,6 +235,7 @@ async def test_lifecycle_rejects_related_only_selection(client):
     related = SourceRef(kind="record", id=other["id"])
     async with db.SessionLocal() as session:
         principal = Principal.user(str(uid))
+        await lock_source_egress_families(session, family_id=UUID(ctx[1]), sources=())
         sources = [
             await load_source(session, UUID(ctx[1]), r, principal, user_id=uid)
             for r in [ref, related]
@@ -500,7 +507,11 @@ async def test_raw_backup_restores_encrypted_artifacts_links_document_coverage_w
         if row.id != complete.id:
             assert row.safe_reason == "cancelled"
     async with open_family_cipher(
-        db_session, UUID(ctx[1]), Principal.worker("verify"), reason="restored coverage"
+        db_session,
+        UUID(ctx[1]),
+        Principal.worker("verify"),
+        reason="restored coverage",
+        for_write=False,
     ) as cipher:
         restored = await db_session.get(Document, doc.id)
         await db_session.refresh(restored, ["extraction_metadata_ciphertext"])
@@ -543,6 +554,7 @@ async def test_unselected_related_source_revision_is_still_bound(client):
     related = SourceRef(kind="record", id=other["id"])
     async with db.SessionLocal() as session:
         principal = Principal.user(str(uid))
+        await lock_source_egress_families(session, family_id=UUID(ctx[1]), sources=())
         sources = [
             await load_source(session, UUID(ctx[1]), r, principal, user_id=uid)
             for r in [ref, related]

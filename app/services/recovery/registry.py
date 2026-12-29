@@ -322,6 +322,12 @@ TABLE_POLICIES: dict[str, Policy] = {
         "pre-auth rescue links deleted",
         _delete_all("account_rescue_links"),
     ),
+    "email_outbox": _P(
+        "invalidate",
+        frozenset({"attempts"}),
+        "unsent restored mail deleted (no restored mail)",
+        _delete_all("email_outbox"),
+    ),
     "email_challenges": _P(
         "invalidate",
         frozenset(

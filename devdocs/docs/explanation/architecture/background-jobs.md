@@ -120,6 +120,7 @@ on the owner's screen and a second run could not show it again.
 | A change of a family's keys | `family_key_changes` row | `change_family_keys` | `sweep_key_changes_job`, every minute: an attempt nobody is working on fails and the family keeps its old keys, and recovery holds that carry the old keys are purged if that did not work at once |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
 | Deleting the stored file of a deleted or replaced row, or of an upload that was never saved | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
+| Security emails to account holders | `email_outbox` row: a kind and an address, never a code, a link or a text | none | `send_queued_emails`, every 15 seconds |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with
 `FOR UPDATE SKIP LOCKED`, ordered by priority and age, so several workers can drain it without
@@ -167,6 +168,7 @@ the family gets a notification. Every route that serves file bytes checks this s
 
 The cron list is long; these are the groups. Times are UTC.
 
+- **Every 15 seconds:** the queued security emails.
 - **Every minute:** erasure sweeps, key-change sweeps, security notices, release of password-reset holds, the audit
   sink flush (when configured), the account-takeover rules, expiry of live-update tickets,
   Email in IMAP polling (when configured), worker metrics, and the security-operations tick
@@ -184,7 +186,8 @@ The cron list is long; these are the groups. Times are UTC.
 - **Daily nudges:** teen record-handover reminders and caregiver adherence-drop alerts, at 05:10
   and 05:20. Refill alerts have no job: they are raised when a member opens the list of
   medications or supplements ([ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)).
-- **Digests and reports:** scheduled report emails at 06:30, the caregiver digest on Mondays and
+- **Digests and reports:** scheduled report emails at 06:30 (and an hourly pass that finishes a
+  send that a stopped worker left without an outcome), the caregiver digest on Mondays and
   the weekly "what changed" digest on Sundays, each opt-in per family.
 
 Each scheduled job checks its own switch and does nothing when its feature is off, so the list
@@ -244,4 +247,7 @@ scan job allows many tries with back-off because a scanner outage is usually tem
 Every job is wrapped by `instrument`, which counts runs, failures and duration per job name. The
 worker writes these to the database every minute (`capture_worker_metrics`), and the operator
 console's observability page charts them beside the API's own metrics
-([the operator console](operator-console.md)).
+([the operator console](operator-console.md)). With `DM_METRICS_TOKEN` set, the worker also serves
+the main figures of every process to
+[Prometheus](../../how-to/self-hosting/monitor-your-install.md#prometheus-metrics) on a port of its
+own.

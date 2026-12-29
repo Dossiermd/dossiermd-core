@@ -432,6 +432,7 @@ async def test_late_pending_slice_discards_the_partial_collection(file_world, mo
 async def test_inbox_legacy_accepted_active_attachment_stays_unavailable(client, monkeypatch):
     from app.models.inbound_mail import InboundMessage
     from app.security.boundary import open_family_cipher
+    from app.security.locks import acquire_family_crypto_lock
     from app.security.principal import Principal
     from app.services.inbound_mail.process import load_summary
     from tests.file_safety_helpers import fixture_mail
@@ -449,6 +450,7 @@ async def test_inbox_legacy_accepted_active_attachment_stays_unavailable(client,
     async with db.SessionLocal() as session:
         row = await session.get(InboundMessage, msg.id)
         principal = Principal.user(str(ctx.user_id))
+        await acquire_family_crypto_lock(session, row.family_id, blocking=True)
         summary = await load_summary(session, row, principal=principal, reason="preview inbox part")
         part = next(p for p in summary.parts if p.filename == "scan.png")
         assert part.kind == "dropped"

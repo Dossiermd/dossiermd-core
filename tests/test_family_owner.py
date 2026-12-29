@@ -4,7 +4,6 @@ and never more access to records than that member already had."""
 from __future__ import annotations
 
 import argparse
-import asyncio
 import uuid
 from types import SimpleNamespace
 
@@ -140,7 +139,6 @@ async def _role_changes() -> list[AuditLog]:
 
 
 async def test_member_becomes_owner_audited_signed_out_and_family_told(client, mail, monkeypatch):
-    monkeypatch.setattr(family_owner, "email_delivery_configured", lambda: True)
     family = await _ownerless(client)
     admin_id, headers = await _operator(client)
     before = await _get(User, family.ben)
@@ -174,7 +172,7 @@ async def test_member_becomes_owner_audited_signed_out_and_family_told(client, m
         (entry["actor_label"], entry["reason"]) for entry in activity.json()
     }
 
-    await asyncio.sleep(0.05)
+    await mail.flush()
     for email in (ANNA, BEN):
         assert [m["subject"] for m in mail.to(email)].count(
             "Your DossierMD family has a new owner"
@@ -393,7 +391,6 @@ async def test_in_a_zero_knowledge_family_only_a_member_who_can_open_it(client):
 
 
 async def test_no_mail_for_a_refusal_or_to_logins_that_left(client, mail, monkeypatch):
-    monkeypatch.setattr(family_owner, "email_delivery_configured", lambda: True)
     family = await _ownerless(client)
     _, headers = await _operator(client)
     await _update(User, family.anna, is_active=False)
@@ -402,10 +399,10 @@ async def test_no_mail_for_a_refusal_or_to_logins_that_left(client, mail, monkey
         return [m for m in mail.to(email) if "new owner" in m["subject"]]
 
     await _assign(client, headers, family.id, family.anna_membership)
-    await asyncio.sleep(0.05)
+    await mail.flush()
     assert not notices(ANNA) and not notices(BEN)
     assert (await _assign(client, headers, family.id, family.ben_membership)).status_code == 200
-    await asyncio.sleep(0.05)
+    await mail.flush()
     assert not notices(ANNA)
     assert len(notices(BEN)) == 1
 

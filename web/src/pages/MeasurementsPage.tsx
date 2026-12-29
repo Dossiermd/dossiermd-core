@@ -60,7 +60,7 @@ import { deleteFailure } from "@/lib/deleteFailure";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { IMPORT_UNAVAILABLE, measurementImportPath } from "@/lib/measurementBackEntry";
 import { useShouldShowSetup } from "@/lib/onboarding";
-import { ownWrite } from "@/lib/realtime";
+import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
 import {
   drawableBand,
   effectiveRange,
@@ -220,10 +220,11 @@ export function MeasurementsPage() {
   });
   const [confirmNote, setConfirmNote] = useState<string | null>(null);
   const delNote = useMutation({
-    mutationFn: (id: string) => api.deleteAnnotation(familyId!, id),
+    mutationFn: (id: string) =>
+      ownWrite(qc, familyId!, "measurement-annotations", () => api.deleteAnnotation(familyId!, id)),
     onSuccess: () => {
       setConfirmNote(null);
-      return qc.invalidateQueries({ queryKey: ["measurement-annotations", familyId, activeMember] });
+      return awaitOwnRefresh(qc, ["measurement-annotations", familyId, activeMember]);
     },
   });
 
@@ -1070,8 +1071,9 @@ function ChartNotes({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const write = useFormWrite<Parameters<typeof api.createAnnotation>[1], Awaited<ReturnType<typeof api.createAnnotation>>>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: memberId, endpoint: `measurement-annotations/${metric}/${customMetric}` },
-    send: async (snapshot) => ({ outcome: "confirmed", result: await api.createAnnotation(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    onAcknowledged: () => { qc.invalidateQueries({ queryKey: ["measurement-annotations", familyId, memberId] }); toast.success("Note added"); setNote(""); setOpen(false); },
+    send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(qc, snapshot.owner.familyId, "measurement-annotations", () =>
+      api.createAnnotation(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key })) }),
+    onAcknowledged: () => { toast.success("Note added"); setNote(""); setOpen(false); },
   });
   useEffect(() => { setNote(""); setOpen(false); }, [familyId, memberId, metric, customMetric, user?.id]);
   useEffect(() => {
@@ -1203,7 +1205,7 @@ function MeasurementRestore({ familyId, m, onSaved }: { familyId: string; m: Mea
 const write = useFormWrite<Parameters<typeof api.createMeasurement>[1], Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
     send: async ({owner,body,key}) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, body, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
-    onAcknowledged: () => { void qc.invalidateQueries({ queryKey: ["measurements", familyId] }); toast.success("Reading restored"); onSaved(); },
+    onAcknowledged: () => { toast.success("Reading restored"); onSaved(); },
   });
   const submit = () => void write.submit({
         member_id: m.member_id,
