@@ -132,6 +132,14 @@ class AccountTakeoverClientTest {
         assertNull(vm.passkeyChallenge)
     }
 
+    @Test fun aPhoneWithoutPasskeysStartsNoCheckAtSignIn() {
+        val vm = model()
+        signIn(vm, StepUpPasskeys(supported = false) { assertion })
+        compose.awaitText(PASSKEY_FACTOR_UNAVAILABLE)
+        assertEquals(LOGGED_OUT, vm.auth)
+        assertTrue(api.requests.none { it.contains("auth/passkey-factor") })
+    }
+
     @Test fun anOwnerAttemptChallengeTakesTheSamePath() {
         val vm = model()
         api.on("auth/signin-link/exchange", """{"attempt_grant":"grant","expires_in":300}""")

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FormError } from "@/components/ui/form-error";
 import { Spinner } from "@/components/ui/feedback";
-import { api, ApiError, clearTokens, NetworkError } from "@/lib/api";
+import { api, ApiError, bootstrapSession, NetworkError } from "@/lib/api";
+import { browserSession } from "@/lib/browserSession";
 import { useAuthRetry } from "@/lib/useAuthRetry";
 import { RECOVERY_TOO_LATE } from "@/lib/recoveryEscrow";
 import type { Schemas } from "@/lib/schema";
@@ -72,6 +73,21 @@ function SharesEnded({ ended }: { ended: SharesEnded }) {
   </>;
 }
 
+const SESSION_CHECK_MS = 5_000;
+
+/** The rescue ended every session of the rescued account, and this browser may be signed in to
+ *  another one. Only the server knows: a refused read ends the session here, an answered one
+ *  leaves it alone. Waited for, so "Back to sign in" doesn't open the app on a dead session, but not for
+ *  long: the outcome matters more. */
+async function settleOwnSession() {
+  const check = async () => {
+    await bootstrapSession();
+    if (browserSession.snapshot()) await api.me();
+  };
+  // Refused: already signed out. Unreachable or slow: the next request decides.
+  await Promise.race([check().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SESSION_CHECK_MS))]);
+}
+
 /** Public landing of a mailed rescue link (`/secure-account#token=…`). The module entry took the
  *  token out of the address bar before the app loaded. Opening the page does nothing, so a mail
  *  scanner following the link spends nothing: only the button posts, once per press, and a sent
@@ -94,8 +110,8 @@ export function SecureAccountPage() {
     try {
       const result = await api.rescueAccount(token);
       clearRescueToken();
-      // Only cancelling a reset leaves sessions alive; the others just ended this one too.
-      if (!OUTCOME_TITLE[result.outcome]) clearTokens();
+      // Only cancelling a reset leaves sessions alive.
+      if (!OUTCOME_TITLE[result.outcome]) await settleOwnSession();
       setSharesEnded(result.shares_ended ?? null);
       setOutcome(result.outcome);
     } catch (err) {

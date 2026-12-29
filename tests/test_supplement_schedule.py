@@ -7,13 +7,15 @@ import datetime
 import json
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
-from app.models.schedule import CalendarEvent, EventStatus, EventType
+from app.models.schedule import CalendarEvent, EventStatus, EventType, RecurrenceUnit
 from app.models.supplement import Supplement, SupplementIntake
 from app.services import dose_schedule as ds
+from app.services.schedule import MAX_RECURRENCE_COUNT
 from app.services.supplement import compute_adherence, satisfied_supplement_days
 from tests.account_acceptance import valid_acceptance
 
@@ -2095,9 +2097,139 @@ async def test_a_dose_on_a_cycle_covers_todays_reminder_not_another_on_days(clie
     other = next(e for e in await _events(sid) if e.scheduled_for != datetime.date.today())
     r = await client.patch(f"{base}/events/{other.id}", json={"scheduled_time": "06:00"}, headers=h)
     assert r.status_code == 200, r.text
+    # The phones get that day's own times; every other day keeps the item's usual ones.
+    r = await client.get(f"{base}/supplements", headers=h)
+    item = r.json()[0]
+    assert item["reminder_times"] == ["08:00", "20:00", "06:00"]
+    by_day = item["reminder_times_by_day"]
+    assert by_day[day] == ["08:00", "20:00"]
+    kept = "20:00" if other.scheduled_time == "08:00" else "08:00"
+    moved_day = other.scheduled_for.isoformat()
+    assert by_day.pop(moved_day) == ["06:00", kept]
+    # The cycle starts today, so yesterday was an off day.
+    yesterday = datetime.date.today() - datetime.timedelta(days=1)
+    assert by_day.pop(yesterday.isoformat()) == []
+    assert len(by_day) >= 5 and all(t == ["08:00", "20:00"] for t in by_day.values())
     r = await client.post(f"{base}/supplements/{sid}/log", json={"taken_on": day}, headers=h)
     assert r.status_code == 201, r.text
     assert await listed() == ["20:00"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("off", ["pause", "reminders off"])
+async def test_reminders_turned_on_again_keep_which_one_a_dose_answered(client, monkeypatch, off):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, f"dose-{off[0]}@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    unit = base.rsplit("/", 1)[1]
+    day = datetime.date.today().isoformat()
+    # From the calendar, which names the reminder itself and not its time.
+    r = await client.post(
+        f"{base}/events/{events['20:00']}/resolve",
+        json={"status": "completed", "scheduled_for": day},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    for _ in range(2):
+        if off == "pause":
+            await _patch(client, unit, h, sid, {"active": False})
+            back = await _patch(client, unit, h, sid, {"active": True})
+        else:
+            r = await client.get(f"{base}/supplements", headers=h)
+            schedule = r.json()[0]["schedule"]
+            await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
+            back = await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": True}})
+        assert back["reminder_times"] == ["08:00", "20:00"]
+        assert back["answered_times"] == ["20:00"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("while_off", [False, True])
+@pytest.mark.parametrize(
+    ("before", "taken", "after", "answered"),
+    [
+        (["08:00", "20:00"], "20:00", ["08:00", "21:00"], "21:00"),
+        # The first time, not the nearest one, or the untaken dose would lose its reminder.
+        (["08:00", "12:00"], "08:00", ["05:00", "09:00"], "05:00"),
+    ],
+)
+async def test_a_dose_keeps_its_reminder_when_the_time_changes_while_reminders_are_off(
+    client, monkeypatch, before, taken, after, answered, while_off
+):
+    base, sid, h, _, _ = await _dose_day(
+        client,
+        monkeypatch,
+        f"dose-retime{taken[:2]}{while_off}@example.com",
+        [{"time": t} for t in before],
+    )
+    unit = base.rsplit("/", 1)[1]
+    r = await client.post(f"{base}/supplements/{sid}/log", json={"reminder_time": taken}, headers=h)
+    assert r.status_code == 201, r.text
+    schedule = (await client.get(f"{base}/supplements", headers=h)).json()[0]["schedule"]
+    await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
+    schedule["slots"] = [{"time": t} for t in after]
+    if while_off:
+        await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
+    back = await _patch(client, unit, h, sid, {"schedule": schedule})
+    assert back["reminder_times"] == after
+    assert back["answered_times"] == [answered]
+
+
+@pytest.mark.asyncio
+async def test_a_moved_reminders_dose_never_answers_another_one_after_a_pause(client, monkeypatch):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, "dose-stray@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    unit = base.rsplit("/", 1)[1]
+    r = await client.patch(
+        f"{base}/events/{events['08:00']}", json={"scheduled_time": "15:00"}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"{base}/supplements/{sid}/log", json={"reminder_time": "15:00"}, headers=h
+    )
+    assert r.status_code == 201, r.text
+    assert (await client.get(f"{base}/supplements", headers=h)).json()[0]["answered_times"] == [
+        "15:00"
+    ]
+    await _patch(client, unit, h, sid, {"active": False})
+    back = await _patch(client, unit, h, sid, {"active": True})
+    assert back["reminder_times"] == ["08:00", "20:00"]
+    assert back["answered_times"] == []
+
+
+def test_a_reminder_far_in_the_past_is_not_walked_day_by_day():
+    from app.services.supplement import _occurrences_until
+
+    row = SimpleNamespace(
+        _mapping={
+            "scheduled_for": datetime.date(26, 1, 1),
+            "recurrence_interval": 1,
+            "recurrence_unit": RecurrenceUnit.day,
+            "recurrence_weekdays": None,
+            "recurrence_until": None,
+            "recurrence_count": None,
+        }
+    )
+    assert len(_occurrences_until(row, datetime.date(2026, 1, 1))) == MAX_RECURRENCE_COUNT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [None, 2])
+async def test_the_days_before_a_moved_reminder_have_none(client, monkeypatch, count):
+    base, _, h, events, _ = await _dose_day(
+        client, monkeypatch, f"dose-moved{count}@example.com", [{"time": "08:00"}]
+    )
+    today = datetime.date.today()
+    days = [(today + datetime.timedelta(days=n)).isoformat() for n in range(7)]
+    change = {"scheduled_for": days[4]}
+    if count is not None:
+        change["recurrence_count"] = count
+    r = await client.patch(f"{base}/events/{events['08:00']}", json=change, headers=h)
+    assert r.status_code == 200, r.text
+    by_day = (await client.get(f"{base}/supplements", headers=h)).json()[0]["reminder_times_by_day"]
+    without = days[1:4] if count is None else [*days[1:4], days[6]]
+    assert [d for d in days[1:] if by_day.get(d) == []] == without
 
 
 @pytest.mark.asyncio

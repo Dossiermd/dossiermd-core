@@ -2727,6 +2727,7 @@ class MainViewModel(
         if (loggingIn || !authRetries.canRetry(action)) return
         startSignIn { heldBefore ->
             val session = try {
+                passkeys.requireSupported()
                 val begin = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { repo.passkeyFactorBegin(challenge) }
                 if (begin == null) { signInTimedOut(heldBefore); return@startSignIn }
                 val assertion = passkeys.assertion(begin.options.toString())

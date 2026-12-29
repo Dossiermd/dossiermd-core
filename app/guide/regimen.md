@@ -181,7 +181,9 @@ days and widen to 28 for an item with too few doses in 14 (weekly;
 uses `has_measurable_schedule` so an unscored monthly item still counts) + `reminder_times` (the distinct clock times
 of its reminder events — except a paused `remind` item, which has none: it reports its schedule's
 timed slot times, the ones reactivation re-arms, so an old client echoing them isn't read as
-"reminders off") + `reminder_event_id`. A non-dose day reads "Not due today", never a 0/1.
+"reminders off") + `reminder_times_by_day` (yesterday to six days ahead, only the days whose reminders are
+at other times: a cycle has one event per on-day, so one can be moved alone; the phones' `reminderTimesOn`
+reads it) + `reminder_event_id`. A non-dose day reads "Not due today", never a 0/1.
 **"As needed" means pattern `as_needed`, nothing else:** a scheduled item with
 `adherence_30d == null` (too little history, or nothing expected yet — created on a non-dose day,
 or between an every-N-weeks item's doses) shows the `ADHERENCE_NO_HISTORY` copy ("Not enough

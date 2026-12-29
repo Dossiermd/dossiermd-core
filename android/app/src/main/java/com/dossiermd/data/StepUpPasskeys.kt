@@ -23,7 +23,9 @@ import androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCreden
 class StepUpPasskeysUnavailable:IllegalStateException(com.dossiermd.ui.RECENT_AUTH_PASSKEY_UNAVAILABLE)
 /** Why this phone could not add a passkey; the message is the copy to show. */
 class PasskeyCreateRefused(message:String):IllegalStateException(message)
-class StepUpPasskeys(private val creator:suspend(String)->String? = { throw StepUpPasskeysUnavailable() },private val provider:suspend(String)->String?) {
+class StepUpPasskeys(private val creator:suspend(String)->String? = { throw StepUpPasskeysUnavailable() },private val supported:Boolean=true,private val provider:suspend(String)->String?) {
+    /** Ask before the server starts a check: one that cannot be answered here must not be started. */
+    fun requireSupported() { if(!supported) throw StepUpPasskeysUnavailable() }
     suspend fun assertion(optionsJson:String):String?=provider(optionsJson)
     /** The new credential's registration JSON, or null when the person closed the prompt. */
     suspend fun create(optionsJson:String):String?=creator(optionsJson)
@@ -35,7 +37,7 @@ class StepUpPasskeys(private val creator:suspend(String)->String? = { throw Step
         fun platform(context:Context)=StepUpPasskeys(creator={ options->
             if(Build.VERSION.SDK_INT<34) throw StepUpPasskeysUnavailable()
             platformCreate(context,options)
-        }) { options->
+        },supported=Build.VERSION.SDK_INT>=34) { options->
             if(Build.VERSION.SDK_INT<34) throw StepUpPasskeysUnavailable()
             platformAssertion(context,options)
         }

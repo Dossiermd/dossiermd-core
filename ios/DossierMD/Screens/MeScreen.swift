@@ -95,6 +95,7 @@ private struct MeScreenContent: View {
     // SupplementsRefresh: a dose logged from the quick-add sheet (or a realtime change) updates
     // "n/target today" here too — android MeScreen reloads the same way, web invalidates
     // ["supplements"].
+    @ObservedObject private var offline = OfflineState.shared
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @ObservedObject private var doseLog = DoseLogState.shared
     @ObservedObject private var privateOmitted = PrivateOmitted.shared
@@ -275,9 +276,12 @@ private struct MeScreenContent: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Group {
                         UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
-                        RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
-                        MfaPromptCard(me: session.me, onSetUp: onOpenProtection,
-                            onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                        // Both lead to a form that needs a connection.
+                        if !offline.offline {
+                            RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
+                            MfaPromptCard(me: session.me, onSetUp: onOpenProtection,
+                                onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                        }
                         if firstStepsWanted(session), let done = firstStepsDone.value {
                             FirstStepsCard(session: session, done: done, onStep: onFirstStep,
                                 onHide: { vm.markOnboarding(FIRST_STEPS_KEY, "skipped") })
