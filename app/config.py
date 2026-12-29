@@ -592,7 +592,7 @@ class Settings(BaseSettings):
     search_cache_max_haystack_bytes: int = 4 * 1024 * 1024  # per-family RETAINED plaintext budget
     # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB.
     search_field_cap: int = 4096  # max bytes of any single field folded into the index
-    search_cache_max_concurrent_builds: int = 4  # global cap: cold builds + text scans
+    search_cache_max_concurrent_builds: int = 4  # cap on cold builds, and on text scans
     # Document texts are not in the index: each query reads them, newest document first, in small
     # batches until one of these runs out (the answer is then marked truncated).
     search_doc_scan_bytes: int = 32 * 1024 * 1024  # 0 = search document names only
