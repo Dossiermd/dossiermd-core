@@ -1472,6 +1472,22 @@ def test_a_split_line_keeps_every_word_and_fits_the_reader():
     )
 
 
+@pytest.mark.parametrize("end", ["", ". "])
+def test_a_long_line_is_never_cut_inside_a_reading(end):
+    from app.services.extract import extract_measurements
+    from app.services.parser_algorithms import _short_lines
+
+    row = "Blood Pressure 128/82 mmHg Heart Rate 72 bpm Mean Weight 70 kg on 27 May 2025 " + end
+    for shift in range(0, len(row), 7):  # the cut falls at another place in the row each time
+        pieces = _short_lines("x" * shift + " " + row * 300).split("\n")
+        assert len(pieces) > 1
+        for piece in pieces[1:]:
+            assert piece.startswith(("Blood Pressure", "Heart Rate", "Mean Weight"))
+    # A reading across a cut has both pieces as its context, here in a three-byte script.
+    text = "\u3042" * 7_990 + " weight 70 kg\u3002" + "\u3042" * 15_000
+    assert [c.value for c in extract_measurements(_short_lines(text))] == [70]
+
+
 async def test_a_document_without_text_has_no_suggestions(configured_parser_client):
     from app.services.parser_algorithms import extract_candidates_isolated
 

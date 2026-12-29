@@ -124,11 +124,16 @@ def candidate_header(
 
 
 _TEXT_BYTES = 4 * 1024**2
-#: Up to 16,000 characters (at most 64,000 UTF-8 bytes): all that is left if it fits, else cut
-#: before a capitalised word (a sentence or a test's name, so a value keeps its name and unit),
-#: else after a space, else anywhere.
+#: One piece of an over-long line. At most 8,000 characters (32,000 UTF-8 bytes), so a reading
+#: that spans two pieces still fits the reader's context. The first of these that is possible:
+#: the whole rest; a cut after a sentence or row; a cut between a unit or a plain word and a
+#: capitalised word (never inside "Blood Pressure" or "27 May"); after a space; anywhere.
 _LINE_PIECE = re.compile(
-    r".{1,16000}\Z|.{1,15999}\s(?=[A-Z][a-z]{2})|.{1,15999}\s|.{1,16000}", re.DOTALL
+    r".{1,8000}\Z"
+    r"|.{1,7999}(?<=[.;|])\s(?=[A-Z])"
+    r"|.{1,7000}\s[^\sA-Z\d]\S{0,900}\s(?=[A-Z][a-z])"
+    r"|.{1,7999}\s|.{1,8000}",
+    re.DOTALL,
 )
 
 
