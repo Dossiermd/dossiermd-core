@@ -4,11 +4,14 @@ as ciphertext under the family's own key and decrypted only on download or impor
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import tempfile
+import tracemalloc
 import uuid
 import zipfile
+from unittest.mock import AsyncMock
 
 import pytest
 from cryptography.exceptions import InvalidTag
@@ -59,11 +62,13 @@ async def _stored(job_id) -> tuple[ExportJob, bytes]:
     """The job row and the bytes exactly as they sit in the database or the file store."""
     async with db.SessionLocal() as session:
         job = await session.get(ExportJob, job_id, options=[undefer(ExportJob.artifact_bytes)])
-        return job, await export_jobs.load_artifact(job)
+        with await export_jobs.load_artifact(job) as stored:
+            return job, stored.read()
 
 
 async def _decrypt(job: ExportJob, stored: bytes) -> bytes:
-    return export_jobs.open_artifact(job, stored)
+    with await export_jobs.open_artifact(job, io.BytesIO(stored)) as opened:
+        return opened.read()
 
 
 @pytest.mark.asyncio
@@ -107,7 +112,11 @@ async def test_an_import_source_waits_as_ciphertext(client, monkeypatch, tmp_pat
     source = b"PK\x03\x04 a synthetic uploaded archive"
     async with db.SessionLocal() as session:
         job = await export_jobs.create_export_job(
-            session, family_id=uuid.UUID(family_id), requested_by=None, kind="import", source=source
+            session,
+            family_id=uuid.UUID(family_id),
+            requested_by=None,
+            kind="import",
+            source=io.BytesIO(source),
         )
         await session.commit()
         job_id = job.id
@@ -115,7 +124,7 @@ async def test_an_import_source_waits_as_ciphertext(client, monkeypatch, tmp_pat
     job, stored = await _stored(job_id)
     assert stored != source and not stored.startswith(b"PK") and b"synthetic" not in stored
     assert await _decrypt(job, stored) == source
-    assert export_jobs.open_artifact(job, stored) == source
+    assert await _decrypt(job, stored) == source
 
 
 @pytest.mark.asyncio
@@ -124,8 +133,8 @@ async def test_a_sealed_artifact_does_not_open_under_another_job(client):
     first, stored = await _stored(await _prepare(client, token, family_id))
     second, _ = await _stored(await _prepare(client, token, family_id))
     with pytest.raises(InvalidTag):
-        export_jobs.open_artifact(second, stored)
-    assert export_jobs.open_artifact(first, stored)
+        await _decrypt(second, stored)
+    assert await _decrypt(first, stored)
 
 
 @pytest.mark.asyncio
@@ -197,7 +206,7 @@ async def _waiting_import(family_id, status="pending") -> uuid.UUID:
             family_id=family_id,
             requested_by=None,
             kind="import",
-            source=b"PK\x03\x04 waiting",
+            source=io.BytesIO(b"PK\x03\x04 waiting"),
         )
         job.status = status
         await session.commit()
@@ -509,7 +518,7 @@ async def _tno_artifact(fid, uid, kind: str, data: bytes, store) -> ExportJob:
         job = ExportJob(family_id=fid, requested_by=uid, kind=kind, status="running")
         session.add(job)
         await session.flush()
-        await export_jobs.store_artifact(session, job, data)
+        await export_jobs.store_artifact(session, job, io.BytesIO(data))
         await session.commit()
         return job
 
@@ -547,7 +556,7 @@ async def test_a_tno_family_artifact_is_sealed_to_its_vault_key_and_opens(
     if backend == "fs":
         assert job.artifact_ref.endswith(".zip.enc")
     with with_vault_bundle(_tno_bundle(fid, dk_std, dk_priv, vault_kp, vault_priv_kp)):
-        assert export_jobs.open_artifact(job, stored) == data
+        assert await _decrypt(job, stored) == data
 
 
 @pytest.mark.asyncio
@@ -565,7 +574,7 @@ async def test_a_tno_family_backup_is_stored_as_built_and_opens_without_a_key(
     assert stored == data
     if backend == "fs":
         assert job.artifact_ref.endswith(".zip") and not job.artifact_ref.endswith(".zip.enc")
-    assert export_jobs.open_artifact(job, stored) == data  # no vault bundle in reach
+    assert await _decrypt(job, stored) == data  # no vault bundle in reach
 
 
 @pytest.mark.asyncio
@@ -592,3 +601,85 @@ async def test_an_upload_over_the_database_limit_is_refused_only_on_the_database
     async with db.SessionLocal() as session:
         stored = (await session.scalars(select(ExportJob))).first()
         assert (stored is None) is refused
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["archive", "backup"])
+async def test_a_large_artifact_is_stored_and_served_in_pieces(client, monkeypatch, tmp_path, kind):
+    """200 MB through the file store and back, a few MiB of it in memory at a time."""
+    from app.api import data
+    from app.security.grant_context import with_vault_bundle
+    from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
+
+    _use_fs(monkeypatch, tmp_path)
+    uid, fid, _mid, _tv, dk_std, dk_priv, vault_kp, vault_priv_kp = await _seed_tno_family(
+        email=f"large-artifact-{kind}@example.com"
+    )
+    size = 200 * 10**6
+    expected, served = hashlib.sha256(), hashlib.sha256()
+    monkeypatch.setattr(data, "require_archive_release", AsyncMock())
+    with (tmp_path / "built").open("w+b") as built:
+        for _ in range(size // 10**6):
+            piece = os.urandom(10**6)
+            expected.update(piece)
+            built.write(piece)
+        del piece
+        tracemalloc.start()
+        try:
+            async with db.SessionLocal() as session:
+                job = ExportJob(family_id=fid, requested_by=uid, kind=kind, status="ready")
+                session.add(job)
+                await session.flush()
+                await export_jobs.store_artifact(session, job, built)
+                job.viewer_context = {**(job.viewer_context or {}), "_file_policy_version": 1}
+                await session.commit()
+                with with_vault_bundle(_tno_bundle(fid, dk_std, dk_priv, vault_kp, vault_priv_kp)):
+                    answer = await data._ready_artifact_response(session, job, None)
+                async for chunk in answer.body_iterator:
+                    served.update(chunk)
+                await answer.background()
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+    assert answer.headers["content-length"] == str(size)
+    assert served.digest() == expected.digest()
+    assert peak < 16 * 2**20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", ["altered", "cut_short", "missing"])
+async def test_a_damaged_artifact_is_refused_before_any_byte(client, monkeypatch, tmp_path, damage):
+    store = _use_fs(monkeypatch, tmp_path)
+    token, family_id, _ = await _ctx(client, f"damaged-{damage}@example.com")
+    job_id = await _prepare(client, token, family_id)
+    job, _ = await _stored(job_id)
+    path = store._resolve(job.artifact_ref)
+    raw = path.read_bytes()
+    if damage == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]) if damage == "altered" else raw[:-100])
+    refused = await _download(client, token, family_id, job_id)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "export is unavailable")
+
+
+@pytest.mark.asyncio
+async def test_storing_again_uses_a_new_key(client, monkeypatch):
+    from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
+
+    uid, fid, *_ = await _seed_tno_family(email="artifact-again@example.com")
+    async with db.SessionLocal() as session:
+        job = ExportJob(family_id=fid, requested_by=uid, kind="archive", status="running")
+        session.add(job)
+        await session.flush()
+        keys = []
+        seal = export_jobs.seal_stream
+
+        def sealing(key, *args, **kwargs):
+            keys.append(bytes(key))
+            return seal(key, *args, **kwargs)
+
+        monkeypatch.setattr(export_jobs, "seal_stream", sealing)
+        for _ in range(2):
+            await export_jobs.store_artifact(session, job, io.BytesIO(b"PK same archive"))
+    assert len(set(keys)) == 2

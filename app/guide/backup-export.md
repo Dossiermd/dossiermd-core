@@ -46,10 +46,11 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   snapshot to requester/family; downloads recheck it before bytes and return 409
   `export_authority_changed` if included intake is no longer readable. **Stored artifacts are ciphertext**: a finished
   archive/backup and a waiting import source are sealed under the family key with
-  `ExportJob.aad_context()` by `store_artifact` and opened only by `open_artifact`
-  (`load_artifact` returns the bytes as stored). File-store refs of sealed artifacts end
-  `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
-  from an earlier release. `rotate_tno_family_keys` retires them rather than re-encrypting
+  a one-use key bound to the job by `store_artifact` and opened only by `open_artifact`
+  (`load_artifact` returns the bytes as stored). They take and return temporary files, never
+  `bytes`: `app/security/artifact_stream.py` seals in 1 MiB frames, and a download starts only
+  after the whole artifact was verified. File-store refs of sealed artifacts end
+  `.zip.enc`, those of a backup, which is ciphertext as built, `.zip`. `rotate_tno_family_keys` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under

@@ -23,6 +23,7 @@ import base64
 import datetime
 import importlib.util
 import inspect
+import io
 import secrets
 import uuid
 from pathlib import Path
@@ -442,14 +443,14 @@ async def test_backup_refuses_missing_recovery_wrap_and_export_refuses_unencrypt
         session.add(job)
         await session.flush()
         with pytest.raises(HTTPException) as exc_info:
-            await store_artifact(session, job, b"plaintext-archive-bytes")
+            await store_artifact(session, job, io.BytesIO(b"plaintext-archive-bytes"))
         assert exc_info.value.status_code == 428
 
         # Nor does a family whose key row is gone fall back to storing it as built.
         await session.delete(fk)
         await session.flush()
         with pytest.raises(ValueError, match="no keys to seal"):
-            await store_artifact(session, job, b"plaintext-archive-bytes")
+            await store_artifact(session, job, io.BytesIO(b"plaintext-archive-bytes"))
         await session.refresh(job, ["artifact_bytes", "artifact_ref"])
         assert job.artifact_bytes is None and job.artifact_ref is None
 

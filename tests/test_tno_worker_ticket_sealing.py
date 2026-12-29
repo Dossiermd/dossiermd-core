@@ -17,6 +17,7 @@ import app.db as _appdb
 from app.models.ai_job import AiJob
 from app.models.family import Family
 from app.models.inbound_mail import InboundAddress, InboundMessage, InboundStatus, InboundVia
+from app.observability.metrics import METRICS
 from app.security import worker_ticket as wt
 from app.security.grant_context import with_vault_bundle
 from app.security.vault_grant import VaultKeyBundle
@@ -323,14 +324,14 @@ async def test_a_locked_family_is_a_recorded_terminal_outcome_not_a_silent_drop(
         raise vault_locked_exception(family_id=fam_id)
 
     monkeypatch.setattr(ai_queue, "run_ai_job", locked)
-    before = ai_queue.LOCKED_JOB_COUNTS.get(KIND_EXPLAIN_RECORD, 0)
+    before = METRICS.counters.get(f"job_locked|{KIND_EXPLAIN_RECORD}", 0)
     with caplog.at_level(logging.WARNING, logger=ai_queue.logger.name):
         assert await process_next_ai_job(_appdb.SessionLocal, job_id=job_id) is True
     job = await _job(job_id)
     # Terminal on the FIRST try, with the reason, the ticket gone, counted and logged.
     assert (job.status, job.error, job.attempts) == (STATUS_FAILED, "vault_locked", 1)
     assert "_worker_ticket" not in job.payload
-    assert ai_queue.LOCKED_JOB_COUNTS[KIND_EXPLAIN_RECORD] == before + 1
+    assert METRICS.counters[f"job_locked|{KIND_EXPLAIN_RECORD}"] == before + 1
     line = next(r.getMessage() for r in caplog.records if "family keys unavailable" in r.message)
     assert f"kind={KIND_EXPLAIN_RECORD}" in line and f"family={fam_id}" in line
     assert "reason=vault_locked" in line
@@ -534,12 +535,12 @@ async def test_an_expired_staging_envelope_is_a_logged_recorded_outcome(
             return real_open(blob, **kw, now=int(time.time()) + INBOUND_STAGING_TTL_SECONDS + 5)
 
         monkeypatch.setattr(wt, "open_worker_staging_blob", late_open)
-        before = ai_queue.LOCKED_JOB_COUNTS.get(KIND_INBOUND_MAIL, 0)
+        before = METRICS.counters.get(f"job_locked|{KIND_INBOUND_MAIL}", 0)
         with caplog.at_level(logging.WARNING):
             assert await process_next_ai_job(_appdb.SessionLocal, job_id=job_id) is True
         job = await _job(job_id)
         assert (job.status, job.error) == (STATUS_FAILED, "ticket_unusable")
-        assert ai_queue.LOCKED_JOB_COUNTS[KIND_INBOUND_MAIL] == before + 1
+        assert METRICS.counters[f"job_locked|{KIND_INBOUND_MAIL}"] == before + 1
         messages = [r.getMessage() for r in caplog.records]
         assert any(
             "inbound staging envelope unusable" in m and str(fid) in m and "expired" in m
@@ -584,11 +585,11 @@ async def test_a_locked_family_is_recorded_by_the_reindex_job_and_the_scanner(
 
     monkeypatch.setattr(worker_main, "reindex_family", locked_reindex)
     monkeypatch.setattr(worker_main, "SessionLocal", _appdb.SessionLocal)
-    before = worker_main.LOCKED_JOB_COUNTS.get("reindex", 0)
+    before = METRICS.counters.get("job_locked|reindex", 0)
     with caplog.at_level(logging.WARNING):
         assert await worker_main.reindex_family_job({"redis": None}, str(fid)) == 0
     # Before the fix: a bare ``return 0`` — no log line, no count.
-    assert worker_main.LOCKED_JOB_COUNTS["reindex"] == before + 1
+    assert METRICS.counters["job_locked|reindex"] == before + 1
     assert any(
         "kind=reindex" in r.getMessage() and str(fid) in r.getMessage() for r in caplog.records
     )
