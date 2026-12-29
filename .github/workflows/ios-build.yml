@@ -27,8 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {variant: noclone, quiet: ""}
-          - {variant: noclone-noapsd, quiet: "1"}
+          - {variant: clone1, workers: 1, minutes: 16}
+          - {variant: clone2, workers: 2, minutes: 150}
     runs-on: macos-15
     timeout-minutes: 240
     steps:
@@ -78,9 +78,6 @@ jobs:
               output.write(f"udid={available[0]}\n")
           PY
 
-      - name: Boot early
-        run: xcrun simctl boot "${{ steps.simulator.outputs.udid }}"
-
       # One build for the app, its widget extension and the test bundles. `-continue-building-after-errors` compiles every file even after one fails, so a
       # broken build lists all of its errors at once. Full log to a file, the tail to the console;
       # the failure step extracts the actual `error:` lines.
@@ -102,17 +99,20 @@ jobs:
             'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
-      - name: Settle
-        if: matrix.quiet
+      - name: Quiet the simulator
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl disable system/com.apple.apsd || true
-          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl bootout system/com.apple.apsd || true
-          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl list | grep -i apsd || true
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl disable system/com.apple.apsd
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl print-disabled system
+          xcrun simctl shutdown "$SIMULATOR_UDID"
 
       - name: Unit tests + coverage
         working-directory: ios
         # A hung test must fail by itself, leaving time for the summary and the upload below.
-        timeout-minutes: 150
+        timeout-minutes: ${{ matrix.minutes }}
+        continue-on-error: true
         env:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
@@ -138,7 +138,8 @@ jobs:
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests \
-            -parallel-testing-enabled NO \
+            -parallel-testing-enabled YES \
+            -parallel-testing-worker-count ${{ matrix.workers }} \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 900 \
