@@ -55,15 +55,17 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.InsuranceClaimCreate
 import com.dossiermd.data.InsuranceClaimOut
-import com.dossiermd.data.InsuranceClaimUpdate
 import com.dossiermd.data.InsurancePolicyCreate
 import com.dossiermd.data.InsurancePolicyOut
 import com.dossiermd.data.MedicalExpenseCreate
 import com.dossiermd.data.MedicalExpenseOut
-import com.dossiermd.data.MedicalExpenseUpdate
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.ReadFact
+import com.dossiermd.ui.design.map
+import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.zipKnown
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordSection
@@ -79,6 +81,9 @@ import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 // =============================================================================
 // Shared insurance helpers — labels + the deductible/out-of-pocket tracker math.
@@ -230,8 +235,7 @@ internal fun policyProgress(policy: InsurancePolicyOut, expenses: List<MedicalEx
     )
 }
 
-/** Web `num()` — blank means "leave unset" (Gson drops null, so a number can't be
- *  cleared on edit); malformed nonblank values are blocked by the form before saving. */
+/** Web `num()` — blank means none (an edit sends it as an explicit null, which clears); malformed nonblank values are blocked by the form before saving. */
 private fun num(s: String): Double? = parseNumber(s)
 
 /** Days until a renewal date (negative = lapsed), computed on local calendar days.
@@ -243,28 +247,11 @@ private fun daysUntil(iso: String): Long = runCatching {
     )
 }.getOrDefault(0L)
 
-// The claim/expense dialogs collect fields into a Create body; on edit we map it to
-// the matching Update DTO (same fields) so the PATCH endpoint gets the right type. Internal so
-// an Inbox update draft (the editors in draft mode) is mapped by this same one mapping.
-internal fun InsuranceClaimCreate.asUpdate() = InsuranceClaimUpdate(
-    member_id = member_id, policy_id = policy_id, provider = provider, status = status,
-    service_date = service_date, claim_number = claim_number, billed_amount = billed_amount,
-    allowed_amount = allowed_amount, insurer_paid = insurer_paid, patient_owes = patient_owes,
-    currency = currency, description = description, notes = notes, document_id = document_id,
-)
-
-internal fun MedicalExpenseCreate.asUpdate() = MedicalExpenseUpdate(
-    member_id = member_id, policy_id = policy_id, claim_id = claim_id, expense_date = expense_date,
-    category = category, amount = amount, currency = currency, paid_to = paid_to,
-    reimbursable = reimbursable, reimbursed_amount = reimbursed_amount, description = description,
-    notes = notes, document_id = document_id,
-)
-
-/** The claim editor's body as an Inbox update sends it — exactly the fields the editor manages
+/** The claim editor's body as an update sends it — exactly the fields the editor manages
  *  (web `InsuranceClaimDialog` `body()`), a blank as an explicit JSON null, so a field the person
  *  emptied clears. Never `description`, `member_id` or `document_id`: the editor doesn't manage
- *  them, and a null there would clear them. Its change set is what goes ([claimChanges]); the
- *  Insurance page's own edit keeps [asUpdate]. Twin: iOS Screens/InsuranceLogic.swift `claimUpdateBody`. */
+ *  them, and a null there would clear them. The Inbox sends its change set ([claimChanges]); the
+ *  Insurance page's own edit sends it whole, with the person ([pageEditBody]). Twin: iOS Screens/InsuranceLogic.swift `claimUpdateBody`. */
 internal fun claimUpdateBody(c: InsuranceClaimCreate): JsonObject = JsonObject().apply {
     putText("policy_id", c.policy_id)
     putText("service_date", c.service_date)
@@ -292,6 +279,17 @@ internal fun expenseUpdateBody(e: MedicalExpenseCreate): JsonObject = JsonObject
     putText("paid_to", e.paid_to)
     putNumber("reimbursed_amount", e.reimbursed_amount)
     putText("notes", e.notes)
+}
+
+/** An Insurance page edit's PATCH: the editor's [fields] and the person it covers (null = the whole
+ *  family). Sent as written, because Retrofit's Gson would drop the nulls that clear a field.
+ *  [notOffered] names the links whose recorded id the list didn't hold: a long list can be read only
+ *  in part, so such a link is left out rather than cleared unseen.
+ *  Twin: iOS Screens/InsuranceLogic.swift `pageEditBody`; web's dialogs' `submit`. */
+internal fun pageEditBody(fields: JsonObject, memberId: String?, notOffered: Set<String>): RequestBody {
+    fields.putText("member_id", memberId)
+    notOffered.filter { fields[it]?.isJsonNull == true }.forEach(fields::remove)
+    return fields.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
 }
 
 private fun JsonObject.putText(key: String, value: String?) =
@@ -332,6 +330,9 @@ fun InsuranceScreen(
     val policyList = policyHistory.items.orEmpty()
     val claimList = claimHistory.items.orEmpty()
     val expenseList = expenseHistory.items.orEmpty()
+    // What a claim or expense edit offers as its links: known, still loading, or failed.
+    val policyFact = policies.readFact().map { policyList }
+    val claimFact = claims.readFact().map { claimList }
     // Deductible / out-of-pocket / owed are sums over every claim and expense: never over a prefix.
     val totalsComplete = policyHistory.complete && claimHistory.complete && expenseHistory.complete
     fun memberName(id: String?): String =
@@ -382,11 +383,11 @@ fun InsuranceScreen(
             PoliciesTab(repo, session, fid, editable, policyList, memberList, policies == null, ::memberName, onChanged) { addPolicyOpen = true }
         }
         ExpandSection("Manage claims") {
-            ClaimsTab(repo, fid, editable, claimList, policyList, memberList, claims == null, ::memberName, onChanged, claimMemory, onOpenDocument)
+            ClaimsTab(repo, fid, editable, claimList, policyList, policyFact, memberList, claims == null, ::memberName, onChanged, claimMemory, onOpenDocument)
         }
         ExpandSection("Expenses & spending") {
             OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, today().year, totalsComplete)
-            ExpensesTab(repo, fid, editable, expenseList, policyList, claimList, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument, today)
+            ExpensesTab(repo, fid, editable, expenseList, policyList, policyFact, claimList, claimFact, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument, today)
         }
     }
 
@@ -762,6 +763,7 @@ private fun ClaimsTab(
     editable: Boolean,
     claims: List<InsuranceClaimOut>,
     policies: List<InsurancePolicyOut>,
+    knownPolicies: ReadFact<List<InsurancePolicyOut>>,
     members: List<MemberDto>,
     loading: Boolean,
     memberName: (String?) -> String,
@@ -863,18 +865,22 @@ private fun ClaimsTab(
     editing?.let { target ->
         key(target.id) {
             val editWrite = rememberFormWrite(listOf(repo, fid, "claim", target.id))
-            ClaimDialog(
-                existing = target,
-                policies = policies,
-                members = members,
-                busy = editWrite.busy, error = editWrite.error,
-                onDismiss = { if (!editWrite.busy) editing = null },
-                onSave = { body ->
-                    editWrite.run("Could not save this claim. Your details are still here.",
-                        write = { repo.api.updateInsuranceClaim(fid, target.id, body.asUpdate()) },
-                        onSuccess = { editing = null; onChanged() })
-                },
-            )
+            // Over a list still loading, or one that failed, a save would clear the record's link unseen.
+            RecordListsGate("Edit claim", "your insurance policies", knownPolicies, onRetry = onChanged, onDismiss = { editing = null }) { known ->
+                ClaimDialog(
+                    existing = target,
+                    policies = known,
+                    members = members,
+                    busy = editWrite.busy, error = editWrite.error,
+                    onDismiss = { if (!editWrite.busy) editing = null },
+                    onSave = { body ->
+                        editWrite.run("Could not save this claim. Your details are still here.",
+                            write = { repo.api.updateInsuranceClaim(fid, target.id, pageEditBody(claimUpdateBody(body), body.member_id,
+                                setOfNotNull("policy_id".takeIf { offered(target.policy_id.orEmpty(), known.map { p -> p.id }).isEmpty() }))) },
+                            onSuccess = { editing = null; onChanged() })
+                    },
+                )
+            }
         }
     }
 
@@ -905,7 +911,9 @@ private fun ExpensesTab(
     editable: Boolean,
     expenses: List<MedicalExpenseOut>,
     policies: List<InsurancePolicyOut>,
+    knownPolicies: ReadFact<List<InsurancePolicyOut>>,
     claims: List<InsuranceClaimOut>,
+    knownClaims: ReadFact<List<InsuranceClaimOut>>,
     members: List<MemberDto>,
     loading: Boolean,
     memberName: (String?) -> String,
@@ -1007,19 +1015,26 @@ private fun ExpensesTab(
     editing?.let { target ->
         key(target.id) {
             val editWrite = rememberFormWrite(listOf(repo, fid, "expense", target.id))
-            ExpenseDialog(
-                existing = target,
-                policies = policies,
-                claims = claims,
-                members = members,
-                busy = editWrite.busy, error = editWrite.error,
-                onDismiss = { if (!editWrite.busy) editing = null },
-                onSave = { body ->
-                    editWrite.run("Could not save this expense. Your details are still here.",
-                        write = { repo.api.updateMedicalExpense(fid, target.id, body.asUpdate()) },
-                        onSuccess = { editing = null; onChanged() })
-                },
-            )
+            // Over a list still loading, or one that failed, a save would clear the record's link unseen.
+            RecordListsGate("Edit expense", "your insurance policies and claims", zipKnown(knownPolicies, knownClaims) { p, c -> p to c }, onRetry = onChanged, onDismiss = { editing = null }) { (offeredPolicies, offeredClaims) ->
+                ExpenseDialog(
+                    existing = target,
+                    policies = offeredPolicies,
+                    claims = offeredClaims,
+                    members = members,
+                    busy = editWrite.busy, error = editWrite.error,
+                    onDismiss = { if (!editWrite.busy) editing = null },
+                    onSave = { body ->
+                        editWrite.run("Could not save this expense. Your details are still here.",
+                            write = { repo.api.updateMedicalExpense(fid, target.id, pageEditBody(expenseUpdateBody(body), body.member_id,
+                                setOfNotNull(
+                                    "policy_id".takeIf { offered(target.policy_id.orEmpty(), offeredPolicies.map { p -> p.id }).isEmpty() },
+                                    "claim_id".takeIf { offered(target.claim_id.orEmpty(), offeredClaims.map { c -> c.id }).isEmpty() },
+                                ))) },
+                            onSuccess = { editing = null; onChanged() })
+                    },
+                )
+            }
         }
     }
 
@@ -1159,9 +1174,11 @@ private fun PolicyDialog(
 
 // --- Claim dialog ------------------------------------------------------------
 
-/** [id] when [options] offer it, else "" (none) — how a claim or expense editor seeds a policy or
- *  claim link, so a deleted one never rides along unseen. Twin: iOS Screens/InsuranceDialogs.swift. */
-private fun offered(id: String?, options: List<String>): String = id?.takeIf { it in options }.orEmpty()
+/** [id] when [options] offer it, else "" (none): a policy or claim link shows, and is sent, only while
+ *  its record is known, so a deleted one never rides along unseen. The editors keep the record's own id
+ *  and ask this at each use, so a link the list didn't hold yet comes back when the list grows.
+ *  Twins: web components/insurance/InsuranceDialogParts.tsx, iOS Screens/InsuranceDialogs.swift. */
+private fun offered(id: String, options: List<String>): String = id.takeIf { it in options }.orEmpty()
 
 /**
  * Add or edit a claim; the caller writes the body [onSave] is handed.
@@ -1193,9 +1210,9 @@ internal fun ClaimDialog(
     val draftMode = onDraft != null
     var provider by rememberField(memory, "provider") { draft?.provider ?: existing?.provider ?: "" }
     var statusV by rememberField(memory, "statusV") { draft?.status ?: existing?.status ?: "submitted" }
-    // A policy the list doesn't offer (deleted since the claim was read) opens as none: what the
-    // chips show is what Save sends.
-    var policyId by rememberField(memory, "policyId") { offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id }) }
+    // What the chips show is what Save sends ([offered]).
+    var policyPick by rememberField(memory, "policyId") { draft?.policy_id ?: existing?.policy_id ?: "" }
+    val policyId = offered(policyPick, policies.map { it.id })
     var serviceDate by rememberField(memory, "serviceDate") { draft?.service_date ?: existing?.service_date ?: "" }
     var billed by rememberField(memory, "billed") { (draft?.billed_amount ?: existing?.billed_amount)?.let { formatDecimalInput(it) } ?: "" }
     var allowed by rememberField(memory, "allowed") { (draft?.allowed_amount ?: existing?.allowed_amount)?.let { formatDecimalInput(it) } ?: "" }
@@ -1247,7 +1264,7 @@ internal fun ClaimDialog(
                 MutedText("Status")
                 ChipRow(CLAIM_STATUSES.map { it to claimStatusLabel(it) }, statusV, enabled = !locked) { if (!locked) statusV = it }
                 MutedText("Policy")
-                ChipRow(listOf("" to "—") + policies.map { it.id to it.insurer }, policyId, enabled = !locked) { if (!locked) policyId = it }
+                ChipRow(listOf("" to "—") + policies.map { it.id to it.insurer }, policyId, enabled = !locked) { if (!locked) policyPick = it }
                 DateField("Service date (optional)", serviceDate, enabled = !locked) { if (!locked) serviceDate = it }
                 MoneyField("Billed (optional)", billed, enabled = !locked) { if (!locked) billed = it }
                 MoneyField("Allowed (optional)", allowed, enabled = !locked) { if (!locked) allowed = it }
@@ -1301,9 +1318,11 @@ internal fun ExpenseDialog(
     var currency by rememberField(memory, "currency") { draft?.currency ?: existing?.currency ?: "" }
     var reimbursable by rememberField(memory, "reimbursable") { draft?.reimbursable ?: existing?.reimbursable ?: false }
     var reimbursed by rememberField(memory, "reimbursed") { (draft?.reimbursed_amount ?: existing?.reimbursed_amount)?.let { formatDecimalInput(it) } ?: "" }
-    // A policy or claim the lists don't offer opens as none, as in the claim editor.
-    var policyId by rememberField(memory, "policyId") { offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id }) }
-    var claimId by rememberField(memory, "claimId") { offered(draft?.claim_id ?: existing?.claim_id, claims.map { it.id }) }
+    // What the chips show is what Save sends, as in the claim editor.
+    var policyPick by rememberField(memory, "policyId") { draft?.policy_id ?: existing?.policy_id ?: "" }
+    var claimPick by rememberField(memory, "claimId") { draft?.claim_id ?: existing?.claim_id ?: "" }
+    val policyId = offered(policyPick, policies.map { it.id })
+    val claimId = offered(claimPick, claims.map { it.id })
     var memberId by rememberField(memory, "memberId") { draft?.member_id ?: existing?.member_id ?: "" }
     var notes by rememberField(memory, "notes") { draft?.notes ?: existing?.notes ?: "" }
     val parsedAmount = parseNumber(amount)
@@ -1361,14 +1380,14 @@ internal fun ExpenseDialog(
                     MoneyField("Reimbursed so far (optional)", reimbursed, enabled = !locked) { if (!locked) reimbursed = it }
                 }
                 MutedText("Policy")
-                ChipRow(listOf("" to "—") + policies.map { it.id to it.insurer }, policyId, enabled = !locked) { if (!locked) policyId = it }
+                ChipRow(listOf("" to "—") + policies.map { it.id to it.insurer }, policyId, enabled = !locked) { if (!locked) policyPick = it }
                 MutedText("Claim")
                 ChipRow(
                     listOf("" to "—") + claims.map { c ->
                         c.id to (c.provider?.takeIf { it.isNotBlank() } ?: c.claim_number?.takeIf { it.isNotBlank() } ?: "Claim")
                     },
                     claimId,
-                enabled = !locked,) { if (!locked) claimId = it }
+                enabled = !locked,) { if (!locked) claimPick = it }
                 if (!draftMode) MemberPicker(members, memberId, enabled = !locked) { if (!locked) memberId = it }
                 OutlinedTextField(
                     value = notes,

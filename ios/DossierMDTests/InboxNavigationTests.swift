@@ -1039,13 +1039,13 @@ final class InboxFilingScreenTests: XCTestCase {
     }
 
     func testAnUntouchedClaimUpdateChangesNothing() {
-        let body = ClaimFields(existing: fullClaim, draft: nil, policies: policies).body(editing: true, draftMode: true)
+        let body = ClaimFields(existing: fullClaim, draft: nil).body(editing: true, draftMode: true, policies: policies)
         XCTAssertEqual(claimChanges(fullClaim, body), [:])
     }
 
     func testAnUntouchedExpenseUpdateChangesNothing() {
-        let body = ExpenseFields(existing: fullExpense, draft: nil, policies: policies, claims: [fullClaim],
-                                 defaultDate: "2026-10-16").body(editing: true, draftMode: true)
+        let body = ExpenseFields(existing: fullExpense, draft: nil, defaultDate: "2026-10-16")
+            .body(editing: true, draftMode: true, policies: policies, claims: [fullClaim])
         XCTAssertEqual(expenseChanges(fullExpense, body), [:])
     }
 
@@ -1259,24 +1259,58 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertTrue(privateMedicationsLeftOut([privateMine], "m1"))
     }
 
-    func testAnEditorSeedsAPolicyOrClaimItDoesNotOfferAsNone() {
+    /// The Insurance page's own edits wait behind the same gate, and send explicit nulls.
+    func testAnInsurancePageEditWaitsForItsListsAndClearsAnEmptiedField() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let page = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/InsuranceScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(page.contains("InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, nil), title: \"Edit claim\""))
+        XCTAssertTrue(page.contains("InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, knownClaims), title: \"Edit expense\""))
+        var fields = ClaimFields(existing: fullClaim, draft: nil)
+        fields.billed = ""
+        fields.policyId = ""
+        fields.serviceDate = ""
+        let claim = pageEditBody(claimUpdateBody(fields.body(editing: true, draftMode: false, policies: policies)),
+                                 memberId: nil, notOffered: [])
+        for key in ["billed_amount", "policy_id", "service_date", "member_id"] { XCTAssertEqual(claim[key], .null, key) }
+        var paid = ExpenseFields(existing: fullExpense, draft: nil, defaultDate: "2026-10-16")
+        paid.claimId = ""
+        let expense = pageEditBody(expenseUpdateBody(paid.body(editing: true, draftMode: false, policies: policies, claims: [fullClaim])),
+                                   memberId: "m1", notOffered: ["policy_id"])
+        XCTAssertEqual(expense["policy_id"], .string("p1"), "a link that has a value is always sent")
+        XCTAssertEqual(expense["claim_id"], .null)
+        XCTAssertEqual(expense["member_id"], .string("m1"))
+        // A link the list didn't hold is left out, never cleared unseen.
+        XCTAssertNil(pageEditBody(["claim_id": .null], memberId: nil, notOffered: ["claim_id"])["claim_id"])
+    }
+
+    func testAPolicyOrClaimTheListsDoNotOfferIsSentAsNoneUntilTheyDo() {
         var stale = fullClaim
-        stale.policy_id = "p-deleted"
-        let claim = ClaimFields(existing: stale, draft: nil, policies: policies)
-        XCTAssertEqual(claim.policyId, "", "what the chips show is what Save sends")
-        XCTAssertNil(claim.body(editing: true, draftMode: true).policy_id)
-        XCTAssertEqual(claimChanges(stale, claim.body(editing: true, draftMode: true)), ["policy_id": .null])
+        stale.policy_id = "p-late"
+        let claim = ClaimFields(existing: stale, draft: nil)
+        let body = claim.body(editing: true, draftMode: true, policies: policies)
+        XCTAssertNil(body.policy_id, "what the chips show is what Save sends")
+        XCTAssertEqual(claimChanges(stale, body), ["policy_id": .null])
         var staleExpense = fullExpense
-        staleExpense.policy_id = "p-deleted"
-        staleExpense.claim_id = "c-deleted"
-        let expense = ExpenseFields(existing: staleExpense, draft: nil, policies: policies, claims: [fullClaim],
-                                    defaultDate: "2026-10-16")
-        XCTAssertEqual(expense.policyId, "")
-        XCTAssertEqual(expense.claimId, "")
-        // Offered ones seed as they are.
-        XCTAssertEqual(ClaimFields(existing: fullClaim, draft: nil, policies: policies).policyId, "p1")
-        XCTAssertEqual(ExpenseFields(existing: fullExpense, draft: nil, policies: policies, claims: [fullClaim],
-                                     defaultDate: "2026-10-16").claimId, "c1")
+        staleExpense.policy_id = "p-late"
+        staleExpense.claim_id = "c-late"
+        var expense = ExpenseFields(existing: staleExpense, draft: nil, defaultDate: "2026-10-16")
+        let expenseBody = expense.body(editing: true, draftMode: true, policies: policies, claims: [fullClaim])
+        XCTAssertNil(expenseBody.policy_id)
+        XCTAssertNil(expenseBody.claim_id)
+
+        // The list grows while the editor is open: the untouched link comes back.
+        var latePolicy = policies[0], lateClaim = fullClaim
+        latePolicy.id = "p-late"
+        lateClaim.id = "c-late"
+        XCTAssertEqual(claimChanges(stale, claim.body(editing: true, draftMode: true, policies: policies + [latePolicy])), [:])
+        XCTAssertEqual(expenseChanges(staleExpense, expense.body(editing: true, draftMode: true, policies: policies + [latePolicy],
+                                                                 claims: [fullClaim, lateClaim])), [:])
+        // A field the user changed keeps their choice.
+        expense.policyId = "p1"
+        expense.claimId = ""
+        let changed = expense.body(editing: true, draftMode: true, policies: policies + [latePolicy], claims: [fullClaim, lateClaim])
+        XCTAssertEqual(changed.policy_id, "p1")
+        XCTAssertNil(changed.claim_id)
         XCTAssertEqual(offered("p1", ["p1"]), "p1")
         XCTAssertEqual(offered("p2", ["p1"]), "")
         XCTAssertEqual(offered(nil, ["p1"]), "")
@@ -1406,10 +1440,10 @@ final class InboxRecordsSectionTests: XCTestCase {
     func testAnInsuranceEditorWaitsForItsListsAndKeepsThemThroughAFailedReRead() throws {
         let gate = try slice(screen(), from: "private struct RecordListsGate<Content: View>: View {",
                              to: "private struct RecordReadDialog")
-        XCTAssertTrue(gate.contains("let lists = insuranceChoiceLists(policies, withClaims ? claims : nil)"))
+        XCTAssertTrue(gate.contains("InsuranceListsGate(lists: insuranceChoiceLists(policies, withClaims ? claims : nil)"))
         XCTAssertTrue(gate.contains("if let shown = lists.value ?? known {"),
                       "once known, a failed re-read must keep the open editor on the last known lists")
-        XCTAssertTrue(gate.contains(".onChange(of: lists.value) { _, now in if let now { known = now } }"))
+        XCTAssertTrue(gate.contains(".onChange(of: lists.value, initial: true) { _, now in if let now { known = now } }"))
         XCTAssertTrue(gate.contains(#"subject: withClaims ? "your insurance policies and claims" : "your insurance policies""#))
         XCTAssertTrue(gate.contains("RecordReadDialog(title: title, state: lists,"))
         let sheets = try slice(screen(), from: "private func recordSheetContent(", to: "private func seedMember(")

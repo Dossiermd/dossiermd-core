@@ -84,10 +84,15 @@ struct AddMemberDialog: View {
 
     private var rel: RelationOption? { relationOption(term) }
 
+    private var datesProblem: String? {
+        lifeDatesProblem(birthDate: birthDate, birthYear: birthYear, deceased: deceased, deceasedOn: deceasedOn,
+                         deceasedApproximate: deceasedApprox, today: today())?.message
+    }
+
     // Name + a deliberate relationship (anchored in this roster) + sex + date of birth (or an
     // explicit unknown) are all required (mirrors web).
     private var valid: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty &&
+        datesProblem == nil && !name.trimmingCharacters(in: .whitespaces).isEmpty &&
             (members.isEmpty || relationshipChoiceReady(term, anchorId, members.map(\.id))) && !sex.isEmpty &&
             (!birthDate.isEmpty || !birthYear.isEmpty || birthUnknown) && (managedAcked || ackChecked)
     }
@@ -148,7 +153,7 @@ struct AddMemberDialog: View {
             valid: valid && !offline.offline,
             busy: submit.saving,
             error: submit.error,
-            blockedReason: offline.offline ? "Connect to add this person. Your draft is kept." : nil,
+            blockedReason: offline.offline ? "Connect to add this person. Your draft is kept." : datesProblem,
             editsLocked: submit.editsLocked,
             unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
@@ -283,6 +288,13 @@ struct EditMemberDialog: View {
 
     private var marksNewlyDeceased: Bool { deceased && !member.is_deceased }
 
+    private var datesProblem: String? {
+        if lifeDatesUnchanged(member, birthDate: birthDate, birthYear: birthYear, deceased: deceased,
+                              deceasedOn: deceasedOn, deceasedApproximate: deceasedApprox) { return nil }
+        return lifeDatesProblem(birthDate: birthDate, birthYear: birthYear, deceased: deceased, deceasedOn: deceasedOn,
+                                deceasedApproximate: deceasedApprox, today: today())?.message
+    }
+
     private func save() {
         guard !offline.offline else { return }
         let trimmedCause = cause.trimmingCharacters(in: .whitespaces)
@@ -308,9 +320,9 @@ struct EditMemberDialog: View {
     }
 
     var body: some View {
-        DialogSheet(title: "Edit person", valid: !name.isEmpty && !offline.offline,
+        DialogSheet(title: "Edit person", valid: !name.isEmpty && datesProblem == nil && !offline.offline,
             edit: submit,
-            blockedReason: offline.offline ? "Connect to update this person. Your draft is kept." : nil,
+            blockedReason: offline.offline ? "Connect to update this person. Your draft is kept." : datesProblem,
             onDismiss: onDismiss, onSaved: onSaved, onSave: save) {
             if !member.is_self, let onDelete {
                 DeleteRow(noun: "person", onDelete: { if !offline.offline { onDelete() } })
@@ -351,6 +363,41 @@ struct EditMemberDialog: View {
                             causeHereditary = $0
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Removes a sibling link and, for each one ticked, a parent link the two share: while both have a
+/// recorded parent in common they stay siblings. The sibling link goes first; a parent link that fails
+/// doesn't stop the rest. TWINS: Android PersonScreen's relationship ConfirmDialog, web RelationshipsCard.tsx.
+struct RemoveSiblingDialog: View {
+    let parentLinks: [RelationshipOut]
+    let nameOf: (String) -> String
+    let onDismiss: () -> Void
+    /// Deletes one link; one that is already gone counts as removed.
+    let onRemove: @MainActor (_ parentLinkIds: [String]) async throws -> Void
+    let onRemoved: @MainActor () -> Void
+    @State private var ticked: Set<String> = []
+    @State private var submit = CreateSubmit()
+
+    private var parents: [String] {
+        parentLinks.map(\.from_member_id).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    var body: some View {
+        DialogSheet(title: "Remove relationship?", saveLabel: "Remove", valid: true, edit: submit,
+                    onDismiss: onDismiss, onSaved: onRemoved, onSave: {
+            let ids = parentLinks.map(\.id).filter(ticked.contains)
+            sendEdit($submit, failure: "Couldn't remove this relationship.", { try await onRemove(ids) }, onSaved: onRemoved)
+        }) {
+            Text("This removes the link, not the person.")
+            MutedText(sharedParentsNote(parents.map(nameOf)))
+            ForEach(parentLinks) { link in
+                ToggleRow(label: "\(nameOf(link.from_member_id)) — parent of \(nameOf(link.to_member_id))",
+                          checked: ticked.contains(link.id)) { on in
+                    if on { ticked.insert(link.id) } else { ticked.remove(link.id) }
                 }
             }
         }

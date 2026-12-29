@@ -112,7 +112,12 @@ class DecimalInsuranceFormsTest {
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
                     val node = compose.onNodeWithContentDescription(description)
                     if (hasAnyAncestor(hasScrollAction()).matches(node.fetchSemanticsNode())) node.performScrollTo()
-                    node.performClick(); field(label).assertTextContains("0.0000001")
+                    node.performClick()
+                    // An edit opens once the lists its links come from are loaded.
+                    compose.waitUntilShowing(10_000) {
+                        compose.onAllNodes(hasSetTextAction() and hasText(label, substring = false)).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    field(label).assertTextContains("0.0000001")
                 } else {
                     tap("Add $singular")
                     if (singular == "policy") replace("Insurer", "Synthetic insurer")

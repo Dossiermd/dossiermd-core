@@ -2220,23 +2220,6 @@ data class InsuranceClaimCreate(
     val document_id: String? = null,
 )
 
-data class InsuranceClaimUpdate(
-    val member_id: String? = null,
-    val policy_id: String? = null,
-    val provider: String? = null,
-    val status: String? = null,
-    val service_date: String? = null,
-    val claim_number: String? = null,
-    val billed_amount: Double? = null,
-    val allowed_amount: Double? = null,
-    val insurer_paid: Double? = null,
-    val patient_owes: Double? = null,
-    val currency: String? = null,
-    val description: String? = null,
-    val notes: String? = null,
-    val document_id: String? = null,
-)
-
 // --- out-of-pocket medical expenses ---
 data class MedicalExpenseOut(
     val id: String,
@@ -2263,22 +2246,6 @@ data class MedicalExpenseCreate(
     val expense_date: String,
     val category: String? = null,
     val amount: Double,
-    val currency: String? = null,
-    val paid_to: String? = null,
-    val reimbursable: Boolean? = null,
-    val reimbursed_amount: Double? = null,
-    val description: String? = null,
-    val notes: String? = null,
-    val document_id: String? = null,
-)
-
-data class MedicalExpenseUpdate(
-    val member_id: String? = null,
-    val policy_id: String? = null,
-    val claim_id: String? = null,
-    val expense_date: String? = null,
-    val category: String? = null,
-    val amount: Double? = null,
     val currency: String? = null,
     val paid_to: String? = null,
     val reimbursable: Boolean? = null,

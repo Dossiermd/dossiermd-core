@@ -36,6 +36,14 @@ final class FriendlyWriteErrorTests: XCTestCase {
         XCTAssertEqual(friendlyWriteError(error, "Couldn't save."), "x")
     }
 
+    func testAValidationListShowsItsSentencesAndNeverWhatWasTyped() {
+        let body = #"{"detail":[{"type":"value_error","loc":["body","birth_year"],"msg":"Value error, Birth year can't be in the future.","input":"private text"}]}"#
+        let error = ApiError.http(status: 422, body: body, contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        let shown = friendlyWriteError(error, "Couldn't save.")
+        XCTAssertTrue(shown.contains("Birth year can't be in the future."), shown)
+        XCTAssertFalse(shown.contains("private text") || shown.contains("{"), shown)
+    }
+
     func testAReadOnlyRefusalSaysViewOnly() {
         let error = ApiError.http(
             status: 403, body: #"{"detail":"This account has read-only access"}"#, contentType: "application/json"

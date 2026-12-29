@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.NewMemberRelationship
+import com.dossiermd.data.RelationshipOut
 
 // Relationship choice/copy contract.
 // Twins: web `web/src/lib/relationships.ts` ↔ iOS `ios/DossierMD/UI/Relationships.swift` (same names,
@@ -70,6 +71,25 @@ fun relationshipChoiceReady(choice: String, anchorId: String, memberIds: List<St
     relationOption(choice) == null -> false
     else -> anchorId.isNotEmpty() && anchorId in memberIds
 }
+
+/** The stored parent links that keep [a] and [b] related after their sibling link is removed: every
+ *  parent link (adoptive ones too) from someone who is a parent of both, into [b] first, then [a].
+ *  Twins: web lib/relationships.ts, iOS UI/Relationships.swift. */
+fun sharedParentLinks(rels: List<RelationshipOut>, a: String, b: String): List<RelationshipOut> {
+    val links = rels.filter { it.relation_type == "parent" }
+    fun parents(id: String) = links.filter { it.to_member_id == id }.map { it.from_member_id }.toSet()
+    val shared = parents(a) intersect parents(b)
+    return listOf(b, a).flatMap { child -> links.filter { it.to_member_id == child && it.from_member_id in shared } }
+}
+
+/** Said above the parent links a sibling's removal offers. Twins: web RelationshipsCard.tsx, iOS `sharedParentsNote`. */
+fun sharedParentsNote(parents: List<String>): String =
+    "They'll still be shown as siblings, and as blood relatives for family history, because both are recorded " +
+        "as children of ${parents.joinToString(" and ")}. If one of these parent links is also wrong, " +
+        "tick it to remove it too:"
+
+/** Twins: web RelationshipsCard.tsx, iOS `PARENT_LINKS_LEFT`. */
+const val PARENT_LINKS_LEFT = "Removed the sibling link, but couldn't remove every parent link — the list shows what's still recorded."
 
 /** The add-person form's starting anchor: the caller's (e.g. the family-history subject) only when it
  *  is in this roster, otherwise EMPTY — never self or the first member. Twins: web AddMemberDialog,

@@ -5,6 +5,7 @@
 // only saves a round trip. Differences, both deliberate: `today` is the caller's local date (the
 // server allows UTC today + 1 day for callers ahead of UTC), and only the FIRST problem is
 // reported, in the server's order. Pure and import-free (a viewer build input).
+// TWINS: Android ui/LifeDates.kt, iOS UI/LifeDates.swift.
 //
 // Dates are `YYYY-MM-DD` strings compared as strings; "" means not entered.
 
