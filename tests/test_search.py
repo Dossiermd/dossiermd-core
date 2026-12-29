@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+from collections import OrderedDict
+
 import pytest
 from sqlalchemy import update
 
 from app import db
+from app.deps import get_redis
+from app.main import app
 from app.models.document import Document
+from app.realtime import RealtimeSubscriber
+from app.services import search_index
 from tests.account_acceptance import valid_acceptance
+from tests.test_auth_step_up import MemoryRedis
+from tests.test_realtime_pump import FakePubSub, FakeRedis, _msg
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -395,6 +405,74 @@ async def test_search_reflects_a_second_record_after_caching(client):
     await add("Eczema")
     res2 = (await client.get(f"/families/{unit_id}/search?q=eczema", headers=_auth(token))).json()
     assert any(h["title"] == "Eczema" for h in res2["hits"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["record", "lab panel", "new series"])
+async def test_search_in_another_process_hears_of_a_change(client, monkeypatch, change):
+    """The process that didn't handle a change drops its cached index when Redis carries the
+    event, and the event holds nothing but the family and what changed."""
+    token, unit_id, self_id = await _ctx(client, "two-processes@example.com")
+    base = f"/families/{unit_id}"
+    reading = {
+        "member_id": self_id,
+        "metric_type": "other",
+        "custom_metric": "Zebra score",
+        "value": 4,
+        "unit": "points",
+        "measured_at": "2024-01-01T08:00:00Z",
+    }
+    path, body = {
+        "record": (
+            "records",
+            {"member_id": self_id, "record_type": "condition", "title": "Zebra syndrome"},
+        ),
+        "lab panel": (
+            "lab-panels",
+            {
+                "member_id": self_id,
+                "panel_type": "custom",
+                "panel_name": "Zebra panel",
+                "collected_on": "2024-01-01",
+            },
+        ),
+        "new series": ("measurements", reading),
+    }[change]
+
+    async def found() -> bool:
+        res = await client.get(f"{base}/search?q=zebra", headers=_auth(token))
+        assert res.status_code == 200, res.text
+        return len(res.json()["hits"]) == 1  # once, though both lookups can match a panel
+
+    pubsub = FakePubSub()
+    other_process = RealtimeSubscriber(FakeRedis([pubsub]))
+    await other_process.ready()
+    published: list[tuple[str, str]] = []
+
+    class Redis(MemoryRedis):
+        async def publish(self, channel, payload):
+            published.append((channel, payload))
+
+    try:
+        assert not await found()  # both processes hold an index without it
+        theirs = OrderedDict(search_index._cache)  # noqa: SLF001
+        assert theirs
+        monkeypatch.setitem(app.dependency_overrides, get_redis, Redis)
+        made = await client.post(f"{base}/{path}", json=body, headers=_auth(token))
+        assert made.status_code == 201, made.text
+
+        monkeypatch.setattr(search_index, "_cache", theirs)  # from here on: the other process
+        assert not await found()
+        for _channel, payload in published:
+            assert set(json.loads(payload)) == {"resource", "family_id"}
+            assert json.loads(payload)["family_id"] == unit_id
+        pubsub.script.extend(_msg(channel, payload) for channel, payload in published)
+        async with asyncio.timeout(1):
+            while theirs:
+                await asyncio.sleep(0.005)
+        assert await found()
+    finally:
+        await other_process.aclose()
 
 
 @pytest.mark.asyncio

@@ -3713,12 +3713,12 @@
       ],
       "direct_calls": [
         "app.api.records._read_record",
+        "app.realtime.publish_search_change",
         "app.services.idempotency.form_endpoint",
         "app.services.idempotency.reserve",
         "app.services.members.get_member",
         "app.services.records.create_record",
         "app.services.records.refuse_record_date",
-        "app.services.search_index.invalidate",
         "app.tasks.commit_and_run_followups",
         "app.tasks.publish_propagated_families"
       ],
@@ -3805,7 +3805,6 @@
       "direct_calls": [
         "app.realtime.publish_change",
         "app.services.records.update_record",
-        "app.services.search_index.invalidate",
         "app.tasks.commit_and_run_followups",
         "app.tasks.take_refreshed_share_families"
       ],
@@ -3828,8 +3827,7 @@
         "app.services.measurement.require_keys_to_replace",
         "app.services.private_egress.SourceRef",
         "app.services.private_egress.lock_source_egress_families",
-        "app.services.records.delete_record",
-        "app.services.search_index.invalidate"
+        "app.services.records.delete_record"
       ],
       "endpoint": "app.api.records.delete_record",
       "middleware": 0,
@@ -4337,6 +4335,7 @@
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
         "app.realtime.publish_respelled_reminders",
+        "app.realtime.publish_search_change",
         "app.schemas.MeasurementCreateReplayOut",
         "app.security.grant_context.accept_background_write",
         "app.security.grant_context.keyless_write_permitted",
@@ -4363,8 +4362,7 @@
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
         "app.services.profile_sync.undeletable_copies",
-        "app.services.profile_sync.unwritable_copies",
-        "app.services.search_index.invalidate"
+        "app.services.profile_sync.unwritable_copies"
       ],
       "endpoint": "app.api.measurement.log_measurement",
       "middleware": 0,
@@ -11526,6 +11524,7 @@
         "app.export.archive_crypto.looks_encrypted",
         "app.export.portable.apply_portable_import",
         "app.export.portable.prepare_portable_import",
+        "app.realtime.publish_search_change",
         "app.schemas.ArchiveImportResult",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.archive_import.ArchiveCapacity",

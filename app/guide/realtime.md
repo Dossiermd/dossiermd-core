@@ -40,6 +40,12 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  Every API process runs one `RealtimeSubscriber` from startup (`app/main.py` `_arm_redis`), with or
+  without open streams: an event whose resource is in `_SEARCH_INVALIDATING` drops that family's
+  in-memory search index there, and a new subscription drops all of them. `publish_search_change`
+  does the same on `mm:events:search:<family_id>`, which no stream listens to, for a write that
+  tells clients nothing (a new record, a custom series logged by hand). Batch readings leave the
+  index to its TTL: phones sync custom series all day, and a rebuild decrypts a family's whole index.
   **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
   ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
   reconnects with its jittered backoff and resyncs. For the same reason `GET /events` waits (2 s at

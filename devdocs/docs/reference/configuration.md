@@ -295,7 +295,7 @@ The global search builds a short-lived index of a family's decrypted searchable 
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_SEARCH_CACHE_TTL_SECONDS` | int | `90` | How long a family's index is kept. |
+| `DM_SEARCH_CACHE_TTL_SECONDS` | int | `90` | How long a family's index is kept. Most changes to the family's data drop it sooner, in every API process that can reach Redis. |
 | `DM_SEARCH_CACHE_MAX_FAMILIES` | int | `8` | Most families with an index held at once. |
 | `DM_SEARCH_CACHE_MAX_ROWS` | int | `20000` | Most rows in one family's index. |
 | `DM_SEARCH_CACHE_PER_TYPE_LIMIT` | int | `2500` | Most rows of one type in one index. |
