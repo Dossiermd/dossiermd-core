@@ -39,6 +39,7 @@ from app.models.medical_code import CodeSourceStatus
 from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
+from app.observability import exporter
 from app.observability.build import log_build
 from app.observability.metrics import METRICS
 from app.observability.private_logging import install_private_logging
@@ -1838,6 +1839,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         )
     ctx["secops_loop"] = flusher.start_loop("worker", lambda: ctx.get("redis"))
     ctx["kms_alarm"] = kms_alarm.start("worker")
+    ctx["metrics_exporter"] = exporter.start()
 
 
 async def on_worker_startup(ctx: dict[str, Any]) -> None:
@@ -1856,6 +1858,8 @@ _SHUTDOWN_EMAIL_DRAIN_S = 5.0
 async def on_shutdown(ctx: dict[str, Any]) -> None:
     if heartbeat := ctx.get("heartbeat"):
         heartbeat.cancel()
+    if metrics_exporter := ctx.get("metrics_exporter"):
+        await metrics_exporter.stop()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     # Mail and webhooks a job has just spawned: a security alert's cool-down is spent, so it is

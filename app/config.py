@@ -157,6 +157,9 @@ class Settings(BaseSettings):
     # container) so api + worker together stay under Postgres `max_connections` and the
     # worker can never exhaust the database of connections the API needs.
     db_role: str = "api"  # "api" | "worker" — labels this process for observability
+    # Bearer token of the Prometheus endpoint the worker serves on port 9464
+    # (app/observability/exporter.py). Empty = off: nothing listens. At least 32 characters.
+    metrics_token: SecretStr = SecretStr("")
     db_pool_size: int = 10
     db_max_overflow: int = 10
     db_pool_timeout: float = 30.0
@@ -1164,10 +1167,22 @@ class Settings(BaseSettings):
         kms_backend = self._kms_backend_problem()
         if kms_backend:
             problems.append(kms_backend)
+        metrics = self._metrics_token_problem()
+        if metrics:
+            problems.append(metrics)
         if problems:
             raise RuntimeError(
                 f"Insecure {self.environment.lower()} configuration:\n- " + "\n- ".join(problems)
             )
+
+    def _metrics_token_problem(self) -> str | None:
+        if 0 < len(self.metrics_token.get_secret_value()) < 32:
+            return (
+                "DM_METRICS_TOKEN must be at least 32 characters, or empty to keep the metrics "
+                "endpoint off. Generate one with: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return None
 
     def validate_for_production(self) -> None:
         """Fail fast on insecure defaults when running in production — and in staging,
@@ -1395,6 +1410,9 @@ class Settings(BaseSettings):
                 "set: the ai service refuses every call without it. Generate it with: "
                 "python3 scripts/make_env.py"
             )
+        metrics = self._metrics_token_problem()
+        if metrics:
+            problems.append(metrics)
         kms_backend = self._kms_backend_problem()
         if kms_backend:
             problems.append(kms_backend)
