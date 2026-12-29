@@ -1,10 +1,8 @@
 /**
  * Family history — which hereditary conditions run in this family, and how close they are.
  *
- * This is the page the physician report deliberately leaves empty: the backend computes
- * hereditary risk with a relatedness walk (`app/services/tree.py`), and an archive carries the
- * edges but not the walk. The viewer ports that walk for the family tree (`~/data/tree`), so it
- * is available offline after all — and this page is where it earns its keep. The rows are
+ * The backend computes hereditary risk with a relatedness walk (`app/services/tree.py`); an
+ * archive carries the edges, and the viewer ports the walk (`~/data/tree`). The rows are
  * rendered by web's own `HereditaryConditions`, unchanged, disclaimer and all.
  *
  * `degree` is the relatedness the walk produced from whoever the shell is showing — blood
@@ -86,20 +84,20 @@ export function FamilyHistory() {
       ) : !root ? (
         <EmptyState
           icon={<Heart />}
-          title="This family history isn’t in this archive"
-          description="The link names someone this archive doesn’t list."
+          title="This family history isn't in this archive"
+          description="The link names someone this archive doesn't list."
         />
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Heart />}
           title={
             anyHereditary
-              ? `None among ${root.display_name}’s blood relatives`
+              ? `None among ${root.display_name}'s blood relatives`
               : "Nothing marked hereditary"
           }
           description={
             anyHereditary
-              ? `The hereditary conditions in this archive are recorded for people who aren’t ${root.display_name}’s blood relatives on the family tree.`
+              ? `The hereditary conditions in this archive are recorded for people who aren't ${root.display_name}'s blood relatives on the family tree.`
               : "A record marked as hereditary in the app appears here, with how closely related the person is."
           }
         />
@@ -108,7 +106,7 @@ export function FamilyHistory() {
           {!relatednessKnown && (
             <p role="note" className="text-sm text-muted-foreground">
               This archive has no record of how people are related, so how close each person is
-              to {root.display_name} couldn’t be worked out.
+              to {root.display_name} couldn't be worked out.
             </p>
           )}
           <HereditaryConditions
@@ -182,7 +180,9 @@ function hereditaryItems(
         source:
           r.member_id === root.id
             ? "Recorded for you"
-            : (node?.relation ?? degreeLabel(node?.degree)),
+            : !bloodOnly
+              ? "Relationship unknown"
+              : (node?.relation ?? degreeLabel(node?.degree)),
         // Opening a relative keeps whose history this is.
         href: `/person/${encodeURIComponent(r.member_id)}?historySubject=${encodeURIComponent(root.id)}`,
       };

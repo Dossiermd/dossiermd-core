@@ -171,7 +171,7 @@ describe("newMemberRelationship", () => {
     });
   });
 
-  it("covers every relation option the add forms offer", () => {
+  it("covers every relation option the add forms offer (guard)", () => {
     expect(RELATION_OPTIONS.map((o) => o.label)).toEqual([
       "Father",
       "Mother",

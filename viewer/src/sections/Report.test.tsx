@@ -5,16 +5,17 @@
  * `ReportView` is web's; what nothing else covers is that the two MEET — that the shape one
  * produces is the shape the other renders, with real archive rows in between.
  */
+import { REPORT_REVIEW_COPY } from "@/lib/reportReview";
 import { setUserTimeZone } from "@/lib/utils";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ingest } from "~/data/loader";
-import { FIXTURES, MAYA } from "~/test/fixtures";
+import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
 import { DATASET_KEYS, type DatasetKey } from "~/data/contract";
 import type { LoadedRows } from "~/data/datasets";
 import { buildReport, VIEWER_REPORT_SECTIONS } from "~/data/report";
 import { deliverFixtureArchive, fixtureBoot, resetArchive } from "~/test/archive";
-import { renderSection } from "~/test/render";
+import { renderSection, showMember } from "~/test/render";
 import { datasetsForSections, Report, REPORT_DATASETS, REPORT_SECTION_DATASETS } from "./Report";
 import { ReportView } from "@/components/ReportView";
 
@@ -72,12 +73,12 @@ describe("what a report declares it reads", () => {
     }
   });
 
-  it("covers every report section, including the two an archive can't fill", () => {
+  it("covers every report section, including the one an archive can't fill", () => {
     // A missing key would silently contribute no datasets rather than failing loudly.
     for (const section of VIEWER_REPORT_SECTIONS) {
       expect(REPORT_SECTION_DATASETS[section]).toBeDefined();
     }
-    expect(REPORT_SECTION_DATASETS.hereditary).toEqual([]);
+    expect(REPORT_SECTION_DATASETS.hereditary).toEqual(["members", "relationships", "records"]);
     expect(REPORT_SECTION_DATASETS.triggers).toEqual([]);
   });
 });
@@ -270,7 +271,41 @@ describe("the offline report", () => {
     expect(box("Menstrual cycle")).toBe(false);
   });
 
-  it("says nothing rather than guessing at the sections a server computes", () => {
+  it("lists relatives' conditions without their names, and prints only once that is acknowledged", () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    showMember(THEO);
+    show({ build: false });
+    expect((screen.getByRole("checkbox", { name: "Hereditary risk" }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hereditary risk" }));
+    buildOnly("Hereditary risk");
+    expect(screen.getByRole("heading", { name: "Hereditary risk" })).toBeTruthy();
+    expect(screen.getByText("Asthma")).toBeTruthy();
+    expect(screen.getByText(/^Mother · Multifactorial/)).toBeTruthy();
+    expect(screen.queryByText(/Maya Rivera ·/)).toBeNull();
+    expect(printButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: REPORT_REVIEW_COPY.HEREDITARY_ACK }));
+    expect(printButton().disabled).toBe(false);
+    fireEvent.click(printButton());
+    expect(print).toHaveBeenCalledTimes(1);
+    // An edit asks again.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Profile & demographics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Build report" }));
+    expect(printButton().disabled).toBe(true);
+  });
+
+  it("says why hereditary risk is left out when the archive has no relationships", () => {
+    const boot = fixtureBoot();
+    ingest(["boot", 0, { ...boot, datasets: boot.datasets.filter((d) => d.key !== "relationships") }]);
+    showMember(THEO);
+    show({ build: false });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hereditary risk" }));
+    buildOnly("Hereditary risk");
+    expect(screen.queryByRole("heading", { name: "Hereditary risk" })).toBeNull();
+    expect(screen.getByText(/no record of how people are related/)).toBeTruthy();
+    expect(printButton().disabled).toBe(false);
+  });
+
+  it("opens without hereditary risk, and never guesses at trigger patterns", () => {
     show();
     expect(screen.queryByRole("heading", { name: "Hereditary risk" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Trigger patterns" })).toBeNull();

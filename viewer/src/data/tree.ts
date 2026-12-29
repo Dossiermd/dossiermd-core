@@ -29,8 +29,8 @@
  * 3. **Generation** is a third BFS that crosses partner edges too (a spouse shares your row)
  *    — layout, not relatedness.
  */
-import type { Member, Relationship, TreeEdge, TreeNode, TreeResponse } from "@/lib/types";
-import type { MemberRow } from "./datasets";
+import type { HereditaryRiskItem, Member, Relationship, TreeEdge, TreeNode, TreeResponse } from "@/lib/types";
+import type { DatasetRows, MemberRow } from "./datasets";
 
 /** How far the backend's tree walk reaches (`DEFAULT_MAX_DEGREE`). */
 const MAX_DEGREE = 4;
@@ -347,4 +347,36 @@ export function buildTreeResponse(
     relation: relationLabel(kinds.get(row.id), row.sex),
   }));
   return { root_member_id: root, nodes, edges: blood.edges };
+}
+
+/**
+ * The hereditary conditions of a person's blood relatives, closest first. Port of
+ * `compute_hereditary_risk(..., include_relative_names=False)` in `app/services/hereditary.py`,
+ * which fills the live report: private records stay out, and a relative is named by relationship
+ * only. Pinned with the server by `tests/fixtures/hereditary_report_v1.json`.
+ */
+export function hereditaryRisk(
+  members: MemberRow[],
+  relationships: Relationship[],
+  records: DatasetRows["records"][],
+  subjectId: string,
+): HereditaryRiskItem[] {
+  const nodes = new Map(buildTreeResponse(members, relationships, subjectId).nodes.map((n) => [n.id, n]));
+  return records
+    .filter((r) => r.is_hereditary && !r.exclude_from_processing && (nodes.get(r.member_id)?.degree ?? 0) >= 1)
+    .map((r) => ({
+      title: r.title,
+      relative_id: r.member_id,
+      relative_name: null,
+      relation: nodes.get(r.member_id)?.relation ?? null,
+      degree: nodes.get(r.member_id)?.degree ?? null,
+      inheritance_pattern: r.inheritance_pattern ?? null,
+      occurred_on: r.occurred_on ?? null,
+      occurred_on_approximate: r.occurred_on_approximate ?? false,
+      date_precision: r.date_precision ?? null,
+      occurred_year: r.occurred_year ?? null,
+      onset_age_years: r.onset_age_years ?? null,
+      onset_age_precision: r.onset_age_precision ?? "unknown",
+    }))
+    .sort((a, b) => (a.degree ?? 99) - (b.degree ?? 99) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
 }

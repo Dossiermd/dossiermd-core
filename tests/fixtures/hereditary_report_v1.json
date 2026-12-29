@@ -1,0 +1,185 @@
+{
+  "$comment": "One family's hereditary conditions as the doctor's report lists them for `subject`. Read by tests/test_report_condition.py (compute_hereditary_risk without names) and viewer/src/data/tree.test.ts (hereditaryRisk).",
+  "subject": "Ana",
+  "members": [
+    {
+      "key": "Ana",
+      "sex": "female"
+    },
+    {
+      "key": "Rosa",
+      "sex": "female"
+    },
+    {
+      "key": "Hugo",
+      "sex": "male"
+    },
+    {
+      "key": "Ivo",
+      "sex": "male"
+    },
+    {
+      "key": "Vera",
+      "sex": "female"
+    },
+    {
+      "key": "Ben",
+      "sex": "male"
+    },
+    {
+      "key": "Carol",
+      "sex": "female"
+    },
+    {
+      "key": "Otto",
+      "sex": "male"
+    }
+  ],
+  "relationships": [
+    {
+      "from": "Rosa",
+      "to": "Ana",
+      "type": "parent"
+    },
+    {
+      "from": "Hugo",
+      "to": "Rosa",
+      "type": "parent"
+    },
+    {
+      "from": "Vera",
+      "to": "Hugo",
+      "type": "parent"
+    },
+    {
+      "from": "Otto",
+      "to": "Ana",
+      "type": "parent",
+      "biological": false
+    },
+    {
+      "from": "Ivo",
+      "to": "Ana",
+      "type": "sibling",
+      "half": true
+    },
+    {
+      "from": "Ana",
+      "to": "Ben",
+      "type": "partner"
+    },
+    {
+      "from": "Carol",
+      "to": "Ben",
+      "type": "parent"
+    }
+  ],
+  "records": [
+    {
+      "member": "Vera",
+      "title": "Aortic aneurysm"
+    },
+    {
+      "member": "Hugo",
+      "title": "Bowel cancer",
+      "inheritance_pattern": "autosomal_dominant"
+    },
+    {
+      "member": "Rosa",
+      "title": "Thyroid disease"
+    },
+    {
+      "member": "Rosa",
+      "title": "Breast cancer",
+      "inheritance_pattern": "autosomal_dominant",
+      "occurred_on": "2004-05-06",
+      "onset_age_years": 47,
+      "onset_age_precision": "years"
+    },
+    {
+      "member": "Rosa",
+      "title": "Depression",
+      "exclude_from_processing": true
+    },
+    {
+      "member": "Rosa",
+      "title": "Broken wrist",
+      "is_hereditary": false
+    },
+    {
+      "member": "Ivo",
+      "title": "Haemophilia A",
+      "inheritance_pattern": "x_linked",
+      "onset_age_years": 2,
+      "onset_age_precision": "approximate"
+    },
+    {
+      "member": "Ana",
+      "title": "Asthma"
+    },
+    {
+      "member": "Ben",
+      "title": "Polycystic kidney disease"
+    },
+    {
+      "member": "Carol",
+      "title": "Glaucoma"
+    },
+    {
+      "member": "Otto",
+      "title": "Gout"
+    }
+  ],
+  "expected": [
+    {
+      "title": "Breast cancer",
+      "relation": "Mother",
+      "degree": 1,
+      "inheritance_pattern": "autosomal_dominant",
+      "occurred_on": "2004-05-06",
+      "date_precision": "day",
+      "onset_age_years": 47,
+      "onset_age_precision": "years"
+    },
+    {
+      "title": "Haemophilia A",
+      "relation": "Half-brother",
+      "degree": 1,
+      "inheritance_pattern": "x_linked",
+      "occurred_on": null,
+      "date_precision": "unknown",
+      "onset_age_years": 2,
+      "onset_age_precision": "approximate"
+    },
+    {
+      "title": "Thyroid disease",
+      "relation": "Mother",
+      "degree": 1,
+      "inheritance_pattern": null,
+      "occurred_on": null,
+      "date_precision": "unknown",
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    },
+    {
+      "title": "Bowel cancer",
+      "relation": "Grandfather",
+      "degree": 2,
+      "inheritance_pattern": "autosomal_dominant",
+      "occurred_on": null,
+      "date_precision": "unknown",
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    },
+    {
+      "title": "Aortic aneurysm",
+      "relation": null,
+      "degree": 3,
+      "inheritance_pattern": null,
+      "occurred_on": null,
+      "date_precision": "unknown",
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    }
+  ]
+}

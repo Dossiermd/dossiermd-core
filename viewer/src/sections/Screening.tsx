@@ -19,7 +19,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { EmptyState } from "@/components/ui/feedback";
 import { hasDiedLine } from "@/lib/age";
 import { GENERAL_SCREENINGS, NO_PAST_SCREENINGS, SCREENINGS, screeningPlan, type ScreeningState } from "@/lib/screening";
-import type { CalendarEvent, HereditaryRiskItem, Relationship } from "@/lib/types";
+import type { CalendarEvent, Relationship } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { StatusPill } from "@dossiermd/shared/ui/section";
@@ -27,10 +27,9 @@ import { ShieldCheck } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
 import { combinedStatus, SectionEmpty } from "~/components/SectionEmpty";
-import type { DatasetRows, MemberRow } from "~/data/datasets";
 import { useBoot, useDataset } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
-import { buildTreeResponse } from "~/data/tree";
+import { hereditaryRisk } from "~/data/tree";
 
 const STATE_LABEL: Record<ScreeningState, string> = {
   overdue: "Overdue",
@@ -70,7 +69,7 @@ export function Screening() {
   const subject = member ?? members.find((m) => m.is_self) ?? members[0];
 
   const hereditary = useMemo(
-    () => (subject ? firstDegreeRisk(subject, members, relationships, records) : []),
+    () => (subject ? hereditaryRisk(members, relationships as Relationship[], records, subject.id) : []),
     [subject, members, relationships, records],
   );
   const plan = useMemo(
@@ -164,40 +163,4 @@ export function Screening() {
       )}
     </div>
   );
-}
-
-// --- helpers -------------------------------------------------------------------------
-
-/**
- * The subject's FIRST-DEGREE hereditary risk, from the archive's own edges.
- *
- * `screeningPlan` only ever reads `degree === 1` and the risk's `title`, so this fills exactly
- * that: parents, children and siblings (degree 1 in the ported relatedness walk), and each of
- * their records marked hereditary. Tier-2 records are excluded — a record kept out of every
- * report and agent must not steer a suggestion either.
- */
-function firstDegreeRisk(
-  subject: MemberRow,
-  members: MemberRow[],
-  relationships: DatasetRows["relationships"][],
-  records: DatasetRows["records"][],
-): HereditaryRiskItem[] {
-  const tree = buildTreeResponse(members, relationships as Relationship[], subject.id);
-  const firstDegree = new Map(
-    tree.nodes.filter((node) => node.degree === 1).map((node) => [node.id, node]),
-  );
-  return records
-    .filter((r) => r.is_hereditary && !r.exclude_from_processing && firstDegree.has(r.member_id))
-    .map((r) => {
-      const node = firstDegree.get(r.member_id);
-      return {
-        title: r.title,
-        relative_id: r.member_id,
-        relative_name: node?.display_name ?? null,
-        relation: node?.relation ?? null,
-        degree: 1,
-        inheritance_pattern: r.inheritance_pattern ?? null,
-        occurred_on: r.occurred_on ?? null,
-      };
-    });
 }

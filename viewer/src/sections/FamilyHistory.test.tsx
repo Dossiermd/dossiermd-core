@@ -53,7 +53,7 @@ function deliverWithPartner(records = [...FIXTURES.records, SAM_RECORD]) {
 }
 
 describe("family history", () => {
-  it("fills the section the report deliberately leaves empty, from the ported tree walk", () => {
+  it("lists hereditary conditions from the ported tree walk", () => {
     deliverFixtureArchive();
     show();
     expect(screen.getByText("Asthma")).toBeTruthy();
@@ -140,6 +140,8 @@ describe("family history — blood relatives only", () => {
     expect(screen.getByText("Asthma")).toBeTruthy();
     expect(screen.getByText("Polycystic kidney disease")).toBeTruthy();
     expect(screen.getByText(/couldn['’]t be worked out/)).toBeTruthy();
+    expect(screen.getByText(/Sam Rivera · Relationship unknown/)).toBeTruthy();
+    expect(screen.queryByText(/· Relative\b/)).toBeNull();
     // The heading can't promise "blood relatives, closest first" either.
     expect(screen.getByText("Conditions marked hereditary in this archive.")).toBeTruthy();
     expect(screen.queryByText(/blood relatives, closest first/)).toBeNull();
@@ -153,7 +155,7 @@ describe("family history — blood relatives only", () => {
     ).toBeTruthy();
   });
 
-  it("never lets a private (Tier-2) hereditary record change what the page says", () => {
+  it("never lets a private (Tier-2) hereditary record change what the page says (guard)", () => {
     // The archive's only hereditary record is kept out of processing. "None among … blood
     // relatives" would announce that a hereditary record exists — so it must read as none.
     deliverFixtureArchive();
@@ -243,7 +245,7 @@ describe("family history — onset and subject", () => {
   it("refuses a ?member= this archive doesn't list", () => {
     deliverFixtureArchive();
     renderSection(<FamilyHistory />, { route: "/family-history?member=foreign", path: "/family-history" });
-    expect(screen.getByText("This family history isn’t in this archive")).toBeTruthy();
+    expect(screen.getByText("This family history isn't in this archive")).toBeTruthy();
     expect(screen.queryByText("Asthma")).toBeNull();
   });
 });
