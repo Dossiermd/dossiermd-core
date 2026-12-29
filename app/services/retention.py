@@ -230,6 +230,10 @@ RETENTION_RULES: dict[str, Rule] = {
     "metric_snapshots": Rule(
         "delete", 90, "captured_at", reason="Operator console charts; no personal data."
     ),
+    "email_outbox": Rule(
+        "existing",
+        reason="send_queued_emails deletes a row once its email is settled, or after 23 hours.",
+    ),
     "email_challenges": Rule(
         "delete",
         1,

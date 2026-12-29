@@ -27,8 +27,7 @@ import datetime
 import logging
 import re
 import uuid
-from typing import Any, Literal, NamedTuple, cast
-from uuid import uuid4
+from typing import Any, NamedTuple, cast
 
 from sqlalchemy import Table, delete, select, update
 from sqlalchemy.exc import IntegrityError
@@ -42,10 +41,11 @@ from app.models.schedule import Notification
 from app.models.user import User
 from app.observability.metrics import METRICS
 from app.realtime import publish_change
-from app.services.email import MailIntent, send_email, spawn_email
+from app.services.email_outbox import queue_email
 from app.services.proxy_peers import _canonical_ip
 from app.services.ratelimit import ClientIdentity
 from app.services.secops import SignalKind, emit, note_active, pseudonym
+from app.services.security_mail import EXPORT_ORDERED
 
 logger = logging.getLogger(__name__)
 
@@ -441,84 +441,21 @@ async def record_share_used(redis: Any, link_id: uuid.UUID, creator_id: uuid.UUI
             await publish_change(redis, family_id, "notifications")
 
 
-def spawn_credential_alert(
-    user: User,
-    event: Literal[
-        "twofa_failed",
-        "passkey_added",
-        "passkey_removed",
-        "api_token_created",
-        "login_failures",
-        "sensitive_on_new_device",
-    ],
-) -> None:
-    """Best-effort security mail; callers commit first and never include credential content."""
-    subject, text = {
-        "twofa_failed": (
-            "Two-factor sign-in attempts to DossierMD",
-            "Someone entered your password or used a passkey, then entered wrong two-factor codes. "
-            "That sign-in challenge has been blocked. If this was you, sign in again. "
-            "If not, change your password and review your signed-in devices "
-            "in Settings → Security.",
-        ),
-        "passkey_added": (
-            "Passkey added to DossierMD",
-            "A passkey was added to your account. If this was you, no action is needed. "
-            "If not, change your password and review your passkeys in Settings → Security.",
-        ),
-        "passkey_removed": (
-            "Passkey removed from DossierMD",
-            "A passkey was removed from your account. If this was you, no action is needed. "
-            "If not, change your password and review your passkeys in Settings → Security.",
-        ),
-        "api_token_created": (
-            "API token added to DossierMD",
-            "An API token was added to your account. If this was you, no action is needed. "
-            "If not, revoke it in Settings → Advanced → Developer on web or "
-            "Settings → Advanced → API keys on Android and iOS, change your password, "
-            "and review your signed-in devices in Settings → Security.",
-        ),
-        "login_failures": (
-            "Repeated sign-in attempts to DossierMD",
-            "Someone tried to sign in to your account several times with the wrong password. "
-            "If this was you, no action is needed. If not, change your password "
-            "and review your signed-in devices in Settings → Security.",
-        ),
-        "sensitive_on_new_device": (
-            "A security change was refused on DossierMD",
-            "A security change to your account was tried from a new device and refused. "
-            "If this was you, try again later. If not, change your password "
-            "and review your signed-in devices in Settings → Security.",
-        ),
-    }[event]
-    spawn_email(
-        send_email(
-            MailIntent("security", user.email, str(uuid4()), user.id, None),
-            subject=subject,
-            text=text,
-        ),
-        label=f"security alert {event} for user {user.id}",
-    )
-
-
-# Fixed text, the same whoever asked and whatever was exported: the mail says nothing about
-# the people in the family or what the copy holds.
-EXPORT_ORDERED_SUBJECT = "A copy of your family's data was requested on DossierMD"
-EXPORT_ORDERED_TEXT = (
-    "Someone signed in to a family you own on DossierMD asked for a full copy of its data. "
-    "If this was you or someone you trust, no action is needed. If not, change your password "
-    "and review your signed-in devices in Settings → Security."
-)
-
-
 async def notify_export_ordered(
-    session: AsyncSession, family_id: uuid.UUID
-) -> list[tuple[uuid.UUID, str]]:
+    session: AsyncSession, family_id: uuid.UUID, requester_id: uuid.UUID
+) -> None:
     """A user-scoped ``security_export`` bell row for every owner login of the family, the
-    requester included (a taken-over owner account is the case this exists for). One unread
-    row each, replaced with a fresh id. Returns the owners for ``announce_export_ordered``.
-    The demo account and inactive logins are never told. Caller commits, so an export whose
-    rows cannot be written does not go out."""
+    requester included (a taken-over owner account is the case this exists for), and one
+    queued mail each. One unread row each, replaced with a fresh id. The demo account and
+    inactive logins are never told. Caller commits, so an export whose notices cannot be
+    written does not go out.
+
+    The mail's dedupe id is fixed per owner, family, requesting login and UTC day: each login's
+    first export of the day mails every owner, so a stolen login is still announced after a
+    co-member's export, and its repeats charge nothing. The mail is charged to its own
+    ``export_notice`` allowance (10 a day per owner), never the ``security`` one, so exports
+    cannot silence the new sign-in or reset mail however many logins order them. The bell row
+    still marks every export."""
     owners = [
         (user_id, email)
         for user_id, email in await session.execute(
@@ -533,8 +470,15 @@ async def notify_export_ordered(
             .order_by(User.id)
         )
     ]
-    if not owners:
-        return []
+    day = _export_notice_day()
+    for user_id, email in owners:
+        await queue_email(
+            session,
+            EXPORT_ORDERED,
+            user_id=user_id,
+            to=email,
+            dedupe_id=f"export-ordered:{family_id}:{user_id}:{requester_id}:{day}",
+        )
     people = list(
         await session.scalars(
             select(FamilyMember)
@@ -548,7 +492,7 @@ async def notify_export_ordered(
         )
     )
     if not people:
-        return owners  # nobody to hang a row on (the column is required): mail only
+        return  # nobody to hang a row on (the column is required): mail only
     await session.execute(
         delete(Notification).where(
             Notification.family_id == family_id,
@@ -572,44 +516,13 @@ async def notify_export_ordered(
                 due_on=today,
             )
         )
-    return owners
 
 
 def _export_notice_day() -> str:
     return datetime.datetime.now(tz=datetime.UTC).strftime("%Y%m%d")
 
 
-async def announce_export_ordered(
-    redis: Any,
-    family_id: uuid.UUID,
-    owners: list[tuple[uuid.UUID, str]],
-    requester_id: uuid.UUID,
-) -> None:
-    """After the commit: the realtime nudge and one notice mail per owner, best effort.
-
-    The mail's dedupe id is fixed per owner, family, requesting login and UTC day: each login's
-    first export of the day mails every owner, so a stolen login is still announced after a
-    co-member's export, and its repeats charge nothing. The mail is charged to its own
-    ``export_notice`` allowance (10 a day per owner), never the ``security`` one, so exports
-    cannot silence the new sign-in or reset mail however many logins order them. The bell row
-    still marks every export."""
-    if not owners:
-        return
+async def announce_export_ordered(redis: Any, family_id: uuid.UUID) -> None:
+    """After the commit: the realtime nudge for the bell rows."""
     with contextlib.suppress(Exception):  # realtime is best-effort
         await publish_change(redis, family_id, "notifications")
-    day = _export_notice_day()
-    for user_id, email in owners:
-        spawn_email(
-            send_email(
-                MailIntent(
-                    "export_notice",
-                    email,
-                    f"export-ordered:{family_id}:{user_id}:{requester_id}:{day}",
-                    user_id,
-                    None,
-                ),
-                subject=EXPORT_ORDERED_SUBJECT,
-                text=EXPORT_ORDERED_TEXT,
-            ),
-            label="security alert export_ordered",
-        )

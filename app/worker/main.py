@@ -1929,6 +1929,13 @@ async def deliver_security_notices_job(ctx: dict[str, Any]) -> int:
     return await deliver_security_notices(SessionLocal, redis=ctx.get("redis"))
 
 
+async def send_queued_emails(ctx: dict[str, Any]) -> int:
+    """Four times a minute: send the security emails committed with their change."""
+    from app.services.email_outbox import send_due_emails
+
+    return await send_due_emails()
+
+
 async def prune_sse_tickets_job(ctx: dict[str, Any]) -> int:
     """Every minute: delete event-stream tickets whose expiry is at least five minutes old,
     one committed batch at a time while batches come back full, up to
@@ -2024,6 +2031,11 @@ class WorkerSettings:
         cron(
             instrument(deliver_security_notices_job),  # type: ignore[arg-type]
             minute=set(range(60)),
+        ),
+        cron(
+            instrument(send_queued_emails),  # type: ignore[arg-type]
+            minute=set(range(60)),
+            second={5, 20, 35, 50},
         ),
         cron(
             instrument(release_password_reset_holds),  # type: ignore[arg-type]

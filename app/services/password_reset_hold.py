@@ -21,10 +21,9 @@ import contextlib
 import hashlib
 import logging
 import os
-from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -47,9 +46,8 @@ from app.security.xwing import XWING_CT_LEN, XWingKeyPair, xwing_decaps, xwing_e
 from app.services import auth_links, security_alerts
 from app.services import email_verification as ev
 from app.services import sessions as core
-from app.services.account_rescue import issue_rescue_link, rescue_url
 from app.services.api_key import revoke_all_for_user
-from app.services.email import MailIntent, send_email, spawn_email
+from app.services.email_outbox import queue_email, queue_rescue_email
 from app.services.passkeys import revoke_all_passkeys
 from app.services.recovery_hold_cancels import queue_hold_end
 from app.services.secops import SignalKind, emit
@@ -66,14 +64,6 @@ CANCELLED_BY_PASSWORD_CHANGE = "password_changed"  # noqa: S105 - audit reason, 
 CANCELLED_BY_EMAIL_CHANGE = "email_changed"
 CANCELLED_BY_RECOVERY = "account_recovered"
 CANCELLED_AT_RELEASE = "binding_changed"
-
-
-@dataclass(frozen=True)
-class HeldReset:
-    """A reset that was held. The raw rescue token leaves only in the owner's mail."""
-
-    release_at: datetime
-    rescue_token: str = field(repr=False)
 
 
 def password_fingerprint(
@@ -166,7 +156,9 @@ async def place_hold_locked(
     password_hash: str,
     now: datetime,
     hsm_hold_id: UUID | None = None,
-) -> HeldReset:
+    hsm_release_at: datetime | None = None,
+    replaced: bool = False,
+) -> datetime:
     """The account is locked. Place the hold, or swap the waiting hash and restart the clock,
     then audit and stage the owner's cancel link. Nothing about the account changes.
     ``hsm_hold_id`` binds a recovery-escrow hold to the recovery service's hold; any other
@@ -199,7 +191,19 @@ async def place_hold_locked(
         actor_id=str(user.id),
         action=AuditAction.password_reset_held,
     )
-    return HeldReset(_utc(hold.release_at), await issue_rescue_link(session, user, "reset_hold"))
+    release_at = _utc(hold.release_at)
+    # The owner's mail with the cancel link commits with the hold. For a recovery-escrow hold it
+    # names the time the RECOVERY SERVICE releases.
+    await queue_rescue_email(
+        session,
+        "reset_hold",
+        user,
+        "reset_hold",
+        release_at=(hsm_release_at or release_at).isoformat(),
+        escrow=hsm_hold_id is not None,
+        replaced=replaced,
+    )
+    return release_at
 
 
 STAGED_RESET = "reset"
@@ -284,11 +288,11 @@ def staged_reset_for(user: User, hold: PasswordResetHold | None) -> dict[str, An
 
 async def stage_opaque_reset_locked(
     session: AsyncSession, user: User, *, credential: dict[str, Any], now: datetime
-) -> HeldReset:
+) -> datetime:
     """The account is locked. Place (or restart) the hold and stage the next credential
     against it. The current record, public keys, wrapped keys and family wraps stay as they
     are until ``release_due_holds`` applies the stage."""
-    held = await place_hold_locked(session, user, password_hash=user.password_hash, now=now)
+    release_at = await place_hold_locked(session, user, password_hash=user.password_hash, now=now)
     await session.flush()
     hold = await _locked_hold(session, user.id)
     if hold is None:  # pragma: no cover - placed above, under the account lock
@@ -300,7 +304,7 @@ async def stage_opaque_reset_locked(
         "hold_id": str(hold.id),
         "staged_cred_version": user.opaque_cred_version,
     }
-    return held
+    return release_at
 
 
 def _unb64(value: str) -> bytes:
@@ -578,18 +582,12 @@ async def notify_hold_placed(
     redis: Any,
     *,
     user_id: UUID,
-    held: HeldReset,
-    escrow: bool = False,
-    replaced: bool = False,
 ) -> None:
-    """Post-commit, outside every lock: the bell row, then the owner's mail with the cancel
-    link. The bell is best effort; the committed hold never depends on it. ``escrow``: the
-    hold is a 72-hour recovery-escrow request, which sets no password of its own; it
-    releases the account's family keys to the device that asked."""
+    """Post-commit, outside every lock: the bell row, best effort. The owner's mail with the
+    cancel link was queued with the hold (``place_hold_locked``)."""
     user = await session.get(User, user_id, populate_existing=True)
     if user is None:
         return
-    email = user.email
     family_id = None
     try:
         family_id = await security_alerts.notify_reset_hold(session, user)
@@ -603,69 +601,6 @@ async def notify_hold_placed(
             await publish_change(redis, family_id, "notifications")
     with contextlib.suppress(Exception):  # realtime is best-effort
         await publish_user_change(redis, user_id, "profile")
-    mail = hold_placed_mail(held, escrow=escrow, replaced=replaced)
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user_id, None),
-            subject=mail["subject"],
-            text=mail["text"],
-        ),
-        label="password-reset-hold",
-    )
-
-
-def hold_placed_mail(
-    held: HeldReset, *, escrow: bool = False, replaced: bool = False
-) -> dict[str, str]:
-    """Subject and text of the mail that tells the owner a hold was placed. Each says what
-    happens, when, and how to stop it: the link opens ``/secure-account``, whose
-    ``POST /auth/rescue`` cancels the hold (and any recovery-service hold beside it).
-    ``replaced`` (escrow): this request replaced an earlier waiting one, and says so plainly,
-    so a second mail is never mistaken for a repeat of the first."""
-    when = held.release_at.strftime("%Y-%m-%d %H:%M UTC")
-    cancel = f"If this wasn't you, cancel it before then: {rescue_url(held.rescue_token)}"
-    if escrow and replaced:
-        return {
-            "subject": (
-                "A new 72-hour account recovery replaced an earlier request on your "
-                "DossierMD account"
-            ),
-            "text": (
-                "A NEW 72-hour account recovery was just requested, from another device or "
-                "with another reset link sent to this address. It REPLACES the earlier reset "
-                "or recovery request that was waiting on your account; that earlier request "
-                f"no longer applies. Unless this new one is cancelled, on {when} your family "
-                "encryption keys will be released to the device that made it, and that "
-                "device can then set a new password for your account. Until then nothing "
-                "changes: your current password and any passkeys keep working.\n\n"
-                "If you did not make this new request, cancel it now: "
-                f"{rescue_url(held.rescue_token)}"
-            ),
-        }
-    if escrow:
-        return {
-            "subject": "A 72-hour account recovery was requested on your DossierMD account",
-            "text": (
-                "Someone used the reset link sent to this address to start a 72-hour account "
-                f"recovery. Unless it is cancelled, on {when} your family encryption keys "
-                "will be released to the device that asked, and that device can then set a "
-                "new password for your account. Until then nothing changes: your current "
-                "password and any passkeys keep working.\n\n"
-                f"{cancel}\n\n"
-                "If this was you, finish the recovery on the same device after that time."
-            ),
-        }
-    return {
-        "subject": "A password reset is waiting on your DossierMD account",
-        "text": (
-            "Someone used the reset link sent to this address. Unless it is cancelled, the "
-            f"new password takes effect on {when}, every device is signed out and your "
-            "passkeys are removed. Until then nothing changes: your current password and any "
-            "passkeys keep working.\n\n"
-            f"{cancel}\n\n"
-            "If this was you, there is nothing else to do."
-        ),
-    }
 
 
 def _still_bound(user: User, hold: PasswordResetHold) -> bool:
@@ -697,39 +632,18 @@ def _adopt_unstamped_stage(user: User, hold: PasswordResetHold) -> None:
         user.staged_credential = {**staged, "staged_cred_version": user.opaque_cred_version}
 
 
-_SIGN_IN_CHANGED = (
-    "your sign-in settings changed after it was requested, or it could not be checked against them"
-)
-_FAMILY_KEY_CHANGED = "a family's encryption key changed after it was requested"
+# Kinds of ``security_mail.FIXED``.
+_SIGN_IN_CHANGED = "reset_dropped_sign_in_changed"
+_FAMILY_KEY_CHANGED = "reset_dropped_family_key_changed"
 
 
 async def _refuse_release(session: AsyncSession, user: User, why: str) -> None:
     """Cancel a due reset that cannot apply, and tell the owner. Never silent: they were
     promised a new password at ``release_at``. Commits."""
-    email, user_id, told = user.email, user.id, user.is_active and not user.is_demo
-    await cancel_hold(session, user_id, reason=CANCELLED_AT_RELEASE)
+    await cancel_hold(session, user.id, reason=CANCELLED_AT_RELEASE)
+    if not user.is_demo:
+        await queue_email(session, why, user_id=user.id, to=user.email)
     await session.commit()
-    if told:
-        _send_stage_dropped_mail(email, user_id, why)
-
-
-def _send_stage_dropped_mail(email: str, user_id: UUID, why: str) -> None:
-    """After the commit: a waiting reset that could not apply was cancelled. No health data.
-    Spawned, never awaited: an SMTP stall must not hold up the minute cron's batch."""
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user_id, None),
-            subject="A waiting password reset on your DossierMD account was cancelled",
-            text=(
-                "A password reset that was waiting on your DossierMD account has been "
-                f"cancelled instead of applied: {why}. The reset changed nothing about your "
-                "account, and your current password keeps working.\n\n"
-                "If you still need to reset your password, request a new reset link. If you "
-                "did not ask for a reset, review Settings → Security."
-            ),
-        ),
-        label="password-reset-stage-dropped",
-    )
 
 
 async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: datetime) -> bool:
@@ -789,6 +703,7 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
         actor_id=str(user_id),
         action=AuditAction.password_reset_hold_released,
     )
+    await queue_email(session, "password_reset_released", user_id=user_id, to=email)
     await session.commit()
     emit(SignalKind.RESET_COMPLETED, user_id=user_id)
     if redis is not None:
@@ -800,15 +715,6 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
                 ):
                     await publish_change(redis, family_id, "memberships")
             await publish_user_change(redis, user_id, "profile")
-    await send_email(
-        MailIntent("security", email, str(uuid4()), user_id, None),
-        subject="Your DossierMD password was reset",
-        text=(
-            "The password reset you asked for has now taken effect. Every device was signed "
-            "out and your passkeys were removed. Sign in with your new password.\n\nIf this "
-            "wasn't you, reset your password now and review Settings → Security."
-        ),
-    )
     return True
 
 

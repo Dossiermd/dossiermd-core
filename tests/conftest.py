@@ -258,6 +258,7 @@ _TABLES = [
     "auth_security_notices",
     "password_reset_authorities",
     "account_rescue_links",
+    "email_outbox",
     "password_reset_holds",
     "sse_tickets",
     "person_creation_daily",
@@ -776,12 +777,14 @@ class MailCapture:
 
     async def flush(self) -> None:
         from app.services.email import drain_spawned_emails
+        from app.services.email_outbox import send_due_emails
 
         # The capture's send is instant, so this returns as soon as the spawned task has run. The
         # bound only matters on a starved event loop (a loaded CI runner took >5 s to schedule it):
         # asyncio.wait() returns silently on timeout, the capture stayed empty and callers fell
         # back to a code that cannot match ("code_invalid" in test_leave_family).
         await drain_spawned_emails(timeout=60)
+        await send_due_emails()
 
     def to(self, addr: str) -> list[dict[str, str]]:
         return [m for m in self.sent if m["to"] == addr]
@@ -811,7 +814,6 @@ def mail(monkeypatch):
 
     cap = MailCapture()
     monkeypatch.setattr("app.services.email.get_email_sender", lambda: cap)
-    monkeypatch.setattr("app.services.units.email_delivery_configured", lambda: True)
     monkeypatch.setattr("app.api.units.email_delivery_configured", lambda: True)
     return cap
 

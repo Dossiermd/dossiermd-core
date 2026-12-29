@@ -2949,6 +2949,7 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     "secops_unwrap_hourly": "Operator security telemetry; never restored or exported with family health data.",
     "auth_security_notices": "Account authentication state; never restored or exported with family health data.",
     "account_rescue_links": "Account authentication state; never restored or exported with family health data.",
+    "email_outbox": "Account authentication state; never restored or exported with family health data.",
     "password_reset_holds": "Account authentication state; never restored or exported with family health data.",
     "password_reset_authorities": "Account authentication state; never restored or exported with family health data.",
     "sse_tickets": "Account authentication state; never restored or exported with family health data.",

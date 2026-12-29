@@ -1663,8 +1663,7 @@ GitHub issues, which are the source of truth.
   be undisclosed, and the login must still own that family.
   The holder is Tier-0 policy metadata, never serialized or included in patient backups.
   Removal, leave, move-out, closure and owner demotion clear it inside the existing family-lock
-  transaction; remaining owners receive a best-effort generic replacement email after commit
-  with configured email delivery (console mail is skipped, including for the erasure CLI).
+  transaction, which also queues a generic replacement email to the remaining owners.
   Owner reissue names that owner; admin reissue clears any existing holder and notifies owners
   when one is cleared. Every path that hands its caller a phrase they
   hold re-authenticates first (password, plus TOTP or the passkey where the account has one):
@@ -1699,6 +1698,12 @@ GitHub issues, which are the source of truth.
   Uniform errors, at least three unwraps per check and per-IP/per-email rate limits guard
   phrase guessing. The demo account is excluded. Still deferred: an optional archive outer-password
   (tracked as an issue).
+- **Queued security emails hold no secret.** `email_outbox` stores a kind, the recipient address
+  and display facts (a device label, the sign-in address line, a time), never a code, a link, a token
+  or a text. The token of a "this wasn't me" link is made when the email leaves, and only its
+  hash is stored. Rows go when the email is settled, after 23 hours, or with the login; they are
+  in no backup or archive, and a restore deletes them. Emails that carry a code or a link somebody
+  asked for are never queued.
 - **Capability tokens are hashed at rest**, including **invitation tokens**
   (raw returned once on create/resend); Email-in address tokens retain the narrow
   KMS-wrapped display exception documented above. **JWT-secret strength** is enforced in production

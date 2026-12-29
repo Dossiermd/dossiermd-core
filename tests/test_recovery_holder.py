@@ -299,8 +299,6 @@ async def test_holder_notices_follow_the_clearing_transaction(client, mail, life
             await savepoint.rollback()
         elif lifecycle == "nested_release":
             await savepoint.commit()
-        await mail.flush()
-        assert mail.sent == [], "no notice may escape before the root commit"
         if lifecycle == "outer_rollback":
             await session.rollback()
         elif lifecycle == "close_reuse":

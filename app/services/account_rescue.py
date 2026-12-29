@@ -97,22 +97,37 @@ def _utc(value: datetime) -> datetime:
 
 async def issue_rescue_link(
     session: AsyncSession, user: User, purpose: RescuePurpose, restore_email: str | None = None
-) -> str:
-    """Stage one link and return its raw token, which leaves only in mail. Caller commits."""
-    token = secrets.token_urlsafe(32)
+) -> AccountRescueLink:
+    """Stage one link that nobody can open yet: its token is made when the mail that carries
+    it leaves (``renew_rescue_token``). Caller commits."""
     now = datetime.now(UTC)
-    session.add(
-        AccountRescueLink(
-            user_id=user.id,
-            purpose=purpose,
-            token_hash=hash_token(token),
-            restore_email=restore_email,
-            expires_at=now + timedelta(hours=RESCUE_TTL_HOURS),
-            created_at=now,
-        )
+    link = AccountRescueLink(
+        user_id=user.id,
+        purpose=purpose,
+        token_hash=hash_token(secrets.token_urlsafe(32)),
+        restore_email=restore_email,
+        expires_at=now + timedelta(hours=RESCUE_TTL_HOURS),
+        created_at=now,
     )
+    session.add(link)
     await session.flush()
-    return token
+    return link
+
+
+async def renew_rescue_token(session: AsyncSession, link_id: UUID) -> str | None:
+    """A new raw token for a live link, for the one mail about to leave; the token before it
+    stops working. None when the link was spent or has expired. Caller commits."""
+    token = secrets.token_urlsafe(32)
+    result = await session.execute(
+        update(AccountRescueLink)
+        .where(
+            AccountRescueLink.id == link_id,
+            AccountRescueLink.consumed_at.is_(None),
+            AccountRescueLink.expires_at > datetime.now(UTC),
+        )
+        .values(token_hash=hash_token(token))
+    )
+    return token if result.rowcount else None  # type: ignore[attr-defined]
 
 
 def rescue_url(token: str) -> str:
