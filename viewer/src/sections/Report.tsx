@@ -31,7 +31,7 @@ import { ReportView } from "@/components/ReportView";
 import { EmptyState, Spinner } from "@/components/ui/feedback";
 import { reportNeedsHereditaryAcknowledgment, reportSectionLabel } from "@/lib/report";
 import { REPORT_REVIEW_COPY } from "@/lib/reportReview";
-import type { ReportSection } from "@/lib/types";
+import type { Relationship, ReportSection } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { FileText, FileWarning, Printer } from "lucide-react";
@@ -43,6 +43,7 @@ import { datasetState, rangeDelivered } from "~/data/loader";
 import { useMemberScope } from "~/data/scope";
 import { buildReport, VIEWER_DEFAULT_SECTIONS, VIEWER_REPORT_SECTIONS } from "~/data/report";
 import { archivePolicies } from "~/data/measurementSummary";
+import { hasBloodRelatives } from "~/data/tree";
 
 /**
  * What each report section reads. Hand-kept against `buildReport` — and pinned by
@@ -190,6 +191,7 @@ export function Report() {
         />
       ) : (
         <ReportBody
+          key={[...selected, ...sections].join("|")}
           sections={sections}
           memberIds={selected}
           generatedAt={boot?.manifest.created_at}
@@ -234,10 +236,15 @@ function ReportBody({
     [ready, rows, memberIds, sections, generatedAt, boot],
   );
 
-  // An edit unmounts this body, so the acknowledgement is asked again for the next report.
+  // Any change of people or sections remounts this body, so the next report asks again.
   const [acknowledged, setAcknowledged] = useState(false);
   const needsAck = reports?.some(({ report }) => reportNeedsHereditaryAcknowledgment(report)) ?? false;
-  const unrelated = sections.includes("hereditary") && datasetState("relationships").status === "missing";
+  // Why the hereditary section has nothing to say about someone, where that isn't "no conditions".
+  const hereditaryGap = (memberId: string, name: string) =>
+    !sections.includes("hereditary") ? null
+      : datasetState("relationships").status === "missing" ? "this archive has no record of how people are related."
+        : hasBloodRelatives(rows.members ?? [], (rows.relationships ?? []) as Relationship[], memberId) ? null
+          : `this archive lists no blood relatives of ${name}.`;
 
   // Print only a complete, fully loaded report.
   const printable = reports != null && errors.length === 0 && (!needsAck || acknowledged);
@@ -303,9 +310,9 @@ function ReportBody({
               {report.measurement_unavailable_reason}
             </p>
           )}
-          {unrelated && (
+          {hereditaryGap(memberId, report.member_name) && (
             <p className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-              Hereditary risk is left out: this archive has no record of how people are related.
+              Hereditary risk is empty: {hereditaryGap(memberId, report.member_name)}
             </p>
           )}
           <ReportView

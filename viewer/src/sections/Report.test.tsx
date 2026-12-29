@@ -14,6 +14,7 @@ import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
 import { DATASET_KEYS, type DatasetKey } from "~/data/contract";
 import type { LoadedRows } from "~/data/datasets";
 import { buildReport, VIEWER_REPORT_SECTIONS } from "~/data/report";
+import { useMemberScope } from "~/data/scope";
 import { deliverFixtureArchive, fixtureBoot, resetArchive } from "~/test/archive";
 import { renderSection, showMember } from "~/test/render";
 import { datasetsForSections, Report, REPORT_DATASETS, REPORT_SECTION_DATASETS } from "./Report";
@@ -281,6 +282,7 @@ describe("the offline report", () => {
     expect(screen.getByRole("heading", { name: "Hereditary risk" })).toBeTruthy();
     expect(screen.getByText("Asthma")).toBeTruthy();
     expect(screen.getByText(/^Mother · Multifactorial/)).toBeTruthy();
+    expect(screen.queryByText(/Hereditary risk is empty/)).toBeNull();
     expect(screen.queryByText(/Maya Rivera ·/)).toBeNull();
     expect(printButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: REPORT_REVIEW_COPY.HEREDITARY_ACK }));
@@ -293,7 +295,32 @@ describe("the offline report", () => {
     expect(printButton().disabled).toBe(true);
   });
 
-  it("says why hereditary risk is left out when the archive has no relationships", () => {
+  it("asks again when another person is picked in the header", () => {
+    showMember(THEO);
+    const Everyone = () => {
+      const { setMemberId } = useMemberScope();
+      return <button type="button" onClick={() => setMemberId(null)}>Everyone</button>;
+    };
+    renderSection(<><Everyone /><Report /></>, { route: "/report" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hereditary risk" }));
+    buildOnly("Hereditary risk");
+    fireEvent.click(screen.getByRole("checkbox", { name: REPORT_REVIEW_COPY.HEREDITARY_ACK }));
+    expect(printButton().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+    expect(printButton().disabled).toBe(true);
+  });
+
+  it("says so when the archive lists no blood relatives", () => {
+    ingest(["members", 0, { rows: FIXTURES.members.filter((m) => m.id === THEO) }]);
+    ingest(["relationships", 0, { rows: [] }]);
+    showMember(THEO);
+    show({ build: false });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hereditary risk" }));
+    buildOnly("Hereditary risk");
+    expect(screen.getByText("Hereditary risk is empty: this archive lists no blood relatives of Theo Rivera.")).toBeTruthy();
+  });
+
+  it("says why hereditary risk is empty when the archive has no relationships", () => {
     const boot = fixtureBoot();
     ingest(["boot", 0, { ...boot, datasets: boot.datasets.filter((d) => d.key !== "relationships") }]);
     showMember(THEO);
