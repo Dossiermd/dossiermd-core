@@ -113,15 +113,17 @@ export function FamilyHistory() {
             items={items}
             emptyText="Nothing in this archive is marked as hereditary."
           />
-          <Card className="p-4">
-            <p className="text-sm text-muted-foreground">
-              The relationships behind these degrees are drawn on the{" "}
-              <Link to="/people" className="font-semibold text-primary hover:underline">
-                family tree
-              </Link>
-              .
-            </p>
-          </Card>
+          {relatednessKnown && (
+            <Card className="p-4">
+              <p className="text-sm text-muted-foreground">
+                The relationships behind these degrees are drawn on the{" "}
+                <Link to="/people" className="font-semibold text-primary hover:underline">
+                  family tree
+                </Link>
+                .
+              </p>
+            </Card>
+          )}
         </div>
       )}
     </div>

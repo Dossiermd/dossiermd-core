@@ -15,6 +15,7 @@ import { DATASET_KEYS, type DatasetKey } from "~/data/contract";
 import type { LoadedRows } from "~/data/datasets";
 import { buildReport, VIEWER_REPORT_SECTIONS } from "~/data/report";
 import { useMemberScope } from "~/data/scope";
+import { setDatasetState } from "~/data/store";
 import { deliverFixtureArchive, fixtureBoot, resetArchive } from "~/test/archive";
 import { renderSection, showMember } from "~/test/render";
 import { datasetsForSections, Report, REPORT_DATASETS, REPORT_SECTION_DATASETS } from "./Report";
@@ -310,14 +311,25 @@ describe("the offline report", () => {
     expect(printButton().disabled).toBe(true);
   });
 
-  it("says so when the archive lists no blood relatives", () => {
+  it("says so when the archive records no blood relatives", () => {
     ingest(["members", 0, { rows: FIXTURES.members.filter((m) => m.id === THEO) }]);
     ingest(["relationships", 0, { rows: [] }]);
     showMember(THEO);
     show({ build: false });
     fireEvent.click(screen.getByRole("checkbox", { name: "Hereditary risk" }));
     buildOnly("Hereditary risk");
-    expect(screen.getByText("Hereditary risk is empty: this archive lists no blood relatives of Theo Rivera.")).toBeTruthy();
+    expect(screen.getByText("Hereditary risk is empty: this archive has no record of blood relatives of Theo Rivera.")).toBeTruthy();
+  });
+
+  it("never calls relationships it couldn't read an absence of relatives", () => {
+    showMember(THEO);
+    show({ build: false });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hereditary risk" }));
+    buildOnly("Hereditary risk");
+    act(() => setDatasetState("relationships", { status: "error", error: "unreadable", rows: [] }));
+    expect(screen.getByRole("alert").textContent).toContain("relationships");
+    expect(screen.queryByText(/Hereditary risk is empty/)).toBeNull();
+    expect(printButton().disabled).toBe(true);
   });
 
   it("says why hereditary risk is empty when the archive has no relationships", () => {

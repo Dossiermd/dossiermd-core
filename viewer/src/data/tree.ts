@@ -381,8 +381,8 @@ export function hereditaryRisk(
     .sort((a, b) => (a.degree ?? 99) - (b.degree ?? 99) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
 }
 
-/** Whether the archive lists anyone related to this person by blood. A person exported on their
- *  own has nobody, which must not read as "no hereditary conditions". */
+/** Whether the archive records anyone as this person's blood relative. An export of only some
+ *  people may not, which must not read as "no hereditary conditions". */
 export function hasBloodRelatives(members: MemberRow[], relationships: Relationship[], subjectId: string): boolean {
   return buildTreeResponse(members, relationships, subjectId).nodes.some((n) => (n.degree ?? 0) >= 1);
 }

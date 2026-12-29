@@ -240,11 +240,13 @@ function ReportBody({
   const [acknowledged, setAcknowledged] = useState(false);
   const needsAck = reports?.some(({ report }) => reportNeedsHereditaryAcknowledgment(report)) ?? false;
   // Why the hereditary section has nothing to say about someone, where that isn't "no conditions".
+  // Unread relationships are reported by the alert below, never as "no relatives".
+  const relationshipsStatus = datasetState("relationships").status;
   const hereditaryGap = (memberId: string, name: string) =>
-    !sections.includes("hereditary") ? null
-      : datasetState("relationships").status === "missing" ? "this archive has no record of how people are related."
+    !sections.includes("hereditary") || relationshipsStatus === "error" ? null
+      : relationshipsStatus === "missing" ? "this archive has no record of how people are related."
         : hasBloodRelatives(rows.members ?? [], (rows.relationships ?? []) as Relationship[], memberId) ? null
-          : `this archive lists no blood relatives of ${name}.`;
+          : `this archive has no record of blood relatives of ${name}.`;
 
   // Print only a complete, fully loaded report.
   const printable = reports != null && errors.length === 0 && (!needsAck || acknowledged);

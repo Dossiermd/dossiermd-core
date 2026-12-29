@@ -142,6 +142,7 @@ describe("family history — blood relatives only", () => {
     expect(screen.getByText(/couldn['’]t be worked out/)).toBeTruthy();
     expect(screen.getByText(/Sam Rivera · Relationship unknown/)).toBeTruthy();
     expect(screen.queryByText(/· Relative\b/)).toBeNull();
+    expect(screen.queryByText(/The relationships behind these degrees/)).toBeNull();
     // The heading can't promise "blood relatives, closest first" either.
     expect(screen.getByText("Conditions marked hereditary in this archive.")).toBeTruthy();
     expect(screen.queryByText(/blood relatives, closest first/)).toBeNull();
