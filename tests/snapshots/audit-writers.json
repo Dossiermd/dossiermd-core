@@ -2985,18 +2985,7 @@
   },
   {
     "path": "app/services/report_schedule.py",
-    "function": "send_due_report_schedules",
-    "action": "AuditAction.report_schedule_send",
-    "arguments": {
-      "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({sched.last_status})\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/report_schedule.py",
-    "function": "send_due_report_schedules",
+    "function": "_record_send",
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",

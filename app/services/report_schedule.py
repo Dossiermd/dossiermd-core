@@ -313,11 +313,20 @@ async def _record_send(
 async def _withdraw(
     session: AsyncSession, run: ReportScheduleRun, link: ProfileShareLink, now: datetime.datetime
 ) -> None:
-    """The link was never delivered: revoke it. Its sealed copy stays this occurrence's
-    prepared run, for a retry under a new link."""
+    """The link was never delivered: revoke it. Its sealed copy becomes this occurrence's
+    prepared run again, for a retry under a new link, unless a device has prepared a newer one:
+    a schedule keeps one, and the sweep retires the copy of a revoked link."""
     link.revoked_at = link.revoked_at or now
-    link.blob_id = None
-    if run.state == "sent":
+    newer = await session.scalar(
+        select(ReportScheduleRun.id)
+        .where(
+            ReportScheduleRun.schedule_id == run.schedule_id,
+            ReportScheduleRun.state.in_(("reserved", "prepared")),
+        )
+        .limit(1)
+    )
+    if run.state == "sent" and newer is None:
+        link.blob_id = None
         run.state = "prepared"
         run.link_id = None
         run.sent_at = None
@@ -380,6 +389,7 @@ async def send_due_report_schedules(
                 or sched.family_id != family_id
                 or not sched.active
                 or _aware(sched.next_run_at) > now
+                or (interrupted_only and not _interrupted(sched))
                 or sched.family_id in demo_ids
             ):
                 # Demo schedules keep their status and cadence unchanged, including
@@ -477,8 +487,11 @@ async def send_due_report_schedules(
 
             # Advance from the SCHEDULED time (no drift); if the worker was down across
             # several periods, catch up to the future without sending a burst.
+            # A sweep can run for a while, so ``at`` is this schedule's own time: the next date
+            # is always later than ``last_run_at``, or a finished send would read as interrupted.
+            at = now + (_now() - started)
             nxt = next_run_after(_aware(sched.next_run_at), sched.cadence)
-            while nxt <= now:
+            while nxt <= at:
                 nxt = next_run_after(nxt, sched.cadence)
             if sched.auth_verifier is None:
                 sched.next_run_at = nxt
@@ -495,7 +508,7 @@ async def send_due_report_schedules(
             )
             if _interrupted(sched):
                 assert sched.last_run_at is not None  # noqa: S101 — _interrupted
-                if now - _aware(sched.last_run_at) < IN_FLIGHT:
+                if at - _aware(sched.last_run_at) < IN_FLIGHT:
                     await session.commit()
                     continue
                 try:
@@ -532,12 +545,19 @@ async def send_due_report_schedules(
                     )
                     await session.commit()
                     continue
+                # The email never left.
+                if run is None or link is None or link.revoked_at is not None:
+                    # Someone withdrew the share: as before a dispatch, never send it again.
+                    sched.active = False
+                    sched.last_status = POLICY_DENIED
+                    sched.last_run_at = None
+                    await session.commit()
+                    continue
                 sched.last_run_at = None
-                if run is not None and link is not None:
-                    if link.auth_verifier == sched.auth_verifier:
-                        await _withdraw(session, run, link, now)
-                    else:  # sealed under a password that has since been replaced
-                        link.revoked_at = link.revoked_at or now
+                # After a new password the copy can't be sent, and after a new recipient the
+                # event above was not this link's: the link stays as it is, like any sent one.
+                if link.auth_verifier == sched.auth_verifier:
+                    await _withdraw(session, run, link, now)
                 await session.flush()
             prepared = await prepared_run(session, sched, run_at)
             if prepared is None:
@@ -566,8 +586,6 @@ async def send_due_report_schedules(
                 )
                 await session.commit()
                 continue
-            # A sweep can run for a while: the age of a send counts from its own start.
-            minted_at = now + (_now() - started)
             previous_run_at = sched.last_run_at
             refusals, sched.delivery_failures = sched.delivery_failures, 0
             link, raw_token = await create_report_link(
@@ -591,7 +609,7 @@ async def send_due_report_schedules(
             blob.expires_at = link.expires_at
             run.state = "sent"
             run.link_id = link.id
-            run.sent_at = minted_at
+            run.sent_at = at
             sched.not_prepared_since = None
             url = capability_link("report", raw_token)
             # Capture mail inputs before committing, and release the schedule lock before
@@ -610,7 +628,7 @@ async def send_due_report_schedules(
             run_id = run.id
             creator_id = sched.created_by_user_id
             family_id, member_id = sched.family_id, template.member_id
-            sched.last_run_at = minted_at
+            sched.last_run_at = at
             sched.last_status = UNCONFIRMED_STATUS
             await session.flush()  # link.id must exist before the send audit is built
             link_id = link.id
@@ -735,7 +753,7 @@ async def send_due_report_schedules(
             if (
                 sched is not None
                 and sched.last_run_at is not None
-                and _aware(sched.last_run_at) == minted_at
+                and _aware(sched.last_run_at) == at
             ):
                 # A cadence edited during SMTP keeps the date the edit set.
                 still_due = _aware(sched.next_run_at) == run_at
