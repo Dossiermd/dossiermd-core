@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
 from app import db
-from app.audit.log import AUDIT_FIXED_REASON, AuditDetails, record_audit
+from app.audit.log import AUDIT_FIXED_REASON
 from app.config import get_settings
 from app.deps import get_redis
 from app.main import app
@@ -30,9 +30,11 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.connection_code import ConnectionCode
 from app.models.document import Document, DocumentShareLink, DocumentType
 from app.models.family import Invitation, InvitationStatus, Membership, Role
+from app.models.family_key_change import FamilyKeyChange
 from app.models.intake import IntakeLink
 from app.models.passkey import WebauthnCredential
 from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
+from app.models.schedule import Notification
 from app.models.user import User
 from app.security.passwords import needs_rehash, verify_password
 from app.services import auth_links, passkeys, report_share, share_link
@@ -41,7 +43,7 @@ from app.services.email import MailResult
 from app.services.erasure.cut import new_request
 from app.services.erasure.sweep import capability_tables
 from app.services.secops import entities, response
-from app.services.secops.actors import CLI_ACTOR, console_actor
+from app.services.secops.actors import CLI_ACTOR, Actor, console_actor
 from app.services.secops.response import (
     SECURED_PARTIAL_TEXT,
     SECURED_SUBJECT,
@@ -838,7 +840,7 @@ async def test_securing_ends_what_the_account_planted(client, memory_redis):
     assert len(await _audits(AuditAction.secops_account_secured)) == 1
 
 
-@pytest.mark.parametrize("role", ["asked", "received"])
+@pytest.mark.parametrize("role", ["asked", "received", "rescued"])
 async def test_securing_ends_an_emergency_link_released_to_the_account(client, memory_redis, role):
     """A released link is minted in the granting family under its grant's
     creator, so matching report links by creator alone left the requester's URL working, and so
@@ -871,25 +873,33 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
                     requested_by_user_id=(
                         case.user_id if role == "asked" and link is released else None
                     ),
+                    received_by_user_id=(
+                        case.user_id if role != "asked" and link is released else None
+                    ),
                     veto_deadline=datetime.now(UTC) - timedelta(hours=1),
                     status="released",
                     released_at=datetime.now(UTC) - timedelta(minutes=5),
                     released_link_id=link.id,
                 )
             )
-        if role == "received":
-            await record_audit(
-                session,
-                actor_type=ActorType.user,
-                actor_id=str(case.user_id),
-                action=AuditAction.break_glass_release,
-                family_id=grant.family_id,
-                resource=str(grant.member_id),
-                details=AuditDetails(related_ids=(released.id,)),
-            )
         await session.commit()
 
-    ended = await after_secure(memory_redis, await _secure(case.user_id))
+    if role == "rescued":
+        ended = await response.end_planted(
+            case.user_id,
+            actor=Actor(ActorType.user, str(case.user_id), None, "rescue"),
+            alert_id=None,
+            now=datetime.now(UTC),
+        )
+        # The login acts itself, so the other family's log says it belongs to a connected one.
+        outside = {
+            row.resource: row.actor_family_id
+            for row in await _audits(AuditAction.report_link_revoke)
+        }
+        assert outside[str(released.id)] not in (None, case.other_family)
+        assert outside[str(case.planted["report_link"])] is None
+    else:
+        ended = await after_secure(memory_redis, await _secure(case.user_id))
 
     assert ended.report_links == 2
     assert not ended.failed
@@ -899,6 +909,69 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
     # The grant is the other family's, and the bystander's own report link stays live.
     assert not await _ended("emergency_grant", case.kept["emergency_grant"])
     assert not await _ended("report_link", case.kept["report_link"])
+
+
+async def test_securing_cancels_the_emergency_requests_the_account_made(client, memory_redis):
+    """Another admin of the asking family could still receive the report it asked for."""
+    case = await _two_accounts(client, "asked-pending")
+    old = datetime.now(UTC) - timedelta(days=2)
+    async with db.SessionLocal() as session:
+        first = await session.get(BreakGlassGrant, case.kept["emergency_grant"])
+        waiting = await session.scalar(
+            select(BreakGlassRequest).where(BreakGlassRequest.grant_id == first.id)
+        )
+        waiting.requested_by_user_id = case.user_id
+        waiting.created_at = old
+        bell = Notification(
+            family_id=case.other_family,
+            member_id=case.other_member,
+            kind="break_glass",
+            source_record_id=waiting.id,
+            due_on=old.date(),
+        )
+        session.add(bell)
+        await session.commit()
+
+    async def end(**since) -> response.PlantedEnded:
+        return await response.end_planted(
+            case.user_id,
+            actor=console_actor(OPERATOR),
+            alert_id=None,
+            now=datetime.now(UTC),
+            **since,
+        )
+
+    async def status() -> str:
+        async with db.SessionLocal() as session:
+            return (await session.get(BreakGlassRequest, waiting.id)).status
+
+    # The account rescue ends only what was made since its alert.
+    await end(since=old + timedelta(days=1))
+    assert await status() == "pending"
+
+    # A family that is changing its keys refuses the family freeze, but never the cancel.
+    async with db.SessionLocal() as session:
+        session.add(
+            FamilyKeyChange(
+                family_id=case.other_family,
+                attempt_id=uuid4(),
+                requested_token_version=0,
+                status="running",
+                status_at=datetime.now(UTC),
+                target_epoch=2,
+            )
+        )
+        await session.commit()
+    ended = await end()
+    assert (ended.emergency_requests, ended.failed) == (1, False)
+    assert await status() == "cancelled"
+    async with db.SessionLocal() as session:
+        assert await session.get(Notification, bell.id) is None
+    [entry] = await _audits(AuditAction.break_glass_veto)
+    assert (entry.family_id, entry.resource) == (case.other_family, str(waiting.id))
+    # The other family's own grant stays.
+    assert not await _ended("emergency_grant", case.kept["emergency_grant"])
+    assert (await end()).emergency_requests == 0
 
 
 async def test_a_second_secure_finds_nothing_left_to_end(client, memory_redis):
@@ -973,8 +1046,6 @@ def test_every_capability_table_is_ended_or_left_on_purpose():
 _SET_UP_AND_LEFT = {
     "archive_imports": "a job the account ran; it opens nothing to anyone",
     "assistant_threads": "a chat thread, read only by a signed-in member",
-    "break_glass_requests": "a pending one releases only to a session the secure ended; a released "
-    "one's link ends with the account's report links",
     "export_jobs": "a job the account ran; its download needs a session",
     "family_key_changes": "a key change an owner asked for; signing the account out ends one that "
     "waits, and a finished one opens nothing to anyone",
@@ -1008,7 +1079,7 @@ _ENDED_IN_PART = {
 
 def test_every_row_an_account_sets_up_is_ended_or_left_on_purpose():
     ended = {kind.model.__tablename__ for kind in response._planted(uuid4(), datetime.now(UTC))}
-    ended.add(BreakGlassGrant.__tablename__)
+    ended |= {BreakGlassGrant.__tablename__, BreakGlassRequest.__tablename__}
     set_up = {
         table.name
         for table in Base.metadata.tables.values()

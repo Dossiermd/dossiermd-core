@@ -27,6 +27,7 @@ from tests.capability_client import (
     report_content,
     report_meta,
 )
+from tests.connection_code_support import current_for
 from tests.policy_assertions import is_name, row_of
 from tests.private_egress_helpers import prepare_egress_case
 from tests.record_share_helpers import read_share
@@ -1132,7 +1133,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
             current = await resolve_request(
                 session,
                 req=row,
-                actor_user_id=row.requested_by_user_id,
+                current=await current_for(session, row.requested_by_user_id),
                 released=released,
             )
             link_id = current.released_link_id
@@ -1156,7 +1157,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
             await resolve_request(
                 session,
                 req=stale,
-                actor_user_id=stale.requested_by_user_id,
+                current=await current_for(session, stale.requested_by_user_id),
                 released=released,
             )
             await session.commit()

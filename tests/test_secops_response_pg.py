@@ -13,11 +13,15 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
+from app.api import breakglass as breakglass_api
 from app.config import get_settings
 from app.models import AuthSession, RefreshCredential, UserDevice
-from app.models.family import Invitation, Role
+from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
+from app.models.family import Invitation, Membership, Role
+from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
+from app.services import breakglass
 from app.services import email_verification as ev
 from app.services import sessions as core
 from app.services.secops import response
@@ -25,8 +29,11 @@ from app.services.secops.actors import console_actor
 from app.services.secops.response import lock_user_for_response, secure_account_locked
 from app.services.share_link import hash_token
 from tests.capability_helpers import open_handle
+from tests.connection_code_support import current_for
 from tests.pg_races import Checkpoint
 from tests.test_auth_session_end import _register
+from tests.test_breakglass import _setup
+from tests.test_breakglass_release import _grant, _poll, _request
 from tests.test_secops_response import MemoryRedis, _ended, _family, _plant
 from tests.test_session_enforcement_http import (
     _auth,
@@ -324,3 +331,135 @@ async def test_a_first_plant_racing_the_secure_is_still_ended(pg_client):
         ended = await waiter
     assert (ended.invitations, ended.failed) == (1, False)
     assert await _ended("invitation", invitation.id)
+
+
+def _pause_after_the_session_check(monkeypatch, module) -> Checkpoint:
+    """The next request that passes its session check under the family locks waits there."""
+    gate = Checkpoint()
+    gate.start.set()
+    checked = module.refresh_current_user
+
+    async def pause(session, current):
+        fresh = await checked(session, current)
+        await gate.pause()
+        return fresh
+
+    monkeypatch.setattr(module, "refresh_current_user", pause)
+    return gate
+
+
+async def _secured_during(gate: Checkpoint, write, user_id: UUID):
+    """Secures the account while its write holds the family locks, then lets the write land."""
+    writing = asyncio.create_task(write)
+    async with asyncio.timeout(60):
+        await gate.arrived.wait()
+        secured = await _secure(user_id)
+        ending = asyncio.create_task(response.after_secure(MemoryRedis(), secured))
+        await _until_blocked(ending)
+        gate.release.set()
+        return await writing, await ending
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_an_emergency_link_released_while_the_account_is_secured_is_ended(
+    pg_client, monkeypatch
+):
+    """The link lands in the granting family, where the receiver is not a member."""
+    tag = f"race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, asker_tok, _, conn_id = await _setup(pg_client, tag)
+    await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id, delay_hours=0)
+    await _request(pg_client, asker_tok, conn_id, member_id)
+    receiver = await _user_id(f"grantee-{tag}@example.com")
+    gate = _pause_after_the_session_check(monkeypatch, breakglass)
+
+    [released], ended = await _secured_during(gate, _poll(pg_client, asker_tok, conn_id), receiver)
+
+    assert released["status"] == "released"
+    assert (ended.report_links, ended.failed) == (1, False)
+    async with db.SessionLocal() as session:
+        request = await session.get(BreakGlassRequest, UUID(released["id"]))
+        link = await session.get(ProfileShareLink, request.released_link_id)
+        assert request.received_by_user_id == receiver and link.revoked_at is not None
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_an_emergency_grant_created_while_the_account_is_secured_is_ended(
+    pg_client, monkeypatch
+):
+    tag = f"grant-race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, _, _, conn_id = await _setup(pg_client, tag)
+    creator = await _user_id(f"owner-{tag}@example.com")
+    gate = _pause_after_the_session_check(monkeypatch, breakglass_api)
+    created = pg_client.post(
+        f"/families/{owner_fid}/break-glass-grants",
+        json={"member_id": member_id, "connection_id": conn_id, "delay_hours": 0},
+        headers=_auth(owner_tok),
+    )
+
+    reply, ended = await _secured_during(gate, created, creator)
+
+    assert reply.status_code == 201, reply.text
+    assert (ended.emergency_grants, ended.failed) == (1, False)
+    async with db.SessionLocal() as session:
+        assert not (await session.get(BreakGlassGrant, UUID(reply.json()["id"]))).active
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_an_emergency_request_made_while_the_account_is_secured_is_cancelled(
+    pg_client, monkeypatch
+):
+    tag = f"ask-race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, asker_tok, _, conn_id = await _setup(pg_client, tag)
+    await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id, delay_hours=0)
+    asker = await _user_id(f"grantee-{tag}@example.com")
+    gate = _pause_after_the_session_check(monkeypatch, breakglass)
+
+    request_id, ended = await _secured_during(
+        gate, _request(pg_client, asker_tok, conn_id, member_id), asker
+    )
+
+    assert (ended.emergency_requests, ended.failed) == (1, False)
+    async with db.SessionLocal() as session:
+        request = await session.get(BreakGlassRequest, UUID(request_id))
+        assert request.status == "cancelled"
+        # The recovery service never times the same keys twice, so the grant asks for new ones.
+        assert (await session.get(BreakGlassGrant, request.grant_id)).epoch_released
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_a_release_to_another_admin_during_the_cancel_loses_its_link(pg_client, monkeypatch):
+    """The other admin's session is fine, so their poll can release the secured account's request
+    while the cancel waits for the family locks. The link then ends instead."""
+    tag = f"other-admin-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, asker_tok, grantee_fid, conn_id = await _setup(pg_client, tag)
+    await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id, delay_hours=0)
+    await _request(pg_client, asker_tok, conn_id, member_id)
+    asker = await _user_id(f"grantee-{tag}@example.com")
+    other_mail = f"co-{tag}@example.com"
+    await _register(pg_client, other_mail, "secops-other-admin")
+    other = await _user_id(other_mail)
+    async with db.SessionLocal() as session:
+        session.add(Membership(user_id=other, family_id=UUID(grantee_fid), role=Role.admin))
+        await session.commit()
+        request = await session.scalar(
+            select(BreakGlassRequest).where(BreakGlassRequest.requested_by_user_id == asker)
+        )
+    gate = _pause_after_the_session_check(monkeypatch, breakglass)
+
+    async def release() -> None:
+        async with db.SessionLocal() as session:
+            await breakglass.resolve_request(
+                session,
+                req=await session.get(BreakGlassRequest, request.id),
+                current=await current_for(session, other),
+            )
+            await session.commit()
+
+    _, ended = await _secured_during(gate, release(), asker)
+
+    assert (ended.emergency_requests, ended.report_links, ended.failed) == (0, 1, False)
+    async with db.SessionLocal() as session:
+        row = await session.get(BreakGlassRequest, request.id)
+        assert (row.status, row.received_by_user_id) == ("released", other)
+        link = await session.get(ProfileShareLink, row.released_link_id)
+        assert link.revoked_at is not None

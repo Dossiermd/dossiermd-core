@@ -3148,6 +3148,17 @@
   },
   {
     "path": "app/services/secops/response.py",
+    "function": "_cancel_request",
+    "action": "AuditAction.break_glass_veto",
+    "arguments": {
+      "resource": "str(request_id)",
+      "details": "AuditDetails(related_ids=(alert_id,)) if alert_id else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/secops/response.py",
     "function": "_end_in_family",
     "action": "kind.action",
     "arguments": {

@@ -173,6 +173,7 @@ def test_every_planted_kind_is_a_response_side_action():
 
     assert {kind.action for kind in _planted(uuid4(), datetime.now(UTC))} <= RESPONSE_SIDE_ACTIONS
     assert AuditAction.break_glass_grant_revoke in RESPONSE_SIDE_ACTIONS
+    assert AuditAction.break_glass_veto in RESPONSE_SIDE_ACTIONS
     assert AuditAction.api_token_revoke in RESPONSE_SIDE_ACTIONS
 
 

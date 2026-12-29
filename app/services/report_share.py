@@ -446,7 +446,7 @@ async def current_report_link(
             or request is None
             or request.status != "released"
             or request.released_link_id != link.id
-            or not await _grant_allowed(session, grant, connection, request.requested_by_user_id)
+            or not await _grant_allowed(session, grant, connection, request.received_by_user_id)
         ):
             return None
     # Source rows precede capability rows: raw privacy triggers update capabilities.
