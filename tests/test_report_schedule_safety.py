@@ -661,6 +661,14 @@ async def test_the_recovery_pass_starts_no_new_send_and_no_early_retry(client, m
     assert row.last_run_at is None and len(links) == 1
     monkeypatch.setattr(report_schedule, "send_link_email", _sent)
     assert await _recover(now + hour) == 0  # a refused email waits for the daily run
+    # A worker killed in the retry keeps the count of refusals.
+    await _killed_sweep(monkeypatch, now, at="before")
+    assert (await _schedule_state(created["id"]))[0].delivery_failures == 1
+    await _make_due(created["id"], now=now)
+    async with db.SessionLocal() as session:
+        await session.execute(update(ReportSchedule).values(last_run_at=None))
+        await session.commit()
+    await prepare_run(client, _auth(token), fid, created["id"])
     assert (await _daily_sweep(created["id"], monkeypatch, now + hour, _sent))[0] == 1
 
 
@@ -678,7 +686,7 @@ async def test_recovery_never_sends_a_copy_sealed_under_a_replaced_password(clie
     assert row.last_status == report_schedule.NOT_PREPARED_STATUS
 
 
-@pytest.mark.parametrize("case", ["revoked", "deleted", "a day later"])
+@pytest.mark.parametrize("case", ["revoked", "swept", "deleted", "a day later"])
 async def test_recovery_moves_on_when_the_email_must_not_go_again(client, monkeypatch, case):
     """A link someone revoked, or a send so old that no mail event says it never left."""
     token, fid, mid = await _ctx(client, "killed-settled@example.com")
@@ -687,8 +695,10 @@ async def test_recovery_moves_on_when_the_email_must_not_go_again(client, monkey
     await _make_due(created["id"], now=now)
     sender = await _killed_sweep(monkeypatch, now, at="before")
     async with db.SessionLocal() as session:
-        if case == "revoked":
+        if case in ("revoked", "swept"):
             await session.execute(update(ProfileShareLink).values(revoked_at=now))
+        if case == "swept":  # the sweep deletes a revoked link's copy, and the run with it
+            await session.execute(delete(ReportScheduleRun))
         elif case == "deleted":  # "Clear share history" deletes a revoked link
             await session.execute(update(ReportScheduleRun).values(link_id=None))
             await session.execute(delete(ProfileShareLink))
@@ -699,6 +709,7 @@ async def test_recovery_moves_on_when_the_email_must_not_go_again(client, monkey
     assert sender.send.await_count == 0 and len(audits) == 2
     assert [link.revoked_at is None for link in links] == {
         "revoked": [False],
+        "swept": [False],
         "deleted": [],
         "a day later": [True],
     }[case]

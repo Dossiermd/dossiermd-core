@@ -548,15 +548,15 @@ async def send_due_report_schedules(
                     else None
                 )
                 resealed = link is not None and link.auth_verifier != sched.auth_verifier
-                if state in _MAY_HAVE_LEFT or (
-                    run is not None
-                    and (
-                        # The mail event is gone by now, so nothing says that it never left.
-                        at - _aware(sched.last_run_at) >= MAIL_EVENT_LIFE
-                        # Withdrawn, or a source changed: this date's report is not sent.
-                        or link is None
-                        or (link.revoked_at is not None and not resealed)
-                    )
+                if (
+                    state in _MAY_HAVE_LEFT
+                    # The mail event is gone by now, so nothing says that it never left.
+                    or at - _aware(sched.last_run_at) >= MAIL_EVENT_LIFE
+                    # Withdrawn, or a source changed: this date's report is not sent. The sweep
+                    # deletes a revoked link's copy, and the run with it.
+                    or run is None
+                    or link is None
+                    or (link.revoked_at is not None and not resealed)
                 ):
                     outcome = "sent" if state == "accepted" else UNCONFIRMED_STATUS
                     # Only this occurrence is settled: a later date that is already due stays due.
@@ -581,7 +581,7 @@ async def send_due_report_schedules(
                 sched.last_run_at = None
                 # After a new password the copy can't be sent, and after a new recipient the
                 # event above was not this link's: the link stays as it is, like any sent one.
-                if run is not None and link is not None and not resealed:
+                if not resealed:
                     await _withdraw(session, run, link, now)
                 await session.flush()
             prepared = await prepared_run(session, sched, run_at)
@@ -612,7 +612,7 @@ async def send_due_report_schedules(
                 await session.commit()
                 continue
             previous_run_at = sched.last_run_at
-            refusals, sched.delivery_failures = sched.delivery_failures, 0
+            refusals = sched.delivery_failures
             link, raw_token = await create_report_link(
                 session,
                 family_id=sched.family_id,
@@ -798,6 +798,7 @@ async def send_due_report_schedules(
                     sched.delivery_failures = refusals
                 elif still_due:
                     sched.next_run_at = nxt
+                    sched.delivery_failures = 0
                 if current:
                     sched.last_status = outcome
                     if not ok and not uncertain:
