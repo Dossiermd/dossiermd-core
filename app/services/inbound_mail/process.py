@@ -528,7 +528,11 @@ async def process_inbound_message(
                 hint = len(found.labs)
             except ParserFailure as exc:
                 # Only a hint: text past the reader's limits never costs the person the email.
-                if exc.code != ParserCode.input_limit_exceeded:
+                # A reader killed for memory gives the same code, so earlier attempts retry.
+                from app.services.ai_queue import MAX_ATTEMPTS
+
+                last = claim is None or claim.attempt >= MAX_ATTEMPTS
+                if exc.code != ParserCode.input_limit_exceeded or not last:
                     raise
         if text:
             texts.append(text[:AI_TEXT_MAX])

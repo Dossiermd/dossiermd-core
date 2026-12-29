@@ -123,8 +123,13 @@ def candidate_header(
     )
 
 
-#: Up to 16,000 characters (at most 64,000 UTF-8 bytes), cut after a space where there is one.
-_LINE_PIECE = re.compile(r".{1,15999}\s|.{1,16000}", re.DOTALL)
+_TEXT_BYTES = 4 * 1024**2
+#: Up to 16,000 characters (at most 64,000 UTF-8 bytes): all that is left if it fits, else cut
+#: before a capitalised word (a sentence or a test's name, so a value keeps its name and unit),
+#: else after a space, else anywhere.
+_LINE_PIECE = re.compile(
+    r".{1,16000}\Z|.{1,15999}\s(?=[A-Z][a-z]{2})|.{1,15999}\s|.{1,16000}", re.DOTALL
+)
 
 
 def _short_lines(line: str) -> str:
@@ -144,11 +149,13 @@ async def _candidates(
 ) -> CandidateResult:
     from app.services.parser_limits import CONTEXT_BYTES, MAX_SECOND_READER_BYTES, admit_text
 
-    admit_text(text, 4 * 1024**2)
+    admit_text(text, _TEXT_BYTES)
     text = "\n".join(
         _short_lines(line) if len(line.encode("utf-8")) > CONTEXT_BYTES else line
         for line in text.split("\n")
     )
+    # The added line breaks can pass the limit by a few hundred bytes.
+    text = text.encode("utf-8")[:_TEXT_BYTES].decode("utf-8", "ignore")
     if not text:
         return CandidateResult((), (), None)  # e.g. a photo without text: nothing to read
     # Optional corrupt/oversized stored content is discarded, never a partial JSON prefix.

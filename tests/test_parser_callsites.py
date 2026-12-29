@@ -1411,6 +1411,7 @@ async def test_api_dicom_admission_evidence(client):
     [
         b"A" * 70_000 + b"\nBP 128/82 mmHg\n",
         b"word " * 14_000 + b"\rBP 128/82 mmHg",  # one line for the reader's limit
+        b"BP 128/82 mmHg\n" + b"word " * 900_000,  # past the text limit once it is split
     ],
 )
 async def test_one_very_long_line_does_not_cost_a_document_its_readings(
@@ -1460,6 +1461,12 @@ def test_a_split_line_keeps_every_word_and_fits_the_reader():
     pieces = _short_lines(line).split("\n")
     assert len(pieces) > 1 and max(len(p.encode()) for p in pieces) <= CONTEXT_BYTES
     assert " ".join(pieces).split() == line.split()
+    assert all(p.startswith("Glucose 5.4 mmol/L") for p in pieces)  # no value loses its unit
+    rows = "word " * 14_000 + "\rGlucose 95 mg/dL\rPotassium 5.9 mmol/L 3.5-5.1 H"
+    assert _short_lines(rows).split("\n")[-2:] == [
+        "Glucose 95 mg/dL",
+        "Potassium 5.9 mmol/L 3.5-5.1 H",
+    ]
     assert max(len(p.encode()) for p in _short_lines("\U0001f600" * 70_000).split("\n")) <= (
         CONTEXT_BYTES
     )
@@ -1472,8 +1479,19 @@ async def test_a_document_without_text_has_no_suggestions(configured_parser_clie
     assert (result.measurements, result.labs) == ((), ())
 
 
-@pytest.mark.parametrize(("pages", "expected"), [(5, "every page"), (8, "vision")])
-async def test_vision_text_never_replaces_more_pages_than_it_read(monkeypatch, pages, expected):
+@pytest.mark.parametrize(
+    ("method", "total", "text", "pages", "expected"),
+    [
+        ("ocr", 8, "local text", 5, "local text"),
+        ("ocr", 8, "local text", 8, "vision"),
+        ("ocr", 8, "", 5, "vision"),
+        ("unknown", None, "local text", 5, "local text"),  # a damaged PDF: how many is unknown
+        ("ocr", None, "local text", 1, "vision"),  # a photo
+    ],
+)
+async def test_vision_text_never_replaces_more_pages_than_it_read(
+    monkeypatch, method, total, text, pages, expected
+):
     from types import SimpleNamespace
 
     from app.services import documents, parser_algorithms
@@ -1482,8 +1500,8 @@ async def test_vision_text_never_replaces_more_pages_than_it_read(monkeypatch, p
     from app.services.sandbox import ExtractionCoverage, ParsedDocument
 
     async def parse(*args, **kwargs):
-        coverage = ExtractionCoverage(method="ocr", pages_total=8, pages_read=4)
-        return ParsedDocument("every page", (b"png",) * pages, coverage)
+        coverage = ExtractionCoverage(method=method, pages_total=total, pages_read=4)
+        return ParsedDocument(text, (b"png",) * pages, coverage)
 
     async def vision(rendered, redis=None):
         return "vision" if rendered else ""
@@ -1517,8 +1535,8 @@ async def test_a_buckets_own_error_reads_as_a_storage_outage(monkeypatch):
         await documents.load_document_blob(None, row)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("outage", ["network", "key service", "storage", "missing"])
-async def test_an_outage_is_retried_and_a_missing_file_is_a_failed_parse(
+@pytest.mark.parametrize("outage", ["network", "key service", "storage", "missing", "refused"])
+async def test_an_outage_is_retried_and_a_missing_or_refused_file_is_a_failed_parse(
     client, configured_parser_client, monkeypatch, outage
 ):
     import httpx
@@ -1536,6 +1554,7 @@ async def test_an_outage_is_retried_and_a_missing_file_is_a_failed_parse(
         "key service": HTTPException(503),
         "storage": OSError("synthetic"),
         "missing": BlobNotFound("synthetic"),
+        "refused": PermissionError("synthetic"),
     }[outage]
     token, family, member = await _ctx(client, "parser-outage@example.com")
     response = await _upload_bytes(
@@ -1551,7 +1570,7 @@ async def test_an_outage_is_retried_and_a_missing_file_is_a_failed_parse(
         parse = documents.parse_document(
             session, ident, Principal.worker("outage"), retry_transient=True
         )
-        if outage == "missing":
+        if outage in ("missing", "refused"):
             assert await parse == ParseStatus.failed
         else:
             with pytest.raises(type(error)):

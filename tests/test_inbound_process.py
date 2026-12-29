@@ -137,6 +137,10 @@ async def test_a_lab_hint_past_the_readers_limits_never_fails_the_email(client, 
     raw = forward_with_text_attachment(sender=SENDER, filename="results.txt", text=LAB_TEXT)
     assert (await deliver(raw, ctx.address)).accepted == 1
     assert await drain() == 1
+    # A reader killed for memory reports the same code, so the first attempts try again.
+    assert (await only_item(ctx.user_id)).status != InboundStatus.ready
+    later = datetime.datetime.now(datetime.UTC)
+    assert await drain(later + datetime.timedelta(hours=1)) == 2  # both retries are due by then
     msg = await only_item(ctx.user_id)
     assert (msg.status, msg.lab_hint_count) == (InboundStatus.ready, 0)
 

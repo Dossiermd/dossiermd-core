@@ -668,8 +668,13 @@ async def prepare_document_parse(
         await reservation.close()
     text, coverage = parsed.text, parsed.coverage
     # Pages can be missing when their images passed the output budget. The vision text replaces
-    # the whole text, so it is only used when every page it should cover was rendered.
-    whole = len(parsed.pages) >= min(coverage.pages_total or 0, _VISION_MAX_PAGES)
+    # the whole text, so it is only used when every page it should cover was rendered, or when
+    # there is no text to lose. A photo ("ocr" without a page count) is one page.
+    if coverage.pages_total is None:
+        whole = coverage.method == "ocr"
+    else:
+        whole = len(parsed.pages) >= min(coverage.pages_total, _VISION_MAX_PAGES)
+    whole = whole or not text.strip()
     vision_text = await vision_read(parsed.pages, redis) if whole else ""
     if vision_text.strip():
         text = vision_text
@@ -804,7 +809,10 @@ def _is_outage(exc: Exception) -> bool:
         return exc.code in (ParserCode.parser_busy, ParserCode.parser_unavailable)
     if isinstance(exc, HTTPException):
         return exc.status_code == 503
-    return isinstance(exc, (httpx.HTTPError, OSError)) and not isinstance(exc, BlobNotFound)
+    # A PermissionError is a refusal (a locked private key, blocked egress), not an outage.
+    return isinstance(exc, (httpx.HTTPError, OSError)) and not isinstance(
+        exc, (BlobNotFound, PermissionError)
+    )
 
 
 async def parse_document(
