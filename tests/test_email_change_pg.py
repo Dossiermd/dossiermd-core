@@ -122,3 +122,53 @@ async def test_email_change_clears_elevations_before_waiting_role_confirmation(
             )
             assert challenge.consumed_at is not None
     assert (await pg_client.get("/me", headers=_auth(invitee))).status_code == 401
+
+
+@pytest.mark.parametrize("first", ["cancel", "confirm"])
+async def test_cancelling_and_confirming_a_change_have_one_winner(
+    pg_client, mail, monkeypatch, first
+):
+    old_email = f"cancel-race-{uuid.uuid4().hex}@example.com"
+    owner, _, _ = await _ctx(pg_client, old_email)
+    monkeypatch.setattr(get_settings(), "email_verification", True)
+    user_id = uuid.UUID((await pg_client.get("/me", headers=_auth(owner))).json()["id"])
+    new_email = f"cancel-race-new-{uuid.uuid4().hex}@example.com"
+    started = await pg_client.post(
+        "/auth/change-email",
+        headers=_auth(owner),
+        json={"new_email": new_email, "current_password": PASSWORD},
+    )
+    assert started.status_code == 202, started.text
+    await mail.flush()
+    code = mail.last_code(new_email)
+    calls = {
+        "cancel": lambda: pg_client.delete("/auth/change-email", headers=_auth(owner)),
+        "confirm": lambda: pg_client.post(
+            "/auth/email/confirm", headers=_auth(owner), json={"code": code}
+        ),
+    }
+    # Both wait for the account row, so neither can finish before the other has begun.
+    async with db.SessionLocal() as holder:
+        await holder.execute(select(User.id).where(User.id == user_id).with_for_update())
+        async with _tasks(calls[first]()) as one:
+            await asyncio.sleep(0.5)
+            async with _tasks(calls["confirm" if first == "cancel" else "cancel"]()) as two:
+                await asyncio.sleep(0.5)
+                assert not one[0].done() and not two[0].done()
+                await holder.rollback()
+                replies = await asyncio.wait_for(asyncio.gather(one[0], two[0]), timeout=20)
+    cancelled, confirmed = replies if first == "cancel" else reversed(replies)
+    async with db.SessionLocal() as session:
+        email = await session.scalar(select(User.email).where(User.id == user_id))
+        pending = await session.scalar(
+            select(EmailChallenge.id).where(
+                EmailChallenge.user_id == user_id, EmailChallenge.consumed_at.is_(None)
+            )
+        )
+    assert pending is None
+    if confirmed.status_code == 204:
+        assert email == new_email
+        assert cancelled.status_code == 401  # the change signed this session out
+    else:
+        assert (confirmed.status_code, cancelled.status_code) == (400, 204), confirmed.text
+        assert email == old_email

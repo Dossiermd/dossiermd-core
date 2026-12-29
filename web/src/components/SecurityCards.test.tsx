@@ -557,6 +557,7 @@ describe("EmailCard verification", () => {
   let assign: Mock<(url: string) => void>;
   let changeResponse: Response;
   let confirmResponse: Response | null;
+  let cancelResponse: Response | null;
 
   beforeEach(async () => {
     account = {
@@ -569,8 +570,14 @@ describe("EmailCard verification", () => {
     vi.stubGlobal("location", { ...window.location, assign });
     changeResponse = jsonResp(202, { status: "verification_sent", pending_email: "new@example.com" });
     confirmResponse = null;
-    fetchMock.mockImplementation(async (url: string) => {
+    cancelResponse = null;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/me")) return jsonResp(200, { ...account });
+      if (url.endsWith("/auth/change-email") && init?.method === "DELETE") {
+        if (cancelResponse) return cancelResponse;
+        account.pending_email = null;
+        return jsonResp(204, null);
+      }
       if (url.endsWith("/auth/change-email")) {
         if (changeResponse.status === 202) account.pending_email = (await changeResponse.json()).pending_email;
         return changeResponse;
@@ -729,6 +736,29 @@ describe("EmailCard verification", () => {
     expect(paths()).toEqual(["/me", "/auth/email/resend", "/me"]);
     expect(screen.getByText("a@example.com")).toBeTruthy();
     expect(hasSession()).toBe(true);
+  });
+
+  it("cancels a pending change and stays signed in", async () => {
+    account.pending_email = "waiting@example.com";
+    const user = await openCard();
+    await user.click(screen.getByRole("button", { name: "Cancel change" }));
+
+    await waitFor(() => expect(screen.queryByText("Waiting for confirmation: waiting@example.com")).toBeNull());
+    expect(toast.success).toHaveBeenCalledWith("Email change cancelled.");
+    expect(paths()).toEqual(["/me", "/auth/change-email", "/me"]);
+    expect(screen.getByText("a@example.com")).toBeTruthy();
+    expect(hasSession()).toBe(true);
+  });
+
+  it("keeps the pending change when the cancel fails", async () => {
+    account.pending_email = "waiting@example.com";
+    cancelResponse = jsonResp(429, { detail: { code: "rate_limited", retry_after_seconds: 60 } });
+    const user = await openCard();
+    await user.click(screen.getByRole("button", { name: "Cancel change" }));
+
+    await screen.findByText(/Too many attempts/);
+    expect(screen.getByText("Waiting for confirmation: waiting@example.com")).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("opens a persisted pending change and signs out after its code is confirmed", async () => {

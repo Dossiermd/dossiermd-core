@@ -376,6 +376,7 @@ AuthPurpose = Literal[
     "country_availability",
     "security_read",
     "recovery_acknowledge",
+    "email_change_cancel",
     "logout",
     "owner_exchange",
     "capability_open",
@@ -443,6 +444,7 @@ AUTH_POLICIES: Mapping[AuthPurpose, AuthPolicy] = MappingProxyType(
         "country_availability": AuthPolicy((120, 3600)),
         "security_read": AuthPolicy(user=(120, 60), anonymous=False),
         "recovery_acknowledge": AuthPolicy(user=(30, 60), anonymous=False),
+        "email_change_cancel": AuthPolicy(user=(30, 60), anonymous=False),
         "logout": AuthPolicy(anonymous=False),
         "owner_exchange": AuthPolicy((30, 60), (5, 300)),
         # 30 capability opens/minute/verified network (unavailable identity: none).

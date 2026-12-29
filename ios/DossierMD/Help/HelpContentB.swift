@@ -1483,6 +1483,7 @@ private let settingsAccount: [HelpArticle] = [
                     "only once you enter it (or open the link). After that you sign in again with the new address, " +
                     "and we let the old address know."
             ),
+            .Para("To stop a change you haven't confirmed yet, choose Cancel change. The code and link then stop working."),
             .Para("We also send the old address a link that undoes the change for 72 hours."),
             .Para("If you signed in on a new device, you can change your email one hour after that."),
             .Action("Open Settings", HelpRoutes.SETTINGS),
