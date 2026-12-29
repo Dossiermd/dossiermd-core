@@ -85,7 +85,7 @@ class ImportIdentityOwnershipTest {
         val scope = Scope(testSession(), FAMILY_ID, SELF, OLD_NAME, OLD_SOURCE)
         installScope(scope)
         api.onMethod(importPath(FAMILY_ID), "POST", "{}", statusCode = 401)
-        val vm = testViewModel(controlledRepository(AtomicReference(), AtomicReference()))
+        val vm = compose.loggedInTestViewModel(controlledRepository(AtomicReference(), AtomicReference()), scope.session)
         var rejection: Throwable? = null
         val file = java.io.File.createTempFile(
             "import-rejected",
@@ -121,7 +121,7 @@ class ImportIdentityOwnershipTest {
             {"id":"$NEXT_SELF","display_name":"Alex"},
             {"id":"mem-3","display_name":"Elsewhere","linked_unit_name":"Other family"}
         ]""").onMethod(importPath(FAMILY_ID), "POST", IMPORT_RESULT)
-        val vm = testViewModel(controlledRepository(AtomicReference(), AtomicReference()))
+        val vm = compose.loggedInTestViewModel(controlledRepository(AtomicReference(), AtomicReference()), scope.session)
         val file = java.io.File.createTempFile("import-person", ".csv",
             org.robolectric.RuntimeEnvironment.getApplication().cacheDir).apply { writeText("date,weight\n2026-09-01,71\n") }
         fun posts() = api.requestBodies.filter { it.first == "POST" && it.second == importPath(FAMILY_ID) }
@@ -173,7 +173,7 @@ class ImportIdentityOwnershipTest {
         val readGate = AtomicReference<ResponseGate?>()
         val writeGate = AtomicReference<ResponseGate?>()
         val repo = controlledRepository(readGate, writeGate)
-        val vm = testViewModel(repo)
+        val vm = compose.loggedInTestViewModel(repo, initial.session)
         var session by mutableStateOf(initial.session)
         val file = java.io.File.createTempFile(
             "import-identity",
