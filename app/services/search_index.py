@@ -29,10 +29,11 @@ import time
 import uuid
 from collections import OrderedDict, defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict, dataclass
 from itertools import batched
 from typing import Any
+from weakref import WeakValueDictionary
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -224,27 +225,28 @@ _build_locks: dict[str, asyncio.Lock] = {}
 # (transient, decrypted) peak memory and OOM the worker. Lazily sized from settings.
 _build_sem: asyncio.Semaphore | None = None
 # The same cap on document text scans, which also hold a database connection. Its own slots: a slow
-# scan never holds up an index build.
+# scan never holds up an index build. One family runs one scan at a time, so typing a word (a search
+# per pause) can't take every slot.
 _scan_sem: asyncio.Semaphore | None = None
+_scan_locks: WeakValueDictionary[uuid.UUID, asyncio.Lock] = WeakValueDictionary()
 
 
 @asynccontextmanager
-async def _scan_slot(seconds: float) -> AsyncIterator[bool]:
+async def _scan_slot(family_id: uuid.UUID, seconds: float) -> AsyncIterator[bool]:
     """Whether a text scan may start: False when no slot came free in ``seconds``."""
     global _scan_sem
     if _scan_sem is None:
         _scan_sem = asyncio.Semaphore(get_settings().search_cache_max_concurrent_builds)
-    slots = _scan_sem
-    try:
-        async with asyncio.timeout(seconds):
-            await slots.acquire()
-    except TimeoutError:
-        yield False
-        return
-    try:
-        yield True
-    finally:
-        slots.release()
+    family = _scan_locks.setdefault(family_id, asyncio.Lock())
+    async with AsyncExitStack() as held:
+        admitted = True
+        try:
+            async with asyncio.timeout(seconds):
+                await held.enter_async_context(family)
+                await held.enter_async_context(_scan_sem)
+        except TimeoutError:
+            admitted = False
+        yield admitted
 
 
 def _semaphore() -> asyncio.Semaphore:
@@ -988,7 +990,7 @@ def _document_names(
 
 # One batch of ciphertext in memory at a time; a single larger text is a batch of its own.
 _DOC_BATCH_BYTES = 4 * 1024 * 1024
-_DOC_BATCH_ROWS = 100
+_DOC_BATCH_ROWS = 1000  # each batch is a row in the key-use log
 
 
 async def search_document_text(
@@ -1017,14 +1019,18 @@ async def search_document_text(
         source_predicate("documents", family_id=family_id),
         Document.text_ciphertext.is_not(None),
     )
+    # As in the index: the files of a scan collection come after the family's other documents.
+    newest = (Document.collection_id.is_not(None), Document.created_at.desc(), Document.id)
     matches: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
-    deadline = time.monotonic() + settings.search_doc_scan_seconds
+    all_read = True
     async with (
-        _scan_slot(settings.search_doc_scan_seconds) as admitted,
+        _scan_slot(family_id, settings.search_doc_scan_seconds) as admitted,
         side_session(session) as side,
     ):
         if not admitted:  # too many long searches at once: answer with what the index holds
             return [], False
+        # From here on: a search that waited for the family's previous one gets its full time.
+        deadline = time.monotonic() + settings.search_doc_scan_seconds
         await acquire_family_crypto_read_lock(side, family_id)
         await authorize(side)
         waiting = [
@@ -1032,7 +1038,7 @@ async def search_document_text(
             for row in await side.execute(
                 select(Document.id, Document.member_id, func.length(Document.text_ciphertext))
                 .where(*live)
-                .order_by(Document.created_at.desc(), Document.id)
+                .order_by(*newest)
             )
             if row[0] not in found
         ]
@@ -1047,10 +1053,11 @@ async def search_document_text(
                     break
                 size += waiting[end][2]
                 end += 1
-            if size > budget:
-                return matches, False
-            budget -= size
             batch, start = waiting[start:end], end
+            if size > budget:  # a single text over what is left: a smaller one may still fit
+                all_read = False
+                continue
+            budget -= size
             await acquire_family_crypto_read_lock(side, family_id)
             await authorize(side)
             async with open_family_cipher(
@@ -1073,12 +1080,12 @@ async def search_document_text(
                             Document.text_ciphertext,
                         )
                         .where(Document.id.in_([ref.source_id for ref in allowed]), *live)
-                        .order_by(Document.created_at.desc(), Document.id)
+                        .order_by(*newest)
                     )
                 ).all()
                 matches += await asyncio.to_thread(_match_texts, cipher, rows, needle)
             await side.commit()
-    return matches[:limit], len(matches) <= limit
+    return matches[:limit], all_read and len(matches) <= limit
 
 
 def _match_texts(

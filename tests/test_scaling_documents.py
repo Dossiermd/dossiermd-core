@@ -13,6 +13,7 @@ import asyncio
 import io
 import uuid
 import zipfile
+from contextlib import asynccontextmanager
 
 import pytest
 from sqlalchemy import inspect as sa_inspect
@@ -369,6 +370,27 @@ async def test_a_small_text_budget_still_reads_the_newest_documents(client, monk
 
 
 @pytest.mark.asyncio
+async def test_a_text_over_the_budget_does_not_hide_the_smaller_ones(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "search_doc_scan_bytes", 10_000)
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000, "zebra"])
+    assert await search("zebra") == (["report-1.txt"], True)
+
+
+@pytest.mark.asyncio
+async def test_a_family_reads_its_document_texts_for_one_search_at_a_time():
+    from app.services.search_index import _scan_slot
+
+    mine, other = uuid.uuid4(), uuid.uuid4()
+    async with _scan_slot(mine, 1) as first:
+        async with _scan_slot(mine, 0.01) as second, _scan_slot(other, 1) as theirs:
+            assert (first, second, theirs) == (True, False, True)
+    async with _scan_slot(mine, 0.01) as again:
+        assert again
+
+
+@pytest.mark.asyncio
 async def test_search_answers_without_texts_when_every_scan_slot_is_taken(client, monkeypatch):
     from app.config import get_settings
     from app.services import search_index
@@ -532,3 +554,24 @@ async def test_a_search_opens_documents_only_while_its_reader_has_access(client,
     with pytest.raises(AssertionError, match="removed"):
         await search("zebra")
     assert len(opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_search_that_waited_for_another_still_reads_the_texts(client, monkeypatch):
+    from app.config import get_settings
+    from app.services import search_index
+
+    search = await _documents_with_texts(client, ["zebra"])
+    await search("zebra")
+    now, wait = [1000.0], search_index._scan_slot  # noqa: SLF001
+
+    @asynccontextmanager
+    async def slow(*args):
+        async with wait(*args) as admitted:
+            now[0] += get_settings().search_doc_scan_seconds
+            yield admitted
+
+    monkeypatch.setattr(search_index, "_scan_slot", slow)
+    monkeypatch.setattr(search_index.time, "monotonic", lambda: now[0])
+    search_index.clear_all()
+    assert await search("zebra") == (["report-0.txt"], False)
