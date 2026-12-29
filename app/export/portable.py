@@ -3326,10 +3326,18 @@ def _objects(rows: Any, where: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _reading_number(value: Any) -> Any:
-    """A whole number as the float every other write path stores. A stored integer of more than
-    64 bits could not be exported again (``StagedReadings``)."""
-    return float(value) if type(value) is int else value
+def _check_reading(row: dict[str, Any], number: int) -> None:
+    """Refuse a reading that could not be exported again (``StagedReadings``)."""
+    for value in row.values():
+        try:
+            if isinstance(value, str):
+                value.encode()
+            elif type(value) is int and not -(2**63) <= value < 2**63:
+                raise ValueError
+        except ValueError:
+            raise ValueError(
+                f"data/measurements.json, row {number} has a value that cannot be stored"
+            ) from None
 
 
 def _read_json(z: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
@@ -3509,6 +3517,8 @@ async def _prepare_portable_import_zip(
     for r in records:
         normalise_imported_record_onset(r)
     measurements = _read_json(z, "data/measurements.json")
+    for number, row in enumerate(measurements, 1):
+        _check_reading(row, number)
     metric_ranges = _read_json(z, "data/metric_ranges.json")
     cycle_preferences = _read_json(z, "data/cycle_preferences.json")
     doses = _read_json(z, "data/doses.json")
@@ -4161,11 +4171,7 @@ async def apply_portable_import(
                 cipher,
                 measurement,
                 mode="archive",
-                reading=MeasurementValue(
-                    _reading_number(ms.get("value")),
-                    _reading_number(ms.get("value2")),
-                    ms.get("notes"),
-                ),
+                reading=MeasurementValue(ms.get("value"), ms.get("value2"), ms.get("notes")),
             )
             supplied = {
                 key: ms[key]
