@@ -11357,6 +11357,7 @@
         "app.services.private_egress.source_predicate",
         "app.services.search_index.FamilySearchIndex",
         "app.services.search_index.SearchEntry",
+        "app.services.search_index._score",
         "app.services.search_index.current_search_entries",
         "app.services.search_index.get_family_index",
         "app.services.search_index.live_search_members",

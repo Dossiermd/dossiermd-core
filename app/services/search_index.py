@@ -219,8 +219,9 @@ class FamilySearchIndex:
 _cache: OrderedDict[str, FamilySearchIndex] = OrderedDict()
 _gen: dict[str, int] = {}
 _build_locks: dict[str, asyncio.Lock] = {}
-# Global cap on concurrent cold builds so many families building at once can't stack their
-# (transient, decrypted) peak memory and OOM the worker. Lazily sized from settings.
+# Global cap on concurrent cold builds and document text scans, so many families searching at once
+# can't stack their (transient, decrypted) peak memory and OOM the worker, or use up the database
+# connections. Lazily sized from settings.
 _build_sem: asyncio.Semaphore | None = None
 
 
@@ -976,37 +977,39 @@ async def search_document_text(
     *,
     found: set[uuid.UUID],
     limit: int,
+    authorize: Callable[[AsyncSession], Awaitable[None]],
 ) -> tuple[list[tuple[uuid.UUID, uuid.UUID | None, str]], bool]:
     """``(id, member_id, title)`` of the documents whose full text holds ``needle``, newest first,
     and whether every text was read. Nothing is kept: each batch is decrypted, matched and
-    dropped. ``found`` are documents that already match by name. The caller holds the family's
-    shared crypto lock and re-checks what it releases."""
+    dropped. ``found`` are documents that already match by name.
+
+    The caller holds no connection. Each batch is a short transaction of its own, which takes the
+    family's shared lock and authorizes again, so a long scan never holds up the family's saves.
+    The caller re-checks what it releases."""
     settings = get_settings()
     budget = settings.search_doc_scan_bytes
     if budget <= 0:
         return [], True
-    deadline = time.monotonic() + settings.search_doc_scan_seconds
     live = (
         Document.family_id == family_id,
         source_predicate("documents", family_id=family_id),
         Document.text_ciphertext.is_not(None),
     )
-    waiting = [
-        row
-        for row in await session.execute(
-            select(Document.id, Document.member_id, func.length(Document.text_ciphertext))
-            .where(*live)
-            .order_by(Document.created_at.desc(), Document.id)
-        )
-        if row[0] not in found
-    ]
-    if not waiting:
-        return [], True
-
     matches: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
-    async with open_family_cipher(
-        session, family_id, principal, reason="search document text", for_write=False
-    ) as cipher:
+    async with _semaphore(), side_session(session) as side:
+        deadline = time.monotonic() + settings.search_doc_scan_seconds
+        await acquire_family_crypto_read_lock(side, family_id)
+        await authorize(side)
+        waiting = [
+            row
+            for row in await side.execute(
+                select(Document.id, Document.member_id, func.length(Document.text_ciphertext))
+                .where(*live)
+                .order_by(Document.created_at.desc(), Document.id)
+            )
+            if row[0] not in found
+        ]
+        await side.commit()
         start = 0
         while start < len(waiting):
             if len(matches) >= limit or time.monotonic() >= deadline:
@@ -1021,27 +1024,33 @@ async def search_document_text(
                 return matches, False
             budget -= size
             batch, start = waiting[start:end], end
-            allowed = await eligible_processing_sources(
-                session,
-                family_id=family_id,
-                sources=tuple(SourceRef("documents", doc_id, mid) for doc_id, mid, _ in batch),
-                member_ids=frozenset(mid for _, mid, _ in batch if mid is not None),
-            )
-            rows = (
-                await session.execute(
-                    select(
-                        Document.id,
-                        Document.member_id,
-                        Document.filename,
-                        Document.display_name,
-                        Document.filename_ciphertext,
-                        Document.text_ciphertext,
-                    )
-                    .where(Document.id.in_([ref.source_id for ref in allowed]), *live)
-                    .order_by(Document.created_at.desc(), Document.id)
+            await acquire_family_crypto_read_lock(side, family_id)
+            await authorize(side)
+            async with open_family_cipher(
+                side, family_id, principal, reason="search document text", for_write=False
+            ) as cipher:
+                allowed = await eligible_processing_sources(
+                    side,
+                    family_id=family_id,
+                    sources=tuple(SourceRef("documents", doc_id, mid) for doc_id, mid, _ in batch),
+                    member_ids=frozenset(mid for _, mid, _ in batch if mid is not None),
                 )
-            ).all()
-            matches += await asyncio.to_thread(_match_texts, cipher, rows, needle)
+                rows = (
+                    await side.execute(
+                        select(
+                            Document.id,
+                            Document.member_id,
+                            Document.filename,
+                            Document.display_name,
+                            Document.filename_ciphertext,
+                            Document.text_ciphertext,
+                        )
+                        .where(Document.id.in_([ref.source_id for ref in allowed]), *live)
+                        .order_by(Document.created_at.desc(), Document.id)
+                    )
+                ).all()
+                matches += await asyncio.to_thread(_match_texts, cipher, rows, needle)
+            await side.commit()
     return matches[:limit], len(matches) <= limit
 
 

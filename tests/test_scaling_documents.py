@@ -468,3 +468,44 @@ async def test_other_matches_never_crowd_out_a_document_text(client, monkeypatch
     monkeypatch.setattr(search_api, "_TIER1_LIMIT", 2)
     search = await _documents_with_texts(client, ["a zebra"], events=("Zebra one", "Zebra two"))
     assert await search("zebra") == (["report-0.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_file_names_a_typo_away_come_after_a_document_text(client, monkeypatch):
+    from app.api import search as search_api
+
+    monkeypatch.setattr(search_api, "_TIER1_LIMIT", 2)
+    # Every file is named "report-<n>.txt", one letter away from the search.
+    search = await _documents_with_texts(client, ["-", "-", "-", "see the repart-0.txt file"])
+    titles, _ = await search("repart-0.txt")
+    assert titles == ["report-3.txt", "report-0.txt"]
+
+
+@pytest.mark.asyncio
+async def test_a_search_opens_documents_only_while_its_reader_has_access(client, monkeypatch):
+    """Each batch asks again: a person removed during a long search gets no further texts."""
+    from fastapi import HTTPException
+
+    from app.api import search as search_api
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
+    await search("zebra")  # the index is built, so only the text scan asks from here on
+    opened: list[int] = []
+    match, allowed = search_index._match_texts, search_api.require_family_access  # noqa: SLF001
+
+    def count(cipher, rows, needle):
+        opened.append(len(rows))
+        return match(cipher, rows, needle)
+
+    async def once_opened_refuse(*args, **kwargs):
+        if opened:
+            raise HTTPException(403, "removed")
+        return await allowed(*args, **kwargs)
+
+    monkeypatch.setattr(search_index, "_match_texts", count)
+    monkeypatch.setattr(search_api, "require_family_access", once_opened_refuse)
+    with pytest.raises(AssertionError, match="removed"):
+        await search("zebra")
+    assert len(opened) == 1

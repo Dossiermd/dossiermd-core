@@ -301,7 +301,7 @@ The global search builds a short-lived index of a family's decrypted searchable 
 | `DM_SEARCH_CACHE_PER_TYPE_LIMIT` | int | `2500` | Most rows of one type in one index. |
 | `DM_SEARCH_CACHE_MAX_HAYSTACK_BYTES` | int | `4194304` (4 MiB) | Most text held for one family. |
 | `DM_SEARCH_FIELD_CAP` | int | `4096` | Most bytes of one field that are indexed. |
-| `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds at once. |
+| `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds and document text reads at once, per API process. |
 | `DM_SEARCH_DOC_SCAN_BYTES` | int | `33554432` (32 MiB) | Most document text read for one search, newest document first. `0` searches document names only. |
 | `DM_SEARCH_DOC_SCAN_SECONDS` | float | `2.0` | Longest time one search reads document text. |
 

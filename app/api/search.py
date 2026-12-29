@@ -339,6 +339,21 @@ async def search(
 
     # Admission carries neither a connection nor locks. Recheck after each unlocked gap.
     index = await get_family_index(session, family_id, current.principal, authorize=authorize)
+
+    def by_name(e: SearchEntry) -> bool:
+        """A file whose name holds the query, not one that is only a typo away from it."""
+        return e.kind == "document" and _score(needle, e.title.lower(), e.haystack) is not None
+
+    named = {uuid.UUID(e.id) for e in index.entries if by_name(e)}
+    texts, all_read = await search_document_text(
+        session,
+        family_id,
+        current.principal,
+        needle,
+        found=named,
+        limit=max(0, _TIER1_LIMIT - len(named)),
+        authorize=authorize,
+    )
     await acquire_family_crypto_read_lock(session, family_id)
     await authorize(session)
     allowed_members = await live_search_members(session, family_id)
@@ -461,7 +476,7 @@ async def search(
     # --- Tier-1 matches (warm in-process index) -----------------------------------------------
     # Built once through the audited boundary and cached in-process behind a short TTL, covering
     # the whole corpus (older content stays findable). A cache hit does no decryption.
-    truncated = truncated or index.truncated
+    truncated = truncated or index.truncated or not all_read
     index = FamilySearchIndex(
         await current_search_entries(
             session, family_id, [e for e in index.entries if e.kind != "measurement"]
@@ -471,17 +486,10 @@ async def search(
     )
     matches = await asyncio.to_thread(index.search, needle, _TIER1_LIMIT)  # O(corpus), off-loop
 
-    # Files have a limit of their own (`FamilySearchIndex.search`): texts fill what the names left.
-    named = {uuid.UUID(e.id) for e in matches if e.kind == "document"}
-    texts, all_read = await search_document_text(
-        session,
-        family_id,
-        current.principal,
-        needle,
-        found=named,
-        limit=_TIER1_LIMIT - len(named),
-    )
-    truncated = truncated or not all_read
+    # Files have a limit of their own (`FamilySearchIndex.search`): texts fill what the names left,
+    # and names that are only a typo away come last.
+    typos = [e for e in matches if e.kind == "document" and not by_name(e)]
+    matches = [e for e in matches if e.kind != "document" or by_name(e)]
     matches += [
         SearchEntry(
             kind="document",
@@ -493,6 +501,9 @@ async def search(
         )
         for doc_id, member_id, title in texts
     ]
+    in_text = {str(doc_id) for doc_id, _, _ in texts}
+    files = sum(e.kind == "document" for e in matches)
+    matches += [e for e in typos if e.id not in in_text][: max(0, _TIER1_LIMIT - files)]
 
     # Serve-time Tier-2 guard: the cache can lag a just-privatized row (cross-worker, or a write
     # uncommitted when a build ran). Re-check exclude_from_processing in committed DB state and
