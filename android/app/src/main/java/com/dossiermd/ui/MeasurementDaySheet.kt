@@ -115,7 +115,11 @@ internal fun MeasurementDaySheet(
         (writeFor(row.id).phase == WritePhase.QUEUED && captureOf(row)?.failureStatus != null))
     fun handedOff(row: DayRowDraft) = writeFor(row.id).phase in setOf(WritePhase.CONFIRMED, WritePhase.QUEUED)
     val started = running || rows.any { it.key != null }
-    val unresolved = running || rows.any { it.key != null && !handedOff(it) }
+    // Refused rows were not stored, and closing drops them.
+    val refused = rows.any { writeFor(it.id).snapshot != null && !writeFor(it.id).unconfirmed && !handedOff(it) }
+    // Beside refused rows, saved ones and ones that need review are a reason to check the saved history too.
+    val unresolved = running || rows.any { writeFor(it.id).unconfirmed || needsReview(it) } || (refused && rows.any(::handedOff))
+    var discardingFor by remember(owner) { mutableStateOf<String?>(null) }
     fun prompt(row: DayRowDraft): String? {
         val v = parseNumber(row.value)?.takeIf { it.isFinite() }
         val v2 = if (paired) parseNumber(row.value2)?.takeIf { it.isFinite() } else null
@@ -207,10 +211,14 @@ internal fun MeasurementDaySheet(
     FormLeaveConfirmation(leaving != null, onKeep = { leaving = null }, onLeave = {
         val to = leaving; leaving = null; if (to == "") onDismiss() else to?.let(onImport)
     })
+    discardingFor?.let { route ->
+        com.dossiermd.ui.design.DiscardEntryDialog(onDiscard = { discardingFor = null; onImport(route) }, onKeep = { discardingFor = null })
+    }
     EntryPage(
         title = { Text("Enter several readings") },
         onDismiss = { if (unresolved) leaving = "" else onDismiss() },
         busy = running,
+        dirty = refused && !unresolved,
         person = { Text(memberName.substringBefore(" ").ifBlank { "Person" }) },
         footer = {
             if (started) Text(measurementDaySummary(rows.size, confirmed, queued, review),
@@ -224,7 +232,7 @@ internal fun MeasurementDaySheet(
             TextButton(enabled = !started, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = onSingle) { Text("Enter one reading") }
             // The importer is reachable offline too; uploading itself needs a connection.
             if (importRoute != null) TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                onClick = { if (unresolved) leaving = importRoute else onImport(importRoute) }) { Text("Import readings from a file") }
+                onClick = { if (unresolved) leaving = importRoute else if (refused) discardingFor = importRoute else onImport(importRoute) }) { Text("Import readings from a file") }
             else MutedText(IMPORT_UNAVAILABLE)
         },
     ) {

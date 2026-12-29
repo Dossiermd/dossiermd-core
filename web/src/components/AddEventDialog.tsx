@@ -281,9 +281,10 @@ export function AddEventDialog({
     setOpen(false); reset(); onSaved?.();
   };
   const requestOpen = (next: boolean) => {
-    if (!next && attempts.length > 0) { setConfirmLeave(true); return; }
+    if (!next && attempts.some(({ owner: { subjectId } }) =>
+      !acknowledged.current.has(subjectId) && (writes[subjectId]?.unconfirmed ?? true))) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next && !isEdit) reset();
+    if (!next && !isEdit && attempts.length === 0) reset();
   };
   useEffect(() => {
     if (controlledOpen !== undefined && controlledOpen !== open) requestOpen(controlledOpen);

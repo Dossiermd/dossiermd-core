@@ -378,7 +378,7 @@ private struct VariantDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     private var recovery: some View {
         FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
@@ -446,7 +446,7 @@ private struct VariantDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.

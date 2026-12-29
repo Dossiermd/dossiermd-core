@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from pathlib import PurePath
 from typing import Any
 
+import anyio
 from sqlalchemy import Connection, event
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -201,6 +202,9 @@ SessionLocal = async_sessionmaker(
 )
 
 
+_CLEANUP_SECONDS = 10.0
+
+
 @asynccontextmanager
 async def request_session() -> AsyncIterator[AsyncSession]:
     """One request's transactional session.
@@ -211,22 +215,54 @@ async def request_session() -> AsyncIterator[AsyncSession]:
     orphan an open, lock-holding transaction. We roll back explicitly before re-raising;
     the ``idle_in_transaction_session_timeout`` GUC is the last-resort backstop.
 
-    The log of the family keys the request opened outlives a rollback, unless it was cancelled.
+    One ``key_unwrap`` entry counts the family keys the request opened, and it outlives a rollback.
+    A request cancelled while its commit is on the way may log that entry twice: nobody knows then
+    whether the commit landed, and one entry too many is better than none.
     """
+    from app.audit.log import activate_key_unwrap_aggregation
+
     async with SessionLocal() as session:
         ordinary_session(session)
+        activate_key_unwrap_aggregation(session)
         try:
             yield session
             from app.tasks import assert_followups_owned
 
             assert_followups_owned(session)
             await session.commit()
-        except BaseException as exc:
-            await session.rollback()
-            if isinstance(exc, Exception):
-                await _save_key_use_log(session)
+        except BaseException:
+            await _finish_request(session, rollback=True)
             raise
+        await _finish_request(session, rollback=False)
+
+
+@asynccontextmanager
+async def side_session(session: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """A session of its own on ``session``'s database, for work that must not join its transaction.
+
+    The caller commits. As in :func:`request_session`, the log of the family keys it opened
+    outlives a failure or a cancelled request.
+    """
+    from app.audit.log import activate_key_unwrap_aggregation
+
+    async with AsyncSession(
+        bind=session.bind, expire_on_commit=False, sync_session_class=RestoreGuardedSession
+    ) as side:
+        activate_key_unwrap_aggregation(side)
+        try:
+            yield side
+        finally:
+            await _finish_request(side, rollback=True)
+
+
+async def _finish_request(session: AsyncSession, *, rollback: bool) -> None:
+    # Shielded: the middleware's cancelled task group would interrupt every await here.
+    with anyio.move_on_after(_CLEANUP_SECONDS, shield=True) as cleanup:
+        if rollback:
+            await session.rollback()
         await _save_key_use_log(session)
+    if cleanup.cancelled_caught:
+        logger.error("a request's clean-up ran out of time")
 
 
 async def _save_key_use_log(session: AsyncSession) -> None:

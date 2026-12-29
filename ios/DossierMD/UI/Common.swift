@@ -1004,7 +1004,7 @@ struct WriteErrorText: View {
 /// TWIN: Android `ui/DateFormat.kt today()` (it moved there from `WriteDialogs.kt`, which is
 /// where this comment used to point) and web `today()` in `web/src/lib/utils.ts`.
 ///
-/// It used to be `isoDate()`, whose default zone is `.current` — the DEVICE's. Every rendered
+/// It used to be `isoDate()`, whose default zone was `.current` — the DEVICE's. Every rendered
 /// date already went through `displayZone()`, so two screens could disagree about what day it
 /// is, and several sites write this into a medical record as a calendar day.
 func today() -> String { todayAt(Int64(Date().timeIntervalSince1970 * 1000), context: DateFormatPrefs.context) }

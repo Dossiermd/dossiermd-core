@@ -25807,6 +25807,10 @@ export interface components {
             reminder_event_id?: string | null;
             /** Reminder Times */
             reminder_times?: string[];
+            /** Reminder Times By Day */
+            reminder_times_by_day?: {
+                [key: string]: string[];
+            };
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];

@@ -34,15 +34,15 @@ import tempfile
 import uuid
 import zipfile
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any, get_args
+from typing import IO, TYPE_CHECKING, Annotated, Any, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.audit.log import record_audit
-from app.db import RestoreGuardedSession
+from app.db import side_session
 from app.export import fhir
 from app.export.dicom_preview import (
     MAX_SOURCE_BYTES,
@@ -274,6 +274,50 @@ def _plausible_vendor_totals(w: dict[str, Any]) -> dict[str, Any]:
         # Moving time can never exceed the session's own elapsed span.
         "moving_seconds": int(moving) if moving is not None else None,
     }
+
+
+_MAX_INT32 = 2_147_483_647
+# The workout values stored in the encrypted payload. Wider than what a person may type
+# (WorkoutSessionCreate), because a connector's multi-day duration has no such limit, and an
+# archive the server wrote must import whole.
+_WORKOUT_TEXT_KEYS = ("title", "notes", "class_name", "studio", "instructor")
+_MAX_WORKOUT_TEXT = 2000
+_WORKOUT_NUMBER_BOUNDS = {"duration_min": (0, _MAX_INT32), "calories": (0, 100_000)}
+_WORKOUT_INTEGER_BOUNDS = {
+    "elapsed_seconds": (0, _MAX_INT32),
+    "avg_hr": (0, 1000),
+    "max_hr": (0, 1000),
+    "tz_offset_min": (-1080, 1080),
+}
+
+
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _workout_payload(w: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """An archived workout's payload values, and how many were left out as unusable: a wrong
+    type or an impossible number would make every later read of the workout fail."""
+
+    def usable(key: str, value: Any) -> bool:
+        if key in _WORKOUT_TEXT_KEYS:
+            return isinstance(value, str) and len(value) <= _MAX_WORKOUT_TEXT and _is_utf8(value)
+        whole = key in _WORKOUT_INTEGER_BOUNDS
+        low, high = (_WORKOUT_INTEGER_BOUNDS if whole else _WORKOUT_NUMBER_BOUNDS)[key]
+        # A comparison with NaN is false, so a non-finite number never passes.
+        return type(value) in ((int,) if whole else (int, float)) and low <= value <= high
+
+    given = {
+        k: w[k]
+        for k in (*_WORKOUT_TEXT_KEYS, *_WORKOUT_NUMBER_BOUNDS, *_WORKOUT_INTEGER_BOUNDS)
+        if w.get(k) is not None
+    }
+    kept = {k: v for k, v in given.items() if usable(k, v)}
+    return kept, len(given) - len(kept)
 
 
 def _slug(text: str, fallback: str) -> str:
@@ -2634,11 +2678,7 @@ async def build_portable_archive(
         )
         staged = _PreparedArchiveFiles()
         try:
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as reading:
+            async with side_session(session) as reading:
                 await acquire_family_crypto_lock(reading, family_id, blocking=True)
                 # A keyed read folds pending one-way batches, rewriting rows: before the fence.
                 await fold_pending_batches_for_read(
@@ -2727,11 +2767,7 @@ async def build_portable_archive(
                     path, payload, stored=path.startswith("viewer/data/journal_entries-")
                 )
             spool = await writer.finish()
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as checking:
+            async with side_session(session) as checking:
                 await acquire_family_crypto_lock(checking, family_id, blocking=True)
                 # Membership is also part of the revision: report lost authority before
                 # a generic source change so clients can request a newly filtered archive.
@@ -3288,11 +3324,62 @@ def _spool_imported_files(z: zipfile.ZipFile, spool: Any) -> dict[str, tuple[int
     return files
 
 
-def _read_json(z: zipfile.ZipFile, name: str) -> Any:
+def _objects(rows: Any, where: str) -> list[dict[str, Any]]:
+    """``rows`` when it is a list of objects, else a refusal that names the place, never a value."""
+    if not isinstance(rows, list):
+        raise ValueError(f"{where} is not a list")
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"{where}, row {number} is not an object")
+    return rows
+
+
+def _read_json(z: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
     try:
-        return json.loads(read_archive_member(z, name))
+        raw = read_archive_member(z, name)
     except KeyError:
         return []
+    return _objects(json.loads(raw), name)
+
+
+_LabText = Annotated[str, Field(max_length=1_000_000)]  # a bound also refuses broken Unicode
+
+
+class _ArchivedLabResult(BaseModel):
+    """What the stored result needs. The lengths are wider than a typed one's (``LabResultIn``),
+    because an archive the server wrote must import whole."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    analyte: str = Field(default="custom", max_length=60)
+    value: float | None = None
+    value_text: _LabText | None = None
+    unit: _LabText | None = None
+    ref_low: float | None = None
+    ref_high: float | None = None
+    ref_text: _LabText | None = None
+    notes: _LabText | None = None
+
+
+def _check_lab_rows(panels: list[dict[str, Any]]) -> None:
+    """Refuse an archived lab result no later read could use, before anything is written. An
+    unknown flag or range source is not refused: the import reads it as none."""
+    for number, panel in enumerate(panels, 1):
+        where = f"data/lab_panels.json, row {number}, results"
+        results = _objects(panel.get("results", []), where)
+        for position, res in enumerate(results, 1):
+            try:
+                checked = _ArchivedLabResult.model_validate(res)
+            except ValidationError as exc:
+                fields = ", ".join(sorted({str(e["loc"][0]) for e in exc.errors()}))
+                raise ValueError(f"{where}, row {position}: {fields} is not valid") from None
+            res.update(checked.model_dump())
+
+
+def _metadata_only(d: dict[str, Any]) -> bool:
+    """A document the export left without its file, because it was waiting for its malware scan
+    or removed by it. The import re-creates it without a file."""
+    return d.get("file_path") is None and d.get("scan_status") in ("pending", "blocked")
 
 
 @dataclass
@@ -3422,8 +3509,7 @@ async def _prepare_portable_import_zip(
 
     # Preflight: an onset conflict refuses before any member is written.
     for r in records:
-        if isinstance(r, dict):
-            normalise_imported_record_onset(r)
+        normalise_imported_record_onset(r)
     measurements = _read_json(z, "data/measurements.json")
     metric_ranges = _read_json(z, "data/metric_ranges.json")
     cycle_preferences = _read_json(z, "data/cycle_preferences.json")
@@ -3444,10 +3530,11 @@ async def _prepare_portable_import_zip(
     documents = _read_json(z, "data/documents.json")
     collections = _read_json(z, "data/collections.json")
     lab_panels = _read_json(z, "data/lab_panels.json")
+    _check_lab_rows(lab_panels)
     supplements = _read_json(z, "data/supplements.json")
-    for sup in supplements:
+    for number, sup in enumerate(supplements, 1):
         _archive_supply(sup)  # refuse a malformed supply before anything is written
-        periods = sup.get("spans") or []
+        periods = _objects(sup.get("spans") or [], f"data/supplements.json, row {number}, spans")
         if any("ordinal" in sp for sp in periods):
             ordinals = [sp.get("ordinal") for sp in periods]
             if any(type(n) is not int or n < 0 for n in ordinals) or len(set(ordinals)) != len(
@@ -3484,18 +3571,17 @@ async def _prepare_portable_import_zip(
 
     from app.export.record_explanations import (
         parse_envelopes,
-        skip_unexported_document_sources,
         validate_import_dependencies,
     )
 
-    explanations, explanations_skipped = skip_unexported_document_sources(
-        parse_envelopes(_read_json(z, "data/record_explanations.json")), documents
-    )
+    explanations = parse_envelopes(_read_json(z, "data/record_explanations.json"))
     validate_import_dependencies(
         explanations,
         {
             "record": records,
-            "document": [d for d in documents if d.get("file_path") in z.namelist()],
+            "document": [
+                d for d in documents if _metadata_only(d) or d.get("file_path") in z.namelist()
+            ],
             "lab_panel": lab_panels,
             "supplement": supplements,
             "member": members,
@@ -3571,7 +3657,6 @@ async def _prepare_portable_import_zip(
                 "hubs_in": hubs_in,
                 "manifest": manifest,
                 "explanations": explanations,
-                "explanations_skipped": explanations_skipped,
                 "scan_status": scan_status,
             },
             spool=spool,
@@ -3796,7 +3881,6 @@ async def apply_portable_import(
     hubs_in = prepared.rows["hubs_in"]
     manifest = prepared.rows["manifest"]
     explanations = prepared.rows["explanations"]
-    explanations_skipped = prepared.rows["explanations_skipped"]
     scan_status = prepared.rows["scan_status"]
     counts = {
         k: 0
@@ -3830,6 +3914,7 @@ async def apply_portable_import(
             "supplement_stock_events",
             "cycle_logs",
             "workouts",
+            "workout_values_dropped",
             "workout_routines",
             "workout_plans",
             "sleep_entries",
@@ -5218,8 +5303,6 @@ async def apply_portable_import(
         # Workouts: rebuild session → exercise → set, re-encrypting each row's payload.
         # catalog_item_id isn't carried (unit-local); the exercise name lives in the payload.
         from app.services.exercise import (
-            _INTERNAL_SESSION_KEYS,
-            _SESSION_PAYLOAD_KEYS,
             _apply_vendor_summary,
             _route_summary,
         )
@@ -5254,12 +5337,10 @@ async def apply_portable_import(
                 payload_ciphertext=b"",
             )
             session.add(ws)
+            payload, dropped = _workout_payload(w)
+            counts["workout_values_dropped"] += dropped
             ws.payload_ciphertext = cipher.encrypt_str(
-                # Same shared key list as export so payload keys round-trip.
-                json.dumps(
-                    {k: w.get(k) for k in _SESSION_PAYLOAD_KEYS if k not in _INTERNAL_SESSION_KEYS}
-                ),
-                context=ws.aad_context("payload_ciphertext"),
+                json.dumps(payload), context=ws.aad_context("payload_ciphertext")
             )
             # An archive is a FILE — hand-editable — so its track goes through the same
             # bounds filter as every other ingest path, and the Tier-0 summary is RECOMPUTED
@@ -5423,11 +5504,7 @@ async def apply_portable_import(
             return linked
 
         # A row the archive carried WITHOUT its file (pending or removed at export) imports as
-        # metadata only. Same rule as skip_unexported_document_sources: only a pending or blocked
-        # row travels without bytes by design; any other path-less row is damage (skipped).
-        def _metadata_only(d: dict[str, Any]) -> bool:
-            return d.get("file_path") is None and d.get("scan_status") in {"pending", "blocked"}
-
+        # metadata only. Any other row without its file is damage (skipped).
         def _damaged(d: dict[str, Any]) -> bool:
             return not _metadata_only(d) and d.get("file_path") not in archive_names
 
@@ -5735,9 +5812,6 @@ async def apply_portable_import(
             await _added()
 
         await _barrier()
-        # Saved explanations over a document the archive held no bytes for (pending or
-        # removed at export): the archive keeps them, this import can't.
-        counts["record_explanations_skipped_no_file"] = explanations_skipped
         counts["record_explanations"] = await import_explanations(
             session,
             explanations,

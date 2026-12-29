@@ -199,7 +199,7 @@ final class AssessmentWriteStateTests: XCTestCase {
             XCTAssertTrue(parent.contains("generation == promptGeneration"), "Old take responses cannot create a new person's prompt")
         }
         let dialog = try block("private struct ScheduleRetakeDialog: View", in: screen)
-        XCTAssertTrue(dialog.contains("else { onDismiss(false) }"))
+        XCTAssertTrue(dialog.contains("else { onDismiss(submit.snapshot != nil) }"))
         XCTAssertTrue(dialog.contains("{ onDismiss(true) }"))
     }
 
@@ -208,7 +208,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         let toolbar = try block(".toolbar", in: prompt)
         XCTAssertTrue(toolbar.contains("Button(\"No thanks\")"))
         XCTAssertTrue(toolbar.contains(".disabled(submit.saving)"))
-        XCTAssertTrue(prompt.contains(".interactiveDismissDisabled(submit.editsLocked)"))
+        XCTAssertTrue(prompt.contains(".interactiveDismissDisabled(submit.unconfirmed)"))
         XCTAssertTrue(prompt.contains(".leaveFormPrompt($leaving)"))
         let write = try block("private func schedule(", in: prompt)
         XCTAssertTrue(write.contains("formWriteSnapshot(body, owner: writeOwner, submit: submit)"))
@@ -372,7 +372,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertFalse(try block("VStack(alignment: .leading, spacing: 10)", in: form).contains("submit.error"),
                        "Errors must stay visible when the questions are scrolled")
         XCTAssertTrue(take.contains(".disabled(submit.editsLocked || offline.offline || !allAnswered(def, answers))"))
-        XCTAssertTrue(take.contains(".interactiveDismissDisabled(submit.editsLocked)"))
+        XCTAssertTrue(take.contains(".interactiveDismissDisabled(submit.unconfirmed)"))
         XCTAssertEqual(take.components(separatedBy: ".disabled(submit.saving)").count - 1, 2,
                        "Back and Cancel stay disabled in flight, then ask before leaving")
         XCTAssertEqual(take.components(separatedBy: ".disabled(submit.editsLocked)").count - 1, 4,
@@ -391,7 +391,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertTrue(reminder.contains("try await onRemove(editing)"))
         XCTAssertTrue(reminder.contains("try await onSchedule(snapshot)"))
         XCTAssertTrue(reminder.contains("FormActionMessage(error: write.error"))
-        XCTAssertTrue(reminder.contains(".interactiveDismissDisabled(locked)"))
+        XCTAssertTrue(reminder.contains(".interactiveDismissDisabled(saving || unconfirmed)"))
         XCTAssertEqual(reminder.components(separatedBy: ".disabled(locked || offline.offline)").count - 1, 5,
                        "Cadences, remove, choose, edit and pick stay locked; Cancel can confirm leaving after a lost answer")
     }

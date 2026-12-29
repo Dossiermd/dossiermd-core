@@ -845,7 +845,7 @@ private fun MeasurementsContent(
                         val request = com.dossiermd.data.MeasurementAnnotationCreate(
                             member_id = memberId, metric_type = activeMetric,
                             custom_metric = if (activeMetric == "other") activeCustom else null,
-                            at = "${noteDate}T12:00:00Z", note = noteText.trim())
+                            at = measuredAtIso(noteDate, readClock()), note = noteText.trim())
                         noteWrite.runKeyed(repo, fid, memberId, "measurement-annotations", request,
                             write = { frozen -> repo.api.createAnnotation(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { noteText = ""; refresh++ })
@@ -1127,10 +1127,7 @@ fun MeasurementSparklines(
                 // Cumulative metrics (steps/distance/calories) chart as DAILY TOTALS — the tile
                 // must match, else it shows the last partial reading (~0) vs the chart's total.
                 if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {
-                    val zone = java.time.ZoneId.systemDefault()
-                    val dayOf = { m: MeasurementOut ->
-                        java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString()
-                    }
+                    val dayOf = { m: MeasurementOut -> accountDay(measuredMillis(m.measured_at)).toString() }
                     val byDay = LinkedHashMap<String, Double>()
                     countedInDayTotal(sorted, dayOf).forEach { m ->
                         val d = dayOf(m)
@@ -1319,10 +1316,9 @@ internal fun chartReadingCount(n: Int?, current: Boolean, grain: Grain, promoted
     n?.takeIf { current && grain == Grain.RAW && !promoted && !cumulative }
 
 /** The END of the window the chart's notes may reach: the later of the chart domain's end and
- *  the UTC end of the window's last date. A note added here is stamped `<date>T12:00:00Z` — after
- *  "now" for a note dated today in most zones — while "now" covers a note another client stamped at a
- *  real instant in a UTC-minus evening. Twin: iOS `notesUntilMs`, web MeasurementsPage `notesUntil`. */
-internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domainEndMs, dateEndMillis(winEnd))
+ *  the end of the window's last date in the account's zone, so a note added today still draws after
+ *  "now" has moved on. Twin: iOS `notesUntilMs`, web MeasurementsPage `notesUntil`. */
+internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domainEndMs, dateEndMillis(winEnd, displayZone()))
 
 /** A recent reading's line under its value: its date AND time in the account's zone and format, so
  *  two same-day readings can be told apart (it was the bare UTC date), then its source.

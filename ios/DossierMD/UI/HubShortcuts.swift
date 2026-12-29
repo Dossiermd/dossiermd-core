@@ -42,8 +42,10 @@ func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String],
             do {
                 let resolved = try await api.hub(familyId, id)
                 if resolved.id != id { aliases[id] = resolved.id }
-            } catch let error as ApiError where error.status == 404 {
-                // The underlying condition or hub was removed.
+            } catch let error as ApiError where error.status == 404
+                || (error.status == 428 && errorDetailCode(error) == "vault_private_key_required") {
+                // The condition or hub was removed, or the hub is private and this device has no
+                // private key (one that holds it has already sent it): the star stays saved as it is.
             }
         }
     }

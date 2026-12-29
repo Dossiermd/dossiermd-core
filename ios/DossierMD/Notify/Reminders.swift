@@ -538,9 +538,10 @@ enum Reminders {
     ) async -> Bool {
         guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
                                                      hasSession: repo.hasSession()) else { return false }
+        let zone = displayZone(repo.storedDisplayContext())
         do {
             _ = try await repo.logSupplementIntake(
-                familyId, supplementId, takenIntake(dueOn: dueOn, reminderTime: reminderTime, now: Date()), headless: true,
+                familyId, supplementId, takenIntake(dueOn: dueOn, reminderTime: reminderTime, now: Date(), zone: zone), headless: true,
                 idempotencyKey: idempotencyKey
             )
             return true

@@ -2345,13 +2345,13 @@ fun MeasurementChart(
         if (hardWindow == null) points else points.filter { m -> measurementInstant(m.measured_at)?.let(hardWindow::contains) == true }
     }
     val formatContext = DateFormatPrefs.context
-    // Cumulative metrics (steps, calories…) collapse to one synthetic reading per local
+    // Cumulative metrics (steps, calories…) collapse to one synthetic reading per account
     // day (the day's sum), so the chart shows daily totals as bars, not raw readings.
-    val prepared = remember(memberPoints, cumulative, hardWindow?.tz) {
+    val prepared = remember(memberPoints, cumulative, hardWindow?.tz, formatContext) {
         if (!cumulative) {
             memberPoints
         } else {
-            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: java.time.ZoneId.systemDefault()
+            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone(formatContext)
             val dayOf = { m: MeasurementOut ->
                 java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
             }
@@ -2389,7 +2389,7 @@ fun MeasurementChart(
     val sparse = appliesSparseDomain(sorted.size, domain)
     val window = chartWindow(
         dataMin, dataMax, sorted.size, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), hardWindow,
-        if (dateOnly) displayZone(formatContext) else java.time.ZoneOffset.UTC,
+        displayZone(formatContext),
     )
     val winMin = window.min
     val winMax = window.max
@@ -2805,7 +2805,7 @@ fun MeasurementChart(
             val laneDetail = laneDetailFor((winMax - winMin).toDouble() / CHART_DAY)
             val dayW = (px(winMin + CHART_DAY) - px(winMin) - 1f).coerceAtLeast(1f)
             val stripTop = plotBottom + bottomPadPx - laneTotalPx - topPadPx
-            regimenLanes.forEachIndexed { i, lane ->
+            lanesInView(regimenLanes, winMin, winMax).forEachIndexed { i, lane ->
                 val barY = stripTop + laneGapPx + i * laneHPx + 7f
                 lane.spans.forEach { sp ->
                     val end = sp.end ?: winMax
@@ -3123,7 +3123,7 @@ internal fun chartWindow(
     domain: ChartDomain?,
     lastNoteMs: Long? = null,
     measurementWindow: MeasurementWindow? = null,
-    // The zone whose days a custom range or preset counts: UTC, or the account's for whole-day points.
+    // The zone whose days a custom range or preset counts; the chart passes the account's.
     dayZone: java.time.ZoneId = java.time.ZoneOffset.UTC,
 ): ChartWindow {
     if (zoom != null) return ChartWindow(zoom.first, zoom.second)
@@ -3578,7 +3578,7 @@ private fun GiveLoginAccessDialog(
     val close = { if (write.snapshot == null) { email = ""; invite = null }; onDismiss() }
     val requestClose = {
         if (!write.busy) {
-            if (write.snapshot != null) leaving = true else close()
+            if (write.unconfirmed) leaving = true else close()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; close() })
