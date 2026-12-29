@@ -606,7 +606,7 @@ func pearson(_ xs: [Double], _ ys: [Double]) -> Double? {
 /// Day (YYYY-MM-DD) → value: mean of the day's readings, or the day's SUM for
 /// cumulative tallies. Twin: web `dailySeriesMap`.
 func dailySeriesMap(_ series: [MeasurementOut], _ cumulative: Bool) -> [String: Double] {
-    let grouped = Dictionary(grouping: series) { String($0.measured_at.prefix(10)) }
+    let grouped = Dictionary(grouping: series) { accountDay($0.measured_at) }
     return grouped.mapValues { rows in
         cumulative ? countedInDayTotal(rows) { _ in "" }.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
     }

@@ -105,13 +105,14 @@ A stored file is not encrypted again: only its file key is wrapped under the new
 | Wrapping the family's keys under the recovery key | AES-256-GCM | 96-bit random nonce, AAD `dm-recovery-v4:<family-id>` | [`seal_recovery_v4`](gh:app/security/opaque.py#seal_recovery_v4) |
 | Recovery phrase | BIP39 mnemonic (made or reissued by the server); a 64-word list (made on the device at sign-up) | 24 words: 256 bits of entropy, checksummed; or 144 bits | [`generate_recovery_code`](gh:app/security/recovery.py#generate_recovery_code) |
 | Optional archive passphrase | Argon2id + AES-256-GCM | time cost 3, 64 MiB memory, parallelism 4, 16-byte random salt; 1 MiB frames, each authenticated with its index and a final-frame flag | [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py) |
+| A finished export or an uploaded archive, while the server keeps it | AES-256-GCM, key by HKDF-SHA256 | a new key for every file, 16-byte random salt; 1 MiB frames, each authenticated with the family, the job, its index and a final-frame flag | [`app/security/artifact_stream.py`](gh:app/security/artifact_stream.py) |
 | Operator passwords, and share passwords the server checks | Argon2id | `argon2-cffi` defaults | [`app/security/passwords.py`](gh:app/security/passwords.py) |
 
 All symmetric encryption uses the `cryptography` package's `AESGCM`. Every key in the hierarchy is 256 bits. A BIP39 recovery phrase carries 256 bits of entropy too; the phrase made on the device at sign-up carries 144 bits, which with Argon2id in front is still far beyond guessing.
 
 ### Nonces
 
-Every field, file and key wrap draws a fresh 12-byte nonce from `os.urandom`. The optional archive passphrase is the exception: each frame's nonce is a 4-byte random prefix, chosen once per file, followed by the frame's 8-byte counter, under a key derived for that file from a fresh salt. Random 96-bit nonces have a limit on how many messages one key may safely seal. Envelope version 2 removes that concern in practice: because each record and field context has its own derived subkey, the nonce budget is counted per subkey, not across a family's whole history.
+Every field, file and key wrap draws a fresh 12-byte nonce from `os.urandom`. Files sealed in frames are the exception. Under the optional archive passphrase, each frame's nonce is a 4-byte random prefix, chosen once per file, followed by the frame's 8-byte counter. In an export the server keeps, it is four zero bytes and the counter. Both use a key derived for that one file from a fresh salt. Random 96-bit nonces have a limit on how many messages one key may safely seal. Envelope version 2 removes that concern in practice: because each record and field context has its own derived subkey, the nonce budget is counted per subkey, not across a family's whole history.
 
 ## Context binding with associated data
 
@@ -232,7 +233,7 @@ Files can live outside PostgreSQL (`DM_BLOB_BACKEND=fs` or `s3`). The blob store
 DossierMD does not use searchable or deterministic encryption. Search works by decrypting inside the boundary.
 
 - **The retrieval index for the assistant (RAG)** stores each chunk's text and its embedding vector, both AES-256-GCM encrypted under `DK_Standard`. There is no plaintext vector column and no approximate-nearest-neighbour index. A query decrypts the family's candidate vectors inside the boundary and ranks them by cosine distance in memory ([`app/rag/retrieval.py`](gh:app/rag/retrieval.py), [`app/models/embedding.py`](gh:app/models/embedding.py)). A database dump therefore yields no vectors that could be inverted or matched against a dictionary. The cost is linear scanning per family, which is a few milliseconds at family scale.
-- **In-app search** builds a per-family index of decrypted short fields, held in the memory of the API process only, never in Redis, with a short time-to-live and a byte budget ([`app/services/search_index.py`](gh:app/services/search_index.py)). Building it goes through the boundary and is audited.
+- **In-app search** builds a per-family index of decrypted short fields, held in the memory of the API process only, never in Redis, with a short time-to-live and a byte budget ([`app/services/search_index.py`](gh:app/services/search_index.py)). Building it goes through the boundary and is audited. Document texts are not in the index: each search decrypts them in small batches, matches them and drops them, within a byte and a time limit.
 
 Both exclude private items. See [Data tiers and the processing opt-out](data-tiers.md).
 

@@ -551,7 +551,7 @@ struct AddEventDialog: View {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
         let daily = customReminder || defaultType == "measurement"
-        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; date = today(); time = ""; title = ""; notes = ""; location = ""
         reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }

@@ -95,7 +95,8 @@ Every call goes through `resolve_api_caller` and `require_scope` in
 `public_api` flag on, the feature behind the scope (measurements, documents, labs) is on for that
 family, and the token holds the scope. Tokens deliberately survive "sign out everywhere", because
 they belong to scripts rather than devices. A password change or reset, account recovery, an
-email change and closing the account revoke them all.
+email change and closing the account revoke them all. A revocation never waits for reads: a
+read that has already passed its token check still gets its answer, and every later request is refused.
 
 Per-token rate limits apply, and the worker rolls usage counters into a daily table each night so
 the operator console can show API use.

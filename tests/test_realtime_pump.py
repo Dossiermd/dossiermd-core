@@ -1,4 +1,4 @@
-"""The shared SSE pub/sub pump (app/realtime.py) heals itself while streams are open.
+"""The shared pub/sub pump (app/realtime.py) heals itself, with or without open streams.
 
 A Redis blip used to kill the pump for good. The streams already open kept their own
 20 s ping heartbeats (app/api/events.py), so no client ever reconnected and nothing
@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -27,6 +28,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app import realtime
 from app.realtime import RealtimeSubscriber
+from app.services import search_index
 
 CHANNEL = "mm:events:fam1"
 
@@ -127,6 +129,13 @@ def _msg(channel: str, data: str) -> dict:
         "channel": channel.encode(),
         "data": data.encode(),
     }
+
+
+def _cache_index(*families: str) -> None:
+    for family in families:
+        search_index._cache[family] = search_index.FamilySearchIndex(  # noqa: SLF001
+            [], time.monotonic(), False
+        )
 
 
 def _tune(monkeypatch, **values: float) -> None:
@@ -270,17 +279,46 @@ async def test_reconnects_back_off_while_redis_is_down_and_start_over_once_it_an
 
 
 @pytest.mark.asyncio
-async def test_reconnecting_stops_once_nobody_is_listening(monkeypatch):
-    _tune(monkeypatch, _RETRY_FIRST=0.02)
-    gone = RedisConnectionError("gone")
-    redis = FakeRedis([FakePubSub([gone]), FakePubSub([gone])])
+async def test_it_keeps_reconnecting_and_drops_search_indexes_without_any_stream(monkeypatch):
+    # An API process with no live-update stream still hears what other processes changed.
+    _tune(monkeypatch, _RETRY_FIRST=0.01)
+    down = RedisConnectionError("gone")
+    healed = FakePubSub()
+    redis = FakeRedis([FakePubSub([down]), FakePubSub([down]), healed])
+    _cache_index("fam1", "fam2")
     sub = RealtimeSubscriber(redis)
+    sub.start()
+    try:
+        await _until(lambda: len(redis.opened) == 3 and not healed.script)
+        # Changes made while it was not listening are unknown, so nothing cached is kept.
+        assert not search_index._cache  # noqa: SLF001
+        _cache_index("fam1", "fam2")
+        healed.script.append(_msg(CHANNEL, "not json"))
+        healed.script.append(_msg(CHANNEL, '{"resource": "notifications", "family_id": "fam1"}'))
+        healed.script.append(_msg(CHANNEL, '{"resource": "records", "family_id": "fam1"}'))
+        await _until(lambda: "fam1" not in search_index._cache)  # noqa: SLF001
+        assert "fam2" in search_index._cache  # noqa: SLF001
+        assert len(redis.opened) == 3
+    finally:
+        await sub.aclose()
+        search_index.clear_all()
+
+
+@pytest.mark.asyncio
+async def test_a_notification_keeps_the_search_index():
+    conn = FakePubSub()
+    sub = RealtimeSubscriber(FakeRedis([conn]))
+    await sub.ready()
+    _cache_index("fam1")
     queue = sub.register([CHANNEL])
-    await _until(lambda: sub._task is not None and sub._task.done())  # noqa: SLF001
-    sub.unregister([CHANNEL], queue)  # one reconnect is still waiting on its backoff
-    await asyncio.sleep(0.15)
-    assert len(redis.opened) == 2  # it failed too, and nothing more was tried
-    await sub.aclose()
+    try:
+        hint = '{"resource": "notifications", "family_id": "fam1"}'
+        conn.script.append(_msg(CHANNEL, hint))
+        assert await asyncio.wait_for(queue.get(), timeout=2) == hint
+        assert "fam1" in search_index._cache  # noqa: SLF001
+    finally:
+        await sub.aclose()
+        search_index.clear_all()
 
 
 @pytest.mark.asyncio

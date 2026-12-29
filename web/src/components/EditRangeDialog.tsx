@@ -18,6 +18,7 @@ import { FormError } from "@/components/ui/form-error";
 import { isKnownMinor } from "@/lib/analytics";
 import { api, ApiError } from "@/lib/api";
 import { rangeBandError, rangeFieldError } from "@/lib/measurementBounds";
+import { ownWrite } from "@/lib/realtime";
 import { hasPersonalBounds, RangeCopy, shouldPrefillFromSuggestion, suggestedUpsert, suggestionBandText, suggestionNote, suggestionSource } from "@/lib/ranges";
 import {
   drawableBand,
@@ -111,6 +112,8 @@ export function EditRangeDialog({
 
   const save = useMutation({
     mutationFn: async (action: "save" | "suggested" | "remove") => {
+      const setRange = (body: Parameters<typeof api.setMetricRange>[1]) =>
+        ownWrite(qc, familyId, "metric-ranges", () => api.setMetricRange(familyId, body));
       const base = {
         member_id: member.id,
         metric_type: metric,
@@ -120,7 +123,7 @@ export function EditRangeDialog({
         if (!override) return;
         if (override.favorite) {
           // A favourite keeps its star: PUT the bounds null (the server leaves `favorite` alone).
-          await api.setMetricRange(familyId, {
+          await setRange({
             ...base,
             unit: override.unit ?? unit ?? null,
             low: null,
@@ -129,15 +132,17 @@ export function EditRangeDialog({
             value2_low: null,
             value2_high: null,
           });
-        } else await api.deleteMetricRange(familyId, override.id);
+        } else {
+          await ownWrite(qc, familyId, "metric-ranges", () => api.deleteMetricRange(familyId, override.id));
+        }
         return;
       }
       if (action === "suggested") {
         // Canonical-unit suggestion values as received; every component already set is kept.
-        if (fill) await api.setMetricRange(familyId, { ...base, ...fill });
+        if (fill) await setRange({ ...base, ...fill });
         return;
       }
-      await api.setMetricRange(familyId, {
+      await setRange({
         ...base,
         unit: unit ?? null,
         low: parseNumber(low),
@@ -148,7 +153,6 @@ export function EditRangeDialog({
       });
     },
     onSuccess: (_d, action) => {
-      qc.invalidateQueries({ queryKey: ["metric-ranges", familyId] });
       // The summary carries the resolved (personal) range and the suggestion: refetch it.
       qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       toast.success(action === "remove" ? "Range removed" : "Reference range saved");

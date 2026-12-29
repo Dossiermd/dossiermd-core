@@ -344,6 +344,76 @@ async def test_export_row_wins_over_chunk_sample(client, monkeypatch, source_app
 
 
 @pytest.mark.asyncio
+async def test_export_keeps_only_the_batch_keys_in_memory(client, monkeypatch):
+    """Many stored readings inside a packed day's span must not all be held at once."""
+    import uuid
+
+    import app.db as _db
+    from app.services import measurement_export
+    from tests.compaction_helpers import compact_family
+
+    live = most = 0
+
+    class Key(tuple):
+        def __new__(cls, parts):
+            nonlocal live, most
+            live += 1
+            most = max(most, live)
+            return super().__new__(cls, parts)
+
+        def __del__(self):
+            nonlocal live
+            live -= 1
+
+    make_key = measurement_export._dedup_key
+    monkeypatch.setattr(measurement_export, "_dedup_key", lambda *a: Key(make_key(*a)))
+    monkeypatch.setattr(measurement_export, "_ROW_BATCH", 10)
+    token, unit_id, self_id = await _ctx(client, "csv-many-rows@example.com")
+    day = datetime.datetime.now(tz=datetime.UTC).date() - datetime.timedelta(days=109)
+    base = datetime.datetime.combine(day, datetime.time(6), tzinfo=datetime.UTC)
+
+    async def post(step, count):
+        r = await client.post(
+            f"/families/{unit_id}/measurements/batch",
+            json={
+                "source": "device",
+                "measurements": [
+                    {
+                        "member_id": self_id,
+                        "metric_type": "heart_rate",
+                        "unit": "bpm",
+                        "value": 60,
+                        "measured_at": (base + i * step).isoformat(),
+                    }
+                    for i in range(count)
+                ],
+            },
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+
+    await post(datetime.timedelta(minutes=30), 24)
+    async with _db.SessionLocal() as session:
+        stats = await compact_family(
+            session,
+            uuid.UUID(unit_id),
+            now=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=25),
+        )
+    assert stats.rows_packed == 24, stats
+    # 300 rows inside the day; the one at its first instant is the only collision.
+    await post(datetime.timedelta(minutes=2, seconds=1), 300)
+
+    resp = await client.get(
+        f"/families/{unit_id}/measurements/export.csv",
+        params={"member_id": self_id},
+        headers=await proof_headers(client, _auth(token), unit_id),
+    )
+    assert resp.status_code == 200, resp.text
+    assert len(list(csv.DictReader(io.StringIO(resp.text)))) == 24 + 300 - 1
+    assert 24 <= most <= 30
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["manual", "device", "health_app"])
 async def test_export_source_filter_reaches_compacted_history(client, source):
     """A source filter must apply equally to raw rows and compacted device history."""

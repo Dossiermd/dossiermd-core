@@ -223,7 +223,7 @@ async def test_import_policy_denial_survives_worker_process_restart(
             },
         }
         job = await create_export_job(
-            session, family_id=family, requested_by=actor, kind="import", source=payload
+            session, family_id=family, requested_by=actor, kind="import", source=io.BytesIO(payload)
         )
         job_id = job.id
         await session.commit()
@@ -256,7 +256,11 @@ async def test_import_policy_denial_survives_worker_process_restart(
                     session.add(Membership(family_id=family, user_id=actor, role=Role.owner))
                 # Explicitly submit a new upload; failed jobs are never reset or replayed.
                 job = await create_export_job(
-                    session, family_id=family, requested_by=actor, kind="import", source=payload
+                    session,
+                    family_id=family,
+                    requested_by=actor,
+                    kind="import",
+                    source=io.BytesIO(payload),
                 )
                 job_id = job.id
                 await session.commit()

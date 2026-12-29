@@ -976,7 +976,7 @@ private struct HrZonesCard: View {
             }
             let training = !inSession.isEmpty
             let hr = (training ? inSession : hrRows).map { $0.value }
-            let currentYear = Calendar.current.component(.year, from: Date())
+            let currentYear = LocalDate.now().year
             let maxHr = resolveMaxHr(goal?.max_hr_override, birthYear, currentYear)
             SectionCard(training ? "Heart-rate zones" : "All-day heart rate") {
                 if !training {

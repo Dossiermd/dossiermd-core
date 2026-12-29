@@ -13,6 +13,7 @@ import uuid
 import pytest
 
 import app.db as _appdb
+from app.observability.metrics import METRICS
 from app.security.worker_ticket import (
     WorkerTicketError,
     reset_worker_tickets_for_tests,
@@ -46,14 +47,14 @@ async def test_a_redis_outage_requeues_the_job_with_its_ticket(client, monkeypat
     job_id, _ = await _queued_job()
 
     monkeypatch.setattr(ai_queue, "run_ai_job", _runner(_DownRedis()))
-    before = dict(ai_queue.LOCKED_JOB_COUNTS)
+    before = dict(METRICS.counters)
     assert await process_next_ai_job(_appdb.SessionLocal, job_id=job_id) is True
     job = await _job(job_id)
     # Before the fix: (failed, "ticket_unusable") and the ticket scrubbed.
     assert job.status == STATUS_QUEUED, job.error
     assert job.error != "ticket_unusable"
     assert "_worker_ticket" in job.payload
-    assert ai_queue.LOCKED_JOB_COUNTS == before
+    assert METRICS.counters == before
 
     # Redis is back: the retry opens the same stored ticket and the job completes.
     monkeypatch.setattr(ai_queue, "run_ai_job", _runner(_MemRedis()))

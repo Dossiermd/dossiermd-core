@@ -14,13 +14,14 @@ import { useCallback, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { useFeatureFlags } from "@/lib/featureFlags";
+import { useFormatPreferences } from "@/lib/formatPreferences";
 import { getRegimenOverlay, setRegimenOverlay } from "@/lib/prefs";
 import {
   buildRegimenLanes,
   DEFAULT_LANE_CAP,
   type RegimenLane,
 } from "@/lib/regimenOverlay";
-import { rangeFetchBounds, type TimeRangeSel } from "@/lib/timeRange";
+import { dayEndMs, dayStartMs, rangeFetchBounds, type TimeRangeSel, validMeasurementRange } from "@/lib/timeRange";
 
 /** Hard ceiling on ad-hoc dose rows. Passing `limit` disables the endpoint's own 366-day
  *  default window, which is why `start` below is always sent too. */
@@ -45,7 +46,9 @@ export function useRegimenOverlay({
   includePrivate?: boolean;
   enabled?: boolean;
 }): { lanes: RegimenLane[]; isLoading: boolean } {
+  const formatContext = useFormatPreferences();
   const win = rangeFetchBounds(range);
+  const validRange = validMeasurementRange(range); // false while a custom date is being typed
   const floor = new Date(Date.now() - MAX_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
   const start = win.start > floor ? win.start : floor;
   const end = win.end;
@@ -99,6 +102,7 @@ export function useRegimenOverlay({
   const episodeData = episodes.data;
 
   const lanes = useMemo(() => {
+    if (!validRange) return [];
     if (!suppData && !doseData && !episodeData) return [];
     return buildRegimenLanes(
       {
@@ -108,12 +112,12 @@ export function useRegimenOverlay({
         episodes: episodeData ?? [],
       },
       {
-        startMs: Date.parse(`${start}T00:00:00Z`),
-        endMs: end ? Date.parse(`${end}T23:59:59Z`) : Date.now(),
+        startMs: dayStartMs(start),
+        endMs: end ? dayEndMs(end) : Date.now(),
       },
       { includePrivate, cap: DEFAULT_LANE_CAP },
     );
-  }, [suppData, intakeData, doseData, episodeData, start, end, includePrivate]);
+  }, [suppData, intakeData, doseData, episodeData, validRange, start, end, includePrivate, formatContext]);
 
   return { lanes, isLoading };
 }

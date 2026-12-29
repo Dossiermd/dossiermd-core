@@ -20,7 +20,7 @@ from app.schemas.inbound_mail import (
     InboundAddressOut,
     InboundProcessorPolicyOut,
 )
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_read_lock
 from app.services.inbound_mail.addresses import (
     NoWritableFamily,
     address_string,
@@ -43,7 +43,7 @@ async def _out(session: AsyncSession, user: User) -> InboundAddressOut:
     row = await get_active_address(session, user.id)
     family_id = row.family_id if row else await writable_family_id(session, user.id)
     if family_id is not None:
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        await acquire_family_crypto_read_lock(session, family_id)
     decision = (
         await inbound_eligibility(
             session, user_id=user.id, family_id=family_id, address_id=row.id if row else None

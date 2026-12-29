@@ -3,12 +3,12 @@
 Tier-0 names (people, collection names, lab panel types, meal presets, workout routines) match
 cheaply in SQL. Tier-1 names live in encrypted payloads (record titles,
 supplement/food/workout/exercise names, event titles, care-provider names, file and
-custom-metric names, document body text) — those are served from a per-family **transient
+custom-metric names) — those are served from a per-family **transient
 in-process index** built once through the audited crypto boundary and cached behind a short TTL,
-so repeat searches are instant and the WHOLE corpus stays findable. Tier-2
-(`exclude_from_processing`) rows are excluded from the index. Reference catalogs (global
-food/exercise/supplement libraries) are intentionally NOT searched — they'd flood results with
-rows the user doesn't own.
+so repeat searches are instant and the WHOLE corpus stays findable. Document texts are read per
+query, in batches within a budget. Tier-2 (`exclude_from_processing`) rows are excluded from both.
+Reference catalogs (global food/exercise/supplement libraries) are intentionally NOT searched —
+they'd flood results with rows the user doesn't own.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ from app.services.search_index import (
     current_search_entries,
     get_family_index,
     live_search_members,
+    search_document_text,
 )
 from app.services.supplement import decrypt_payload
 
@@ -338,6 +339,22 @@ async def search(
 
     # Admission carries neither a connection nor locks. Recheck after each unlocked gap.
     index = await get_family_index(session, family_id, current.principal, authorize=authorize)
+
+    def by_name(e: SearchEntry) -> bool:
+        """A file whose name holds the query, not one that is only a typo away from it."""
+        return e.kind == "document" and _score(needle, e.title.lower(), e.haystack) is not None
+
+    named = {uuid.UUID(e.id) for e in index.entries if by_name(e)}
+    texts, all_read = await search_document_text(
+        session,
+        family_id,
+        current.principal,
+        needle,
+        found=named,
+        limit=max(0, _TIER1_LIMIT - len(named)),
+        authorize=authorize,
+        session_id=current.session_id,
+    )
     await acquire_family_crypto_read_lock(session, family_id)
     await authorize(session)
     allowed_members = await live_search_members(session, family_id)
@@ -460,7 +477,7 @@ async def search(
     # --- Tier-1 matches (warm in-process index) -----------------------------------------------
     # Built once through the audited boundary and cached in-process behind a short TTL, covering
     # the whole corpus (older content stays findable). A cache hit does no decryption.
-    truncated = truncated or index.truncated
+    truncated = truncated or index.truncated or not all_read
     index = FamilySearchIndex(
         await current_search_entries(
             session, family_id, [e for e in index.entries if e.kind != "measurement"]
@@ -469,6 +486,25 @@ async def search(
         index.truncated,
     )
     matches = await asyncio.to_thread(index.search, needle, _TIER1_LIMIT)  # O(corpus), off-loop
+
+    # Files have a limit of their own (`FamilySearchIndex.search`): texts fill what the names left,
+    # and names that are only a typo away come last.
+    typos = [e for e in matches if e.kind == "document" and not by_name(e)]
+    matches = [e for e in matches if e.kind != "document" or by_name(e)]
+    matches += [
+        SearchEntry(
+            kind="document",
+            id=str(doc_id),
+            member_id=str(member_id) if member_id else None,
+            title=title,
+            subtitle=sub("Document · matched text", member_id),
+            haystack="",
+        )
+        for doc_id, member_id, title in texts
+    ]
+    in_text = {str(doc_id) for doc_id, _, _ in texts}
+    files = sum(e.kind == "document" for e in matches)
+    matches += [e for e in typos if e.id not in in_text][: max(0, _TIER1_LIMIT - files)]
 
     # Serve-time Tier-2 guard: the cache can lag a just-privatized row (cross-worker, or a write
     # uncommitted when a build ran). Re-check exclude_from_processing in committed DB state and

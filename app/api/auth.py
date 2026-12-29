@@ -155,9 +155,7 @@ from app.services.account_acceptance import (
 )
 from app.services.account_rescue import (
     email_reserved,
-    issue_rescue_link,
     redeem_rescue_link,
-    rescue_url,
 )
 from app.services.api_key import lock_credential_user, revoke_all_for_user
 from app.services.cost_admission import run_kdf
@@ -166,9 +164,9 @@ from app.services.email import (
     MailIntent,
     MailReservation,
     reserve_email,
-    send_email,
     spawn_email,
 )
+from app.services.email_outbox import queue_email, queue_rescue_email
 from app.services.erasure.cut import (
     MembershipChangedError,
     NewOwnerRequiredError,
@@ -240,43 +238,6 @@ from app.services.units import has_surviving_owner
 from app.tasks import TaskDispatcher, wake_erasure_safely
 
 logger = logging.getLogger("dossiermd.auth")
-
-
-async def _send_signin_email(
-    to: str, *, label: str, ip_line: str, when: str, secure_url: str, user_id: object | None = None
-) -> None:
-    """Best-effort new-device sign-in alert emailed to the account holder."""
-    try:
-        await send_email(
-            MailIntent("security", to, str(uuid4()), user_id, None),
-            subject="New sign-in to DossierMD",
-            text=(
-                f"Your DossierMD account was just signed in from a device we haven't seen "
-                f"before.\n\nTime: {when}\nDevice: {label}\n{ip_line}\n\n"
-                f"If this was you, no action is needed.\n\n"
-                f"If this wasn't you, secure your account: {secure_url}"
-            ),
-        )
-    except Exception:  # noqa: BLE001 - sign-in notifications must never block login
-        logger.warning("mail purpose=security outcome=failed")
-
-
-def _spawn_signin_email(
-    user: User, request: Request, device: UserDevice | None, rescue_token: str
-) -> None:
-    """Send the new-device alert WITHOUT holding up the login response (SMTP can take
-    seconds; the send is best-effort either way). Request-derived values are captured
-    here, before the request context ends."""
-    spawn_email(
-        _send_signin_email(
-            user.email,
-            user_id=user.id,
-            label=device.label if device is not None else "an unrecognised device",
-            ip_line=identity_ip_line(client_identity(request)),
-            when=datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M UTC"),
-            secure_url=rescue_url(rescue_token),
-        )
-    )
 
 
 def _emit_first_session(request: Request, user_id: uuid.UUID) -> None:
@@ -450,13 +411,11 @@ async def _issue_session(
 async def _after_new_device(
     session: AsyncSession,
     redis: Any,
-    request: Request,
     user_id: uuid.UUID,
     device_id: uuid.UUID,
-    rescue_token: str,
 ) -> None:
     """Post-commit, outside every authority lock: the family-scoped bell row (its family FK
-    must never be taken under account/device/session locks), the hint and the mail."""
+    must never be taken under account/device/session locks) and the hint."""
     user = await session.get(User, user_id, populate_existing=True)
     device = await session.get(UserDevice, device_id, populate_existing=True)
     if user is None:
@@ -472,7 +431,6 @@ async def _after_new_device(
     if family_id is not None:
         with contextlib.suppress(Exception):  # realtime is best-effort, never breaks login
             await publish_change(redis, family_id, "notifications")
-    _spawn_signin_email(user, request, device, rescue_token)
 
 
 async def _finalize_signin(
@@ -504,8 +462,16 @@ async def _finalize_signin(
         reason="new device" if is_new else None,
     )
     user_id = user.id
-    # The link row commits with the sign-in; the mail that carries it goes after.
-    rescue_token = await issue_rescue_link(session, user, "new_device") if is_new else None
+    if is_new:  # the alert commits with the sign-in
+        await queue_rescue_email(
+            session,
+            "new_device",
+            user,
+            "new_device",
+            device=device.label if device is not None else "Unknown device",
+            ip_line=identity_ip_line(client_identity(request)),
+            when=datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        )
     out, device_id = await _issue_session(
         session, request, response, user=user, context=context, device=device
     )
@@ -515,8 +481,8 @@ async def _finalize_signin(
         user_id=user_id,
         attrs={"new_device": int(unfamiliar)},
     )
-    if rescue_token is not None:
-        await _after_new_device(session, redis, request, user_id, device_id, rescue_token)
+    if is_new:
+        await _after_new_device(session, redis, user_id, device_id)
     return out
 
 
@@ -2705,9 +2671,9 @@ async def twofa_verify(
             actor_id=str(audit_user_id) if audit_user_id is not None else "unauthenticated",
             action=AuditAction.twofa_verify_failed,
         )
-        await session.commit()
         if alert and user is not None:
-            security_alerts.spawn_credential_alert(user, "twofa_failed")
+            await queue_email(session, "twofa_failed", user_id=user.id, to=user.email)
+        await session.commit()
         raise
     # The recovery-hash consumption above commits with the session, or not at all.
     user_id = user.id
@@ -2719,30 +2685,12 @@ async def twofa_verify(
     return out
 
 
-def _spawn_email_changed_notices(
-    old_email: str, new_email: str, user_id: object, rescue_token: str
-) -> None:
-    undo = rescue_url(rescue_token)
-    for to, subject, body in (
-        (
-            old_email,
-            "Your DossierMD email was changed",
-            "The sign-in email on your DossierMD account was just changed to a new address.\n\n"
-            f"If you didn't do this, undo it within 72 hours: {undo}",
-        ),
-        (
-            new_email,
-            "Your DossierMD email address",
-            "This address is now the sign-in email for your DossierMD account. "
-            "Please sign in with it from now on.",
-        ),
-    ):
-        # Best-effort: spawn_email logs a failed send and never raises.
-        spawn_email(
-            send_email(
-                MailIntent("security", to, str(uuid4()), user_id, None), subject=subject, text=body
-            )
-        )
+async def queue_email_changed(session: AsyncSession, user: User, old_email: str) -> None:
+    """Tell both addresses, with the change: the old one gets the link that undoes it."""
+    await queue_rescue_email(
+        session, "email_changed", user, "email_change", to=old_email, restore_email=old_email
+    )
+    await queue_email(session, "email_now_used", user_id=user.id, to=user.email)
 
 
 async def _spawn_change_mail(session: AsyncSession, issued: ev.IssuedChallenge) -> None:
@@ -2897,7 +2845,7 @@ async def change_email(
     apply_email_rebind(user, rebind)
     user.email_verified_at = None  # unproven: verification is off
     await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE)
-    rescue_token = await issue_rescue_link(session, user, "email_change", restore_email=old_email)
+    await queue_email_changed(session, user, old_email)
     # Retire every chain and retry envelope, with the one version bump.
     await core.revoke_user_sessions_locked(
         session, user=user, now=datetime.now(UTC), reason="email_change"
@@ -2913,13 +2861,8 @@ async def change_email(
         action=AuditAction.email_change,
         reason="email changed",
     )
-    # Commit, THEN mail — spawned, not awaited. An awaited send held the response for as long
-    # as SMTP took (15 s per socket operation), past the client's deadline, so a change that
-    # had gone through (and revoked this session) was reported to the user as a failure.
-    # Committing first means neither notice can announce a change that then fails to commit.
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=email_proof, credential_epoch=link_epoch)
-    _spawn_email_changed_notices(old_email, new_email, user.id, rescue_token)
     for family_id in family_ids:
         await publish_change(redis, family_id, "memberships")
     await publish_user_change(redis, user.id, "profile")
@@ -3272,9 +3215,9 @@ async def passkey_factor_complete(
             actor_id=str(audit_user_id) if audit_user_id is not None else "unauthenticated",
             action=AuditAction.twofa_verify_failed,
         )
-        await session.commit()
         if alert and user is not None:
-            security_alerts.spawn_credential_alert(user, "twofa_failed")
+            await queue_email(session, "twofa_failed", user_id=user.id, to=user.email)
+        await session.commit()
         raise
     user_id = user.id
     async with _session_refusals(session):

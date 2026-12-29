@@ -41,10 +41,10 @@ from app.models.user import User
 from app.observability.metrics import METRICS
 from app.services.audit_sink import single_flight
 from app.services.email import MailIntent, send_email, spawn_email
+from app.services.email_outbox import queue_email
 from app.services.ratelimit import ClientIdentity, network_bucket
 from app.services.secops import notify
 from app.services.secops.constants import MAIL_ALERTS_LISTED
-from app.services.security_alerts import spawn_credential_alert
 
 logger = logging.getLogger(__name__)
 
@@ -311,7 +311,11 @@ async def _alert(session_factory: Callable[[], Any], redis: Any, finding: Findin
                 redis, finding, "security_alert_owner_mail", OWNER_MAIL_COOL_DOWN_SECONDS
             )
         ):
-            spawn_credential_alert(owner, _OWNER_MAIL[finding.rule])
+            async with session_factory() as session:
+                await queue_email(
+                    session, _OWNER_MAIL[finding.rule], user_id=owner.id, to=owner.email
+                )
+                await session.commit()
     except Exception as exc:  # noqa: BLE001 - see the docstring
         _failed("owner mail", type(exc).__name__)
     return True

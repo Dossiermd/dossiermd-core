@@ -16,9 +16,14 @@ they reach the store) — these tests assert the store never changes what round-
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
+import os
+import threading
+import tracemalloc
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from sqlalchemy import select
@@ -97,6 +102,17 @@ def _use_fs_everywhere(monkeypatch, tmp_path):
 
 
 # --- FsBlobStore unit behaviour ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_fsblobstore_stores_a_file_from_its_position(tmp_path):
+    store, ref = FsBlobStore(str(tmp_path)), new_ref(uuid.uuid4())
+    source = io.BytesIO(b"skipped" + b"x" * 3_000_000)
+    source.seek(7)
+    await store.put(ref, source)
+    assert await store.get(ref) == b"x" * 3_000_000
+    with pytest.raises(BlobNotFound):
+        _ = [chunk async for chunk in store.iter_chunks(new_ref(uuid.uuid4()))]
 
 
 @pytest.mark.asyncio
@@ -624,6 +640,65 @@ async def test_s3_blob_store_roundtrip():
     await store.delete(ref)
     with pytest.raises(BlobNotFound):
         await store.get(ref)
+
+
+async def test_s3_sends_a_large_file_without_holding_it(tmp_path, monkeypatch):
+    """The real client against a bucket on this machine."""
+    boto3 = pytest.importorskip("boto3")
+    from app.services.blobstore import S3BlobStore
+
+    received = hashlib.sha256()
+
+    class Bucket(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_PUT(self):  # noqa: N802
+            left = int(self.headers["Content-Length"])
+            while left:
+                piece = self.rfile.read(min(left, 1 << 16))
+                received.update(piece)
+                left -= len(piece)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args): ...
+
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Bucket)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        store = S3BlobStore(
+            bucket="mybucket",
+            client=boto3.client(
+                "s3",
+                endpoint_url=f"http://127.0.0.1:{server.server_port}",
+                region_name="eu-west-1",
+                aws_access_key_id="k",
+                aws_secret_access_key="s",  # noqa: S106
+            ),
+        )
+        await store.put("fam/first.bin", b"")  # the client's own set-up is not measured
+        sent = hashlib.sha256()
+        with (tmp_path / "large").open("w+b") as large:
+            for _ in range(100):
+                piece = os.urandom(10**6)
+                sent.update(piece)
+                large.write(piece)
+            large.seek(0)
+            received = hashlib.sha256()
+            tracemalloc.start()
+            try:
+                await store.put("fam/large.zip.enc", large)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert received.digest() == sent.digest()
+    assert peak < 8 * 2**20
 
 
 @pytest.mark.parametrize("reader", ["get", "iter_chunks"])

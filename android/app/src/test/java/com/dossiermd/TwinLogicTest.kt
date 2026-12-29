@@ -3729,23 +3729,20 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     @Test
     fun nutrition_chart_data_stamps_local_noon_so_far_east_zones_dont_read_a_day_late() {
-        // Regression for a bug where the chart point was stamped at UTC noon: PersonScreen's
-        // cumulative bucketing (and the trend chart's own x-axis) both bucket by
-        // `Instant.atZone(ZoneId.systemDefault()).toLocalDate()`, so a UTC-noon stamp resolves
-        // to the NEXT calendar day at UTC+12 and beyond (NZ, Fiji, Kamchatka, Kiritimati…).
-        // Twin: web `nutritionChartData` (naive local-noon stamp, no `Z`).
-        val originalDefault = java.util.TimeZone.getDefault()
+        // Regression for a bug where the chart point was stamped at UTC noon: the chart reads a
+        // point's day in the account's zone, so a UTC-noon stamp resolves to the NEXT calendar
+        // day at UTC+12 and beyond (NZ, Fiji, Kamchatka, Kiritimati…).
+        // Twin: web `nutritionChartData`.
+        val before = DateFormatPrefs.timeZone
         try {
-            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Kiritimati")) // UTC+14
+            DateFormatPrefs.timeZone = "Pacific/Kiritimati" // UTC+14
             // A logged day: nutritionChartData omits unlogged days, so an empty diary
             // here would leave nothing to stamp and check.
             val days = dailyTotals(listOf(foodEntryOn("2026-08-24", 500.0)), "2026-08-24", "2026-08-24")
             val out = nutritionChartData(days, "calories", "mem_1")
-            val zone = java.time.ZoneId.systemDefault()
-            val resolvedDay = java.time.Instant.parse(out[0].measured_at).atZone(zone).toLocalDate().toString()
-            assertEquals("2026-08-24", resolvedDay)
+            assertEquals("2026-08-24", com.dossiermd.ui.accountDay(java.time.Instant.parse(out[0].measured_at).toEpochMilli()).toString())
         } finally {
-            java.util.TimeZone.setDefault(originalDefault)
+            DateFormatPrefs.timeZone = before
         }
     }
 
@@ -5539,12 +5536,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun dayCell_anchors_at_noon_utc() {
-        assertEquals(
-            java.time.Instant.parse("2026-03-01T12:00:00Z").toEpochMilli(),
-            dayCell("2026-03-01"),
+    fun overlay_draws_a_medication_started_today_before_noon() {
+        val now = dayCell("2026-07-20") - 3 * 3_600_000
+        val lanes = buildRegimenLanes(
+            RegimenInput(supplements = listOf(lisinopril(startedOn = "2026-07-20", spans = listOf(SupplementSpanOut("2026-07-20", null))))),
+            RegimenWindow(dayCell("2026-06-20"), now),
+            BuildOptions(nowMs = now),
         )
-        // UTC has no DST — which is exactly why it is the key.
+        assertEquals(listOf(dayCell("2026-07-20")), lanes.single().days!!.map { it.day })
+        // A chart that ends on this morning's reading still draws the day.
+        val shown = com.dossiermd.ui.lanesInView(lanes, dayCell("2026-06-20"), now).single()
+        assertEquals(listOf(now, now, now), listOf(shown.days!!.single().day, shown.marks.first().at, shown.spans.single().start))
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        val dose = lanes.single().copy(marks = listOf(com.dossiermd.ui.LaneMark(now + 5 * 3_600_000, com.dossiermd.ui.LaneMarkType.DOSE, "insulin")))
+        assertEquals(dose.marks, com.dossiermd.ui.lanesInView(listOf(dose), dayCell("2026-06-20"), now).single().marks)
+        assertEquals(dayCell("2026-07-20"), com.dossiermd.ui.lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).single().days!!.single().day)
+    }
+
+    @Test
+    fun dayCell_round_trips_across_a_dst_boundary() {
         for (d in listOf("2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25")) {
             assertEquals(d, isoDay(dayCell(d)))
         }
