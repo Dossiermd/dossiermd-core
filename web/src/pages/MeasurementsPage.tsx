@@ -174,8 +174,10 @@ export function MeasurementsPage() {
     if (prevMemberRef.current !== activeMember) {
       prevMemberRef.current = activeMember;
       setCustomUnit(undefined);
+      // The address names the last person's unit too; a reload would bring it back.
+      if (params.has("unit")) setParams((p) => { p.delete("unit"); return p; }, { replace: true });
     }
-  }, [activeMember]);
+  }, [activeMember, params, setParams]);
 
   // Index fetch (recent window, server default): drives the metric selector, the default
   // metric, the sparklines snapshot and the "latest" headline — NOT the chart. Kept bounded

@@ -60,6 +60,7 @@ function Stat({
         help && "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       )}
       title={help}
+      role={help ? "group" : undefined}
       tabIndex={help ? 0 : undefined}
       aria-label={help ? `${label}: ${value}. ${help}` : undefined}
     >

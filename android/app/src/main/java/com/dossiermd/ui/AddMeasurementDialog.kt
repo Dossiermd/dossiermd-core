@@ -598,7 +598,7 @@ private fun ManualReadingPage(
                 ) {
                     memberOptions.forEach { member ->
                         DropdownMenuItem(
-                            text = { Text(member.display_name + if (member.is_deceased) " (Deceased)" else "") },
+                            text = { Text(member.display_name) },
                             onClick = {
                                 memberMenuOpen = false
                                 if (member.id != memberId) onMemberChange?.invoke(member.id)
@@ -814,8 +814,8 @@ private fun ManualReadingPage(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    onDateChange(draftDate)
-                    onTimeChange(draftTime)
+                    if (draftDate != date) onDateChange(draftDate)
+                    if (draftTime != time) onTimeChange(draftTime)
                     takenOpen = false
                 }) { Text("Done") }
             },
