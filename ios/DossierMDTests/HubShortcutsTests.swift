@@ -70,9 +70,33 @@ final class HubShortcutsTests: XCTestCase {
         let ids = ["r:private:0", "r:record:0"]
         let snapshot = try await resolveHubFavorites(api, "f", ids, [current])
         XCTAssertEqual(["r:record:0": "uuid"], snapshot.aliases)
+        XCTAssertEqual(["r:private:0"], snapshot.needKey)
         XCTAssertEqual([current], pinnedHubs(ids, snapshot.hubs, aliases: snapshot.aliases))
         // Its star stays in the list that the next star writes.
         XCTAssertEqual(["r:private:0"], toggledFavoriteHubs(ids, "uuid", aliases: ["r:record:0"]))
+    }
+
+    func testAStarMayStandOnlyForAHubOfItsCondition() {
+        let ids = ["r:record:1", "record", "r:record-2:0", "uuid"]
+        XCTAssertEqual(["r:record:1", "record"], starsOfCondition(ids, "record"))
+        XCTAssertEqual([], starsOfCondition(ids, nil))
+    }
+
+    @MainActor func testStarsThatNeedTheKeyAreForgottenOnceAnswered() throws {
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[],"favorite_hubs":["r:record:0"]}"#.utf8))
+        let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
+        let favorites = HubShortcutFavorites()
+        _ = favorites.sync(session)
+        let epoch = HubLauncherShortcuts.sessionEpoch()
+        favorites.rememberAliases(["r:record:0": "uuid"], session, epoch: epoch)
+        favorites.rememberAliases([:], session, epoch: epoch, needKey: ["r:record:0"])
+        XCTAssertEqual(["r:record:0"], favorites.needKey(session))
+        XCTAssertTrue(favorites.aliases(session).isEmpty)
+        // A read that didn't ask for the star leaves it as it is.
+        favorites.rememberAliases(["other": "uuid"], session, epoch: epoch)
+        XCTAssertEqual(["r:record:0"], favorites.needKey(session))
+        favorites.rememberAliases([:], session, epoch: epoch, removed: ["r:record:0"])
+        XCTAssertTrue(favorites.needKey(session).isEmpty)
     }
 
     func testAnyOtherRefusalOfAPinStillFailsTheWholeResolution() async throws {
@@ -86,6 +110,14 @@ final class HubShortcutsTests: XCTestCase {
                 XCTAssertEqual(status, error.status)
             }
         }
+    }
+
+    func testAConditionPinTheListLeavesOutIsAskedFor() async throws {
+        let record = "0a0b0101-0000-4000-8000-000000000202"
+        let api = HubFavoriteRedirectApi()
+        let snapshot = try await resolveHubFavorites(api, "f", [record, "0a0b0101-0000-4000-8000-000000000303"], [], condition: record)
+        XCTAssertEqual([record: "uuid"], snapshot.aliases)
+        XCTAssertEqual([record], api.requestedIds)
     }
 
     func testMalformedVirtualPinsNeverBecomeHubRequests() async throws {
