@@ -291,9 +291,9 @@ async def export_data(
             session, redis, current, request, family_id, token=step_up_token, kind=fmt
         )
         payload = await export_family(session, family_id, current.principal, fmt=fmt)
-        owners = await security_alerts.notify_export_ordered(session, family_id)
+        await security_alerts.notify_export_ordered(session, family_id, current.user_id)
         await session.commit()
-        await security_alerts.announce_export_ordered(redis, family_id, owners, current.user_id)
+        await security_alerts.announce_export_ordered(redis, family_id)
     return admitted_response(
         JSONResponse(jsonable_encoder(payload), headers=FILE_SECURITY_HEADERS),
         current,
@@ -322,12 +322,12 @@ async def download_backup(
         # The builder reserves its own ZIP build slot (family lease, then a process slot).
         spool, filename = await create_backup_archive(session, family_id, current.principal)
         try:
-            owners = await security_alerts.notify_export_ordered(session, family_id)
+            await security_alerts.notify_export_ordered(session, family_id, current.user_id)
             await session.commit()
         except BaseException:
             spool.close()
             raise
-        await security_alerts.announce_export_ordered(redis, family_id, owners, current.user_id)
+        await security_alerts.announce_export_ordered(redis, family_id)
     return admitted_response(
         _stream_spooled_zip(spool, filename), current, request, family_id, grant, kind="backup"
     )
@@ -420,14 +420,12 @@ async def download_archive(
                             )
                         },
                     )
-                    owners = await security_alerts.notify_export_ordered(session, family_id)
+                    await security_alerts.notify_export_ordered(session, family_id, current.user_id)
                     await commit_and_run_followups(session)
                 except BaseException:
                     spool.close()
                     raise
-                await security_alerts.announce_export_ordered(
-                    redis, family_id, owners, current.user_id
-                )
+                await security_alerts.announce_export_ordered(redis, family_id)
                 if archive_key is not None:
                     # Stream the plain ZIP spool through the passphrase wrapper into a second
                     # spool (1 MiB frames) on this build's ZIP worker, then serve that instead.
@@ -688,9 +686,9 @@ async def request_export(
         # so it can't derive "what would this user have seen" itself.
         job.viewer_context = await effective_viewer_context(session, current.user, family_id)
     await dispatcher.run_export(session, job.id)
-    owners = await security_alerts.notify_export_ordered(session, family_id)
+    await security_alerts.notify_export_ordered(session, family_id, current.user_id)
     await commit_and_run_followups(session)  # dispatch only after the job is committed
-    await security_alerts.announce_export_ordered(redis, family_id, owners, current.user_id)
+    await security_alerts.announce_export_ordered(redis, family_id)
     await session.refresh(job)  # inline dispatcher may have already finished it
     return _job_out(job)
 

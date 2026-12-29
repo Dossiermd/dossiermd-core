@@ -379,7 +379,7 @@ describe("MeasurementsTablePage one refetch per write", () => {
     await waitFor(() => expect(pages()).toBe(1));
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(pages()).toBe(2));
-    handleFamilyEvent(qc, "fam_demo", "measurements");
+    handleFamilyEvent(qc, "fam_demo", "measurements", true);
     await new Promise((r) => setTimeout(r, 50));
     expect(pages()).toBe(2);
   });

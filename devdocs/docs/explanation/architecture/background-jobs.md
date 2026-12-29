@@ -120,6 +120,7 @@ on the owner's screen and a second run could not show it again.
 | A change of a family's keys | `family_key_changes` row | `change_family_keys` | `sweep_key_changes_job`, every minute: an attempt nobody is working on fails and the family keeps its old keys, and recovery holds that carry the old keys are purged if that did not work at once |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
 | Deleting the stored file of a deleted or replaced row, or of an upload that was never saved | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
+| Security emails to account holders | `email_outbox` row: a kind and an address, never a code, a link or a text | none | `send_queued_emails`, every 15 seconds |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with
 `FOR UPDATE SKIP LOCKED`, ordered by priority and age, so several workers can drain it without
@@ -167,6 +168,7 @@ the family gets a notification. Every route that serves file bytes checks this s
 
 The cron list is long; these are the groups. Times are UTC.
 
+- **Every 15 seconds:** the queued security emails.
 - **Every minute:** erasure sweeps, key-change sweeps, security notices, release of password-reset holds, the audit
   sink flush (when configured), the account-takeover rules, expiry of live-update tickets,
   Email in IMAP polling (when configured), worker metrics, and the security-operations tick

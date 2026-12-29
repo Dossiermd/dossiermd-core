@@ -142,7 +142,6 @@ async def run_parked_kdf(harness, *, operation: str, change: str) -> KdfPreparat
         ):
             mail = MailCapture()
             monkeypatch.setattr("app.services.email.get_email_sender", lambda: mail)
-            monkeypatch.setattr("app.services.units.email_delivery_configured", lambda: True)
             monkeypatch.setattr("app.api.units.email_delivery_configured", lambda: True)
             async with lifecycle.lifecycle_client_context(
                 harness, monkeypatch, Path(directory)
