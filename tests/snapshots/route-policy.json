@@ -3497,7 +3497,7 @@
       "direct_calls": [
         "app.api.members._get_member",
         "app.api.uploads.conditional_image_response",
-        "app.security.locks.acquire_family_crypto_lock",
+        "app.security.locks.acquire_family_crypto_read_lock",
         "app.services.file_safety.file_response_headers",
         "app.services.file_snapshot.capture_servable_file",
         "app.services.file_snapshot.decrypt_file_snapshot",
@@ -10944,11 +10944,10 @@
         "app.api.inbox.inbox_part > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.inbox._locked_inbox_reader",
         "app.api.inbox._part_split_slot",
         "app.api.inbox._preview_revision",
         "app.api.uploads.scan_uploads",
-        "app.deps.require_inbox_reader",
-        "app.deps.require_locked_family_access",
         "app.security.boundary.open_family_cipher",
         "app.services.cost_admission.admit_inbox_part",
         "app.services.file_safety.classify_file",
@@ -13883,7 +13882,7 @@
         "app.api.v1.supplements._require_regimen_policy",
         "app.deps.refresh_api_caller",
         "app.deps.require_scope",
-        "app.security.locks.acquire_family_crypto_lock",
+        "app.security.locks.acquire_family_crypto_read_lock",
         "app.services.members.get_member",
         "app.services.supplement.account_day",
         "app.services.supplement.list_supplements"
@@ -14013,7 +14012,6 @@
         "app.services.file_snapshot.decrypt_file_snapshot",
         "app.services.image_sanitize.clean_image_for_egress",
         "app.services.private_egress.SourceRef",
-        "app.services.private_egress.lock_source_egress_families",
         "app.services.private_egress.sources_eligible"
       ],
       "endpoint": "app.api.v1.documents.download_document",
