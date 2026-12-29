@@ -4840,13 +4840,23 @@ class DocumentLabExtractOut(BaseModel):
     )
 
 
+def _refuse_text_reading(row: dict[str, Any]) -> dict[str, Any]:
+    for name in ("value", "value2"):
+        if isinstance(row.get(name), str | bool):
+            raise PydanticCustomError("float_type", f"{name} must be a number")
+    return row
+
+
 class MeasurementBatch(BaseModel):
     """Bulk ingest — the seam for device/wearable/health-platform sync.
 
     ``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the
     endpoint can validate each reading individually and **skip** the bad ones rather than
     rejecting the entire sync with a 422 — a single odd reading (e.g. a future timestamp
-    from device clock skew) must never block a whole device sync. See the batch endpoint."""
+    from device clock skew) must never block a whole device sync. See the batch endpoint.
+
+    A value sent as text is the exception: it is a fault in the sender, not one odd reading, and
+    a skipped row is easy to miss, so it refuses the batch before anything is stored."""
 
     source: ClientObservationSource = ObservationSource.device
     # Optional registered HealthDataSource this batch came from (the mobile
@@ -4859,7 +4869,9 @@ class MeasurementBatch(BaseModel):
     )
     # Empty only with a source: a sync that brought no readings (a phone that shares only
     # sleep) still records itself against it.
-    measurements: list[dict[str, Any]] = Field(max_length=2000)
+    measurements: list[Annotated[dict[str, Any], AfterValidator(_refuse_text_reading)]] = Field(
+        max_length=2000
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -5656,7 +5668,7 @@ class MealPresetCreate(BaseModel):
     )  # default meal slot when logged
     items: str | None = Field(default=None, max_length=500)  # what's in it (memory aid)
     member_id: uuid.UUID | None = None  # who created it (optional)
-    nutrients: Nutrients
+    nutrients: RequestNutrients
 
 
 class MealPresetOut(BaseModel):
@@ -5887,6 +5899,16 @@ class RoutineExercise(BaseModel):
     sets: list[RoutineSet] = Field(default_factory=list)
 
 
+class RoutineSetOut(RoutineSet):
+    # Read back as stored: only requests refuse text.
+    weight: float | None = None
+    distance_m: float | None = None
+
+
+class RoutineExerciseOut(RoutineExercise):
+    sets: list[RoutineSetOut] = Field(default_factory=list)  # type: ignore[assignment]
+
+
 class RoutineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     activity_type: str = Field(default="strength_training", max_length=PROTOCOL_TEXT_MAX)
@@ -5915,7 +5937,7 @@ class RoutineOut(BaseModel):
     activity_type: str = "strength_training"
     member_id: uuid.UUID | None = None
     notes: str | None = None
-    exercises: list[RoutineExercise] = Field(default_factory=list)
+    exercises: list[RoutineExerciseOut] = Field(default_factory=list)
     shared: bool = False
 
 

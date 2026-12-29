@@ -14,7 +14,7 @@ from tests.test_lifestyle import _auth, _ctx
 
 # Recorded by a phone's GPS or read from a route file, never typed.
 NOT_TYPED = {"RoutePoint"}
-# Also read back from stored rows, so its holders refuse text for it (tested below).
+# Also read back from stored rows, so the request fields that hold it refuse text for it.
 SHARED = {"Nutrients"}
 
 
@@ -30,7 +30,7 @@ def _number(schema: object) -> str | None:
     return next((kind for part in schema.get("anyOf", []) if (kind := _number(part))), None)
 
 
-def _request_number_fields() -> list[tuple[str, str, str]]:
+def _number_fields(part_of_operation: str) -> list[tuple[str, str, str]]:
     spec = app.openapi()
     components = spec["components"]["schemas"]
     seen: set[str] = set()
@@ -49,7 +49,7 @@ def _request_number_fields() -> list[tuple[str, str, str]]:
 
     for path in spec["paths"].values():
         for operation in path.values():
-            walk(operation.get("requestBody"))
+            walk(operation.get(part_of_operation))
     return [
         (model, field, kind)
         for model in sorted(seen - NOT_TYPED - SHARED)
@@ -59,7 +59,12 @@ def _request_number_fields() -> list[tuple[str, str, str]]:
 
 
 def _refused(model: type[BaseModel], field: str, kind: str, value: object) -> bool:
-    body = {"plain": value, "dict": {"k": value}, "list": [value]}[kind]
+    body = {
+        "plain": value,
+        "nutrients": {"calories": value},
+        "dict": {"k": value},
+        "list": [value],
+    }[kind]
     try:
         model.model_validate_json(json.dumps({field: body}))
     except ValidationError as exc:
@@ -71,7 +76,7 @@ def _refused(model: type[BaseModel], field: str, kind: str, value: object) -> bo
 
 
 def test_every_decimal_request_field_refuses_text():
-    fields = _request_number_fields()
+    fields = _number_fields("requestBody")
     assert {"MeasurementCreate", "DoseLogCreate", "SocialHistoryUpdate", "SleepEntryCreate"} <= {
         model for model, _, _ in fields
     }
@@ -86,24 +91,18 @@ def test_every_decimal_request_field_refuses_text():
     assert not picky
 
 
-@pytest.mark.parametrize("model", [schemas.FoodEntryCreate, schemas.FoodEntryItem])
-def test_nutrients_in_a_request_refuse_text(model):
-    assert _refused(model, "nutrients", "plain", {"calories": "95"}) is True
-    assert _refused(model, "nutrients", "plain", {"calories": 95, "iron_mg": 0.2}) is False
-
-
-@pytest.mark.parametrize(
-    "stored",
-    [
-        lambda m: schemas.Nutrients(calories="95"),
-        lambda m: schemas.SocialHistoryOut(member_id=m, cigarettes_per_day="10"),
-        lambda m: schemas.WeightGoalOut(member_id=m, target_value="70"),
-        lambda m: schemas.WorkoutSetOut(id=m, weight="80", rpe="8"),
-    ],
-)
-def test_what_is_already_stored_can_still_be_read(stored):
+def test_what_is_already_stored_can_still_be_read():
     """An imported archive's payloads are stored as they are: text in one must not fail a page."""
-    stored("00000000-0000-0000-0000-000000000001")
+    fields = _number_fields("responses")
+    assert {"SocialHistoryOut", "WeightGoalOut", "WorkoutSetOut", "RoutineSetOut"} <= {
+        model for model, _, _ in fields
+    }
+    strict = [
+        f"{name}.{field}"
+        for name, field, kind in fields
+        if (model := getattr(schemas, name, None)) and _refused(model, field, kind, "6.2")
+    ]
+    assert not strict, f"use float: {strict}"
 
 
 @pytest.mark.asyncio
@@ -138,3 +137,17 @@ async def test_the_api_refuses_text_and_takes_what_the_phones_queue(client):
                 method, url, content=f'{{{rest},"{field}":{number}}}', headers=headers
             )
             assert sent.status_code in (200, 201), (url, number, sent.text)
+
+    # A text value refuses the whole upload: a row that is only skipped is easy to miss.
+    url = f"{base}/measurements/batch"
+    good = f'{{{measurement},"value":71}}'
+    refused = await client.post(
+        url,
+        content=f'{{"measurements":[{good},{{{measurement},"value":"72.5"}}]}}',
+        headers=headers,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"][0]["loc"] == ["body", "measurements", 1]
+    stored = await client.post(url, content=f'{{"measurements":[{good}]}}', headers=headers)
+    assert stored.status_code == 201
+    assert len(stored.json()) == 1
