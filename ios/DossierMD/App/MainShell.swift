@@ -400,6 +400,7 @@ struct MainShell: View {
                     repo: vm.repo,
                     familyId: session.activeFamilyId,
                     memberId: selfId,
+                    memberName: shellMembers.value?.first { $0.id == selfId }?.display_name,
                     onViewHistory: {
                         // A navigation: the history page's heading takes focus, not Add.
                         focusHost.closeForNavigation(intimacyPresentation)
@@ -878,14 +879,14 @@ struct PersonSwitcher: View {
         if members.count >= 2 {
             let active = members.first { $0.id == selectedId } ?? members[0]
             Menu {
-                ForEach(members) { m in
+                ForEach(livingFirst(members)) { m in
                     Button {
                         onSelect(m.id)
                     } label: {
                         if m.id == active.id {
-                            Label(m.display_name, systemImage: "checkmark")
+                            Label(personLabel(m), systemImage: "checkmark")
                         } else {
-                            Text(m.display_name)
+                            Text(personLabel(m))
                         }
                     }
                 }

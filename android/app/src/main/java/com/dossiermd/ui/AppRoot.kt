@@ -2957,7 +2957,7 @@ fun PersonChip(
 ) {
     val people = remember(members, includeEveryone) {
         (if (includeEveryone) listOf(SwitchablePerson("", "Everyone")) else emptyList()) +
-            members.map { SwitchablePerson(it.id, it.display_name) }
+            members.map { SwitchablePerson(it.id, it.display_name, it.is_deceased) }
     }
     PersonSwitcherChip(
         people = people,

@@ -38,7 +38,7 @@ private struct MemberPicker: View {
     var body: some View {
         MutedText("Covers")
         ChipRow(
-            options: [("", "Whole family")] + members.map { ($0.id, $0.display_name) },
+            options: [("", "Whole family")] + personOptions(members),
             selected: value,
             onSelect: onChange
         )

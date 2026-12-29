@@ -2564,15 +2564,14 @@ fun IntimacyDialog(
         title = { Text("Log intimacy") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The add sheet is reached from anywhere and names whoever is selected there,
+                // which is not who this writes for, so say whose log it is.
+                memberName?.let { MutedText("For $it.") }
                 MutedText("Record sexual activity for a day.")
                 MutedText("Saved in Intimacy, and never included in reports or shares.")
                 onViewHistory?.let { view ->
                     TextButton(onClick = view, enabled = !write.busy) { Text("View intimacy history") }
                 }
-                // The add sheet is reached from anywhere and names whoever is selected there,
-                // which is not who this writes for — so say whose log it is, the way the
-                // reading form does.
-                memberName?.let { MutedText("Recording for $it") }
                 receipt?.text(captures)?.let { text ->
                     Text(
                         text,

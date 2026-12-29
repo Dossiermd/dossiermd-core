@@ -62,7 +62,7 @@ internal fun AddReminderDialog(
     val name = members.firstOrNull { it.id == memberId }?.display_name
 
     editing?.let { item ->
-        RegimenEditor(repo, session, "reminder", item, { id -> members.firstOrNull { it.id == id }?.display_name }, onAuthorizationError, onDismiss = onDismiss, onSaved = onMedicationSaved)
+        RegimenEditor(repo, session, "reminder", item, { id -> members.firstOrNull { it.id == id }?.display_name }, onAuthorizationError, onDismiss = onDismiss, onSaved = onMedicationSaved, person = members.firstOrNull { it.id == item.member_id })
         return
     }
     if (adding) {
@@ -112,7 +112,8 @@ internal fun AddReminderDialog(
                     Choice("Add medication", null) { adding = true }
                 } else {
                     MutedText("Person")
-                    ChipRow(members.map { it.id to it.display_name }, memberId) { memberId = it }
+                    ChipRow(personOptions(members), memberId) { memberId = it }
+                    DeceasedNotice(members.firstOrNull { it.id == memberId }, DECEASED_NO_REMINDERS)
                     MutedText("What is it for?")
                     if (session.flag("medications")) Choice("Medication", "Set when each dose is due", known) { choosingMedication = true }
                     Choice("Appointment", "A visit, test or vaccination", known) { onEvent(memberId, ReminderKind.APPOINTMENT) }

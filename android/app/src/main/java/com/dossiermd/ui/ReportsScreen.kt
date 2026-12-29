@@ -499,7 +499,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
         if (membersState?.isFailure == true) MutedText("Could not load people.")
         if (members.size > 1) {
             SectionCard("Person") {
-                ChipRow(members.map { it.id to it.display_name }, memberId) { memberId = it }
+                ChipRow(personOptions(members), memberId) { memberId = it }
             }
         }
 
