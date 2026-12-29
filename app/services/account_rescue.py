@@ -20,8 +20,8 @@ import contextlib
 import logging
 import os
 import secrets
-from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request, status
@@ -50,7 +50,6 @@ from app.services.email import (
     MailReservation,
     reserve_email,
     spawn_email,
-    web_base_url,
 )
 from app.services.factors import clear_factor
 from app.services.inbound_mail.retention import lock_user_inbound_families
@@ -67,7 +66,6 @@ from app.services.share_link import hash_token
 
 logger = logging.getLogger("dossiermd.account_rescue")
 
-RESCUE_TTL_HOURS = 72
 # Copy twin of the /secure-account page (web only: the link opens in a browser everywhere).
 RESCUE_INVALID = (
     "This link is no longer valid. If you're worried, sign in and review Settings → Security."
@@ -78,9 +76,6 @@ RESCUE_EMAIL_TAKEN = "That address is in use by another account. Contact support
 RESCUE_FACTOR_REMOVED = "factor_removed"
 _SWEEP_PURPOSES = ("email_change", "new_device")
 _TOKEN_MAX = 128
-
-RescuePurpose = Literal["email_change", "new_device", "reset_hold"]
-
 
 RESCUE_HOLD_REASON = "account_rescued"
 
@@ -93,47 +88,6 @@ def _rescue_invalid() -> HTTPException:
 
 def _utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-async def issue_rescue_link(
-    session: AsyncSession, user: User, purpose: RescuePurpose, restore_email: str | None = None
-) -> AccountRescueLink:
-    """Stage one link that nobody can open yet: its token is made when the mail that carries
-    it leaves (``renew_rescue_token``). Caller commits."""
-    now = datetime.now(UTC)
-    link = AccountRescueLink(
-        user_id=user.id,
-        purpose=purpose,
-        token_hash=hash_token(secrets.token_urlsafe(32)),
-        restore_email=restore_email,
-        expires_at=now + timedelta(hours=RESCUE_TTL_HOURS),
-        created_at=now,
-    )
-    session.add(link)
-    await session.flush()
-    return link
-
-
-async def renew_rescue_token(session: AsyncSession, link_id: UUID) -> str | None:
-    """A new raw token for a live link, for the one mail about to leave; the token before it
-    stops working. The link's hours start again, because the mail names them. None when the link
-    was spent or has expired. Caller commits."""
-    token, now = secrets.token_urlsafe(32), datetime.now(UTC)
-    result = await session.execute(
-        update(AccountRescueLink)
-        .where(
-            AccountRescueLink.id == link_id,
-            AccountRescueLink.consumed_at.is_(None),
-            AccountRescueLink.expires_at > now,
-        )
-        .values(token_hash=hash_token(token), expires_at=now + timedelta(hours=RESCUE_TTL_HOURS))
-    )
-    return token if result.rowcount else None  # type: ignore[attr-defined]
-
-
-def rescue_url(token: str) -> str:
-    """A fragment, never a query string: it stays out of server logs and Referer headers."""
-    return f"{web_base_url()}/secure-account#token={token}"
 
 
 async def email_reserved(session: AsyncSession, email: str, *, holder: UUID | None = None) -> bool:

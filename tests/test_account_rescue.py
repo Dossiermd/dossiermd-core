@@ -19,6 +19,7 @@ from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.services import account_rescue as rescue
+from app.services import rescue_links
 from app.services.password_reset_hold import release_due_holds
 from tests.account_acceptance import valid_acceptance
 from tests.account_takeover_support import (
@@ -479,7 +480,7 @@ async def test_a_pending_signup_cannot_finish_on_a_reserved_address(
         )
         session.add(other)
         await session.flush()
-        await rescue.issue_rescue_link(session, other, "email_change", restore_email=EMAIL)
+        await rescue_links.issue_rescue_link(session, other, "email_change", restore_email=EMAIL)
         await session.commit()
     monkeypatch.setattr(get_settings(), "email_verification", True)
     reply = await client.post(
@@ -615,12 +616,12 @@ async def test_the_link_is_hashed_at_rest(
     assert link.token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert token not in link.token_hash
     # The hours start when the email leaves, a moment after the change.
-    lives = link.expires_at - link.created_at - timedelta(hours=rescue.RESCUE_TTL_HOURS)
+    lives = link.expires_at - link.created_at - timedelta(hours=rescue_links.RESCUE_TTL_HOURS)
     assert timedelta() <= lives < timedelta(minutes=5)
 
 
 async def test_the_url_keeps_the_token_out_of_the_query():
-    url = rescue.rescue_url("abc")
+    url = rescue_links.rescue_url("abc")
     assert url.endswith("/secure-account#token=abc") and "?" not in url
 
 

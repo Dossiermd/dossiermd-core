@@ -28,15 +28,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.db as _db
 from app.models.email_outbox import QueuedEmail
 from app.models.user import User
-from app.services.account_rescue import (
+from app.services.email import MailIntent, MailReservation, MailResult, reserve_email, send_email
+from app.services.email_budgets import EVENT_TTL_SECONDS, SEND_LEASE_SECONDS
+from app.services.rescue_links import (
     RESCUE_TTL_HOURS,
     RescuePurpose,
     issue_rescue_link,
     renew_rescue_token,
     rescue_url,
 )
-from app.services.email import MailIntent, MailReservation, MailResult, reserve_email, send_email
-from app.services.email_budgets import EVENT_TTL_SECONDS, SEND_LEASE_SECONDS
 from app.services.security_mail import EXPORT_ORDERED, FIXED, RESCUE
 
 logger = logging.getLogger("dossiermd.email_outbox")

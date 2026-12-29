@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -349,6 +350,16 @@ async def test_an_unknown_kind_is_refused(user):
     async with db.SessionLocal() as session:
         with pytest.raises(ValueError, match="unknown email kind"):
             await outbox.queue_email(session, "nope", user_id=uuid.uuid4(), to=EMAIL)
+
+
+@pytest.mark.parametrize("module", ["app.worker.main", "app.services.email_outbox"])
+async def test_the_worker_starts_in_a_process_of_its_own(module):
+    """This suite imports the API first, which hides an import cycle that stops the worker."""
+    done = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", f"import {module}", stderr=asyncio.subprocess.PIPE
+    )
+    _, err = await done.communicate()
+    assert done.returncode == 0, err.decode()
 
 
 @pytest.mark.pg

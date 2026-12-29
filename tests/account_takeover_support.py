@@ -16,8 +16,7 @@ from app.deps import get_redis
 from app.main import app
 from app.models.passkey import WebauthnCredential
 from app.models.user import User
-from app.services import account_rescue as rescue
-from app.services import passkeys
+from app.services import passkeys, rescue_links
 from tests.capability_client import reset_password
 from tests.test_auth_session_end import PASSWORD, _register
 from tests.test_auth_step_up import MemoryRedis
@@ -103,8 +102,8 @@ async def enable_totp(email: str, *, age_hours: float | None = None) -> None:
 
 async def rescue_token(session, user, purpose: str, **kwargs) -> str:
     """A live link as its mail would carry it. The caller commits."""
-    link = await rescue.issue_rescue_link(session, user, purpose, **kwargs)
-    return await rescue.renew_rescue_token(session, link.id)
+    link = await rescue_links.issue_rescue_link(session, user, purpose, **kwargs)
+    return await rescue_links.renew_rescue_token(session, link.id)
 
 
 async def rescue_token_for(mail, email: str) -> str:
