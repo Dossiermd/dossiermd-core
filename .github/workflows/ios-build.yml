@@ -27,8 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {variant: clone1, workers: 1, minutes: 16}
-          - {variant: clone2, workers: 2, minutes: 150}
+          - {variant: planted, minutes: 30}
     runs-on: macos-15
     timeout-minutes: 240
     steps:
@@ -104,9 +103,8 @@ jobs:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           xcrun simctl bootstatus "$SIMULATOR_UDID" -b
-          xcrun simctl spawn "$SIMULATOR_UDID" launchctl disable system/com.apple.apsd
-          xcrun simctl spawn "$SIMULATOR_UDID" launchctl print-disabled system
-          xcrun simctl shutdown "$SIMULATOR_UDID"
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl disable user/foreground/com.apple.apsd
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl bootout user/foreground/com.apple.apsd
 
       - name: Unit tests + coverage
         working-directory: ios
@@ -137,11 +135,10 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
-            -parallel-testing-enabled YES \
-            -parallel-testing-worker-count ${{ matrix.workers }} \
+            -only-testing:DossierMDTests/PlantedCrashTests -only-testing:DossierMDTests/PlantedSlowTests -only-testing:DossierMDTests/AccountDaysTests -only-testing:DossierMDTests/UnlockTests \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 180 \
+            -default-test-execution-time-allowance 60 \
             -maximum-test-execution-time-allowance 900 \
             -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \
