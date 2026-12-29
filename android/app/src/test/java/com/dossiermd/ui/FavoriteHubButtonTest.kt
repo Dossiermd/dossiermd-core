@@ -130,7 +130,7 @@ class FavoriteHubButtonTest {
         HubShortcutFavorites.rememberAliases(emptyMap(), session, epoch, needKey = setOf("r:record:0"))
         compose.renderScreen { FavoriteHubButton(api.repository(), session, "uuid", legacyRecordId = "record", memberId = "mem-1") }
         compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).assertIsEnabled()
-        compose.runOnIdle { HubShortcutFavorites.rememberAliases(emptyMap(), session, epoch, asked = listOf("r:record:0")) }
+        compose.runOnIdle { HubShortcutFavorites.rememberAliases(emptyMap(), session, epoch, removed = setOf("r:record:0")) }
         compose.waitUntil(20_000) { runCatching { compose.onNodeWithContentDescription("Add to shortcuts").assertIsEnabled() }.isSuccess }
     }
 

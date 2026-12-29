@@ -63,8 +63,9 @@ internal fun launcherHubs(
     !hub.inherited_private && (hub.record_id == null || records.firstOrNull { it.id == hub.record_id }?.exclude_from_processing == false)
 }.take(limit.coerceIn(0, 4))
 
-/** [needKey]: stars whose hub this device can't tell, because it has no private key. */
-internal data class HubFavoriteSnapshot(val hubs: List<HubSummaryOut>, val aliases: Map<String, String>, val needKey: Set<String> = emptySet())
+/** [needKey]: stars whose hub this device can't tell, because it has no private key. [removed]: stars whose hub is gone. */
+internal data class HubFavoriteSnapshot(val hubs: List<HubSummaryOut>, val aliases: Map<String, String>,
+    val needKey: Set<String> = emptySet(), val removed: Set<String> = emptySet())
 
 /** TWIN: web lib/useHubs.ts and iOS UI/HubShortcuts.swift HUB_STAR_NEEDS_KEY. */
 internal const val HUB_STAR_NEEDS_KEY =
@@ -84,6 +85,7 @@ internal suspend fun resolveHubFavorites(
 ): HubFavoriteSnapshot {
     val aliases = mutableMapOf<String, String>()
     val needKey = mutableSetOf<String>()
+    val removed = mutableSetOf<String>()
     for (id in ids.distinct()) {
         coroutineContext.ensureActive()
         val match = hubs.firstOrNull { it.id == id || it.record_id == id }
@@ -97,11 +99,12 @@ internal suspend fun resolveHubFavorites(
                 // (a device that holds it has already sent it): the star stays saved as it is.
                 // Other refusals stay failures.
                 if (e.code() == 428 && httpDetailCode(e) == "vault_private_key_required") needKey += id
-                else if (e.code() != 404) throw e
+                else if (e.code() == 404) removed += id
+                else throw e
             }
         }
     }
-    return HubFavoriteSnapshot(hubs, aliases, needKey)
+    return HubFavoriteSnapshot(hubs, aliases, needKey, removed)
 }
 
 internal suspend fun readFamilyHubs(repo: DossierMDRepository, familyId: String): List<HubSummaryOut> =
@@ -152,11 +155,12 @@ internal object HubShortcutFavorites {
         if (userId == session.me.id && aliasesFamilyId == session.activeFamilyId) pinsNeedingKey.intersect(ids.toSet()) else emptySet()
     }
 
+    /** A star needs the key until the server answers for it: a read that didn't ask changes nothing. */
     fun rememberAliases(aliases: Map<String, String>, session: Session, epoch: Long,
-        needKey: Set<String> = emptySet(), asked: Collection<String> = aliases.keys) = synchronized(lock) {
+        needKey: Set<String> = emptySet(), removed: Set<String> = emptySet()) = synchronized(lock) {
         if (userId != session.me.id || aliasesFamilyId != session.activeFamilyId || epoch != HubLauncherShortcuts.sessionEpoch()) return
         resolvedAliases = resolvedAliases - needKey + aliases
-        pinsNeedingKey = pinsNeedingKey - asked.toSet() + needKey
+        pinsNeedingKey = pinsNeedingKey - aliases.keys - removed + needKey
     }
 
     fun clear() = synchronized(lock) {
@@ -249,8 +253,8 @@ internal fun FavoriteHubButton(
                 val list = repo.api.memberHubs(session.activeFamilyId, memberId)
                 val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, asked, list, condition = legacyRecordId)
                 coroutineContext.ensureActive()
-                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, asked)
-                asked
+                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, resolved.removed)
+                asked - resolved.needKey
             }
         }
     }
@@ -367,7 +371,7 @@ internal object HubLauncherShortcuts {
         coroutineContext.ensureActive()
         synchronized(lock) {
             if (ticket != revision) return
-            HubShortcutFavorites.rememberAliases(snapshot.first.aliases, session, epoch, snapshot.first.needKey, session.me.favorite_hubs)
+            HubShortcutFavorites.rememberAliases(snapshot.first.aliases, session, epoch, snapshot.first.needKey, snapshot.first.removed)
             val pins = launcherHubs(session.me.favorite_hubs, snapshot.first.hubs, snapshot.second,
                 runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(0), snapshot.first.aliases)
             val shortcuts = pins.map { hub ->

@@ -89,10 +89,13 @@ final class HubShortcutsTests: XCTestCase {
         _ = favorites.sync(session)
         let epoch = HubLauncherShortcuts.sessionEpoch()
         favorites.rememberAliases(["r:record:0": "uuid"], session, epoch: epoch)
-        favorites.rememberAliases([:], session, epoch: epoch, needKey: ["r:record:0"], asked: ["r:record:0"])
+        favorites.rememberAliases([:], session, epoch: epoch, needKey: ["r:record:0"])
         XCTAssertEqual(["r:record:0"], favorites.needKey(session))
         XCTAssertTrue(favorites.aliases(session).isEmpty)
-        favorites.rememberAliases([:], session, epoch: epoch, asked: ["r:record:0"])
+        // A read that didn't ask for the star leaves it as it is.
+        favorites.rememberAliases(["other": "uuid"], session, epoch: epoch)
+        XCTAssertEqual(["r:record:0"], favorites.needKey(session))
+        favorites.rememberAliases([:], session, epoch: epoch, removed: ["r:record:0"])
         XCTAssertTrue(favorites.needKey(session).isEmpty)
     }
 
