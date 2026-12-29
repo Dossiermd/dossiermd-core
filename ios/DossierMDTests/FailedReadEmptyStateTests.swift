@@ -87,8 +87,12 @@ import XCTest
         OfflineState.shared.markOffline(nil)
         try await host.waitFor { !self.has(host, RECOVERY_PROMPT_TITLE) && !self.has(host, MFA_PROMPT_TITLE) }
 
-        OfflineState.shared.markOnline()
-        try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
+        // Again at each check: a read answered from the saved copy marks the app offline when it ends,
+        // which can be after the first call, and the stopped clock would keep it there.
+        try await host.waitFor {
+            OfflineState.shared.markOnline()
+            return self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE)
+        }
     }
 
     func testMeRetryReadsAgainAndAnEmptyAnswerKeepsItsCopy() async throws {
