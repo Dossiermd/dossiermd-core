@@ -39,6 +39,7 @@ from app.config import Settings, get_settings
 from app.db import SessionLocal, engine
 from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
 from app.extensions import log_loaded_extensions, run_queue_ready
+from app.observability.build import log_build
 from app.observability.middleware import AccessLogMiddleware, MetricsMiddleware
 from app.observability.recent_errors import describe
 from app.route_freeze import build_routes, freeze_routes
@@ -212,6 +213,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.validate_for_production()
     log_loaded_extensions()
+    log_build("api")
     # The readiness probe's credential is API-only, so only the API checks it.
     settings.validate_kms_probe_settings()
     common_password_hashes()
