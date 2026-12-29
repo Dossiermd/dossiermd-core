@@ -402,6 +402,8 @@ describe("AddMeasurementDialog retries", () => {
     qc.setQueryData(["measurements", "fam2", "probe"], []);
     setRealtimeStreamLive(true);
     handleFamilyEvent(qc, "fam1", "measurements", true);
+    qc.setQueryData(["notifications", "fam1"], []);
+    handleFamilyEvent(qc, "fam1", "notifications", true);
     setRealtimeStreamLive(false);
     if (change === "session") {
       state.epoch++;
@@ -415,6 +417,8 @@ describe("AddMeasurementDialog retries", () => {
     for (const f of ["fam1", "fam2"]) {
       expect(qc.getQueryState(["measurements", f, "probe"])?.isInvalidated).toBe(false);
     }
+    // The bell is the family's, whoever is on screen now.
+    expect(qc.getQueryState(["notifications", "fam1"])?.isInvalidated).toBe(true);
     expect(screen.getByLabelText("Value")).toHaveProperty("value", "");
   });
 

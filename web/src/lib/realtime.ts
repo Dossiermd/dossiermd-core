@@ -244,7 +244,7 @@ export async function ownWrite<T>(
   resources: string | readonly string[],
   send: () => Promise<T>,
   publishes: (result: T, resource: string) => boolean = () => true,
-  canPublish: () => boolean = () => true,
+  canPublish: (resource: string) => boolean = () => true,
 ): Promise<T> {
   if (typeof resources !== "string") {
     const [first, ...rest] = resources;
@@ -277,7 +277,7 @@ export async function ownWrite<T>(
     // Nothing changed here, but an event absorbed meanwhile may have been someone else's.
     if (s.deferred && s.inFlight === 0) {
       s.deferred = false;
-      if (canPublish()) applyFamilyEvent(qc, familyId, resource, true);
+      if (canPublish(resource)) applyFamilyEvent(qc, familyId, resource, true);
     }
     dropIfIdle(key, s);
     throw err;
@@ -292,7 +292,7 @@ export async function ownWrite<T>(
     s.unseen--;
     if (streamLive) s.owed.push(Date.now() + OWN_ECHO_WINDOW_MS);
   }
-  if (canPublish()) applyFamilyEvent(qc, familyId, resource, true);
+  if (canPublish(resource)) applyFamilyEvent(qc, familyId, resource, true);
   dropIfIdle(key, s);
   return result;
 }

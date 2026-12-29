@@ -74,7 +74,9 @@ export function DayRowWriter({ id, owner, isCurrent, onAcknowledged, onState, on
           .catch((failure: unknown) => { onSendFailure(id, failure); throw failure; });
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
-      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
+      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true),
+      // The bell is the whole family's: a change of person must not hold back its refresh.
+      (resource) => resource === "notifications" || isCurrent(snapshot.owner),
     ) }),
     onAcknowledged: (ack, snapshot) => onAcknowledged(id, ack, snapshot),
   });
