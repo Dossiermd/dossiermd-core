@@ -176,15 +176,15 @@ final class CreateSubmitStoreTests: XCTestCase {
     /// the server never replays the old item over the user's edit.
     /// TWIN: web lib/catalogParent.test.ts / Android CatalogParentKeyTest — same vectors.
     func testCatalogParentKeyIsReusedOnlyForAnIdenticalBody() {
-        let body = SupplementCatalogCreate(kind: "medication", name: "Fictional medicine", default_dose: 10, default_unit: "mg")
+        let body = FoodCatalogCreate(name: "Fictional food", calories: 10)
         var n = 0
         let mint: () -> String = { n += 1; return "minted-\(n)" }
-        XCTAssertEqual(nextCatalogParentKey(priorKey: nil, priorBody: nil as SupplementCatalogCreate?, priorRefused: false, body: body, mint: mint), "minted-1")
+        XCTAssertEqual(nextCatalogParentKey(priorKey: nil, priorBody: nil as FoodCatalogCreate?, priorRefused: false, body: body, mint: mint), "minted-1")
         XCTAssertEqual(nextCatalogParentKey(priorKey: "parent-1", priorBody: body, priorRefused: false, body: body, mint: mint), "parent-1")
-        var edited = body; edited.name = "Edited medicine"
+        var edited = body; edited.name = "Edited food"
         XCTAssertNotEqual(nextCatalogParentKey(priorKey: "parent-1", priorBody: body, priorRefused: false, body: edited, mint: mint), "parent-1")
-        var dose = body; dose.default_dose = 8
-        XCTAssertNotEqual(nextCatalogParentKey(priorKey: "parent-1", priorBody: body, priorRefused: false, body: dose, mint: mint), "parent-1")
+        var energy = body; energy.calories = 8
+        XCTAssertNotEqual(nextCatalogParentKey(priorKey: "parent-1", priorBody: body, priorRefused: false, body: energy, mint: mint), "parent-1")
         XCTAssertNotEqual(nextCatalogParentKey(priorKey: "parent-1", priorBody: body, priorRefused: true, body: body, mint: mint), "parent-1",
                           "a definitive refusal mints a new key even for the same body")
         XCTAssertEqual(nextCatalogParentKey(priorKey: "parent-1", priorBody: body, priorRefused: false, priorConfirmed: true,

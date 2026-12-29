@@ -60,6 +60,21 @@ internal fun parseCourseDays(raw: String): Int? =
 internal fun courseStart(startedOn: String?, spans: List<SupplementSpanOut>?): String? =
     spans.orEmpty().maxOfOrNull { it.started_on } ?: startedOn
 
+/** Whole days from one ISO date to another, both counted, as the length field shows them. Empty when
+ *  either is missing or the end is before the start. */
+internal fun courseLength(started: String?, ended: String?): String {
+    if (started == null || ended == null) return ""
+    return runCatching {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(started), java.time.LocalDate.parse(ended)) + 1
+        if (days > 0) days.toString() else ""
+    }.getOrDefault("")
+}
+
+/** The last day of a course of [days] started again on [today], the day of its own schedule. One
+ *  whose planned start is still ahead begins then, as on the server. */
+internal fun restartedCourseEnd(startedOn: String?, today: String, days: Int): String =
+    java.time.LocalDate.parse(maxOf(startedOn ?: today, today)).plusDays((days - 1).toLong()).toString()
+
 // ---- a possible duplicate -------------------------------------------------------------------
 
 /** The fixed copy of the duplicate review. TWIN: web `DUPLICATE_REVIEW_COPY` ↔ iOS `DuplicateReviewCopy`. */
@@ -78,7 +93,7 @@ internal object DuplicateReviewCopy {
 internal const val REGIMEN_INTENT_CHANGED = "This entry was already saved with different details."
 
 /** `detail` of DossierMD's own JSON 409, read from a PEEK of the body; null for anything else. */
-private fun conflictDetail(error: Throwable?): JsonObject? {
+internal fun conflictDetail(error: Throwable?): JsonObject? {
     if (!OfflinePolicy.isApiRejection(error, setOf(409))) return null
     return runCatching {
         JsonParser.parseString((error as retrofit2.HttpException).response()!!.errorBody()!!.source().peek().readUtf8())

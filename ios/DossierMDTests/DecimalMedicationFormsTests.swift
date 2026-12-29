@@ -26,8 +26,6 @@ import UIKit
             if path.hasSuffix("/usage") { body = #"{"default_private":false}"# }
             else if path.hasSuffix("/supplements"), request.httpMethod == "POST" {
                 body = #"{"id":"s","member_id":"m1","name":"Vitamin C","kind":"supplement"}"#
-            } else if path.hasSuffix("/supplement-catalog"), request.httpMethod == "POST" {
-                body = #"{"id":"cat","name":"Vitamin C"}"#
             } else if path.hasSuffix("/questionnaire-catalog") { body = #"{"questionnaires":[]}"# }
             else if path.hasSuffix("/intake-submissions") {
                 body = #"{"id":"intake","member_id":"m1","status":"applied","source":"local","created_at":"2026-10-19T08:05:00Z"}"#
@@ -304,46 +302,36 @@ import UIKit
                 for bad in invalid {
                     try await host.paste(bad, into: host.field(label)); try await disabled(host, "Add \(kind)")
                     XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").isEmpty)
-                    XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/supplement-catalog", method: "POST").isEmpty)
                 }
                 try await host.paste("", into: host.field(label))
             } }
             for label in labels { try await host.paste(raw, into: host.field(label)) }
             try await host.activate("Add \(kind)")
             try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").count == before + 1 }
-            for (suffix, key) in [("/supplements", "dose"), ("/supplement-catalog", "default_dose")] {
-                let writes = RepoStubURLProtocol.requests(pathSuffix: suffix, method: "POST")
-                XCTAssertEqual(writes.count, before + 1)
-                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(writes.last?.body)) as? [String: Any])
-                XCTAssertEqual(body[key] as? Double, expected)
-                if suffix == "/supplements" {
-                    XCTAssertEqual(body["member_id"] as? String, "m1"); XCTAssertEqual(body["kind"] as? String, kind)
-                    if kind == "supplement" { for k in nutrientKeys { XCTAssertEqual((body["nutrients"] as? [String: Double])?[k], expected) } }
-                }
-            }
+            let written = RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").last?.body
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(written)) as? [String: Any])
+            XCTAssertEqual(body["dose"] as? Double, expected)
+            XCTAssertEqual(body["save_to_catalog"] as? Bool, true)
+            XCTAssertEqual(body["member_id"] as? String, "m1"); XCTAssertEqual(body["kind"] as? String, kind)
+            if kind == "supplement" { for k in nutrientKeys { XCTAssertEqual((body["nutrients"] as? [String: Double])?[k], expected) } }
             host.close()
         }
     }
 
-    // Twin: Android DecimalMedicationFormsTest; saving locks the draft and both writes keep 500 mg.
-    func testCatalogAwaitKeepsTheValidatedAmountAndUnitTogether() async throws {
+    // Twin: Android DecimalMedicationFormsTest; saving locks the draft and the write keeps 500 mg.
+    func testSaveKeepsTheValidatedAmountAndUnitTogether() async throws {
         for kind in ["supplement", "medication"] {
             let gate = RecoveryResponseGate()
             defer { gate.release() }
-            let catalogBefore = RepoStubURLProtocol.requests(pathSuffix: "/supplement-catalog", method: "POST").count
             let regimenBefore = RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").count
             RepoStubURLProtocol.respond { request in
                 let path = request.url!.path
                 if path.hasSuffix("/usage") {
                     return .init(status: 200, contentType: "application/json", body: #"{"default_private":false}"#)
                 }
-                if path.hasSuffix("/supplement-catalog"), request.httpMethod == "POST" {
-                    return .init(status: 200, contentType: "application/json",
-                        body: #"{"id":"cat","name":"Synthetic medicine"}"#, gate: gate)
-                }
                 if path.hasSuffix("/supplements"), request.httpMethod == "POST" {
                     return .init(status: 200, contentType: "application/json",
-                        body: #"{"id":"s","member_id":"m1","name":"Synthetic medicine"}"#)
+                        body: #"{"id":"s","member_id":"m1","name":"Synthetic medicine"}"#, gate: gate)
                 }
                 return .init(status: 200, contentType: "application/json", body: "[]")
             }
@@ -357,9 +345,10 @@ import UIKit
             // Exercise the same editing lock for both the amount and custom-unit fields.
             try await host.activate("Other…")
             try await host.paste("mg", into: host.field("Custom unit"))
-            let toggle = try XCTUnwrap(host.accessibleObjects.first {
-                $0.accessibilityLabel == "Save to my \(kind)s for next time"
-            })
+            let toggleLabel = "Save to my \(kind)s for next time"
+            // Shown once the family's default is known not to be private.
+            try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == toggleLabel } }
+            let toggle = try XCTUnwrap(host.accessibleObjects.first { $0.accessibilityLabel == toggleLabel })
             XCTAssertTrue(toggle.accessibilityActivate())
             try await host.activate("Add \(kind)")
             try await host.waitFor { gate.isPending }
@@ -398,8 +387,7 @@ import UIKit
             XCTAssertEqual(try host.field("Dose").text, "500")
             XCTAssertEqual(try host.field("Custom unit").text, "mg")
             XCTAssertFalse(completed)
-            XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/supplement-catalog", method: "POST").count, catalogBefore + 1)
-            XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").count, regimenBefore)
+            XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").count, regimenBefore + 1)
             gate.release()
             try await host.waitFor { completed }
             try await host.waitFor { amount.isEnabled && unit.isEnabled }
@@ -407,25 +395,18 @@ import UIKit
             XCTAssertTrue(unit.isEnabled)
             XCTAssertEqual(try host.field("Dose").text, "500")
             XCTAssertEqual(try host.field("Custom unit").text, "mg")
-            for (suffix, amountKey, unitKey, before) in [
-                ("/supplement-catalog", "default_dose", "default_unit", catalogBefore),
-                ("/supplements", "dose", "dose_unit", regimenBefore),
-            ] {
-                let requests = RepoStubURLProtocol.requests(pathSuffix: suffix, method: "POST")
-                XCTAssertEqual(requests.count, before + 1)
-                let request = try XCTUnwrap(requests.last)
-                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
-                XCTAssertEqual(body[amountKey] as? Double, 500)
-                XCTAssertEqual(body[unitKey] as? String, "mg")
-                XCTAssertEqual(body["kind"] as? String, kind)
-                if suffix == "/supplements" {
-                    XCTAssertEqual(body["member_id"] as? String, "m1")
-                    XCTAssertFalse(try XCTUnwrap(request.request.value(forHTTPHeaderField: "Idempotency-Key")).isEmpty)
-                }
-            }
+            let requests = RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST")
+            XCTAssertEqual(requests.count, regimenBefore + 1)
+            let request = try XCTUnwrap(requests.last)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+            XCTAssertEqual(body["dose"] as? Double, 500)
+            XCTAssertEqual(body["dose_unit"] as? String, "mg")
+            XCTAssertEqual(body["save_to_catalog"] as? Bool, true)
+            XCTAssertEqual(body["kind"] as? String, kind)
+            XCTAssertEqual(body["member_id"] as? String, "m1")
+            XCTAssertFalse(try XCTUnwrap(request.request.value(forHTTPHeaderField: "Idempotency-Key")).isEmpty)
             try await host.paste("0.5", into: host.field("Dose"))
             try await host.paste("g", into: host.field("Custom unit"))
-            XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/supplement-catalog", method: "POST").count, catalogBefore + 1)
             XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").count, regimenBefore + 1)
             host.close()
         }

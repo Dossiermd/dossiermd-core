@@ -42,10 +42,9 @@ import {
   setRemind,
   SLOT_LABELS,
 } from "@/lib/doseSchedule";
-import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
-import { nextCatalogParentKey } from "@/lib/catalogParent";
+import { createOutcomeUnknown } from "@/lib/idempotency";
 import { MICRONUTRIENT_KEYS, NUTRIENT_LABELS, NUTRIENT_UNITS } from "@/lib/nutrition";
-import { confirmingDuplicate, COURSE_DAYS_REQUIRED, courseStart, type DuplicateReview, duplicateReview, parseCourseDays, REGIMEN_DOSE_PROMPT, sendRegimen } from "@/lib/regimenCreation";
+import { confirmingDuplicate, COURSE_DAYS_REQUIRED, courseLength, courseStart, type DuplicateReview, duplicateReview, parseCourseDays, REGIMEN_DOSE_PROMPT, sendRegimen } from "@/lib/regimenCreation";
 import type { Schemas } from "@/lib/schema";
 import {
   classifySupplement,
@@ -69,7 +68,7 @@ type DefaultsOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 /** A create body exactly as this dialog sends it: `POST …/supplements`, or a draft host's request. */
 export type SupplementCreateBody = DefaultsOptional<
   Schemas["SupplementCreate"],
-  "frequency" | "reminder_days_before" | "confirm_duplicate" | "exclude_from_processing"
+  "frequency" | "reminder_days_before" | "confirm_duplicate" | "exclude_from_processing" | "save_to_catalog"
 >;
 /** An update body exactly as this dialog sends it: `PATCH …/supplements/{id}`, or a draft host's
  *  request. */
@@ -189,13 +188,6 @@ interface RegimenState {
   legacyTiming: string | null;
   // The "Track supply" section (components/SupplyFields.tsx): opens on the item's stored supply.
   supply: SupplyDraft;
-}
-
-// Inclusive course length in days between two ISO dates (for prefilling the edit form).
-function courseLength(started: string | null, ended: string | null): string {
-  if (!started || !ended) return "";
-  const days = Math.round((Date.parse(ended) - Date.parse(started)) / 86_400_000) + 1;
-  return days > 0 ? String(days) : "";
 }
 
 const defaultRegimen = (s?: Supplement): RegimenState => {
@@ -1045,43 +1037,15 @@ function CustomTab({
   // A draft picked from the catalogue keeps its UNII code while it still names that item.
   const uniiCode = draft?.unii_code && name.trim() === (draft.name ?? "").trim() ? draft.unii_code : null;
   const isMed = kind === "medication";
-  // The last "Save to my …" parent sent, for ONE session epoch, family and person (`scope`): its key
-  // follows nextCatalogParentKey, and a confirmed one skips its POST for the same entry attempt.
-  const parentScope = `${sessionEpoch()}|${familyId}|${memberId}`;
-  const catalogParent = useRef<{ key: string; body: Parameters<typeof api.createCustomSupplement>[1]; scope: string;
-    refused?: boolean; confirmedId?: string | null; entryKey?: string | null } | null>(null);
-
   const parsedDose = doseOf(dose);
   const invalid = !parsedDose || courseBlocked(regimen) || invalidNutrients(nutrients);
 
   const addErrorId = useId();
-  // "Save to my supplements": the catalogue parent is its own create with its own frozen key.
-  const add = useFormWrite<{ payload: SupplementWriteBody; catalog?: { body: Parameters<typeof api.createCustomSupplement>[1]; key: string } }, Awaited<ReturnType<typeof api.addSupplement>>>({
+  const add = useFormWrite<{ payload: SupplementWriteBody }, Awaited<ReturnType<typeof api.addSupplement>>>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: "supplements" },
-    send: async ({ owner, body, key }) => {
-      const { catalog } = body;
-      // A confirmed parent is never recreated for the same entry attempt (only the regimen child's
-      // answer was lost). TWIN: mobile `confirmedId` skip.
-      const held = catalogParent.current;
-      const confirmedHere = !!catalog && held?.key === catalog.key && !!held.confirmedId && held.entryKey === key;
-      if (catalog && !confirmedHere) {
-        try {
-          const parent = await api.createCustomSupplement(owner.familyId, catalog.body, { idempotencyKey: catalog.key });
-          if (catalogParent.current?.key === catalog.key) catalogParent.current = { ...catalogParent.current, confirmedId: parent.id, entryKey: key, refused: false };
-        } catch (err) {
-          // A definitive refusal filed nothing: the next save mints a new parent key (refused wins;
-          // TWIN: mobile SupplementCatalogParent.refused).
-          if (err instanceof ApiError && err.status >= 400 && err.status < 500 && catalogParent.current?.key === catalog.key) {
-            catalogParent.current = { ...catalogParent.current, refused: true, confirmedId: null };
-          }
-          throw err;
-        }
-      }
-      return { outcome: "confirmed", result: await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, { idempotencyKey: key })) };
-    },
+    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, { idempotencyKey: key })) }),
     failureMessage: refusalMessage,
     onAcknowledged: (_ack, snapshot) => {
-      catalogParent.current = null;
       void qc.invalidateQueries({ queryKey: ["supplement-catalog", snapshot.owner.familyId] });
       toast.success(regimenVocabulary(kind).added); onAdded();
     },
@@ -1124,8 +1088,6 @@ function CustomTab({
   const shownDefault = add.editsLocked && add.snapshot ? !!add.snapshot.body.payload.exclude_from_processing : defaultPrivate;
   const submit = async () => {
     if (saving || !privacyReady || !name.trim() || invalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
-    // Keep both writes on the same validated draft across the catalog await.
-    // Twins: Android SupplementsScreen.kt / iOS SupplementDialogs.swift AddSupplementDialog.
     const body = buildCreateBody(
       memberId,
       kind,
@@ -1150,17 +1112,7 @@ function CustomTab({
       onSubmitDraft(body);
       return;
     }
-    const catalogBody = saveToCatalog ? {
-      kind, name: name.trim(), default_dose: parsedDose.dose, default_unit: parsedDose.dose_unit,
-      form: form.trim() || null, category: effectiveClass,
-    } : undefined;
-    // Another session epoch, family or person never inherits a parent (nextCatalogParentKey decides
-    // the rest: refused → new; confirmed → kept for this entry attempt only; identical → reused).
-    const prior = catalogParent.current?.scope === parentScope ? catalogParent.current : null;
-    const parent = catalogBody && { key: nextCatalogParentKey(prior, catalogBody, add.snapshot?.key, newIdempotencyKey), body: catalogBody };
-    // A kept key keeps its parent (and its confirmed/refused state); a new key is a new parent.
-    catalogParent.current = parent ? (prior && prior.key === parent.key ? prior : { ...parent, scope: parentScope }) : prior;
-    const captured = { payload: body, catalog: parent };
+    const captured: { payload: SupplementWriteBody } = { payload: { ...body, ...(saveToCatalog && !keepPrivate ? { save_to_catalog: true } : {}) } };
     // A sent value stays on the toggle, whatever the default does meanwhile.
     setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
@@ -1245,8 +1197,9 @@ function CustomTab({
           </Field>
         </div>
       </Disclosure>
-      {/* A write of its own, outside the item's body — a draft has no request to carry it. */}
-      {!onSubmitDraft && (
+      {/* The server keeps the catalogue copy with the entry, in one write. A draft is never kept there,
+          nor is a private item: the catalogue is the whole family's. */}
+      {!onSubmitDraft && !keepPrivate && (
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

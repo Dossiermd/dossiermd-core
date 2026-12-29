@@ -5,7 +5,8 @@ regimen/intake/adherence/reminder/history machinery is kind-agnostic; the Medica
 Supplements UI parametrized by `kind` (web `<SupplementsPage kind="medication"/>` at `/medications`;
 Android `SupplementsScreen(kind=…)` + `Dest.Medications`). List/catalog endpoints take a `kind` filter;
 medications add encrypted `route`/`prescriber` payload fields. Reactivating (`active=true`) clears
-`ended_on`. When you change supplement behaviour, it applies to medications too — keep them in lockstep.
+`ended_on`, unless the request sends a new one: "Start taking again" on a **course** asks how long this
+time (its last length filled in) and sends that end, so the new period ends too. When you change supplement behaviour, it applies to medications too — keep them in lockstep.
 **Course vs ongoing (`Supplement.is_course`):** a med/supplement is either a
 finite **course** (e.g. a 7-day antibiotic — `ended_on` is the planned last day, set at creation,
 and its reminders carry `recurrence_until=ended_on` so they stop then via `set_reminders(..., until=)`)
@@ -228,7 +229,11 @@ for good); deletion cascades them via FK. As defence-in-depth, `list_notificatio
 any supplement reminder whose supplement isn't `active`, so a deactivated supplement never produces
 a "no longer available" notification.
 Endpoints: `GET/POST/PATCH/DELETE .../supplements`, `POST .../supplements/{id}/log`,
-`GET/DELETE .../supplement-intakes`, `GET/POST .../supplement-catalog`. Realtime
+`GET/DELETE .../supplement-intakes`, `GET .../supplement-catalog`. "Save to my medications/supplements" is
+`save_to_catalog` on the create: the family's own catalogue row is stored in the item's transaction, so a
+corrected or confirmed entry never leaves a second or an outdated one. The catalogue is the whole family's and
+not encrypted, so a private item is never saved there, the box is hidden while Keep private is on, and turning an item
+private takes the family's own entries of its name out. Realtime
 resource: `supplements` (+ `events` when a reminder changes). Frontend: web
 `SupplementsPage` + `AddSupplementDialog` (catalog search / custom + the `DoseScheduleEditor` + a
 "Food" `intake_timing` dropdown), Android `SupplementsScreen`, iOS `SupplementsScreen` — each: a "My

@@ -1,4 +1,4 @@
-import { formatDecimalInput, parseNumber } from "@/lib/utils";
+import { addDaysIso, formatDecimalInput, parseNumber } from "@/lib/utils";
 
 /**
  * What the medication and supplement forms check before they save: the dose pair, a course's
@@ -34,6 +34,20 @@ export function parseCourseDays(raw: string): number | null {
  *  again counts from that day and not from its first start. ISO dates; null when none is known. */
 export function courseStart(startedOn: string | null, spans: { started_on: string }[] | null | undefined): string | null {
   return (spans ?? []).reduce<string | null>((last, s) => (last === null || s.started_on > last ? s.started_on : last), null) ?? startedOn;
+}
+
+/** Whole days from one ISO date to another, both counted, as the length field shows them. Empty when
+ *  either is missing or the end is before the start. */
+export function courseLength(started: string | null, ended: string | null): string {
+  if (!started || !ended) return "";
+  const days = Math.round((Date.parse(ended) - Date.parse(started)) / 86_400_000) + 1;
+  return days > 0 ? String(days) : "";
+}
+
+/** The last day of a course of `days` started again on `today`, the day of its own schedule. One
+ *  whose planned start is still ahead begins then, as on the server. */
+export function restartedCourseEnd(startedOn: string | null, today: string, days: number): string {
+  return addDaysIso(startedOn && startedOn > today ? startedOn : today, days - 1);
 }
 
 // ---- a possible duplicate -------------------------------------------------------------------

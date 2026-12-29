@@ -40,7 +40,6 @@ const api = vi.hoisted(() => ({
   unitUsage: vi.fn(),
   searchSupplementCatalog: vi.fn(),
   addSupplement: vi.fn(),
-  createCustomSupplement: vi.fn(),
   searchFoodCatalog: vi.fn(),
   logFood: vi.fn(),
   createCustomFood: vi.fn(),
@@ -286,11 +285,9 @@ describe("AddSupplementDialog catalogue search", () => {
     expect(retry).toBe(first);
   });
 
-  // "Save to my supplements" ran before EVERY press of the keyed add, so the retry of an add
-  // whose response was lost filed the custom catalogue item a second time.
+  // The catalogue copy rides the keyed add itself, so its retry can't file a second one.
   it("aRetriedCustomSupplementSavesTheCatalogueItemOnce", async () => {
     api.searchSupplementCatalog.mockResolvedValue({ items: [], scope: "full" as const });
-    api.createCustomSupplement.mockResolvedValue({ ...MAGNESIUM, id: "s-tonic", is_custom: true });
     api.addSupplement.mockRejectedValueOnce(new NetworkError()).mockResolvedValue({ id: "sup-1" });
     await openSupplementSearch();
 
@@ -303,7 +300,7 @@ describe("AddSupplementDialog catalogue search", () => {
     await pressRetry();
     await waitFor(() => expect(api.addSupplement).toHaveBeenCalledTimes(2));
 
-    expect(api.createCustomSupplement).toHaveBeenCalledTimes(1);
+    for (const [, body] of api.addSupplement.mock.calls) expect(body).toMatchObject({ save_to_catalog: true });
     const [first, retry] = idempotencyKeys(api.addSupplement, 2);
     expect(first).toMatch(KEY);
     expect(retry).toBe(first);

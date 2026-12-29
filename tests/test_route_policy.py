@@ -1791,6 +1791,7 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/admin/measurement-compaction/run"),
         ("POST", "/admin/reindex"),
         ("POST", family + "/integrations/libreview"),
+        ("POST", family + "/supplement-catalog"),
         ("GET", "/invitations/lookup"),
         ("POST", "/invitations/accept"),
         ("POST", "/auth/email/verify-link"),
@@ -3616,7 +3617,6 @@ def intake_export_observations():
         "exercise-catalog",
         "workout-routines",
         "workout-plans",
-        "supplement-catalog",
     ],
 )
 def test_create_receipt_policy_requires_locked_membership(intake_export_observations, suffix):

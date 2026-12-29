@@ -22,7 +22,7 @@ private let suppCivilCal: Calendar = {
     return c
 }()
 
-private func suppCivilDate(_ iso: String) -> Date? {
+func suppCivilDate(_ iso: String) -> Date? {
     let parts = iso.split(separator: "-")
     guard parts.count == 3,
           let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
@@ -47,7 +47,7 @@ func suppAddDaysIso(_ iso: String, _ days: Int) -> String {
     return suppCivilIso(shifted)
 }
 
-private func daysBetweenIso(_ startIso: String, _ endIso: String) -> Int {
+func daysBetweenIso(_ startIso: String, _ endIso: String) -> Int {
     guard let s = suppCivilDate(startIso), let e = suppCivilDate(endIso) else { return 0 }
     return suppCivilCal.dateComponents([.day], from: s, to: e).day ?? 0
 }
@@ -76,14 +76,6 @@ private func courseEnd(_ startIso: String, _ daysStr: String) -> String? {
     guard let days = parseCourseDays(daysStr) else { return nil }
     guard suppCivilDate(startIso) != nil else { return nil }
     return suppAddDaysIso(startIso, days - 1)
-}
-
-/// Inclusive course length between two ISO dates, for prefilling the edit form.
-private func courseDaysBetween(_ startIso: String?, _ endIso: String?) -> String {
-    guard let startIso, let endIso,
-          suppCivilDate(startIso) != nil, suppCivilDate(endIso) != nil else { return "" }
-    let n = daysBetweenIso(startIso, endIso) + 1
-    return n > 0 ? String(n) : ""
 }
 
 // --- edit form: starting schedule + legacy time of day (pure; QuickDoseRowsTests pins them) ----
@@ -393,15 +385,13 @@ struct AddSupplementDialog: View {
     @State private var catalogueSearch = CatalogueSearch<SupplementCatalogItemOut>()
     // ONE retained keyed attempt per open form: a retry after a lost
     // response is answered with the first save's regimen instead of creating a second one — and a
-    // second set of reminders — and resends the frozen request, never the edited fields. The
-    // custom "Save to my …" catalogue item is its own keyed create, confirmed once.
-    // TWIN: Android SupplementsScreen.kt AddSupplementDialog addWrite / SupplementCatalogParent.
+    // second set of reminders — and resends the frozen request, never the edited fields.
+    // TWIN: Android SupplementsScreen.kt AddSupplementDialog addWrite.
     @ObservedObject private var offline = OfflineState.shared
     @State private var submit = CreateSubmit()
     // The typed timing refusal of the last Save, until the person chooses. The keyed
     // write itself stays on `submit`, so a corrected Save keeps the same create key.
     @StateObject private var submitState: RegimenSubmitState
-    @State private var catalogParent: SupplementCatalogParent?
 
     // Shared supplement fields (prefilled from catalog or typed for custom).
     @State private var name = ""
@@ -477,7 +467,7 @@ struct AddSupplementDialog: View {
             _form = State(initialValue: d.form ?? "")
             if let saved = d.schedule { _schedule = State(initialValue: saved) }
             _isCourse = State(initialValue: d.is_course)
-            _courseDays = State(initialValue: d.is_course ? courseDaysBetween(d.started_on, d.ended_on) : "")
+            _courseDays = State(initialValue: d.is_course ? courseLength(d.started_on, d.ended_on) : "")
             _intakeTiming = State(initialValue: d.intake_timing ?? "")
             _sourceUrl = State(initialValue: d.source_url ?? "")
             _storage = State(initialValue: d.storage ?? "")
@@ -514,8 +504,6 @@ struct AddSupplementDialog: View {
             // refused bytes: no Retry while it is pending.
             onRetry: submit.canRetry && !submitState.lastFailureWasRefusal ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
-            // Start new keeps the parked parent: the next Save reuses its key only for an
-            // identical body (nextCatalogParentKey).
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
             onDismiss: onDismiss,
             onSave: save
@@ -719,7 +707,8 @@ struct AddSupplementDialog: View {
 
         // Custom tab only — mirror the web "Save to my supplements/medications for next time".
         // Hidden in draft mode, which writes nothing before File.
-        if mode == "custom" && !draftMode {
+        // Nor on a private item: the catalogue is the whole family's.
+        if mode == "custom" && !draftMode && !keepPrivate {
             ToggleRow(
                 label: "Save to my \(noun)s for next time",
                 checked: saveToCatalog,
@@ -764,31 +753,15 @@ struct AddSupplementDialog: View {
             exclude_from_processing: draftMode ? false : (keepPrivate || privacyTouched ? keepPrivate : nil),
             schedule: sched,
             // Present only while Track supply is on, with the count; never in a draft.
-            supply: draftMode ? nil : supplyBody(supply, form: supplyForm, asNeeded: asNeeded).tracked
+            supply: draftMode ? nil : supplyBody(supply, form: supplyForm, asNeeded: asNeeded).tracked,
+            // Stored with the entry, by the same request: a corrected entry corrects it too.
+            save_to_catalog: saveToCatalog && mode == "custom" && !draftMode && !keepPrivate ? true : nil
         )
         // A draft is the Inbox's to file: nothing is written here.
         if let onDraft {
             onDraft(request)
             return
         }
-        let catalogRequest = saveToCatalog && mode == "custom" ? SupplementCatalogCreate(
-            kind: request.kind,
-            name: request.name,
-            default_dose: request.dose,
-            default_unit: request.dose_unit,
-            form: request.form,
-            category: request.supplement_class
-        ) : nil
-        // TWIN: Android SupplementsScreen.kt AddSupplementDialog. Refused → new key; confirmed → kept
-        // for this entry attempt only; an unconfirmed one keeps its key only for an IDENTICAL body
-        // (nextCatalogParentKey).
-        if let body = catalogRequest {
-            let prior = catalogParent
-            let key = nextCatalogParentKey(priorKey: prior?.key, priorBody: prior?.body, priorRefused: prior?.refused ?? false,
-                                           priorConfirmed: prior?.confirmedId != nil, priorEntryKey: prior?.entryKey,
-                                           body: body, entryKey: submit.snapshot?.key)
-            if let prior, key == prior.key { catalogParent = prior } else { catalogParent = SupplementCatalogParent(key: key, body: body) }
-        } else { catalogParent = nil }
         sendFrozen(request)
     }
 
@@ -803,23 +776,8 @@ struct AddSupplementDialog: View {
     /// existed, and an offline add was simply gone.
     private var send: (WriteSnapshot) -> Void { { proposal in
         guard !offline.offline, formWriteCurrent(proposal, repo: repo), let frozen = submit.begin(snapshot: proposal) else { return }
-        let parent = catalogParent
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                // Custom tab only: the reusable catalog item is created first, as part of THIS save,
-                // under its own key (twins: the food "Save to my foods" parent; Android
-                // AddSupplementDialog). Its failure reaches the keyed runner, so a lost answer is
-                // Retry under this same parent key; only a definitive refusal lets the next Save
-                // freeze a new parent. Catalog picks already exist.
-                if let parent, parent.confirmedId == nil {
-                    do {
-                        let created = try await repo.api.createSupplementCatalog(snapshot.owner.familyId, idempotencyKey: parent.key, bodyJson: parent.bodyJson)
-                        await MainActor.run { if catalogParent?.key == parent.key { catalogParent?.confirmedId = created.id; catalogParent?.entryKey = snapshot.key } }
-                    } catch let refusal as ApiError where refusal.status >= 400 && refusal.status < 500 && !OfflinePolicy.isUnreachable(refusal) {
-                        await MainActor.run { if catalogParent?.key == parent.key { catalogParent?.refused = true } }
-                        throw refusal
-                    }
-                }
                 do {
                     _ = try await sendRegimen(snapshot) { body in
                         try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)
@@ -836,36 +794,11 @@ struct AddSupplementDialog: View {
             guard submit.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }
             submit.end(outcome: result.outcome, error: result.error)
             if result.outcome == .SYNCED {
-                catalogParent = nil
                 OfflineState.shared.toast = regimenVocabulary(kind).added
                 onSaved()
             }
         }
     } }
-}
-
-/// A custom regimen's "Save to my …" catalogue item: its own frozen key, and the server's id once
-/// confirmed so a Retry of the regimen never recreates it.
-/// TWIN: Android ui/SupplementsScreen.kt SupplementCatalogParent.
-struct SupplementCatalogParent: Equatable {
-    let key: String
-    let body: SupplementCatalogCreate
-    /// The bytes the first send put on the wire: a Retry resends exactly these (JSONEncoder's key
-    /// order is not fixed from one encode to the next).
-    let bodyJson: String
-    var confirmedId: String? = nil
-    /// The server definitively refused this parent (nothing filed): the next Save mints a new key.
-    var refused = false
-    /// The entry attempt (its key) the confirmation belongs to: only that entry keeps the parent.
-    var entryKey: String? = nil
-
-    init(key: String, body: SupplementCatalogCreate) {
-        self.key = key
-        self.body = body
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        bodyJson = (try? encoder.encode(body)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-    }
 }
 
 // --- typed timing refusal ------------------------------------------
@@ -1053,7 +986,7 @@ struct EditSupplementFields: Hashable {
         form = supplement.form ?? ""
         schedule = editSchedule(supplement, todayIso)
         isCourse = supplement.is_course
-        courseDays = supplement.is_course ? courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) : ""
+        courseDays = supplement.is_course ? courseLength(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) : ""
         intakeTiming = supplement.intake_timing ?? ""
         sourceUrl = supplement.source_url ?? ""
         storage = supplement.storage ?? ""

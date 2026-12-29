@@ -19,7 +19,6 @@ const state = vi.hoisted(() => ({
   addSupplement: vi.fn(),
   updateSupplement: vi.fn(),
   searchSupplementCatalog: vi.fn(),
-  createCustomSupplement: vi.fn(),
   unitUsage: vi.fn(),
 }));
 
@@ -33,7 +32,6 @@ vi.mock("@/lib/api", () => ({
     addSupplement: state.addSupplement,
     updateSupplement: state.updateSupplement,
     searchSupplementCatalog: state.searchSupplementCatalog,
-    createCustomSupplement: state.createCustomSupplement,
     unitUsage: state.unitUsage,
   },
 }));
@@ -153,69 +151,50 @@ beforeEach(() => {
   state.addSupplement.mockReset().mockResolvedValue({});
   state.updateSupplement.mockReset().mockResolvedValue({});
   state.searchSupplementCatalog.mockReset().mockResolvedValue({ items: [], scope: "full" as const });
-  state.createCustomSupplement.mockReset().mockResolvedValue({});
   state.unitUsage.mockReset().mockResolvedValue({ default_private: false });
 });
 
-// The "Save to my supplements" parent. TWIN: AddFoodDialog.test.tsx,
-// Android SupplementCatalogParentRetryTest, iOS SupplementCatalogParentRetryTests.
-describe("custom regimen catalogue parent", () => {
-  const parentKey = (n: number) => (state.createCustomSupplement.mock.calls[n][2] as { idempotencyKey?: string }).idempotencyKey;
-  const entryKey = (n: number) => (state.addSupplement.mock.calls[n][2] as { idempotencyKey?: string }).idempotencyKey;
-  let client: QueryClient;
-  const dialog = (familyId: string, memberId = "person-1") => (
-    <QueryClientProvider client={client}>
-      <AddSupplementDialog familyId={familyId} memberId={memberId} kind="supplement" open onOpenChange={() => {}} />
-    </QueryClientProvider>
-  );
-  async function start() {
-    client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
-    const view = render(dialog("family-1"));
+// The catalogue copy is part of the entry's own create. TWIN: Android / iOS SupplementCatalogCopyTest(s).
+describe("saving a custom regimen for next time", () => {
+  async function open(kind: "medication" | "supplement") {
+    openAdd(kind);
     await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Vitamin C" } });
     noDose();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Save to my supplements for next time" }));
-    return view;
   }
-  const add = () => screen.getByRole("button", { name: "Add supplement" }) as HTMLButtonElement;
 
-  it("confirms the parent on success and never re-posts it for the same entry's Retry", async () => {
-    state.createCustomSupplement.mockResolvedValue({ id: "item-1" });
-    state.addSupplement.mockRejectedValueOnce(new Error("fixture connection lost")).mockResolvedValue({});
-    await start();
-    fireEvent.click(add());
-    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  it("a corrected entry carries the copy with its corrected details", async () => {
+    state.addSupplement.mockRejectedValueOnce(new ApiError(422, "Check the name")).mockResolvedValue({});
+    await open("medication");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Save to my medications for next time" }));
+    const add = screen.getByRole("button", { name: "Add medication" }) as HTMLButtonElement;
+    fireEvent.click(add);
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(add.disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Vitamin D" } });
+    fireEvent.click(add);
     await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(2));
-    expect(state.createCustomSupplement).toHaveBeenCalledTimes(1);
-    expect(entryKey(1)).toBe(entryKey(0));
+    expect(state.addSupplement.mock.calls[1][1]).toMatchObject({ name: "Vitamin D", save_to_catalog: true });
   });
 
-  it("marks the parent refused on a definitive 4xx, so the next save mints a new parent key", async () => {
-    state.createCustomSupplement.mockRejectedValueOnce(new ApiError(422, "Check the name", undefined, true)).mockResolvedValue({ id: "item-1" });
-    await start();
-    fireEvent.click(add());
-    await waitFor(() => expect(state.createCustomSupplement).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(add().disabled).toBe(false));
-    fireEvent.click(add());
-    await waitFor(() => expect(state.createCustomSupplement).toHaveBeenCalledTimes(2));
-    expect(parentKey(1)).not.toBe(parentKey(0));
+  it("sends no copy unless it is ticked", async () => {
+    await open("supplement");
+    fireEvent.click(screen.getByRole("button", { name: "Add supplement" }));
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    expect(createBody()).not.toHaveProperty("save_to_catalog");
   });
 
-  it.each([["family", "family-2", "person-1"], ["person", "family-1", "person-2"]])(
-    "a %s switch never reuses the previous parent key (F1 → F2: no 409, no replayed item)", async (_label, familyId, memberId) => {
-      state.createCustomSupplement.mockResolvedValue({ id: "item-1" });
-      // The regimen child's answer is lost: the F1 attempt stays unsettled with a confirmed parent.
-      state.addSupplement.mockRejectedValueOnce(new Error("fixture connection lost")).mockResolvedValue({});
-      const view = await start();
-      fireEvent.click(add());
-      await screen.findByRole("button", { name: "Retry" });
-      view.rerender(dialog(familyId, memberId));
-      await waitFor(() => expect(add().disabled).toBe(false));
-      fireEvent.click(add());
-      await waitFor(() => expect(state.createCustomSupplement).toHaveBeenCalledTimes(2));
-      expect(state.createCustomSupplement.mock.calls[1][0]).toBe(familyId);
-      expect(parentKey(1)).not.toBe(parentKey(0));
-    });
+  it("offers no copy of a private item, and sends none ticked before", async () => {
+    await open("medication");
+    const box = { name: "Save to my medications for next time" };
+    fireEvent.click(await screen.findByRole("checkbox", box));
+    fireEvent.click(screen.getByRole("switch", { name: /Keep private/ }));
+    expect(screen.queryByRole("checkbox", box)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add medication" }));
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    expect(createBody()).toMatchObject({ exclude_from_processing: true });
+    expect(createBody()).not.toHaveProperty("save_to_catalog");
+  });
 });
 
 // DECIMAL_FORM_CASE D07.dose
@@ -236,43 +215,6 @@ describe("regimen decimal real saves", () => {
     const labels = Array.from(document.querySelectorAll("label")).map((label) => label.textContent).filter((text) => text?.endsWith(" per dose"));
     expect(new Set(labels)).toEqual(new Set(keys.map((key) => `${NUTRIENT_LABELS[key]} per dose`)));
   });
-  it.each(["Dose", "Vitamin C per dose"])("keeps the validated %s snapshot while catalog saving is pending", async (label) => {
-    let finishCatalog!: () => void;
-    state.createCustomSupplement.mockImplementation(() => new Promise<{ id: string }>((resolve) => { finishCatalog = () => resolve({ id: "catalog-1" }); }));
-    await custom("supplement");
-    fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "6,2" } });
-    fireEvent.change(screen.getByLabelText("Vitamin C per dose"), { target: { value: "2,5" } });
-    const field = screen.getByLabelText(label);
-    fireEvent.click(screen.getByRole("button", { name: "Add supplement" }));
-    await waitFor(() => expect(state.createCustomSupplement).toHaveBeenCalledOnce());
-    // A pending side write must not let the later mutation read newly invalid form state.
-    fireEvent.change(field, { target: { value: "1e3" } });
-    await act(async () => { finishCatalog(); });
-    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledOnce());
-    expect(createBody()).toMatchObject({ dose: 6.2, nutrients: { vitamin_c_mg: 2.5 } });
-    expect(state.createCustomSupplement.mock.calls[0][1].default_dose).toBe(6.2);
-  });
-  // Twins: native DecimalMedicationForms suites' delayed catalog amount/unit regression.
-  it.each(["medication", "supplement"] as const)("keeps the validated %s amount and unit together during catalog saving", async (kind) => {
-    let finishCatalog!: () => void;
-    state.createCustomSupplement.mockImplementation(() => new Promise<{ id: string }>((resolve) => { finishCatalog = () => resolve({ id: "catalog-1" }); }));
-    await custom(kind);
-    fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "500" } });
-    fireEvent.click(screen.getByRole("button", { name: `Add ${kind}` }));
-    await waitFor(() => expect(state.createCustomSupplement).toHaveBeenCalledOnce());
-    const amount = screen.getByLabelText("Dose");
-    const unit = screen.getByLabelText("Dose unit");
-    expect(amount.matches("fieldset:disabled *")).toBe(true);
-    expect(unit.matches("fieldset:disabled *")).toBe(true);
-    // Deliver queued edits even though the actual controls are disabled.
-    fireEvent.change(amount, { target: { value: "0.5" } });
-    fireEvent.change(unit, { target: { value: "g" } });
-    expect(state.addSupplement).not.toHaveBeenCalled();
-    await act(async () => { finishCatalog(); });
-    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledOnce());
-    expect(createBody()).toMatchObject({ dose: 500, dose_unit: "mg", kind, member_id: "person-1" });
-    expect(state.createCustomSupplement.mock.calls[0][1]).toMatchObject({ default_dose: 500, default_unit: "mg" });
-  });
   for (const kind of ["medication", "supplement"] as const) {
     for (const mode of ["custom", "edit"] as const) {
       it.each(VALID_DECIMAL_FORMS)(`${kind} ${mode}: commaAndDotReachTheRealSave %j`, async (raw, expected) => {
@@ -287,9 +229,7 @@ describe("regimen decimal real saves", () => {
         await waitFor(() => expect(mode === "custom" ? state.addSupplement : state.updateSupplement).toHaveBeenCalledTimes(1));
         expect((mode === "custom" ? createBody() : updateBody()).dose).toBe(expected);
         if (mode === "custom") {
-          expect(state.createCustomSupplement).toHaveBeenCalledTimes(1);
-          expect(state.createCustomSupplement.mock.calls[0][1].default_dose).toBe(expected);
-          expect(createBody()).toMatchObject({ member_id: "person-1", kind, dose_unit: "mg" });
+          expect(createBody()).toMatchObject({ member_id: "person-1", kind, dose_unit: "mg", save_to_catalog: true });
         } else expect(updateBody()).not.toHaveProperty("supplement_class");
       });
       it(`${kind} ${mode}: malformedNonblankBlocksTheRealSave`, async () => {
@@ -303,7 +243,6 @@ describe("regimen decimal real saves", () => {
           expect(field.getAttribute("aria-invalid")).toBe("true");
           expect(screen.queryByText(/Counted as/)).toBeNull();
           expect(state.addSupplement).not.toHaveBeenCalled(); expect(state.updateSupplement).not.toHaveBeenCalled();
-          expect(state.createCustomSupplement).not.toHaveBeenCalled();
         }
         fireEvent.change(field, { target: { value: "0.5" } });
         fireEvent.click(screen.getByRole("button", { name: mode === "custom" ? `Add ${kind}` : "Save changes" }));
@@ -324,7 +263,6 @@ describe("regimen decimal real saves", () => {
         expect(field).toHaveProperty("value", raw);
         expect(field.getAttribute("aria-invalid")).toBe("true");
         expect(state.addSupplement).not.toHaveBeenCalled(); expect(state.updateSupplement).not.toHaveBeenCalled();
-        expect(state.createCustomSupplement).not.toHaveBeenCalled();
       }
       // Custom success resets its tab; reopen a fresh real form for the next variant.
       for (const [index, [raw, expected]] of VALID_DECIMAL_FORMS.entries()) {
@@ -1512,7 +1450,6 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
     expect(body).not.toHaveProperty("reminder_days_before");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(state.addSupplement).not.toHaveBeenCalled();
-    expect(state.createCustomSupplement).not.toHaveBeenCalled();
   });
 
   it("collects a catalogue pick from the Search tab, coded, with no write", async () => {

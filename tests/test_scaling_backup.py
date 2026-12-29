@@ -1137,20 +1137,18 @@ async def test_backup_zip_round_trip(
         json={"taken_on": "2026-09-07", "taken_at": "2026-09-07T07:00:00Z"},
     )
     assert logged.status_code == 201, logged.text
-    quick_add = await client.post(
-        f"/families/{unit_id}/supplement-catalog",
-        headers=_auth(token),
-        json={"name": "Harbour blend", "default_dose": 2, "default_unit": "capsule"},
-    )
-    assert quick_add.status_code == 201, quick_add.text
-    endless = await client.post(  # an infinite dose could not be written to a backup
-        f"/families/{unit_id}/supplement-catalog",
-        headers={**_auth(token), "content-type": "application/json"},
-        content='{"name": "Endless", "default_dose": 1e400}',
-    )
-    assert endless.status_code == 422, endless.text
     async with db.SessionLocal() as session:
         session.add(SupplementCatalogItem(name="Common item", source="seed"))
+        quick_add = SupplementCatalogItem(
+            id=uuid.uuid4(),
+            family_id=uuid.UUID(unit_id),
+            name="Harbour blend",
+            default_dose=2,
+            default_unit="capsule",
+            source="custom",
+        )
+        quick_add_id = quick_add.id
+        session.add(quick_add)
         await session.commit()
     async with db.SessionLocal() as session:
         before = await session.get(Supplement, uuid.UUID(ids["supplement_id"]))
@@ -1332,7 +1330,7 @@ async def test_backup_zip_round_trip(
         assert intake.taken_on == datetime.date(2026, 9, 7)
         # The family's own quick-add entry comes back; an item every family has does not travel.
         [entry] = await db_session.scalars(select(SupplementCatalogItem))
-        assert (str(entry.id), str(entry.family_id)) == (quick_add.json()["id"], unit_id)
+        assert (entry.id, str(entry.family_id)) == (quick_add_id, unit_id)
         assert (entry.name, entry.default_dose, entry.default_unit, entry.source) == (
             "Harbour blend",
             2,

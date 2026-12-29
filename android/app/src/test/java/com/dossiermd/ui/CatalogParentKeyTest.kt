@@ -1,6 +1,6 @@
 package com.dossiermd.ui
 
-import com.dossiermd.data.SupplementCatalogCreate
+import com.dossiermd.data.FoodCatalogCreate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -13,7 +13,7 @@ import org.junit.Test
  * testCatalogParentKeyIsReusedOnlyForAnIdenticalBody — same vectors.
  */
 class CatalogParentKeyTest {
-    private val body = SupplementCatalogCreate(kind = "medication", name = "Fictional medicine", default_dose = 10.0, default_unit = "mg")
+    private val body = FoodCatalogCreate(name = "Fictional food", calories = 10.0)
     private var n = 0
     private val mint = { "minted-${++n}" }
 
@@ -26,12 +26,12 @@ class CatalogParentKeyTest {
     }
 
     @Test fun mintsANewKeyForAnEditedBody() {
-        assertNotEquals("parent-1", nextCatalogParentKey("parent-1", body, false, false, null, body.copy(name = "Edited medicine"), null, mint))
-        assertNotEquals("parent-1", nextCatalogParentKey("parent-1", body, false, false, null, body.copy(default_dose = 8.0), null, mint))
+        assertNotEquals("parent-1", nextCatalogParentKey("parent-1", body, false, false, null, body.copy(name = "Edited food"), null, mint))
+        assertNotEquals("parent-1", nextCatalogParentKey("parent-1", body, false, false, null, body.copy(calories = 8.0), null, mint))
     }
 
     @Test fun keepsAConfirmedParentForTheSameEntryAttemptEvenForAnEditedBody() {
-        assertEquals("parent-1", nextCatalogParentKey("parent-1", body, false, true, "entry-1", body.copy(name = "Edited medicine"), "entry-1", mint))
+        assertEquals("parent-1", nextCatalogParentKey("parent-1", body, false, true, "entry-1", body.copy(name = "Edited food"), "entry-1", mint))
     }
 
     @Test fun givesAConfirmedParentANewKeyForANewEntry() {
