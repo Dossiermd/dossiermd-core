@@ -852,8 +852,8 @@ item says what does not work or is simplified and, where there is one, the worka
   forms keep what you typed while they stay open. See
   [entries made offline](../explanation/security/devices-and-offline-data.md#entries-made-offline).
 - The offline copy holds document, photo and route details but not the files. It holds 90 days of
-  measurements, thinned, so offline growth charts and wide charts show those 90 days, and the
-  blood-pressure and household checks on the home screen are left out.
+  measurements, thinned, so offline growth charts, the full readings table and wide charts show
+  those 90 days, and the blood-pressure and household checks on the home screen are left out.
 - Clinical records, the family tree, treatment and assessment data, exercise catalogues and
   routines, nutrition trends, links between records and documents, and care-team contacts are not in
   the offline copy. Screens that need every family record (family tree, family history, condition
