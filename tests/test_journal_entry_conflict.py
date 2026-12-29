@@ -278,6 +278,7 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 4]) + b"x" * 40, "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 0]) + b"x" * 40, "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0]), "damaged"),
+        (InvalidTag(), bytes([ENVELOPE_V2_1, 1, 0, 2]) + b"x" * 40, "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1 ^ 0x80, 2, 0, 3]) + b"x" * 40, "damaged"),
         (InvalidTag(), b"", "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V3, 1]) + b"x" * 60, "damaged"),

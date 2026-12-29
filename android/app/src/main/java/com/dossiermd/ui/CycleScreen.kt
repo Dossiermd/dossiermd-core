@@ -850,11 +850,13 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
     // once a read brings a newer revision than the one it holds (DayEditorCard).
     var dayReseed by dayMemory.state("reseed") { false }
+    // Set when the open day was deleted here: the editor lets go of it (DayEditorCard).
+    var dayGone by dayMemory.state("gone") { false }
     // The open day's form empties with the day, before the next read: what is typed after that is a
     // new day's. TWIN: iOS `dayDeleted`.
     val dayDeleted = { day: CycleLogOut ->
         deletedDays = deletedDays + day.id
-        if (day.logged_on == date) dayReseed = true
+        if (day.logged_on == date) dayGone = true
         refresh++
     }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
@@ -1572,12 +1574,27 @@ private fun DayEditorCard(
     var base by memory.state("base") { current }
     // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
     // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
-    val reseed by memory.state("reseed") { false }
+    var reseed by memory.state("reseed") { false }
+    // The open day was deleted here: the next save names no revision. Its form empties, unless it
+    // holds a reviewed capture, an unsent save or an unresolved one. TWIN: iOS `dayGone`.
+    var gone by memory.state("gone") { false }
     fun fieldsNow() = listOf<Any?>(flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, chosenPrivacy)
-    LaunchedEffect(date, current, draft, prefill, reseed, write.busy) {
-        if (write.editsLocked || write.busy) return@LaunchedEffect
-        val from = seeded
+    LaunchedEffect(date, current, draft, prefill, reseed, gone, write.busy) {
+        if (write.busy) return@LaunchedEffect
         val source = listOf<Any?>(date, draft, prefill)
+        if (gone && (draft != null || write.editsLocked)) {
+            base = null
+            reseed = false
+            gone = false
+            return@LaunchedEffect
+        }
+        if (write.editsLocked) return@LaunchedEffect
+        if (gone) {
+            memory.resetFields()
+            seeded = CycleDaySeed(source, fieldsNow())
+            return@LaunchedEffect
+        }
+        val from = seeded
         // The unsent save these fields came from is the saved day now: typed input stays, and
         // replaces that day. TWIN: iOS `adoptLandedSave`.
         val sent = from?.source?.getOrNull(1) as? CycleLogCreate

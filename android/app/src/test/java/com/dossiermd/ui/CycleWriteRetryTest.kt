@@ -183,6 +183,64 @@ class CycleWriteRetryTest {
         Assert.assertFalse(json.has("expected_updated_at"))
         Assert.assertFalse(json.has("replace_unreadable"))
     }
+    /** Typed while the day's first read was still on its way, so the form never held the day. */
+    @Test fun deletingADayTypedOverBeforeItWasReadLeavesAnEmptyForm() {
+        val read = java.util.concurrent.CountDownLatch(1)
+        api.onMethodResponse("$base/cycle-logs", "GET") {
+            read.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            okhttp3.mockwebserver.MockResponse().setHeader("content-type", "application/json").setBody("[$damagedDay]")
+        }
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
+            api.onMethodResponse("$base/cycle-logs", "GET") {
+                okhttp3.mockwebserver.MockResponse().setHeader("content-type", "application/json").setBody("[]")
+            }
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        try {
+            open()
+            compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+            compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed before")
+        } finally { read.countDown() }
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.awaitText("Typed before")
+        deleteListed()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText("No entries yet — log a day above to get started.")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Typed before").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** The reviewed capture is not the deleted day: what was typed into it stays. */
+    @Test fun deletingTheSavedDayKeepsAReviewedCapture() {
+        api.on("$base/cycle-logs", revised("Server note", "r2"))
+        api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
+            api.on("$base/cycle-logs", "[]")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        val repo = api.repository(vault)
+        open(repo = repo) {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+                idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
+                bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true,"expected_updated_at":"r1"}""",
+                capturedAtEpochMs = 1L, failureStatus = 409)) }
+        }
+        compose.awaitText("Review day")
+        compose.onNodeWithText("Review day").performScrollTo().performClick()
+        compose.awaitText("My capture")
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("My longer capture")
+        deleteListed()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText("No entries yet — log a day above to get started.")
+        compose.awaitText("Save day")
+        compose.onNodeWithText("Save day").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
+        Assert.assertEquals("My longer capture", json["notes"].asString)
+        Assert.assertFalse(json.has("expected_updated_at"))
+    }
+
     private val clearDay = { compose.onNodeWithText("Clear this day").performScrollTo().performClick(); Unit }
     private val deleteListed = { compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick(); Unit }
     @Test fun aClearedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay)

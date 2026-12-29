@@ -735,7 +735,8 @@ async def _reencrypt_model(
                     private = _is_private_slot(blob)
                     try:
                         plaintext = old.decrypt(blob, context=aad)
-                    except (InvalidTag, LockedPrivateEpochError) as exc:
+                    except (InvalidTag, LockedPrivateEpochError, ValueError) as exc:
+                        # ValueError: cut off so short that not even its nonce is whole.
                         # A locked day may still have a key somewhere, and this change would end
                         # that: it refuses like any other row.
                         if not spec.keeps_damaged or (
