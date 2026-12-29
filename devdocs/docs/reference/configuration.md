@@ -303,7 +303,7 @@ The global search builds a short-lived index of a family's decrypted searchable 
 | `DM_SEARCH_FIELD_CAP` | int | `4096` | Most bytes of one field that are indexed. |
 | `DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS` | int | `4` | Most index builds at once in an API process, and also most searches that read document text at once. A search that finds no free slot answers without document text. |
 | `DM_SEARCH_DOC_SCAN_BYTES` | int | `33554432` (32 MiB) | Most document text read for one search, newest document first. `0` searches document names only. |
-| `DM_SEARCH_DOC_SCAN_SECONDS` | float | `2.0` | Longest time one search reads document text, and also the longest it waits to start. A family runs one such search at a time. |
+| `DM_SEARCH_DOC_SCAN_SECONDS` | float | `2.0` | Longest time one search reads document text, and also the longest it waits to start. A newer search from the same sign-in stops an older one. |
 
 When a search reaches one of these limits, the app says that some results are not shown.
 

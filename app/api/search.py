@@ -353,6 +353,7 @@ async def search(
         found=named,
         limit=max(0, _TIER1_LIMIT - len(named)),
         authorize=authorize,
+        session_id=current.session_id,
     )
     await acquire_family_crypto_read_lock(session, family_id)
     await authorize(session)

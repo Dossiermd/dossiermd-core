@@ -379,19 +379,27 @@ async def test_a_text_over_the_budget_does_not_hide_the_smaller_ones(client, mon
 
 
 @pytest.mark.asyncio
-async def test_a_family_reads_its_document_texts_for_one_search_at_a_time():
-    from app.services.search_index import _scan_slot
+async def test_a_search_goes_on_when_another_sign_in_searches_too(client, monkeypatch):
+    from app.services import search_index
 
-    mine, other = uuid.uuid4(), uuid.uuid4()
-    async with _scan_slot(mine, 1) as first:
-        async with _scan_slot(mine, 0.01) as second, _scan_slot(other, 1) as theirs:
-            assert (first, second, theirs) == (True, False, True)
-    async with _scan_slot(mine, 0.01) as again:
-        assert again
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    search = await _documents_with_texts(client, ["zebra", *["y" * 30_000] * 4])
+    match, others = search_index._match_texts, []  # noqa: SLF001
+
+    def beside(cipher, rows, needle):
+        (family_id, session_id) = next(iter(search_index._scan_turns))  # noqa: SLF001
+        assert session_id is not None
+        others.append(search_index._Turn())  # noqa: SLF001
+        search_index._scan_turns[family_id, uuid.uuid4()] = others[-1]  # noqa: SLF001
+        return match(cipher, rows, needle)
+
+    monkeypatch.setattr(search_index, "_match_texts", beside)
+    assert await search("zebra") == (["report-0.txt"], False)
+    assert len(others) > 1
 
 
 @pytest.mark.asyncio
-async def test_a_newer_search_of_the_same_person_stops_the_older_one(client, monkeypatch):
+async def test_a_newer_search_of_the_same_sign_in_stops_the_older_one(client, monkeypatch):
     from app.services import search_index
 
     monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)

@@ -29,7 +29,7 @@ import time
 import uuid
 from collections import OrderedDict, defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from itertools import batched
 from typing import Any
@@ -225,35 +225,35 @@ _build_locks: dict[str, asyncio.Lock] = {}
 # (transient, decrypted) peak memory and OOM the worker. Lazily sized from settings.
 _build_sem: asyncio.Semaphore | None = None
 # The same cap on document text scans, which also hold a database connection. Its own slots: a slow
-# scan never holds up an index build. One family runs one scan at a time, so typing a word (a search
-# per pause) can't take every slot.
+# scan never holds up an index build.
 _scan_sem: asyncio.Semaphore | None = None
-_scan_locks: WeakValueDictionary[uuid.UUID, asyncio.Lock] = WeakValueDictionary()
 
 
 class _Turn:
-    """A person's newest search. An older one still reading texts stops: they typed on."""
+    """The newest search of one sign-in. An older one still reading texts stops: they typed on, and
+    a search per pause must not take every slot."""
 
 
-_scan_turns: WeakValueDictionary[tuple[uuid.UUID, str], _Turn] = WeakValueDictionary()
+_scan_turns: WeakValueDictionary[tuple[uuid.UUID, uuid.UUID | None], _Turn] = WeakValueDictionary()
 
 
 @asynccontextmanager
-async def _scan_slot(family_id: uuid.UUID, seconds: float) -> AsyncIterator[bool]:
+async def _scan_slot(seconds: float) -> AsyncIterator[bool]:
     """Whether a text scan may start: False when no slot came free in ``seconds``."""
     global _scan_sem
     if _scan_sem is None:
         _scan_sem = asyncio.Semaphore(get_settings().search_cache_max_concurrent_builds)
-    family = _scan_locks.setdefault(family_id, asyncio.Lock())
-    async with AsyncExitStack() as held:
-        admitted = True
-        try:
-            async with asyncio.timeout(seconds):
-                await held.enter_async_context(family)
-                await held.enter_async_context(_scan_sem)
-        except TimeoutError:
-            admitted = False
+    slots, admitted = _scan_sem, True
+    try:
+        async with asyncio.timeout(seconds):
+            await slots.acquire()
+    except TimeoutError:
+        admitted = False
+    try:
         yield admitted
+    finally:
+        if admitted:
+            slots.release()
 
 
 def _semaphore() -> asyncio.Semaphore:
@@ -1009,6 +1009,7 @@ async def search_document_text(
     found: set[uuid.UUID],
     limit: int,
     authorize: Callable[[AsyncSession], Awaitable[None]],
+    session_id: uuid.UUID | None,
 ) -> tuple[list[tuple[uuid.UUID, uuid.UUID | None, str]], bool]:
     """``(id, member_id, title)`` of the documents whose full text holds ``needle``, newest first,
     and whether every text was read. Nothing is kept: each batch is decrypted, matched and
@@ -1030,15 +1031,15 @@ async def search_document_text(
     newest = (Document.collection_id.is_not(None), Document.created_at.desc(), Document.id)
     matches: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
     all_read = True
-    person = (family_id, principal.actor_id)
-    turn = _scan_turns[person] = _Turn()
+    searcher = (family_id, session_id)
+    turn = _scan_turns[searcher] = _Turn()
     async with (
-        _scan_slot(family_id, settings.search_doc_scan_seconds) as admitted,
+        _scan_slot(settings.search_doc_scan_seconds) as admitted,
         side_session(session) as side,
     ):
         if not admitted:  # too many long searches at once: answer with what the index holds
             return [], False
-        # From here on: a search that waited for the family's previous one gets its full time.
+        # From here on: a search that waited for a slot gets its full time.
         deadline = time.monotonic() + settings.search_doc_scan_seconds
         await acquire_family_crypto_read_lock(side, family_id)
         await authorize(side)
@@ -1057,7 +1058,7 @@ async def search_document_text(
             if (
                 len(matches) >= limit
                 or time.monotonic() >= deadline
-                or _scan_turns.get(person) is not turn
+                or _scan_turns.get(searcher) is not turn
             ):
                 return matches[:limit], False
             end, size, room = start, 0, min(_DOC_BATCH_BYTES, budget)
