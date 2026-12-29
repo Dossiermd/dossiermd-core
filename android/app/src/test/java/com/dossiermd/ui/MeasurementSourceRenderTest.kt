@@ -72,7 +72,8 @@ class MeasurementSourceRenderTest {
             """{"id":"$id","member_id":"mem-1","metric_type":"$type","custom_metric":$custom,"unit":"bpm","measured_at":"2026-09-0${day}T08:00:00Z","value":$value,"canonical_value":$value,"canonical_unit":"bpm","canonical_status":"ready","canonical_version":1}"""
         val typed = row("typed", "resting_heart_rate", "null", 7, 61)
         val synced = row("synced", "other", "\"resting_heart_rate\"", 6, 58)
-        api.on("$base/measurements", "[$original,$typed,$synced]")
+        // The chips come from recent readings only; the synced one is older than their window.
+        api.on("$base/measurements", "[$original,$typed]")
             .onQuery("$base/measurements", mapOf("metric_type" to "resting_heart_rate"), "[$typed]")
             .onQuery("$base/measurements", mapOf("metric_type" to "other", "custom_metric" to "resting_heart_rate"), "[$synced]")
         val vm = testViewModel(api.repository())

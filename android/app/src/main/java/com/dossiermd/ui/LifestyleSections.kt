@@ -31,6 +31,7 @@ import com.dossiermd.data.SocialHistoryOut
 import com.dossiermd.data.SocialHistoryUpdate
 import com.dossiermd.data.WeightGoalOut
 import com.dossiermd.data.WeightGoalUpdate
+import com.dossiermd.data.orNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -268,7 +269,7 @@ fun WeightGoalSection(
 ) {
     var refresh by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    val goalState by load(Pair(memberId, refresh)) { repo.api.weightGoal(familyId, memberId) }
+    val goalState by load(Pair(memberId, refresh)) { repo.api.weightGoal(familyId, memberId).orNull() }
     val goal = goalState?.getOrNull()
     // Nobody sets a goal for someone who has died; one they had stays readable. TWIN: iOS, web.
     if (isDeceased && goal == null && goalState?.isFailure != true) return

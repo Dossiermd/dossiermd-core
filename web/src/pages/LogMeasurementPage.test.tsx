@@ -86,6 +86,19 @@ function renderPage({ seed = true }: { seed?: boolean } = {}) {
   );
 }
 
+describe("a custom series' reminder", () => {
+  it("opens in the unit the series was last logged in", async () => {
+    vi.mocked(api.listEvents).mockResolvedValue([{ ...event, metric_type: "other", custom_metric: "Ketones" }] as never);
+    vi.mocked(api.listMeasurements).mockResolvedValue([
+      { id: "k", member_id: "person-2", metric_type: "other", custom_metric: "Ketones", unit: "mmol/L", value: 1.1, measured_at: "2026-08-30T08:00:00Z" },
+    ] as never);
+    renderPage({ seed: false });
+    expect((await screen.findByLabelText<HTMLInputElement>("Unit")).value).toBe("mmol/L");
+    expect(api.listMeasurements).toHaveBeenCalledWith("family-1",
+      { member_id: "person-2", metric_type: "other", custom_metric: "Ketones", limit: 1 });
+  });
+});
+
 describe("LogMeasurementPage person context", () => {
   it("registers its only h1 as the route focus target", async () => {
     role.canEdit = false; // no modal editor over the page

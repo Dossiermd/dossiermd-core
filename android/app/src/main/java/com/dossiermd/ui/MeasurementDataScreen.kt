@@ -96,9 +96,15 @@ fun MeasurementDataScreen(
     // two spellings: Health Connect's resting heart rate is stored as a custom series.
     val stored = remember(metricFilter, seriesReadings) {
         if (metricFilter.isBlank()) listOf(null to null)
-        // Read-safe: the table shows its own read state.
-        else seriesReadings?.getOrNull().orEmpty().filter { seriesKeyOf(it) == metricFilter }
-            .map { it.metric_type to it.custom_metric }.distinct()
+        else {
+            // From the key, so readings older than the chips' window count too; the sample only adds
+            // another casing of a name. Read-safe: the table shows its own read state.
+            val seen = seriesReadings?.getOrNull().orEmpty().filter { seriesKeyOf(it) == metricFilter }
+                .map { it.metric_type to it.custom_metric }
+            val known = if (metricFilter.startsWith("other:")) listOf("other" to metricFilter.removePrefix("other:"))
+                else listOf(metricFilter to null) + PROMOTED_CUSTOM_METRICS.filterValues { it == metricFilter }.keys.map { "other" to it }
+            (known + seen).distinct()
+        }
     }
     val readings by load(listOf(listOf(mid, refresh, visible, stored, "data"), displayZone().id)) {
         if (mid.isBlank()) {

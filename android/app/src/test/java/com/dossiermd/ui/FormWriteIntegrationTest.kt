@@ -90,6 +90,19 @@ class FormWriteIntegrationTest {
         compose.awaitText("Save reading")
         enterReading(); readingFailureAndRetry()
     }
+    @Test fun aCustomSeriesReminderOpensInTheUnitItWasLastLoggedIn() {
+        api.on("$base/events", """[{"id":"reminder-1","member_id":"mem-1","event_type":"measurement","title":"Ketones","scheduled_for":"2026-09-07","status":"scheduled","metric_type":"other","custom_metric":"Ketones"}]""")
+            .onQuery("$base/measurements", mapOf("metric_type" to "other", "custom_metric" to "Ketones", "limit" to "1"),
+                """[{"id":"k","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","measured_at":"2026-08-30T08:00:00Z","value":1.1}]""")
+        val repo = api.repository()
+        compose.renderScreen { LogMeasurementScreen(repo, testSession(), "reminder-1", {}) }
+        compose.awaitText("Save reading")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("1.2")
+        compose.onNodeWithText("Save reading").performClick()
+        compose.waitUntil(5000) { writes("measurements").isNotEmpty() }
+        val unit = com.google.gson.JsonParser.parseString(writes("measurements").first().third).asJsonObject["unit"]
+        Assert.assertEquals("mmol/L", unit?.asString)
+    }
     @Test fun personScreenHandsLoggingToTheEditorRouteAndNeverWritesInPlace() {
         val vm=testViewModel(api.repository())
         var opened=0

@@ -397,11 +397,12 @@ interface ApiService {
         @Body body: SocialHistoryUpdate,
     ): SocialHistoryOut
 
+    /** No goal is answered as JSON `null`, which Retrofit refuses for a plain body: read it with [orNull]. */
     @GET("families/{familyId}/members/{memberId}/weight-goal")
     suspend fun weightGoal(
         @Path("familyId") familyId: String,
         @Path("memberId") memberId: String,
-    ): WeightGoalOut?
+    ): retrofit2.Response<WeightGoalOut>
 
     @PUT("families/{familyId}/members/{memberId}/weight-goal")
     suspend fun setWeightGoal(
@@ -1905,7 +1906,7 @@ interface ApiService {
     suspend fun setMetricFavorite(
         @Path("familyId") familyId: String,
         @Body body: MetricRangeFavorite,
-    ): MetricRangeOut?
+    ): retrofit2.Response<MetricRangeOut>
 
     @DELETE("families/{familyId}/metric-ranges/{rangeId}")
     suspend fun deleteMetricRange(
@@ -3274,4 +3275,10 @@ interface ApiService {
         @Body body: InboxFileRequest,
     ): InboxFileResult
 
+}
+
+/** The body of an answer that may be JSON `null`; a refusal throws like a plain method's. */
+internal fun <T> retrofit2.Response<T>.orNull(): T? {
+    if (!isSuccessful) throw retrofit2.HttpException(this)
+    return body()
 }

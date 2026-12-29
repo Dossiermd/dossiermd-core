@@ -45,6 +45,7 @@ import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.data.orNull
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 
@@ -260,7 +261,7 @@ private fun MeScreenContent(
                     onPick = { onOpenMeasurements(meId) }, overrides = ranges?.getOrNull().orEmpty(),
                     onToggleFavorite = if(canEdit(session)) { mt, cm, fav ->
                         favoriteWrite.run(FAVORITE_FAILED,
-                            write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(meId, mt, cm, fav)) },
+                            write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(meId, mt, cm, fav)).orNull() },
                             onSuccess = { favRefresh++ })
                     } else null,
                     favoriteBusy = favoriteWrite.busy)

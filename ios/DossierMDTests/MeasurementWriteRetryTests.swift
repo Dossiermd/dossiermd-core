@@ -189,6 +189,32 @@ final class MeasurementWriteRetryTests: XCTestCase {
         XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/measurements", method: "POST").count, 1)
     }
 
+    @MainActor func testACustomSeriesReminderOpensInTheUnitItWasLastLoggedIn() async throws {
+        RepoStubURLProtocol.reset()
+        let tokens = TokenStore()
+        tokens.clear(); try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        defer { tokens.clear(); RepoStubURLProtocol.reset() }
+        let events = #"[{"id":"reminder-1","member_id":"m","event_type":"measurement","metric_type":"other","custom_metric":"Ketones","scheduled_for":"2026-10-16","status":"scheduled","title":"Ketones"}]"#
+        let last = #"[{"id":"k","member_id":"m","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","measured_at":"2026-08-30T08:00:00Z","value":1.1}]"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url?.path ?? ""
+            let body = path.hasSuffix("/events") ? events : path.hasSuffix("/measurements") ? last : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
+        let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens)
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"alex@example.test","display_name":"Alex","units":[]}"#.utf8))
+        let host = UIHostingController(rootView: LogMeasurementScreen(repo: repo,
+            session: Session(me: me, activeFamilyId: "family-1", selfMemberId: "m", flagResolution: .resolved), eventId: "reminder-1", onDone: {}))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+        window.rootViewController = host; window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func fields(_ view: UIView) -> [UITextField] {
+            (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(fields)
+        }
+        try await waitFor { fields(window).contains { $0.text == "mmol/L" } }
+    }
+
     @MainActor func testReminderUsesSharedEditorAndRetriesOriginalSubjectBodyAndKey() async throws {
         RepoStubURLProtocol.reset()
         let tokens = TokenStore()

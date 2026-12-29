@@ -85,6 +85,7 @@ import com.dossiermd.data.ReportLinkOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.data.orNull
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
@@ -1273,7 +1274,7 @@ private fun PersonHealthSections(
                 overrides = metricRanges?.getOrNull().orEmpty(),
                 onToggleFavorite = if (editable) { mt, cm, fav ->
                     favoriteWrite.run(FAVORITE_FAILED,
-                        write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(memberId, mt, cm, fav)) },
+                        write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(memberId, mt, cm, fav)).orNull() },
                         onSuccess = { measRefresh++ })
                 } else null,
                 favoriteBusy = favoriteWrite.busy,

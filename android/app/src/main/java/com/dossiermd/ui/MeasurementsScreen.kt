@@ -77,6 +77,7 @@ import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.MetricRangeUpsert
 import com.dossiermd.data.ResolvedRangeOut
 import com.dossiermd.data.Session
+import com.dossiermd.data.orNull
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
@@ -583,7 +584,7 @@ private fun MeasurementsContent(
                 val request = MetricRangeFavorite(member_id = memberId, metric_type = activeMetric,
                     custom_metric = activeCustom, favorite = favorite)
                 favoriteWrite.run(FAVORITE_FAILED,
-                    write = { repo.api.setMetricFavorite(fid, request) }, onSuccess = { refresh++ })
+                    write = { repo.api.setMetricFavorite(fid, request).orNull() }, onSuccess = { refresh++ })
             },
             modifier = Modifier.size(Space.hitTarget),
         ) {

@@ -42,6 +42,17 @@ export function LogMeasurementPage() {
     enabled: !!familyId && !!event?.member_id,
   });
 
+  // A custom series keeps the unit it was last logged in. A failed read only leaves the unit empty.
+  const customName = event?.metric_type === "other" ? event.custom_metric : null;
+  const customUnit = useQuery({
+    queryKey: ["measurements", familyId, event?.member_id, "last-unit", customName],
+    queryFn: async () =>
+      (await api.listMeasurements(familyId!, {
+        member_id: event!.member_id, metric_type: "other", custom_metric: customName!, limit: 1,
+      }))[0]?.unit ?? "",
+    enabled: !!familyId && !!event && !!customName,
+  });
+
   // Queries do not retry, so a REJECTED read is not loading: a failed events read fell
   // through to "Reminder not found" — telling the user their reminder was gone — and a failed
   // person read left the spinner below up for good. Each gets its own answer and a way out.
@@ -87,7 +98,7 @@ export function LogMeasurementPage() {
     );
   }
 
-  if (person.state === "pending") return <LoadingScreen />;
+  if (person.state === "pending" || customUnit.isLoading) return <LoadingScreen />;
   if (person.state === "unavailable")
     return (
       <div>
@@ -117,6 +128,7 @@ export function LogMeasurementPage() {
           member={person.value}
           defaultMetric={event.metric_type}
           defaultCustom={event.custom_metric ?? ""}
+          initialUnit={customUnit.data}
           open
           hideTrigger
           onOpenChange={(o) => {

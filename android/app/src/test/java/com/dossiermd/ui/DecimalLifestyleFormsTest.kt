@@ -143,6 +143,7 @@ class DecimalLifestyleFormsTest {
         compose.renderScreen { key(scenario.value) { WeightGoalSection(repo, FAMILY_ID, "mem-1", true, isDeceased = true) } }
         compose.waitForIdle()
         compose.onNodeWithText("Set a goal").assertDoesNotExist()
+        compose.onNodeWithText("Couldn't load the weight goal.").assertDoesNotExist()
         api.on(path, """{"member_id":"mem-1","target_value":70,"unit":"kg","start_value":90,"active":true}""")
         compose.runOnIdle { scenario.value++ }
         compose.awaitText("Edit goal")
@@ -159,6 +160,14 @@ class DecimalLifestyleFormsTest {
         replace("Target weight", "71"); tap("Save")
         compose.awaitText("This person's weight range has a unit the goal can't use. Set the range again, then save the goal.")
         assertEquals(0, writes(path).size); assertEquals(0, writes("metric-ranges").size)
+    }
+
+    @Test fun aPersonWithNoGoalIsAskedToSetOne() {
+        api.on("$base/members/mem-1/weight-goal", "null")
+        val repo = api.repository()
+        compose.renderScreen { WeightGoalSection(repo, FAMILY_ID, "mem-1", true) }
+        compose.awaitText("Set a goal")
+        compose.onNodeWithText("Couldn't load the weight goal.").assertDoesNotExist()
     }
 
     @Test fun aGoalThatCouldNotBeReadSaysSo() {
