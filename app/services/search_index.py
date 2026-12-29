@@ -202,17 +202,16 @@ class FamilySearchIndex:
                     if len(scored) >= limit * 3:
                         break
         scored.sort(key=lambda t: t[0])  # stable → recency order preserved within a score
-        # A document has one entry for its names and one for its text: keep the better match.
         # Files count towards a limit of their own, so many appointments with one title can't
         # push out the file of that name.
-        best: dict[tuple[str, str], SearchEntry] = {}
+        best: list[SearchEntry] = []
         room = {True: limit, False: limit}
         for _, e in scored:
             is_file = e.kind == "document"
-            if room[is_file] and (e.kind, e.id) not in best:
+            if room[is_file]:
                 room[is_file] -= 1
-                best[e.kind, e.id] = e
-        return list(best.values())
+                best.append(e)
+        return best
 
 
 # --- the in-process cache -----------------------------------------------------------------

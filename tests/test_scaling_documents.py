@@ -245,7 +245,9 @@ async def test_search_without_a_text_budget_reads_document_names_only(client, mo
     assert capped["truncated"] is False
 
 
-async def _documents_with_texts(client, texts: list[str], *, private: int | None = None):
+async def _documents_with_texts(
+    client, texts: list[str], *, private: int | None = None, events: tuple[str, ...] = ()
+):
     """One document per text, newest first, all in one family."""
     import datetime
 
@@ -279,12 +281,26 @@ async def _documents_with_texts(client, texts: list[str], *, private: int | None
                 session.add(doc)
         await session.commit()
 
+    for title in events:
+        res = await client.post(
+            f"/families/{unit_id}/events",
+            headers=_auth(token),
+            json={
+                "member_id": self_id,
+                "title": title,
+                "event_type": "appointment",
+                "scheduled_for": "2026-12-01",
+            },
+        )
+        assert res.status_code == 201, res.text
+
     async def search(q: str) -> tuple[list[str], bool]:
         res = await client.get(f"/families/{unit_id}/search?q={q}", headers=_auth(token))
         assert res.status_code == 200, res.text
         body = res.json()
-        assert all(h["kind"] == "document" for h in body["hits"])
-        return [h["title"] for h in body["hits"]], body["truncated"]
+        assert len(body["hits"]) >= len(events)
+        files = [h["title"] for h in body["hits"] if h["kind"] == "document"]
+        return files, body["truncated"]
 
     return search
 
@@ -443,3 +459,12 @@ async def test_reindex_skips_unchanged_and_rebuilds_changed(pg_client):
         await s.commit()
     assert forced >= 1
     assert await _chunk_ids() != ids_after_third
+
+
+@pytest.mark.asyncio
+async def test_other_matches_never_crowd_out_a_document_text(client, monkeypatch):
+    from app.api import search as search_api
+
+    monkeypatch.setattr(search_api, "_TIER1_LIMIT", 2)
+    search = await _documents_with_texts(client, ["a zebra"], events=("Zebra one", "Zebra two"))
+    assert await search("zebra") == (["report-0.txt"], False)

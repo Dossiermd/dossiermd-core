@@ -471,14 +471,15 @@ async def search(
     )
     matches = await asyncio.to_thread(index.search, needle, _TIER1_LIMIT)  # O(corpus), off-loop
 
-    # Text matches rank after every name match, so they only fill what is left of the list.
+    # Files have a limit of their own (`FamilySearchIndex.search`): texts fill what the names left.
+    named = {uuid.UUID(e.id) for e in matches if e.kind == "document"}
     texts, all_read = await search_document_text(
         session,
         family_id,
         current.principal,
         needle,
-        found={uuid.UUID(e.id) for e in matches if e.kind == "document"},
-        limit=_TIER1_LIMIT - len(matches),
+        found=named,
+        limit=_TIER1_LIMIT - len(named),
     )
     truncated = truncated or not all_read
     matches += [
