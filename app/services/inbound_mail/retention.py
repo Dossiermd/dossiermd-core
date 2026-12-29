@@ -136,13 +136,12 @@ async def _user_family_ids(session: AsyncSession, user_id: uuid.UUID | None) -> 
 
 
 async def _lock_login_user(session: AsyncSession, user_id: uuid.UUID, *, shared: bool) -> None:
-    user = await session.scalar(
-        select(User)
-        .where(User.id == user_id)
-        # FOR SHARE lets readers of one login run together and still waits for a login change.
-        .with_for_update(read=shared, key_share=not shared)
-        .execution_options(populate_existing=True)
-    )
+    stmt = select(User).where(User.id == user_id)
+    if not shared:
+        stmt = stmt.with_for_update(key_share=True)
+    # A read only loads the row again. PostgreSQL lets a new row SHARE lock pass a waiting
+    # writer, so overlapping reads could hold off a password change or a token revocation.
+    user = await session.scalar(stmt.execution_options(populate_existing=True))
     if user is None:
         raise LookupError("login no longer exists")
 
@@ -163,7 +162,8 @@ async def lock_user_inbound_families(
 
     ``shared`` is for a read that changes no family content and no login afterwards: the
     same set, frozen with the SHARED family crypto lock, so it still serializes with a
-    membership cut (which takes the set exclusively) but not with other readers. A later
+    membership cut (which takes the set exclusively) but not with other readers. It doesn't
+    lock the login row: a credential change never waits for a read. A later
     exclusive freeze in the same transaction is refused (a shared lock is never upgraded).
     """
     frozen = session.info.get("login_family_locks")

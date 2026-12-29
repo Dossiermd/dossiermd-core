@@ -294,7 +294,7 @@ async def _login(pg_race, fid):
 
 
 async def test_api_and_page_reads_do_not_wait_for_another_reader(pg_race, pg_client):
-    """A second read by the same login, which holds its row FOR SHARE too, holds up nothing."""
+    """A second read by the same login holds up nothing."""
     from app.services.inbound_mail.retention import lock_user_inbound_families
 
     token, fid, mid = await _seeded_family(pg_client)
@@ -330,26 +330,17 @@ async def test_api_and_page_reads_do_not_wait_for_another_reader(pg_race, pg_cli
             assert response.status_code == 200, (path, response.text)
 
 
-async def test_revoking_all_tokens_waits_for_their_reads(pg_race, pg_client):
-    """The answer that says the tokens are revoked comes after their last read has ended."""
+async def test_revoking_all_tokens_does_not_wait_for_reads(pg_race, pg_client):
+    """Overlapping reads can't hold off a revocation, and the token ends with its answer."""
     from app.services.inbound_mail.retention import lock_user_inbound_families
 
     token, fid, _ = await _seeded_family(pg_client)
     pat = await _token(pg_client, token)
     user_id = await _login(pg_race, fid)
-    responses = []
     async with pg_race.participant("api-read") as reader:
         await lock_user_inbound_families(reader.session, user_id, shared=True)
-
-        async def revoke():
-            responses.append(await pg_client.delete("/me/api-tokens", headers=auth(token)))
-
-        async def witness():
-            await _blocked_by(pg_race, reader.pid)
-            assert not responses
-            await reader.session.commit()
-
-        await pg_race.run(revoke, witness)
-    assert responses[0].status_code == 204, responses[0].text
-    refused = await pg_client.get("/api/v1/members", headers=auth(pat))
-    assert refused.status_code == 401
+        async with asyncio.timeout(5):
+            revoked = await pg_client.delete("/me/api-tokens", headers=auth(token))
+        assert revoked.status_code == 204, revoked.text
+        refused = await pg_client.get("/api/v1/members", headers=auth(pat))
+        assert refused.status_code == 401
