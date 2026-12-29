@@ -99,15 +99,6 @@ jobs:
             'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
-      - name: Quiet the simulator
-        env:
-          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
-        run: |
-          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
-          xcrun simctl spawn "$SIMULATOR_UDID" launchctl disable system/com.apple.apsd
-          xcrun simctl spawn "$SIMULATOR_UDID" launchctl print-disabled system
-          xcrun simctl shutdown "$SIMULATOR_UDID"
-
       - name: Unit tests + coverage
         working-directory: ios
         # A hung test must fail by itself, leaving time for the summary and the upload below.
@@ -123,6 +114,12 @@ jobs:
           { sysctl hw.ncpu hw.memsize; sw_vers; xcrun simctl list devices booted; } > load.log
           (while sleep 20; do { echo "@@ $(date -u +%H%M%S)"; sysctl -n vm.loadavg vm.swapusage; vm_stat | egrep 'free|compressor|Swap'; top -l 2 -s 5 -n 14 -o cpu -stats pid,command,cpu,time,mem | awk '/^Processes/{n++} n==2' ; } >> load.log; done) &
           loader=$!
+          (while sleep 15; do
+            for u in $(xcrun simctl --set "$HOME/Library/Developer/XCTestDevices" list devices booted | grep -oE '[0-9A-F-]{36}'); do
+              echo "$(date -u +%H%M%S) $u $(xcrun simctl --set "$HOME/Library/Developer/XCTestDevices" spawn "$u" launchctl bootout user/foreground/com.apple.apsd 2>&1)"
+            done >> quiet.log 2>&1
+          done) &
+          quiet=$!
           # On an overloaded machine one sample can take many minutes, so one app's never holds up another's.
           (while sleep 45; do for pid in $(pgrep -x DossierMD); do
             mkdir "$RUNNER_TEMP/sampling-$pid" 2>/dev/null || continue
@@ -130,7 +127,7 @@ jobs:
               rmdir "$RUNNER_TEMP/sampling-$pid"; } &
           done; done) &
           sampler=$!
-          trap 'kill $loader $sampler || true' EXIT
+          trap 'kill $quiet $loader $sampler || true' EXIT
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -177,5 +174,6 @@ jobs:
             ios/coverage.txt
             ios/samples
             ios/load.log
+            ios/quiet.log
           if-no-files-found: ignore
           retention-days: 14
