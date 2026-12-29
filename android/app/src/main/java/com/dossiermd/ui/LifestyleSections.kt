@@ -445,13 +445,12 @@ private fun EditWeightGoalDialog(
             write = {
                 // Read first: saving a range replaces all of it, so an unread low or high would be erased.
                 val mine = repo.api.metricRanges(familyId, memberId).firstOrNull { it.metric_type == "weight" }
+                val range = weightTargetRange(memberId, mine, tgt, unit)
+                    ?: throw LocalWriteRefusal("This person's weight range has a unit the goal can't use. Set the range again, then save the goal.")
                 repo.api.setWeightGoal(familyId, memberId, body)
                 try {
                     // One target concept: the weight chart's reference line is MetricRange.target.
-                    repo.api.setMetricRange(
-                        familyId,
-                        weightTargetRange(memberId, mine, tgt, unit) ?: error("The weight range's unit needs review."),
-                    )
+                    repo.api.setMetricRange(familyId, range)
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                     throw IllegalStateException(
@@ -478,6 +477,9 @@ private fun EditWeightGoalDialog(
         title = { Text("Weight goal") },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                write.error?.let {
+                    WriteError(it)
+                }
                 DecimalField(value = target, label = "Target weight", onChange = { raw, _ -> target = raw },
                     error = if (target.isNotBlank() && parseNumber(target) == null) "Enter a number." else null,
                     modifier = Modifier.fillMaxWidth())

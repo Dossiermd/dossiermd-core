@@ -1675,6 +1675,8 @@ func rememberedUnit(_ metric: String) -> String {
 /// (mg/dL vs mmol/L) rather than the metric/imperial toggle. A stored per-metric
 /// pref still wins. Twin: web/Android `rememberedUnit(..., country)`.
 func rememberedUnit(_ metric: String, _ country: String?) -> String {
+    // Every custom series shares this one metric: the last one's unit says nothing about the next.
+    if metric == "other" { return "" }
     if let stored = UserDefaults.standard.string(forKey: UNIT_PREFS_KEY_PREFIX + metric) {
         if let unit = normaliseMeasurementUnit(metric,stored) { return unit }
     }

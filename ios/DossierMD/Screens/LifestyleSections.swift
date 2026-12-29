@@ -433,10 +433,12 @@ private struct EditWeightGoalDialog: View {
         sendEdit($submit, failure: "Could not save the weight goal.", {
             // Read first: saving a range replaces all of it, so an unread low or high would be erased.
             let mine = try await repo.api.metricRanges(familyId, memberId: memberId).first { $0.metric_type == "weight" }
+            guard let range = weightTargetRange(memberId, mine, target: tgt, unit: unit) else {
+                throw LocalWriteRefusal(message: "This person's weight range has a unit the goal can't use. Set the range again, then save the goal.")
+            }
             _ = try await repo.api.setWeightGoal(familyId, memberId, body)
             // One target concept: the weight chart's reference line is MetricRange.target.
             do {
-                guard let range = weightTargetRange(memberId, mine, target: tgt, unit: unit) else { throw URLError(.cannotDecodeContentData) }
                 _ = try await repo.api.setMetricRange(familyId, range)
             } catch {
                 // Name the half that landed. TWIN: Android LifestyleSections.kt.

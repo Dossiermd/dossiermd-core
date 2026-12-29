@@ -958,8 +958,11 @@ fun BodyCompositionCard(
         if (minor == true && tiles.any { it.label != "BMI" }) MutedText(SHAPE_CHILD_NOTE)
         if (minor != true && (whtr == null || whr == null)) {
             MutedText(
-                if (waistCm != null && hipCm == null) "Log hip circumference for waist-to-hip ratio."
-                else "Log waist" + (if (whr == null) " and hip" else "") + " circumference for waist-based indices.",
+                when {
+                    waistCm == null -> "Log waist" + (if (hipCm == null) " and hip" else "") + " circumference for waist-based indices."
+                    hipCm == null -> "Log hip circumference for waist-to-hip ratio."
+                    else -> "Log height for waist-to-height ratio."
+                },
             )
         }
     }

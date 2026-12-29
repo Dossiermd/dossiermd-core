@@ -105,6 +105,8 @@ function rememberedUnit(
   system: UnitSystem,
   country: string | null | undefined,
 ): string {
+  // Every custom series shares this one metric: the last one's unit says nothing about the next.
+  if (m === "other") return "";
   try {
     const stored=localStorage.getItem(unitPrefKey(m));
     return stored ? normaliseMeasurementUnit(m,stored) ?? defaultUnit(m,system,country) : defaultUnit(m,system,country);

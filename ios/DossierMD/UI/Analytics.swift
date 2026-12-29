@@ -953,9 +953,9 @@ struct BodyCompositionCard: View {
                 }
                 if minor == true, tiles.contains(where: { $0.label != "BMI" }) { MutedText(SHAPE_CHILD_NOTE) }
                 if minor != true, whtr == nil || whr == nil {
-                    MutedText(waistCm != nil && hipCm == nil
-                        ? "Log hip circumference for waist-to-hip ratio."
-                        : "Log waist" + (whr == nil ? " and hip" : "") + " circumference for waist-based indices.")
+                    MutedText(waistCm == nil
+                        ? "Log waist" + (hipCm == nil ? " and hip" : "") + " circumference for waist-based indices."
+                        : hipCm == nil ? "Log hip circumference for waist-to-hip ratio." : "Log height for waist-to-height ratio.")
                 }
             }
         } else if let exclusionNote {

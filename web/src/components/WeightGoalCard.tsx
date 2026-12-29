@@ -69,7 +69,7 @@ export function WeightGoalCard({
   const excluded = series.filter((m) => !measurementForComputation(m)).length;
   const goal = goalQ.data ?? null;
 
-  if (goalQ.isError && !goal) {
+  if (goalQ.isError && goalQ.data === undefined) {
     return (
       <SectionCard label="Weight goal">
         <LoadError variant="inline" title="Couldn't load the weight goal." onRetry={() => void goalQ.refetch()} retrying={goalQ.isFetching} />
@@ -272,6 +272,7 @@ function GoalDialog({
         ranges.find((r) => r.member_id === memberId && r.metric_type === "weight"),
         targetValue, unit,
       );
+      if (!range) throw new Error("This person's weight range has a unit the goal can't use. Set the range again, then save the goal.");
       const goal = await api.putWeightGoal(familyId, memberId, {
         target_value: targetValue,
         unit,
@@ -282,7 +283,6 @@ function GoalDialog({
         target_date: targetDate || null,
         active: true,
       });
-      if (!range) throw new Error("Goal saved, but the chart target wasn't set: the weight range's unit needs review.");
       // One target concept: the chart's reference line is MetricRange.target.
       await ownWrite(qc, familyId, "metric-ranges", () =>
         api.setMetricRange(familyId, {
@@ -291,13 +291,14 @@ function GoalDialog({
           custom_metric: null,
           ...range,
         }),
-      );
+      ).catch(() => {
+        throw new Error("Goal saved, but the chart target wasn't set. Save again to retry it.");
+      });
       return goal;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["weight-goal", familyId, memberId] });
-      onOpenChange(false);
-    },
+    onSuccess: () => onOpenChange(false),
+    // Also after a failure: the goal may have landed without its chart target.
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["weight-goal", familyId, memberId] }),
     onError: (err) =>
       toast.error(err instanceof Error ? err.message : "Could not save the goal."),
   });

@@ -171,8 +171,10 @@ export function MeasurementsPage() {
   const member = members.data?.find((m) => m.id === activeMember);
   const prevMemberRef = useRef(activeMember);
   useEffect(() => {
-    if (prevMemberRef.current !== activeMember) {
-      prevMemberRef.current = activeMember;
+    const previous = prevMemberRef.current;
+    prevMemberRef.current = activeMember;
+    // From nobody to someone is the page finding out who to show, not a switch.
+    if (previous && previous !== activeMember) {
       setCustomUnit(undefined);
       // The address names the last person's unit too; a reload would bring it back.
       if (params.has("unit")) setParams((p) => { p.delete("unit"); return p; }, { replace: true });
@@ -215,7 +217,7 @@ export function MeasurementsPage() {
     // response lands, ahead of onSuccess): deleting the newest reading would otherwise let the
     // implicit "newest series" pick move the page to a different metric, so the next delete
     // lands on the wrong series.
-    onMutate: (m: Measurement) => setMetric(seriesKey(m)),
+    onMutate: (m: Measurement) => setMetric(seriesKey(m), customUnit),
     mutationFn: (m: Measurement) =>
       ownWrite(qc, familyId!, "measurements", () => api.deleteMeasurement(familyId!, m.id)),
     // A health reading is a record, and the control is a small icon: deleting one on a single
@@ -1020,7 +1022,7 @@ export function MeasurementsPage() {
                 onEdit={() => {
                   // Latch the series first, as delete does: an edit that moves the newest
                   // reading behind another series' newest must not switch the page.
-                  setMetric(activeKey);
+                  setMetric(activeKey, customUnit);
                   setEditing(m);
                 }}
                 onDelete={() => del.mutate(m)}

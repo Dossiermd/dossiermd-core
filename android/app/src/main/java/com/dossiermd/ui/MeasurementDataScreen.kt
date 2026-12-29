@@ -91,31 +91,32 @@ fun MeasurementDataScreen(
         (seriesReadings?.getOrNull().orEmpty()).map { seriesKeyOf(it) }
             .distinct().sortedBy { seriesLabel(it).lowercase() }
     }
-    // The selected chip's preset type + custom series name — so the raw pagination filters
-    // SERVER-SIDE and isn't swamped by a dense CGM or sibling custom series.
-    val serverMetricType = remember(metricFilter) {
-        when {
-            metricFilter.isBlank() -> null
-            metricFilter.startsWith("other:") -> "other"
-            else -> metricFilter
-        }
+    // The selected chip's readings as the server stores them, so the raw pagination filters
+    // SERVER-SIDE and isn't swamped by a dense CGM or sibling custom series. One chip can stand for
+    // two spellings: Health Connect's resting heart rate is stored as a custom series.
+    val stored = remember(metricFilter, seriesReadings) {
+        if (metricFilter.isBlank()) listOf(null to null)
+        // Read-safe: the table shows its own read state.
+        else seriesReadings?.getOrNull().orEmpty().filter { seriesKeyOf(it) == metricFilter }
+            .map { it.metric_type to it.custom_metric }.distinct()
     }
-    val serverCustom = remember(metricFilter) {
-        metricFilter.takeIf { it.startsWith("other:") }?.removePrefix("other:")
-    }
-    val readings by load(listOf(listOf(mid, refresh, visible, serverMetricType ?: "all", serverCustom ?: "", "data"), displayZone().id)) {
+    val readings by load(listOf(listOf(mid, refresh, visible, stored, "data"), displayZone().id)) {
         if (mid.isBlank()) {
             ObservedRead(emptyList(), ReadObservation())
         } else withReadObservation {
-            measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(
-                fid,
-                memberId = mid,
-                metricType = serverMetricType,
-                customMetric = serverCustom,
-                start = measurementBounds.start,
-                limit = visible,
-                maxPoints = null, tz = measurementBounds.tz,
-) }
+            val bounds = measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null)
+            stored.flatMap { (type, custom) ->
+                repo.api.measurements(
+                    fid,
+                    memberId = mid,
+                    metricType = type,
+                    customMetric = custom,
+                    start = bounds.start,
+                    limit = visible,
+                    maxPoints = null,
+                    tz = bounds.tz,
+                )
+            }.sortedByDescending { measuredMillis(it.measured_at) }.take(visible)
         }
     }
     // Read-safe: the table shows its own read state.
@@ -124,7 +125,6 @@ fun MeasurementDataScreen(
     val onlyRecent = readings?.getOrNull()?.observation?.failure != null
     val rows = all
         .filter { metricFilter.isBlank() || seriesKeyOf(it) == metricFilter }
-        .sortedByDescending { measuredMillis(it.measured_at) }
 
     // The page is a drill-down, not a tracker: it carries its own back chevron and does NOT
     // inherit the Track sub-tab row, which arrived with no pill selected above a table.

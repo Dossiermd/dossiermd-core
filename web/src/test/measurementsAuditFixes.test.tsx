@@ -214,6 +214,34 @@ describe("measurements audit regression fixes", () => {
     expect(setRange).not.toHaveBeenCalled();
   });
 
+  it("keeps an open goal form when a refresh of the goal fails", async () => {
+    const read = vi.spyOn(api, "getWeightGoal").mockResolvedValue(null);
+    const { qc } = wrap(<WeightGoalCard familyId="fam1" member={adult} seriesUnit="kg" series={[{
+      id: "w", member_id: adult.id, metric_type: "weight", measured_at: "2026-10-18T08:00:00Z", value: 80, unit: "kg",
+      canonical_value: 80, canonical_unit: "kg", canonical_status: "ready", canonical_version: 1, source: "manual",
+    } as Measurement]} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Set a goal/ }));
+    fireEvent.change(await screen.findByLabelText("Target weight"), { target: { value: "70" } });
+    read.mockRejectedValue(new Error("offline"));
+    await qc.refetchQueries({ queryKey: ["weight-goal"] });
+    expect(screen.getByLabelText<HTMLInputElement>("Target weight").value).toBe("70");
+  });
+
+  it("asks for the measurement that is missing, never one already logged", () => {
+    const row = (metric_type: string, value: number, unit: string) => ({
+      id: metric_type, member_id: adult.id, metric_type, measured_at: "2026-10-01T08:00:00Z", value, unit,
+      canonical_value: value, canonical_unit: unit, canonical_status: "ready", canonical_version: 1, source: "manual",
+    } as Measurement);
+    wrap(<BodyComposition member={adult} measurements={[row("waist", 85, "cm"), row("hip", 100, "cm")]} />);
+    expect(screen.getByText("Log height for waist-to-height ratio.")).toBeTruthy();
+  });
+
+  it("a new custom series never starts in the last custom series' unit", async () => {
+    localStorage.setItem("mm.unit.other", "mmol/L");
+    wrap(<AddMeasurementDialog familyId="fam1" member={adult} defaultMetric="other" open />);
+    expect(within(await screen.findByRole("dialog")).getByLabelText<HTMLInputElement>("Unit").value).toBe("");
+  });
+
   it("says a deceased person's goal couldn't be read instead of showing nothing", async () => {
     vi.spyOn(api, "getWeightGoal").mockRejectedValue(new Error("offline"));
     wrap(<WeightGoalCard familyId="fam1" member={deceased} series={[]} seriesUnit="kg" />);

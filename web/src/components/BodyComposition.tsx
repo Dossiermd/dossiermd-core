@@ -112,8 +112,10 @@ export function BodyComposition({
       {!member.is_deceased && !minor && (whtr == null || whr == null) && (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
           {waistCm == null
-            ? `Log waist${whr == null ? " and hip" : ""} circumference for waist-based shape indices.`
-            : "Log hip circumference for waist-to-hip ratio."}
+            ? `Log waist${hipCm == null ? " and hip" : ""} circumference for waist-based shape indices.`
+            : hipCm == null
+              ? "Log hip circumference for waist-to-hip ratio."
+              : "Log height for waist-to-height ratio."}
         </p>
       )}
     </div>

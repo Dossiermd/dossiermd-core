@@ -44,7 +44,8 @@ export function useGlucoseSummary(familyId: string, memberId: string, range: Tim
     hasGlucose,
     state: summary.state,
     isLoading: probe.isLoading || summary.isLoading,
-    isError: probe.isError || summary.isError,
+    // Only when there is nothing to show: a failed refresh keeps the figures it has.
+    isError: (probe.isError && !probe.data) || (summary.isError && summary.state.status !== "ready"),
     refetch: () => (probe.isError ? void probe.refetch() : summary.refetch()),
   };
 }

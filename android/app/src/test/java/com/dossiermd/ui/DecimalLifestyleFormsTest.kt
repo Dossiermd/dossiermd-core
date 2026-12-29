@@ -148,6 +148,19 @@ class DecimalLifestyleFormsTest {
         compose.awaitText("Edit goal")
     }
 
+    @Test fun aRangeUnitTheGoalCannotUseStopsTheSaveBeforeAnythingIsStored() {
+        val path = "members/mem-1/weight-goal"
+        val goal = """{"member_id":"mem-1","target_value":70,"unit":"kg","start_value":90,"start_date":"2026-10-01","active":true}"""
+        api.on("$base/$path", goal).onMethod("$base/$path", "PUT", goal)
+            .on("$base/metric-ranges", """[{"id":"r","member_id":"mem-1","metric_type":"weight","unit":"units","low":9,"high":11}]""")
+        val repo = api.repository()
+        compose.renderScreen { WeightGoalSection(repo, FAMILY_ID, "mem-1", true) }
+        compose.awaitText("Edit goal"); tap("Edit goal")
+        replace("Target weight", "71"); tap("Save")
+        compose.awaitText("This person's weight range has a unit the goal can't use. Set the range again, then save the goal.")
+        assertEquals(0, writes(path).size); assertEquals(0, writes("metric-ranges").size)
+    }
+
     @Test fun aGoalThatCouldNotBeReadSaysSo() {
         api.on("$base/members/mem-1/weight-goal", "{}", 500)
         val repo = api.repository()

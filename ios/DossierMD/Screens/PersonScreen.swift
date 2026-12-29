@@ -1056,7 +1056,7 @@ struct AddMeasurementDialog: View {
         case .save: break
         }
         let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedUnit.isEmpty { rememberUnit(metric, unit) }
+        if metric != "other", !trimmedUnit.isEmpty { rememberUnit(metric, unit) }
         let body = MeasurementCreate(
             member_id: memberId, metric_type: metric, value: v!, value2: isBp ? v2 : nil,
             unit: trimmedUnit.isEmpty ? nil : trimmedUnit, measured_at: timestamp, source: "manual",
