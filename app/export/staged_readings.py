@@ -1,6 +1,6 @@
-"""The decrypted readings of one archive, kept in a private temporary database.
+"""The decrypted readings of one archive, kept in a private temporary file.
 
-A family can hold millions of readings, so the archive builder never has them all in memory.
+A family can hold millions of readings, so an export or import never has them all in memory.
 SQLite removes the file's name when it opens it, so nothing is left behind when the process
 dies, and it writes to disk only what does not fit its small cache.
 """
@@ -10,8 +10,13 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import tempfile
 from collections.abc import Iterable, Iterator
-from typing import Any
+from typing import IO, Any
+
+import ijson
+
+from app.services.archive_import import ArchiveTooLarge
 
 FIELDS = (
     "id",
@@ -123,3 +128,70 @@ class StagedReadings:
 
     def close(self) -> None:
         self._db.close()
+
+
+_WHERE = "data/measurements.json"
+_READ_BYTES = 64 * 1024
+# Far above a reading with the longest note.
+_ROW_BYTES = 4 * 1024 * 1024
+
+
+class _Bounded:
+    """The member's decompressed bytes for the JSON parser, counted as they come."""
+
+    def __init__(self, source: IO[bytes], max_bytes: int) -> None:
+        self._source = source
+        self._left = max_bytes
+        self._started = False
+        self.since_row = 0
+
+    def read(self, size: int = -1) -> bytes:
+        if size == 0:  # ijson asks whether it gets text or bytes
+            return b""
+        chunk = self._source.read(_READ_BYTES)
+        self._left -= len(chunk)
+        self.since_row += len(chunk)
+        if self._left < 0 or self.since_row > _ROW_BYTES:
+            raise ArchiveTooLarge()
+        if not self._started and (start := chunk.lstrip()):
+            self._started = True
+            if not start.startswith(b"["):
+                raise ValueError(f"{_WHERE} is not a list")
+        return chunk
+
+
+class ImportedReadings:
+    """The checked readings of an archive that is being imported, one JSON line each."""
+
+    def __init__(self) -> None:
+        self._file = tempfile.TemporaryFile()
+        self._count = 0
+
+    def load(self, source: IO[bytes], *, max_bytes: int, max_rows: int) -> None:
+        """Slow: call it in a thread. A refusal names the row, never a value."""
+        bounded = _Bounded(source, max_bytes)
+        try:
+            for row in ijson.items(bounded, "item", use_float=True, buf_size=_READ_BYTES):
+                bounded.since_row = 0
+                self._count += 1
+                if self._count > max_rows:
+                    raise ArchiveTooLarge()
+                if not isinstance(row, dict):
+                    raise ValueError(f"{_WHERE}, row {self._count} is not an object")
+                known = {field: row[field] for field in FIELDS if field in row}
+                if any(isinstance(value, (dict, list)) for value in known.values()):
+                    raise ValueError(f"{_WHERE}, row {self._count} has a value of the wrong type")
+                self._file.write(json.dumps(known).encode() + b"\n")
+        except ijson.JSONError:
+            raise ValueError(f"{_WHERE} can't be read after row {self._count}") from None
+
+    def __len__(self) -> int:
+        return self._count
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        self._file.seek(0)
+        for line in self._file:
+            yield json.loads(line)
+
+    def close(self) -> None:
+        self._file.close()

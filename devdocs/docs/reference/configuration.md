@@ -326,7 +326,7 @@ See [How measurements are stored and charted](../explanation/design/measurements
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DM_ARCHIVE_IMPORT_ENABLED` | bool | `false` | Allows importing a portable archive from the apps. The CLI `import-archive` works either way. |
-| `DM_MAX_ARCHIVE_MB` | int | `1024` | Largest file inside an imported archive. The uploaded archive, and everything it decompresses to, may be up to 12 times this. |
+| `DM_MAX_ARCHIVE_MB` | int | `1024` | Largest file inside an imported archive, except the list of readings (`data/measurements.json`), which may hold 10,000 readings for each MB. The uploaded archive, and everything it decompresses to, may be up to 12 times this. |
 | `DM_ARCHIVE_DICOM_PREVIEWS_MAX` | int | `2000` | Most DICOM slices pre-rendered for one archive's offline viewer. |
 | `DM_ERASURE_LEDGER_DIR` | string | `/var/lib/dossiermd/erasure-ledger` | Directory of the erasure ledger mirror when `DM_BLOB_BACKEND=db`. Mount it as its own volume and never roll it back with the database. |
 | `DM_RESTORE_RUNNER_IMAGE` | string | empty | The restore-runner image, as an immutable `repository@sha256:…` digest or a local `sha256:…` image id. Read by `python -m app.cli restore`, not by `Settings`. Tags are refused. |

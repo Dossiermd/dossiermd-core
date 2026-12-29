@@ -39,7 +39,7 @@ from functools import partial
 from typing import IO, TYPE_CHECKING, Annotated, Any, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Select, select
+from sqlalchemy import Select, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -54,7 +54,7 @@ from app.export.dicom_preview import (
 )
 from app.export.importer import member_life_dates, member_sleep_target
 from app.export.measurement_policy import measurement_policy_snapshots
-from app.export.staged_readings import StagedReadings
+from app.export.staged_readings import ImportedReadings, StagedReadings
 from app.export.viewer import (
     BOOT_PROTOCOL,
     ViewerAssets,
@@ -2727,7 +2727,7 @@ async def build_portable_archive(
             await z.write_path("data/family.json", json.dumps(data["family"], indent=2))
             for key in _DATA_KEYS:
                 if key == "measurements":
-                    await z.write_stream("data/measurements.json", staged.readings.json())
+                    await z.write_stream(_READINGS_MEMBER, staged.readings.json())
                     continue
                 await z.write_path(
                     f"data/{key}.json",
@@ -3264,6 +3264,8 @@ def _enum(cls, value):  # type: ignore[no-untyped-def]
 #: with no output limit, so a small member of either can expand without bound in one read.
 ARCHIVE_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 _MEMBER_CHUNK = 64 * 1024
+_READINGS_MEMBER = "data/measurements.json"
+_READINGS_PER_MB = 10_000
 
 
 def read_archive_member(z: zipfile.ZipFile, member: str | zipfile.ZipInfo) -> bytes:
@@ -3326,18 +3328,24 @@ def _objects(rows: Any, where: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _check_reading(row: dict[str, Any], number: int) -> None:
-    """Refuse a reading that could not be exported again (``StagedReadings``)."""
-    for value in row.values():
-        try:
-            if isinstance(value, str):
-                value.encode()
-            elif type(value) is int and not -(2**63) <= value < 2**63:
-                raise ValueError
-        except ValueError:
-            raise ValueError(
-                f"data/measurements.json, row {number} has a value that cannot be stored"
-            ) from None
+def _read_readings(z: zipfile.ZipFile) -> ImportedReadings:
+    """The one member that may pass the per-file cap: a few million readings do. Its bytes
+    still count towards the total, and its rows have a limit of their own."""
+    from app.config import get_settings
+
+    max_mb = get_settings().max_archive_mb
+    readings = ImportedReadings()
+    try:
+        with contextlib.suppress(KeyError), z.open(_READINGS_MEMBER) as member:
+            readings.load(
+                member,
+                max_bytes=int(max_mb * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER),
+                max_rows=int(max_mb * _READINGS_PER_MB),
+            )
+    except BaseException:
+        readings.close()
+        raise
+    return readings
 
 
 def _read_json(z: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
@@ -3413,7 +3421,7 @@ def validate_archive_sizes(z: zipfile.ZipFile) -> None:
         if _info.compress_type not in ARCHIVE_COMPRESSION:
             raise ValueError("archive uses an unsupported compression method")
         _total += _info.file_size
-        if _info.file_size > _cap or _total > _total_cap:
+        if _total > _total_cap or (_info.file_size > _cap and _info.filename != _READINGS_MEMBER):
             raise ArchiveTooLarge()
 
 
@@ -3443,6 +3451,7 @@ class PreparedPortableImport:
     def close(self) -> None:
         self.closed = True
         self.spool.close()
+        self.rows["measurements"].close()
         self.rows.clear()
         self.meal_images.clear()
 
@@ -3516,9 +3525,6 @@ async def _prepare_portable_import_zip(
     # Preflight: an onset conflict refuses before any member is written.
     for r in records:
         normalise_imported_record_onset(r)
-    measurements = _read_json(z, "data/measurements.json")
-    for number, row in enumerate(measurements, 1):
-        _check_reading(row, number)
     metric_ranges = _read_json(z, "data/metric_ranges.json")
     cycle_preferences = _read_json(z, "data/cycle_preferences.json")
     doses = _read_json(z, "data/doses.json")
@@ -3605,10 +3611,12 @@ async def _prepare_portable_import_zip(
     )
 
     spool = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    readings: ImportedReadings | None = None
     images = {}
     verdicts: dict[str, MalwareFound | None] = {}
     try:
         # Decompression is blocking CPU work: off the event loop.
+        readings = await thread_work_to_completion(partial(_read_readings, z))
         files = await asyncio.to_thread(_spool_imported_files, z, spool)
         for entry in food_entries:
             path = entry.get("meal_photo_path")
@@ -3629,7 +3637,7 @@ async def _prepare_portable_import_zip(
                 "members": members,
                 "relationships": relationships,
                 "records": records,
-                "measurements": measurements,
+                "measurements": readings,
                 "metric_ranges": metric_ranges,
                 "cycle_preferences": cycle_preferences,
                 "doses": doses,
@@ -3682,6 +3690,8 @@ async def _prepare_portable_import_zip(
         )
     except BaseException:
         spool.close()
+        if readings is not None:
+            readings.close()
         raise
 
 
@@ -3970,7 +3980,7 @@ async def apply_portable_import(
     created_member_ids: list[uuid.UUID] = []
     doc_id_map: dict[str, uuid.UUID] = {}
     # Events precede documents: defer links until the destination document ids exist.
-    reading_doc_links: list[tuple[Measurement, str]] = []
+    reading_doc_links: list[tuple[uuid.UUID, str]] = []
     event_doc_links: list[tuple[CalendarEvent, str, dict[str, Any], str | None, str | None]] = []
     collection_id_map: dict[str, uuid.UUID] = {}
     panel_id_map: dict[str, uuid.UUID] = {}
@@ -4163,7 +4173,7 @@ async def apply_portable_import(
                 value_ciphertext=b"",
             )
             if ms.get("document_id"):
-                reading_doc_links.append((measurement, ms["document_id"]))
+                reading_doc_links.append((measurement.id, ms["document_id"]))
             if ms.get("custom_metric"):
                 series_names.setdefault(member_id, set()).add(ms["custom_metric"])
             session.add(measurement)
@@ -5690,8 +5700,14 @@ async def apply_portable_import(
             counts["documents"] += 1
             await _added()
         await _barrier()  # claims reference policy + document ids
-        for linked_reading, old_doc_id in reading_doc_links:
-            linked_reading.document_id = doc_id_map.get(old_doc_id)
+        linked_readings = [
+            {"id": reading_id, "document_id": doc_id_map[old_doc_id]}
+            for reading_id, old_doc_id in reading_doc_links
+            if old_doc_id in doc_id_map
+        ]
+        if linked_readings:
+            await session.flush()
+            await session.execute(update(Measurement), linked_readings)
         for linked_event, old_doc_id, ev_raw, raw_ev_cm, raw_ev_qk in event_doc_links:
             linked_event.document_id = doc_id_map.get(old_doc_id)
             if linked_event.document_id is None and source_privacy["document_id"].get(
