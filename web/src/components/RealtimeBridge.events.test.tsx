@@ -6,7 +6,6 @@ import { QueryClient, QueryClientProvider, QueryObserver, type QueryKey } from "
 import { cleanup, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { ownWrite, setRealtimeStreamLive } from "@/lib/realtime";
 import { RealtimeBridge } from "./RealtimeBridge";
 
@@ -120,7 +119,7 @@ describe("RealtimeBridge", () => {
   it("a measurements event still invalidates its own key (guard)", async () => {
     const qc = mount(["measurements", "f1"], ["measurements", "f2"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
-    send({ resource: "measurements", family_id: "f1", origin: eventOrigin() });
+    send({ resource: "measurements", family_id: "f1", own: true });
     await vi.waitFor(() => expect(invalidated(qc, ["measurements", "f1"])).toBe(true));
     expect(invalidated(qc, ["measurements", "f2"])).toBe(false);
   });
@@ -253,7 +252,7 @@ describe("RealtimeBridge", () => {
     const qc = mount(["extract", "f1", "d1"], ["measurements", "f1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
     send({ resource: "extract", family_id: "f1" });
-    send({ resource: "measurements", family_id: "f1", origin: eventOrigin() }); // handled after it: proves it was processed
+    send({ resource: "measurements", family_id: "f1", own: true }); // handled after it: proves it was processed
     await vi.waitFor(() => expect(invalidated(qc, ["measurements", "f1"])).toBe(true));
     // Its GET re-runs a document extraction (a POST) and reseeds the user's review rows.
     expect(invalidated(qc, ["extract", "f1", "d1"])).toBe(false);
@@ -272,7 +271,7 @@ describe("RealtimeBridge own-write echoes", () => {
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(1);
     await ownWrite(qc, "f1", "measurements", async () => ({}));
-    send({ resource: "measurements", family_id: "f1", origin: eventOrigin() });
+    send({ resource: "measurements", family_id: "f1", own: true });
     await flush();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(2);
@@ -287,7 +286,7 @@ describe("RealtimeBridge own-write echoes", () => {
     expect(view.queryFn).toHaveBeenCalledTimes(1);
     await ownWrite(qc, "f1", "measurements", async () => ({}));
     await flush();
-    send({ resource: "measurements", family_id: "f1", origin: eventOrigin() });
+    send({ resource: "measurements", family_id: "f1", own: true });
     await flush();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(3);
@@ -311,7 +310,7 @@ describe("RealtimeBridge own-write echoes", () => {
     await vi.waitFor(() => expect(streams).toHaveLength(2));
     streams[1].open();
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(3));
-    send({ resource: "measurements", family_id: "f1", origin: eventOrigin() });
+    send({ resource: "measurements", family_id: "f1", own: true });
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(4));
     view.unsubscribe();
   });

@@ -474,7 +474,7 @@ export async function mintEventStreamUrl(signal?: AbortSignal): Promise<string |
       read: true,
       signal,
     });
-    return `${BASE}/events?ticket=${encodeURIComponent(ticket)}`;
+    return `${BASE}/events?ticket=${encodeURIComponent(ticket)}&origin=${eventOrigin()}`;
   } catch (e) {
     if (isSessionRejected(e)) return null;
     throw e;

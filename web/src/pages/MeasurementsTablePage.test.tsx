@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchUrl } from "@/test/fetchUrl";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { classifyStatus, MeasurementsTablePage } from "./MeasurementsTablePage";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import { METRICS } from "@/lib/schedule";
 import type { Measurement, SeriesSummary } from "@/lib/types";
@@ -380,7 +379,7 @@ describe("MeasurementsTablePage one refetch per write", () => {
     await waitFor(() => expect(pages()).toBe(1));
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(pages()).toBe(2));
-    handleFamilyEvent(qc, "fam_demo", "measurements", eventOrigin());
+    handleFamilyEvent(qc, "fam_demo", "measurements", true);
     await new Promise((r) => setTimeout(r, 50));
     expect(pages()).toBe(2);
   });

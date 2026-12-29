@@ -21,7 +21,7 @@ import { LocalWriteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
-import { ownWrite } from "@/lib/realtime";
+import { applyFamilyEvent, ownWrite } from "@/lib/realtime";
 import {
   localSpeechAvailable,
   localSpeechDecided,
@@ -328,6 +328,9 @@ export function VoiceAssistantDialog({
                       created.map((c) => deleteCreated(qc, fid, c.resource, c.id)),
                     );
                     refreshReminders(fid, resources);
+                    // `ownWrite` reads nothing again after a refusal, but the row may be gone already.
+                    const refused = created.filter((_, i) => settled[i].status === "rejected");
+                    for (const r of new Set(refused.map((c) => c.resource))) applyFamilyEvent(qc, fid, r);
                     if (settled.some((s) => s.status === "rejected")) {
                       toast.error("Couldn't undo everything — remove it from the page instead.");
                     } else {

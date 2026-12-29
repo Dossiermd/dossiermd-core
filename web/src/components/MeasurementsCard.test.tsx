@@ -15,7 +15,6 @@ import { fetchUrl } from "@/test/fetchUrl";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import type { Me, Measurement } from "@/lib/types";
 import { formatDate, formatDateTime, setUserTimeZone } from "@/lib/utils";
@@ -336,7 +335,7 @@ describe("MeasurementsCard one refetch per write", () => {
     fireEvent.click((await screen.findAllByRole("button", { name: "Delete measurement" }))[0]);
     await waitFor(() => expect(urls.filter(isIndex)).toHaveLength(1));
     expect(qc.getQueryState(["measurements", "fam_demo", "dashboard-probe"])?.isInvalidated).toBe(true);
-    handleFamilyEvent(qc, "fam_demo", "measurements", eventOrigin());
+    handleFamilyEvent(qc, "fam_demo", "measurements", true);
     await new Promise((r) => setTimeout(r, 50));
     expect(urls.filter(isIndex)).toHaveLength(1);
   });

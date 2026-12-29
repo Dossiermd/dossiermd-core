@@ -27,7 +27,6 @@ import { demoMe, demoMeasurements, demoMembers, demoUnit } from "../../.storyboo
 import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import { watchOneRefetch } from "@/test/ownEcho";
 import type { Measurement, MeasurementAnnotation, Member, Unit } from "@/lib/types";
@@ -1292,7 +1291,7 @@ describe("MeasurementsPage metric latch on delete", () => {
         // (mocked) write call itself, before its response.
         vi.spyOn(mutationLog(), "push").mockImplementation((...items) => {
           const n = Array.prototype.push.apply(mutationLog(), items);
-          handleFamilyEvent(qc, "fam_demo", "measurements", eventOrigin());
+          handleFamilyEvent(qc, "fam_demo", "measurements", true);
           return n;
         });
       }
@@ -1307,7 +1306,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       const calls = serveCounting([bpNew, bpOld, weight]);
       const { qc, base } = await openAndDelete(calls);
       await waitFor(() => expect(getsAfterDelete(calls, base).size).toBeGreaterThan(0));
-      handleFamilyEvent(qc, "fam_demo", "measurements", eventOrigin());
+      handleFamilyEvent(qc, "fam_demo", "measurements", true);
       await settle(calls);
       const gets = getsAfterDelete(calls, base);
       expect(refetchedTwice(gets)).toEqual({});
@@ -1328,10 +1327,10 @@ describe("MeasurementsPage metric latch on delete", () => {
       const calls = serveCounting([bpNew, bpOld, weight]);
       const { qc, base } = await openAndDelete(calls);
       await waitFor(() => expect(getsAfterDelete(calls, base).size).toBeGreaterThan(0));
-      handleFamilyEvent(qc, "fam_demo", "measurements", eventOrigin());
+      handleFamilyEvent(qc, "fam_demo", "measurements", true);
       await settle(calls);
       expect(indexCount(getsAfterDelete(calls, base))).toBe(1);
-      handleFamilyEvent(qc, "fam_demo", "measurements", "0".repeat(32));
+      handleFamilyEvent(qc, "fam_demo", "measurements");
       await settle(calls);
       expect(indexCount(getsAfterDelete(calls, base))).toBe(2);
     });

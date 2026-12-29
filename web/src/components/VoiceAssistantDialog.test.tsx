@@ -429,6 +429,21 @@ describe("VoiceAssistantDialog", () => {
     expect(toast.success).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }));
   });
 
+  it("a refused Undo still reads the list again, because the row may be gone already", async () => {
+    serve(async () => json(INTENT));
+    vi.mocked(api.applyVoiceBatch).mockResolvedValue(APPLIED);
+    vi.spyOn(api, "deleteMeasurement").mockRejectedValue(new ApiError(404, "not found"));
+    const qc = mount();
+    await reviewTyped();
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const { action } = vi.mocked(toast.success).mock.calls[0][1] as unknown as { action: { onClick: () => void } };
+    watchOneRefetch(qc, "fam_demo", "measurements");
+    await act(async () => action.onClick());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(qc.getQueryState(["measurements", "fam_demo", "echo-probe"])?.dataUpdateCount).toBe(2));
+  });
+
   // Whose journal is the login's own comes from the roster, never from "nobody" (null) while it is
   // loading, which would let a note for the person's own journal leave as plain text.
   it("a dictated note waits for the people list, and saves nothing when the list can't load", async () => {

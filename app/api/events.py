@@ -256,6 +256,11 @@ async def events(
         default=None,
         description="One-use 43-character base64url ticket from POST /events/ticket.",
     ),
+    origin: str | None = Query(
+        default=None,
+        description="This tab's random id (32 hex characters), the one it sends as "
+        "X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+    ),
 ) -> StreamingResponse:
     # Raw query items, not the parsed parameter: a duplicate ``ticket`` or any ``token``
     # (an old client, or a JWT) is the fixed refusal before any lookup.
@@ -264,6 +269,7 @@ async def events(
     if "token" in params or len(tickets_given) != 1:
         raise _refused()
     raw = tickets_given[0]
+    tab = params.get("origin")
     try:
         sse_tickets.hash_ticket(raw)
     except sse_tickets.TicketRefused:
@@ -350,11 +356,11 @@ async def events(
                     break
                 if family_id is not None and family_id not in active:
                     continue  # a removed family's hint, already queued: dropped
-                envelope: dict[str, str] = {"resource": resource}
+                envelope: dict[str, str | bool] = {"resource": resource}
                 if family_id is not None:
                     envelope["family_id"] = str(family_id)
-                if origin is not None:
-                    envelope["origin"] = origin
+                if origin is not None and origin == tab:
+                    envelope["own"] = True  # never the id itself: other members read this too
                 yield f"data: {json.dumps(envelope)}\n\n"
         finally:
             subscriber.unregister(registered, queue)

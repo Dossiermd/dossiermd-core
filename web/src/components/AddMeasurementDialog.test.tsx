@@ -19,7 +19,6 @@ import { DECIMAL_HINT, formatClock, setUserTimeZone } from "@/lib/utils";
 import { indexBounds } from "@/lib/measurementBounds";
 import { resolvedBand, summaryCase } from "@/test/measurementSummaryFixtures";
 import { watchOneRefetch } from "@/test/ownEcho";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import type { Member } from "@/lib/types";
 
@@ -402,7 +401,7 @@ describe("AddMeasurementDialog retries", () => {
     qc.setQueryData(["measurements", "fam1", "probe"], []);
     qc.setQueryData(["measurements", "fam2", "probe"], []);
     setRealtimeStreamLive(true);
-    handleFamilyEvent(qc, "fam1", "measurements", eventOrigin());
+    handleFamilyEvent(qc, "fam1", "measurements", true);
     setRealtimeStreamLive(false);
     if (change === "session") {
       state.epoch++;

@@ -15,7 +15,6 @@ import {
   resyncAll,
   setRealtimeStreamLive,
 } from "./realtime";
-import { eventOrigin } from "./eventOrigin";
 
 // Seed inactive queries with data (no observers, so an invalidate only marks them — nothing
 // refetches) and read back which ones a realtime refresh reached.
@@ -230,9 +229,8 @@ describe("own-write echo coalescing", () => {
     expect(queryFn).toHaveBeenCalledTimes(1);
     return queryFn;
   }
-  // This tab's own event; `foreign` is another tab's, `null` one from the worker (no origin).
-  const event = (familyId = "f1", resource = "measurements") => handleFamilyEvent(qc, familyId, resource, eventOrigin());
-  const foreign = (origin: string | null = "0".repeat(32)) => handleFamilyEvent(qc, "f1", "measurements", origin ?? undefined);
+  const event = (familyId = "f1", resource = "measurements") => handleFamilyEvent(qc, familyId, resource, true);
+  const foreign = () => handleFamilyEvent(qc, "f1", "measurements");
   // A write whose response the test releases by hand.
   function held<T>(): { send: () => Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
     let resolve!: (v: T) => void;
@@ -291,21 +289,31 @@ describe("own-write echo coalescing", () => {
     expect(view).toHaveBeenCalledTimes(3);
   });
 
-  it.each([["another tab", "0".repeat(32)], ["the worker", null]])(
-    "a change from %s inside the window is applied when the own echo was lost",
-    async (_who, origin) => {
-      const view = await openView(["measurements", "f1", "m1"]);
-      await ownWrite(qc, "f1", "measurements", async () => "ok");
-      await flush();
-      expect(view).toHaveBeenCalledTimes(2);
-      foreign(origin);
-      await flush();
-      expect(view).toHaveBeenCalledTimes(3);
-      event(); // the late echo is still this tab's own
-      await flush();
-      expect(view).toHaveBeenCalledTimes(3);
-    },
-  );
+  it("someone else's change inside the window is applied when the own echo was lost", async () => {
+    const view = await openView(["measurements", "f1", "m1"]);
+    await ownWrite(qc, "f1", "measurements", async () => "ok");
+    await flush();
+    expect(view).toHaveBeenCalledTimes(2);
+    foreign();
+    await flush();
+    expect(view).toHaveBeenCalledTimes(3);
+    event(); // the late echo is still this tab's own
+    await flush();
+    expect(view).toHaveBeenCalledTimes(3);
+  });
+
+  it("a write replaces a first load that was still under way", async () => {
+    const answers: ((rows: string[]) => void)[] = [];
+    const read = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
+    unsubscribes.push(new QueryObserver(qc, { queryKey: ["nutrition", "f1"], queryFn: read }).subscribe(() => {}));
+    await ownWrite(qc, "f1", "nutrition", async () => "ok");
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    answers[1](["new entry"]);
+    answers[0]([]); // read before the write
+    await flush();
+    expect(qc.getQueryData(["nutrition", "f1"])).toEqual(["new entry"]);
+  });
 
   it("someone else's change is applied while an own write is in flight", async () => {
     const view = await openView(["measurements", "f1", "m1"]);

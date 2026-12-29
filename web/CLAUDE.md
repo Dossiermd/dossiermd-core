@@ -318,8 +318,8 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   `/measurements` write goes through `ownWrite(qc, familyId, "measurements", send)` and never
   invalidates `["measurements", …]` itself: `ownWrite` refreshes once and absorbs the tab's own
   SSE echo, so a write refetches each view once. So do import commits, integration syncs, voice
-  saves, chart notes, reference ranges and snoozes. The echo is known by its `origin`
-  (`lib/eventOrigin.ts`, sent as `X-Event-Origin`): someone else's change is never absorbed.
+  saves, chart notes, reference ranges and snoozes. The server marks the echo `own`
+  (by the tab id of `lib/eventOrigin.ts`): someone else's change is never absorbed.
   Where the answer says that nothing was published, pass the `publishes` predicate. A mutation whose next tap reads the refreshed list returns
   `awaitOwnRefresh(qc, key)` from `onSuccess`);
   `lib/lifeDates.ts` (`lifeDatesProblem`, the assist twin of the server's life-date 422);

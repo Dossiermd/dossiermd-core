@@ -1,6 +1,5 @@
 import { type QueryClient, type QueryKey, QueryObserver } from "@tanstack/react-query";
 import { expect, vi } from "vitest";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 
 /** Watch one open view while a write runs, then deliver the write's own live event: the view must
@@ -14,7 +13,7 @@ export function watchOneRefetch(qc: QueryClient, familyId: string, resource: str
   return async () => {
     try {
       await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-      handleFamilyEvent(qc, familyId, resource, eventOrigin());
+      handleFamilyEvent(qc, familyId, resource, true);
       await new Promise((r) => setTimeout(r, 20));
       expect(read).toHaveBeenCalledTimes(1);
     } finally {

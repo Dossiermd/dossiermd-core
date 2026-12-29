@@ -1,7 +1,6 @@
 // Types only: the offline viewer builds from web/src/lib and its forbidModules() firewall bans
 // @tanstack/* at runtime.
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { eventOrigin } from "@/lib/eventOrigin";
 import { isExplanationSourceResource } from "@/lib/recordExplanations";
 
 /**
@@ -149,7 +148,10 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
     void refreshRealtimeResources(qc, familyId, [resource]);
   } else if (!NEVER_AUTO_REFRESH.includes(resource)) {
     // Never a side-effecting GET, whatever name the server publishes.
-    void qc.invalidateQueries({ queryKey: [resource, familyId] });
+    const queryKey = [resource, familyId];
+    // An invalidate joins a first load still under way, which may answer from before the change.
+    const loading = qc.isFetching({ queryKey, predicate: (q) => q.state.data === undefined }) > 0;
+    void (loading ? refreshQuery(qc, queryKey) : qc.invalidateQueries({ queryKey }));
   }
   if (isExplanationSourceResource(resource)) {
     void qc.invalidateQueries({ queryKey: ["record-explanation-source", familyId] });
@@ -170,8 +172,8 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
 /** How long after this tab's own write its not-yet-seen SSE echo is still expected. */
 export const OWN_ECHO_WINDOW_MS = 3_000;
 
-// Own-write echo bookkeeping per (family, resource). Only events with this tab's own origin
-// count; which of the tab's writes caused one is not known: `inFlight` writes running, `unseen` of them started on a live stream whose echo
+// Own-write echo bookkeeping per (family, resource). Only events the server marked as this
+// tab's own count; which of the tab's writes caused one is not known: `inFlight` writes running, `unseen` of them started on a live stream whose echo
 // hasn't arrived, `deferred` = an event was absorbed during flight, `owed` = expiry instants of
 // echoes still expected after a write finished.
 type EchoSlot = { inFlight: number; unseen: number; deferred: boolean; owed: number[] };
@@ -195,18 +197,17 @@ export function setRealtimeStreamLive(live: boolean): void {
   }
 }
 
-/** The SSE entry point for a family event. Someone else's change (another origin, or none) is
- *  always applied. This tab's own is absorbed while its write is in flight (the write's refresh
+/** The SSE entry point for a family event. Someone else's change is always applied. This tab's own is absorbed while its write is in flight (the write's refresh
  *  comes after it), or as the one echo a finished write still owes; otherwise applied. */
 export function handleFamilyEvent(
   qc: QueryClient,
   familyId: string,
   resource: string,
-  origin?: string,
+  own = false,
 ): void {
   const key = slotKey(familyId, resource);
   const s = slots.get(key);
-  if (s && origin === eventOrigin()) {
+  if (s && own) {
     const now = Date.now();
     s.owed = s.owed.filter((t) => t > now);
     if (s.inFlight > 0) {

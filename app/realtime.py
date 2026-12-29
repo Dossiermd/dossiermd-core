@@ -8,7 +8,8 @@ across multiple API processes/instances.
 
 Events are intentionally tiny and carry NO sensitive data — just *what* changed
 (``resource`` + ``family_id``), and ``origin``: the random id of the browser tab whose
-request made the change, so that tab can tell its own echo from someone else's change.
+request made the change. The stream compares it with its own tab's id and forwards only
+``own: true``, never the id, so nobody learns which tab made someone else's change.
 The client then refetches through the normal audited, access-controlled endpoints.
 Publishing is best-effort: a realtime hiccup must never break the request that triggered it.
 """
@@ -33,7 +34,7 @@ EVENT_CHANNEL_PREFIX = "mm:events:"
 _PUBLISH_TIMEOUT_S = 1
 
 #: The web tab's random id, sent on its writes (web ``lib/eventOrigin.ts``): 32 hex characters.
-#: Anything else is dropped, so no other text can reach another client through an event.
+#: Anything else is dropped, so no other text gets into an event.
 EVENT_ORIGIN_HEADER = "X-Event-Origin"
 EVENT_ORIGIN = re.compile(r"[0-9a-f]{32}")
 _origin: ContextVar[str | None] = ContextVar("event_origin", default=None)

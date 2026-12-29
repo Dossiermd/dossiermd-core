@@ -56,8 +56,10 @@ Two complementary mechanisms, each the right tool for its case:
   have a read timeout for that and ignore the ping.
   **Own echoes:** the web sends a random per-tab id (32 hex characters) as `X-Event-Origin` on its
   writes; `EventOriginMiddleware` keeps it for the request and the family events that request
-  publishes carry it as `origin`. The tab absorbs only events with its own id (`ownWrite` in
-  `web/src/lib/realtime.ts`). Worker events have none, and the phones neither send nor read it.
+  publishes carry it as `origin` inside Redis. The tab names the same id when it opens
+  `GET /events`, and that stream alone gets `own: true` with the event; the id never leaves the
+  server, so no member can see or claim another's. The tab absorbs only `own` events (`ownWrite`
+  in `web/src/lib/realtime.ts`). Worker events have none, and the phones neither send nor read it.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:
