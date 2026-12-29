@@ -44,7 +44,7 @@ from app import db
 from app.config import get_settings
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user
-from app.realtime import channel_for, get_subscriber, user_channel
+from app.realtime import EVENT_ORIGIN, channel_for, get_subscriber, user_channel
 from app.schemas import SSETicket
 from app.services import sse_tickets
 from app.services.sessions import SessionAuthority, session_policy
@@ -63,7 +63,8 @@ _UNAVAILABLE = {
     "message": "Live updates are unavailable. Try again shortly.",
 }
 _STORE_ERRORS = (DBAPIError, PoolTimeoutError, OSError, TimeoutError)
-# A published hint is ``{"resource": <key>}`` or ``{"resource": <key>, "family_id": <uuid>}``.
+# A published hint is ``{"resource": <key>}`` or ``{"resource": <key>, "family_id": <uuid>}``, the
+# second with an optional ``"origin": <32 hex>`` (app/realtime.py).
 _RESOURCE = re.compile(r"[a-z][a-z0-9-]{0,63}")
 _PING_FRAME = "event: ping\ndata: {}\n\n"
 _PROFILE_HINT = json.dumps({"resource": "profile"})
@@ -188,7 +189,7 @@ async def _current_scope(grant: sse_tickets.StreamGrant) -> sse_tickets.StreamSt
         return None
 
 
-def _hint(data: object) -> tuple[str, uuid.UUID | None] | None:
+def _hint(data: object) -> tuple[str, uuid.UUID | None, str | None] | None:
     """A canonical hint, or None for anything else Redis carried (never passed through)."""
     try:
         event = json.loads(data) if isinstance(data, (str, bytes)) else None
@@ -196,20 +197,25 @@ def _hint(data: object) -> tuple[str, uuid.UUID | None] | None:
         return None
     if not isinstance(event, dict) or "resource" not in event:
         return None
-    if not set(event) <= {"resource", "family_id"}:
+    if not set(event) <= {"resource", "family_id", "origin"}:
         return None
     resource, family = event["resource"], event.get("family_id")
+    origin = event.get("origin")
+    if origin is not None and (
+        not isinstance(origin, str) or EVENT_ORIGIN.fullmatch(origin) is None or family is None
+    ):
+        return None
     if not isinstance(resource, str) or _RESOURCE.fullmatch(resource) is None:
         return None
     if family is None:
-        return resource, None
+        return resource, None, None
     try:
         family_id = uuid.UUID(family) if isinstance(family, str) else None
     except ValueError:
         return None
     if family_id is None or str(family_id) != family:
         return None
-    return resource, family_id
+    return resource, family_id, origin
 
 
 def _recovery_frame(refusal: tuple[str, int]) -> str:
@@ -338,7 +344,7 @@ async def events(
                 if hint is None:
                     yield _PING_FRAME  # keep the connection alive through proxies
                     continue
-                resource, family_id = hint
+                resource, family_id, origin = hint
                 if family_id is None and resource == "memberships":
                     yield f"data: {_PROFILE_HINT}\n\n"
                     break
@@ -347,6 +353,8 @@ async def events(
                 envelope: dict[str, str] = {"resource": resource}
                 if family_id is not None:
                     envelope["family_id"] = str(family_id)
+                if origin is not None:
+                    envelope["origin"] = origin
                 yield f"data: {json.dumps(envelope)}\n\n"
         finally:
             subscriber.unregister(registered, queue)

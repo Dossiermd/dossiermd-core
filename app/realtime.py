@@ -7,9 +7,10 @@ matching query — no polling. Redis is the backplane, so this fans out correctl
 across multiple API processes/instances.
 
 Events are intentionally tiny and carry NO sensitive data — just *what* changed
-(``resource`` + ``family_id``). The client then refetches through the normal
-audited, access-controlled endpoints. Publishing is best-effort: a realtime
-hiccup must never break the request that triggered it.
+(``resource`` + ``family_id``), and ``origin``: the random id of the browser tab whose
+request made the change, so that tab can tell its own echo from someone else's change.
+The client then refetches through the normal audited, access-controlled endpoints.
+Publishing is best-effort: a realtime hiccup must never break the request that triggered it.
 """
 
 from __future__ import annotations
@@ -17,14 +18,44 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
+from contextvars import ContextVar
 from typing import Any
 from weakref import WeakSet
+
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 
 EVENT_CHANNEL_PREFIX = "mm:events:"
 _PUBLISH_TIMEOUT_S = 1
+
+#: The web tab's random id, sent on its writes (web ``lib/eventOrigin.ts``): 32 hex characters.
+#: Anything else is dropped, so no other text can reach another client through an event.
+EVENT_ORIGIN_HEADER = "X-Event-Origin"
+EVENT_ORIGIN = re.compile(r"[0-9a-f]{32}")
+_origin: ContextVar[str | None] = ContextVar("event_origin", default=None)
+
+
+class EventOriginMiddleware:
+    """Pure ASGI, so the value stays in the task that runs the route. The worker has none: what
+    it publishes is nobody's own echo."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        sent = Headers(scope=scope).get(EVENT_ORIGIN_HEADER, "")
+        token = _origin.set(sent if EVENT_ORIGIN.fullmatch(sent) else None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _origin.reset(token)
 
 
 def channel_for(family_id: uuid.UUID | str) -> str:
@@ -105,7 +136,10 @@ async def _publish_family_event(
     if redis is None:
         return
     try:
-        payload = json.dumps({"resource": resource, "family_id": str(family_id)})
+        event = {"resource": resource, "family_id": str(family_id)}
+        if origin := _origin.get():
+            event["origin"] = origin
+        payload = json.dumps(event)
         # Runs after the caller's commit: a half-open Redis must not hold the write's answer,
         # not even for the shared pool's longer timeout.
         async with asyncio.timeout(_PUBLISH_TIMEOUT_S):

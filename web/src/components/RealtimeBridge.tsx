@@ -209,7 +209,7 @@ export function RealtimeBridge() {
         if (!current()) return;
         delivered();
         try {
-          const ev = JSON.parse(e.data) as { resource?: string; family_id?: string };
+          const ev = JSON.parse(e.data) as { resource?: string; family_id?: string; origin?: string };
           if (ev.resource === "profile") {
             // The signed-in account changed on another device (e.g. measurement units, timezone,
             // temperature unit, country) — refetch /me + re-resolve feature flags live.
@@ -228,7 +228,7 @@ export function RealtimeBridge() {
           } else if (ev.resource && ev.family_id) {
             // The per-resource rules (fan-out, side-effecting prefixes, explanations, flags) live
             // in lib/realtime.ts applyFamilyEvent — shared with this tab's own writes.
-            handleFamilyEvent(qc, ev.family_id, ev.resource);
+            handleFamilyEvent(qc, ev.family_id, ev.resource, ev.origin);
           }
         } catch {
           /* ignore malformed events */

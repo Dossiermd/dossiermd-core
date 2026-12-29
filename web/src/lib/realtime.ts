@@ -1,6 +1,7 @@
 // Types only: the offline viewer builds from web/src/lib and its forbidModules() firewall bans
 // @tanstack/* at runtime.
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { eventOrigin } from "@/lib/eventOrigin";
 import { isExplanationSourceResource } from "@/lib/recordExplanations";
 
 /**
@@ -169,8 +170,8 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
 /** How long after this tab's own write its not-yet-seen SSE echo is still expected. */
 export const OWN_ECHO_WINDOW_MS = 3_000;
 
-// Own-write echo bookkeeping per (family, resource). Counts, not identities — the event carries
-// no origin: `inFlight` writes running, `unseen` of them started on a live stream whose echo
+// Own-write echo bookkeeping per (family, resource). Only events with this tab's own origin
+// count; which of the tab's writes caused one is not known: `inFlight` writes running, `unseen` of them started on a live stream whose echo
 // hasn't arrived, `deferred` = an event was absorbed during flight, `owed` = expiry instants of
 // echoes still expected after a write finished.
 type EchoSlot = { inFlight: number; unseen: number; deferred: boolean; owed: number[] };
@@ -194,13 +195,18 @@ export function setRealtimeStreamLive(live: boolean): void {
   }
 }
 
-/** The SSE entry point for a family event: absorbed while this tab's own write for it is in
- *  flight (the write's refresh comes after it), or as the one echo a finished write still owes;
- *  otherwise applied. */
-export function handleFamilyEvent(qc: QueryClient, familyId: string, resource: string): void {
+/** The SSE entry point for a family event. Someone else's change (another origin, or none) is
+ *  always applied. This tab's own is absorbed while its write is in flight (the write's refresh
+ *  comes after it), or as the one echo a finished write still owes; otherwise applied. */
+export function handleFamilyEvent(
+  qc: QueryClient,
+  familyId: string,
+  resource: string,
+  origin?: string,
+): void {
   const key = slotKey(familyId, resource);
   const s = slots.get(key);
-  if (s) {
+  if (s && origin === eventOrigin()) {
     const now = Date.now();
     s.owed = s.owed.filter((t) => t > now);
     if (s.inFlight > 0) {
@@ -220,23 +226,31 @@ export function handleFamilyEvent(qc: QueryClient, familyId: string, resource: s
 }
 
 /**
- * Run this tab's own write, then refresh what its `resource` event would (one refetch
- * per write, not one for the write plus one for its SSE echo). The refresh is fired, not awaited,
+ * Run this tab's own write, then refresh what its `resource` events would (one refetch
+ * per write, not one for the write plus one for its SSE echo). Name every resource the write
+ * publishes and the caller would otherwise refresh itself. The refresh is fired, not awaited,
  * so a caller's pending state ends with the response as before; a failure rethrows the ORIGINAL
  * error (callers test `instanceof ApiError`).
  *
- * Contract: the endpoint publishes `resource` for `familyId` on success unless the explicit
- * result predicate says otherwise (a keyed measurement receipt replay publishes nothing).
- * Conditional publishers must supply that predicate so they cannot leave an owed echo.
+ * `publishes` says from the answer whether the server sent the event (a keyed receipt replay
+ * sends nothing). Where the answer cannot tell, leave it out: an echo that never comes can only
+ * absorb another event of this tab's own, and only within `OWN_ECHO_WINDOW_MS`.
  */
 export async function ownWrite<T>(
   qc: QueryClient,
   familyId: string,
-  resource: string,
+  resources: string | readonly string[],
   send: () => Promise<T>,
-  publishes: (result: T) => boolean = () => true,
+  publishes: (result: T, resource: string) => boolean = () => true,
   canPublish: () => boolean = () => true,
 ): Promise<T> {
+  if (typeof resources !== "string") {
+    const [first, ...rest] = resources;
+    if (first === undefined) return send();
+    const inner = () => ownWrite(qc, familyId, rest, send, publishes, canPublish);
+    return ownWrite(qc, familyId, first, inner, publishes, canPublish);
+  }
+  const resource = resources;
   const key = slotKey(familyId, resource);
   let s = slots.get(key);
   if (!s) {
@@ -269,7 +283,7 @@ export async function ownWrite<T>(
   s.inFlight--;
   // The refresh below is issued after every event absorbed during the flight.
   s.deferred = false;
-  if (counted && !publishes(result)) {
+  if (counted && !publishes(result, resource)) {
     if (s.unseen > 0) s.unseen--;
     else s.owed.shift();
   } else if (counted && s.unseen > 0) {

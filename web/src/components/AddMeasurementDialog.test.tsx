@@ -18,6 +18,8 @@ import { ApiError } from "@/lib/api";
 import { DECIMAL_HINT, formatClock, setUserTimeZone } from "@/lib/utils";
 import { indexBounds } from "@/lib/measurementBounds";
 import { resolvedBand, summaryCase } from "@/test/measurementSummaryFixtures";
+import { watchOneRefetch } from "@/test/ownEcho";
+import { eventOrigin } from "@/lib/eventOrigin";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import type { Member } from "@/lib/types";
 
@@ -302,6 +304,16 @@ describe("AddMeasurementDialog soft confirmations", () => {
 });
 
 describe("AddMeasurementDialog retries", () => {
+  it("a saved reading refreshes the readings and the bell once each", async () => {
+    const qc = open();
+    const readings = watchOneRefetch(qc, "fam1", "measurements");
+    const bell = watchOneRefetch(qc, "fam1", "notifications");
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "83.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await Promise.all([readings(), bell()]);
+  });
+
   it("response loss keeps the editor and Retry acknowledges an ids-only replay", async () => {
     state.createMeasurement.mockRejectedValueOnce(new Error("response lost"))
       .mockResolvedValueOnce({ id: "saved-1", idempotent_replay: true });
@@ -390,7 +402,7 @@ describe("AddMeasurementDialog retries", () => {
     qc.setQueryData(["measurements", "fam1", "probe"], []);
     qc.setQueryData(["measurements", "fam2", "probe"], []);
     setRealtimeStreamLive(true);
-    handleFamilyEvent(qc, "fam1", "measurements");
+    handleFamilyEvent(qc, "fam1", "measurements", eventOrigin());
     setRealtimeStreamLive(false);
     if (change === "session") {
       state.epoch++;

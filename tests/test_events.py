@@ -348,6 +348,9 @@ async def test_live_stream_forwards_hints_and_survives_heartbeats(client, enforc
         assert await anext(stream) == 'data: {"resource": "devices"}\n\n'
         subscriber.queue.put_nowait(_family_hint(family))
         assert await anext(stream) == f"data: {_family_hint(family)}\n\n"
+        own = json.dumps({"resource": "records", "family_id": family, "origin": "0f" * 16})
+        subscriber.queue.put_nowait(own)
+        assert await anext(stream) == f"data: {own}\n\n"
         clock["now"] = 21.0
         # Grant expiry alone never ends a live session's stream.
         assert await asyncio.wait_for(anext(stream), timeout=1) == "event: ping\ndata: {}\n\n"
@@ -365,6 +368,11 @@ async def test_live_stream_forwards_hints_and_survives_heartbeats(client, enforc
         '{"resource": "records", "family_id": "not-a-uuid"}',
         '{"resource": "records", "title": "PHI-sentinel-diagnosis"}',
         '{"resource": "' + "r" * 65 + '"}',
+        json.dumps(
+            {"resource": "records", "family_id": str(uuid.UUID(int=1)), "origin": "PHI-sentinel"}
+        ),
+        json.dumps({"resource": "records", "family_id": str(uuid.UUID(int=1)), "origin": 7}),
+        json.dumps({"resource": "records", "origin": "0f" * 16}),
     ],
 )
 async def test_malformed_or_extra_key_envelopes_never_leave_the_server(

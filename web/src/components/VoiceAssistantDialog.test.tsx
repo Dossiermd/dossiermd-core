@@ -20,6 +20,7 @@ import type { VoiceIntentOut } from "@/lib/voice";
 import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
+import { watchOneRefetch } from "@/test/ownEcho";
 import { VOICE_OFFLINE_COPY, VoiceAssistantDialog } from "./VoiceAssistantDialog";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -419,10 +420,11 @@ describe("VoiceAssistantDialog", () => {
   it("saving releases its model and offers Undo", async () => {
     serve(async () => json(INTENT));
     vi.mocked(api.applyVoiceBatch).mockResolvedValue(APPLIED);
-    mount();
+    const onceOnly = watchOneRefetch(mount(), "fam_demo", "measurements");
     await reviewTyped();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await onceOnly();
     expect(releaseLocalSpeech).toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }));
   });

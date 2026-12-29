@@ -54,6 +54,10 @@ Two complementary mechanisms, each the right tool for its case:
   hides comments from the page: web resyncs on the first delivery, not on `onopen`, and closes and
   reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
   have a read timeout for that and ignore the ping.
+  **Own echoes:** the web sends a random per-tab id (32 hex characters) as `X-Event-Origin` on its
+  writes; `EventOriginMiddleware` keeps it for the request and the family events that request
+  publishes carry it as `origin`. The tab absorbs only events with its own id (`ownWrite` in
+  `web/src/lib/realtime.ts`). Worker events have none, and the phones neither send nor read it.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:

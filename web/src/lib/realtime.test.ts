@@ -15,6 +15,7 @@ import {
   resyncAll,
   setRealtimeStreamLive,
 } from "./realtime";
+import { eventOrigin } from "./eventOrigin";
 
 // Seed inactive queries with data (no observers, so an invalidate only marks them — nothing
 // refetches) and read back which ones a realtime refresh reached.
@@ -229,7 +230,9 @@ describe("own-write echo coalescing", () => {
     expect(queryFn).toHaveBeenCalledTimes(1);
     return queryFn;
   }
-  const event = (familyId = "f1", resource = "measurements") => handleFamilyEvent(qc, familyId, resource);
+  // This tab's own event; `foreign` is another tab's, `null` one from the worker (no origin).
+  const event = (familyId = "f1", resource = "measurements") => handleFamilyEvent(qc, familyId, resource, eventOrigin());
+  const foreign = (origin: string | null = "0".repeat(32)) => handleFamilyEvent(qc, "f1", "measurements", origin ?? undefined);
   // A write whose response the test releases by hand.
   function held<T>(): { send: () => Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
     let resolve!: (v: T) => void;
@@ -286,6 +289,50 @@ describe("own-write echo coalescing", () => {
     expect(view).toHaveBeenCalledTimes(2);
     event(); await flush();
     expect(view).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([["another tab", "0".repeat(32)], ["the worker", null]])(
+    "a change from %s inside the window is applied when the own echo was lost",
+    async (_who, origin) => {
+      const view = await openView(["measurements", "f1", "m1"]);
+      await ownWrite(qc, "f1", "measurements", async () => "ok");
+      await flush();
+      expect(view).toHaveBeenCalledTimes(2);
+      foreign(origin);
+      await flush();
+      expect(view).toHaveBeenCalledTimes(3);
+      event(); // the late echo is still this tab's own
+      await flush();
+      expect(view).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("someone else's change is applied while an own write is in flight", async () => {
+    const view = await openView(["measurements", "f1", "m1"]);
+    const w = held<string>();
+    const p = ownWrite(qc, "f1", "measurements", w.send);
+    foreign();
+    await flush();
+    expect(view).toHaveBeenCalledTimes(2);
+    w.resolve("ok");
+    await p;
+  });
+
+  it("a write that changes several resources refreshes each once", async () => {
+    const readings = await openView(["measurements", "f1", "m1"]);
+    const runs = await openView(["import-runs", "f1"]);
+    const send = vi.fn(async () => ({ created: 0 }));
+    // Nothing new in the file: the server sends `import-runs` only.
+    await ownWrite(qc, "f1", ["measurements", "import-runs"], send,
+      (run, resource) => resource === "import-runs" || run.created > 0);
+    event("f1", "import-runs");
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(readings).toHaveBeenCalledTimes(2);
+    expect(runs).toHaveBeenCalledTimes(2);
+    event(); // no reading echo is owed
+    await flush();
+    expect(readings).toHaveBeenCalledTimes(3);
   });
 
   it("(a) an echo arriving after the response does not refetch a second time", async () => {
