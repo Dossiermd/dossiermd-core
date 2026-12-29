@@ -253,6 +253,11 @@ class AsyncZipWriter:
         )
         return path
 
+    async def write_stream(self, path: str, chunks: Iterable[bytes]) -> None:
+        """One member of unknown size, taken a piece at a time."""
+        self._names.check_path(path)
+        await self._member(path, chunks, True)
+
     async def write_flat(self, name: str, data: bytes | str) -> str:
         entry = self._names.allocate_flat(name)
         await self._member(entry, [data.encode() if isinstance(data, str) else data], False)

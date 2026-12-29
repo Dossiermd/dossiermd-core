@@ -184,7 +184,8 @@ The cron list is long; these are the groups. Times are UTC.
 - **Daily nudges:** teen record-handover reminders and caregiver adherence-drop alerts, at 05:10
   and 05:20. Refill alerts have no job: they are raised when a member opens the list of
   medications or supplements ([ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)).
-- **Digests and reports:** scheduled report emails at 06:30, the caregiver digest on Mondays and
+- **Digests and reports:** scheduled report emails at 06:30 (and an hourly pass that finishes a
+  send that a stopped worker left without an outcome), the caregiver digest on Mondays and
   the weekly "what changed" digest on Sundays, each opt-in per family.
 
 Each scheduled job checks its own switch and does nothing when its feature is off, so the list
@@ -244,4 +245,7 @@ scan job allows many tries with back-off because a scanner outage is usually tem
 Every job is wrapped by `instrument`, which counts runs, failures and duration per job name. The
 worker writes these to the database every minute (`capture_worker_metrics`), and the operator
 console's observability page charts them beside the API's own metrics
-([the operator console](operator-console.md)).
+([the operator console](operator-console.md)). With `DM_METRICS_TOKEN` set, the worker also serves
+the main figures of every process to
+[Prometheus](../../how-to/self-hosting/monitor-your-install.md#prometheus-metrics) on a port of its
+own.
