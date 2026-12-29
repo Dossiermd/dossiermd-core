@@ -232,6 +232,10 @@ import CryptoKit
         let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
         try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
         let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
         defer { host.close() }
         try await host.activate("Review day")
@@ -277,6 +281,10 @@ import CryptoKit
         let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
         try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
         let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
         defer { host.close() }
         try await host.activate("Review day")
@@ -323,6 +331,10 @@ import CryptoKit
         let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
         try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
         let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
         defer { host.close() }
         try await host.activate("Review day")
