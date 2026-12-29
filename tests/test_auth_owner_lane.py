@@ -28,7 +28,7 @@ async def issued(client, mail, *, email=EMAIL):
     assert response.status_code == 202, response.text
     assert "no-store" in response.headers["cache-control"]
     await mail.flush()
-    message = next(m for m in reversed(mail.sent) if m["to"] == email and "sign-in" in m["subject"])
+    message = next(m for m in reversed(mail.sent) if m["to"] == email and "/login#" in m["text"])
     token = re.search(r"/login#token=([A-Za-z0-9_-]{43})", message["text"])[1]
     code = re.search(
         r"[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){3}-[0-9A-HJKMNP-TV-Z]{6}", message["text"]

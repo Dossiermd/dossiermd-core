@@ -214,14 +214,14 @@
   "DM_SEARCH_FIELD_CAP": {
     "type": "int"
   },
-  "DM_SEARCH_DOC_TEXT_CAP": {
-    "type": "int"
-  },
-  "DM_SEARCH_CACHE_MAX_DOC_BODIES": {
-    "type": "int"
-  },
   "DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS": {
     "type": "int"
+  },
+  "DM_SEARCH_DOC_SCAN_BYTES": {
+    "type": "int"
+  },
+  "DM_SEARCH_DOC_SCAN_SECONDS": {
+    "type": "float"
   },
   "DM_OFF_SYNC_ENABLED": {
     "type": "bool"

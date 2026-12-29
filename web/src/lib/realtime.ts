@@ -140,7 +140,7 @@ export async function refreshRealtimeResources(
 /** What a `resource` change in `familyId` refreshes — the ONE rule, run by the SSE bridge for an
  *  event and by `ownWrite` for this tab's own write, so absorbing an echo can never skip a view
  *  the event would have reached. */
-export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: string): void {
+export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: string, own = false): void {
   if (Object.prototype.hasOwnProperty.call(REALTIME_FANOUT, resource)) {
     // Cross-family views (connected tree, family history, sharing, emergency access) are keyed
     // differently from the resource — refresh every one, cancelling any in-flight fetch first so
@@ -148,7 +148,17 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
     void refreshRealtimeResources(qc, familyId, [resource]);
   } else if (!NEVER_AUTO_REFRESH.includes(resource)) {
     // Never a side-effecting GET, whatever name the server publishes.
-    void qc.invalidateQueries({ queryKey: [resource, familyId] });
+    const queryKey = [resource, familyId];
+    // An invalidate only joins a first load under way, which may answer from before an own write:
+    // read that view once more when it lands. Not for events: `own` writes are few, syncs are not.
+    const firstLoads = own
+      ? qc.getQueryCache().findAll({ queryKey, fetchStatus: "fetching", predicate: (q) => q.state.data === undefined })
+      : [];
+    void qc.invalidateQueries({ queryKey });
+    for (const q of firstLoads) {
+      const again = () => qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+      q.promise?.then(again, () => {});
+    }
   }
   if (isExplanationSourceResource(resource)) {
     void qc.invalidateQueries({ queryKey: ["record-explanation-source", familyId] });
@@ -169,9 +179,9 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
 /** How long after this tab's own write its not-yet-seen SSE echo is still expected. */
 export const OWN_ECHO_WINDOW_MS = 3_000;
 
-// Own-write echo bookkeeping per (family, resource). Counts, not identities — the event carries
-// no origin: `inFlight` writes running, `unseen` of them started on a live stream whose echo
-// hasn't arrived, `deferred` = an event was absorbed during flight, `owed` = expiry instants of
+// Own-write echo bookkeeping per (family, resource). Only events the server marked as
+// this tab's own count; which of the tab's writes caused one is not known: `inFlight` writes
+// running, `unseen` of them started on a live stream whose echo hasn't arrived, `deferred` = an event was absorbed during flight, `owed` = expiry instants of
 // echoes still expected after a write finished.
 type EchoSlot = { inFlight: number; unseen: number; deferred: boolean; owed: number[] };
 const slots = new Map<string, EchoSlot>();
@@ -194,13 +204,18 @@ export function setRealtimeStreamLive(live: boolean): void {
   }
 }
 
-/** The SSE entry point for a family event: absorbed while this tab's own write for it is in
- *  flight (the write's refresh comes after it), or as the one echo a finished write still owes;
- *  otherwise applied. */
-export function handleFamilyEvent(qc: QueryClient, familyId: string, resource: string): void {
+/** The SSE entry point for a family event. Someone else's change is always applied. This tab's
+ *  own is absorbed while its write is in flight (the write's refresh comes after it), or as the
+ *  one echo a finished write still owes; otherwise applied. */
+export function handleFamilyEvent(
+  qc: QueryClient,
+  familyId: string,
+  resource: string,
+  own = false,
+): void {
   const key = slotKey(familyId, resource);
   const s = slots.get(key);
-  if (s) {
+  if (s && own) {
     const now = Date.now();
     s.owed = s.owed.filter((t) => t > now);
     if (s.inFlight > 0) {
@@ -220,23 +235,31 @@ export function handleFamilyEvent(qc: QueryClient, familyId: string, resource: s
 }
 
 /**
- * Run this tab's own write, then refresh what its `resource` event would (one refetch
- * per write, not one for the write plus one for its SSE echo). The refresh is fired, not awaited,
+ * Run this tab's own write, then refresh what its `resource` events would (one refetch
+ * per write, not one for the write plus one for its SSE echo). Name every resource the write
+ * publishes and the caller would otherwise refresh itself. The refresh is fired, not awaited,
  * so a caller's pending state ends with the response as before; a failure rethrows the ORIGINAL
  * error (callers test `instanceof ApiError`).
  *
- * Contract: the endpoint publishes `resource` for `familyId` on success unless the explicit
- * result predicate says otherwise (a keyed measurement receipt replay publishes nothing).
- * Conditional publishers must supply that predicate so they cannot leave an owed echo.
+ * `publishes` says from the answer whether the server sent the event (a keyed receipt replay
+ * sends nothing). Where the answer cannot tell, leave it out: an echo that never comes can only
+ * absorb another event of this tab's own, and only within `OWN_ECHO_WINDOW_MS`.
  */
 export async function ownWrite<T>(
   qc: QueryClient,
   familyId: string,
-  resource: string,
+  resources: string | readonly string[],
   send: () => Promise<T>,
-  publishes: (result: T) => boolean = () => true,
-  canPublish: () => boolean = () => true,
+  publishes: (result: T, resource: string) => boolean = () => true,
+  canPublish: (resource: string) => boolean = () => true,
 ): Promise<T> {
+  if (typeof resources !== "string") {
+    const [first, ...rest] = resources;
+    if (first === undefined) return send();
+    const inner = () => ownWrite(qc, familyId, rest, send, publishes, canPublish);
+    return ownWrite(qc, familyId, first, inner, publishes, canPublish);
+  }
+  const resource = resources;
   const key = slotKey(familyId, resource);
   let s = slots.get(key);
   if (!s) {
@@ -261,7 +284,7 @@ export async function ownWrite<T>(
     // Nothing changed here, but an event absorbed meanwhile may have been someone else's.
     if (s.deferred && s.inFlight === 0) {
       s.deferred = false;
-      if (canPublish()) applyFamilyEvent(qc, familyId, resource);
+      if (canPublish(resource)) applyFamilyEvent(qc, familyId, resource, true);
     }
     dropIfIdle(key, s);
     throw err;
@@ -269,14 +292,14 @@ export async function ownWrite<T>(
   s.inFlight--;
   // The refresh below is issued after every event absorbed during the flight.
   s.deferred = false;
-  if (counted && !publishes(result)) {
+  if (counted && !publishes(result, resource)) {
     if (s.unseen > 0) s.unseen--;
     else s.owed.shift();
   } else if (counted && s.unseen > 0) {
     s.unseen--;
     if (streamLive) s.owed.push(Date.now() + OWN_ECHO_WINDOW_MS);
   }
-  if (canPublish()) applyFamilyEvent(qc, familyId, resource);
+  if (canPublish(resource)) applyFamilyEvent(qc, familyId, resource, true);
   dropIfIdle(key, s);
   return result;
 }

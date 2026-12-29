@@ -394,10 +394,10 @@ async def test_a_stopping_worker_waits_for_an_alert_webhook(client, monkeypatch)
 async def test_the_operator_hears_even_when_the_owners_mail_cannot_be_made(
     client, webhook, monkeypatch
 ):
-    def broken(*_):
+    async def broken(*_, **__):
         raise RuntimeError("no mail")
 
-    monkeypatch.setattr(detection, "spawn_credential_alert", broken)
+    monkeypatch.setattr(detection, "queue_email", broken)
     await _register(client, EMAIL, "watch-dev-010")
     before = METRICS.counters.get("security_alert_failed", 0)
     await _rows(10, actor=await _user_id(), subjects=False)

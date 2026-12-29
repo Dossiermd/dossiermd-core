@@ -407,7 +407,8 @@ describe("MeasurementSparklines over rollup buckets", () => {
   });
 
   it("asks again after a minute when the server names no wait", async () => {
-    vi.useFakeTimers();
+    // Midday: past midnight UTC the window is a new one, and the index is read for it.
+    vi.useFakeTimers({ now: Date.parse("2026-06-15T12:00:00Z") });
     try {
       const { listLatest, readIndex } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });

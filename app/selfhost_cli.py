@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.services.email import email_delivery_configured
 
 Check = tuple[str, Callable[[argparse.Namespace], Awaitable[str | None]]]
 
@@ -172,15 +173,10 @@ async def assign_owner(args: argparse.Namespace) -> None:
             raise SelfHostCliError(str(exc)) from None
         await session.commit()
     print(f"{assignment.user_id} is now the owner of family {assignment.family_id}.")
-    results = await asyncio.gather(*family_owner.owner_notices(assignment))
-    unsent = sum(result != "sent" for result in results)
-    if not results or unsent:
-        print(
-            "The family was not told by email"
-            + (f" ({unsent} of {len(results)} messages not sent)" if results else "")
-            + "; tell its members yourself.",
-            file=sys.stderr,
-        )
+    if email_delivery_configured():
+        print("Its members are told by email.")
+    else:
+        print("The family was not told by email; tell its members yourself.", file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------------------- doctor

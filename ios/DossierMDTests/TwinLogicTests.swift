@@ -4080,10 +4080,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(["ibd_surveillance_colonoscopy", "bone_density_scan"], ibd.map(\.key))
         XCTAssertEqual(["IBD surveillance colonoscopy", "Bone density scan (DEXA)"], ibd.map(\.label))
         XCTAssertEqual([3, 0], ibd.map(\.intervalYears))
-        XCTAssertEqual(
-            [["colonoscopy", "chromoendoscopy", "ibd surveillance"], ["dexa", "dxa", "bone density"]],
-            ibd.map(\.aliases)
-        )
         XCTAssertTrue(ibd.allSatisfy(\.conditionOnly))
         XCTAssertFalse(GENERAL_SCREENINGS.contains { $0.key == "bone_density_scan" })
     }
@@ -4211,8 +4207,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertTrue(lanes.allSatisfy { $0.days == nil })
     }
 
-    func testDayCellAnchorsAtNoonUTC() {
-        // UTC has no DST — which is exactly why it is the key.
+    func testOverlayDrawsAMedicationStartedTodayBeforeNoon() throws {
+        let now = dayCell("2026-07-20") - 3 * 3_600_000
+        let lanes = buildRegimenLanes(
+            RegimenInput(supplements: [lisinopril(startedOn: "2026-07-20", spans: [SupplementSpanOut(started_on: "2026-07-20", ended_on: nil)])]),
+            RegimenWindow(startMs: dayCell("2026-06-20"), endMs: now),
+            BuildOptions(nowMs: now)
+        )
+        XCTAssertEqual(try XCTUnwrap(lanes.first?.days).map(\.day), [dayCell("2026-07-20")])
+        // A chart that ends on this morning's reading still draws the day.
+        let shown = try XCTUnwrap(lanesInView(lanes, dayCell("2026-06-20"), now).first)
+        XCTAssertEqual([shown.days?.first?.day, shown.marks.first?.at, shown.spans.first?.start], [now, now, now])
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        let marks = [LaneMark(at: now + 5 * 3_600_000, type: .dose, label: "insulin")]
+        let dose = RegimenLane(id: "d", label: "Insulin", kind: .doseLog, spans: [], marks: marks, days: nil, isPrivate: false, approximate: false)
+        XCTAssertEqual(lanesInView([dose], dayCell("2026-06-20"), now).first?.marks, marks)
+        XCTAssertEqual(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).first?.days?.first?.day, dayCell("2026-07-20"))
+    }
+
+    func testDayCellRoundTripsAcrossADstBoundary() {
         for d in ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"] {
             XCTAssertEqual(d, isoDay(dayCell(d)))
         }

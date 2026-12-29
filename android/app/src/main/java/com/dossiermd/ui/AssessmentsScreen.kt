@@ -468,7 +468,7 @@ private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>)
             metric_type = "other",
             custom_metric = def.short_name,
             unit = null,
-            measured_at = "${a.taken_on}T12:00:00",
+            measured_at = civilNoonIso(a.taken_on),
             value = a.score.toDouble(),
             value2 = null,
             notes = a.interpretation,

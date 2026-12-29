@@ -213,8 +213,11 @@ item says what does not work or is simplified and, where there is one, the worka
 - Insurance policies have no coverage status, so no app shows an "Active" tag, and a renewal date
   is not treated as the end of cover. Claims store a service date only. The insurance screens use
   US terms (deductible, copay, coinsurance, out-of-pocket) whatever the account's country.
-- The screening planner runs in the app. The server stores no screening type and does not know
-  which screenings apply to whom. A screening is an ordinary calendar event matched by its title.
+- The screening planner runs in the app. Which screening a calendar event is, is encrypted with its
+  title, and the server does not know which screenings apply to whom. An event counts only when
+  someone chose its screening, so one added by an assistant or from an email does not count until
+  someone edits it. An event counts for one screening: a colonoscopy recorded as the IBD review
+  does not also count as bowel cancer screening.
 - The travel-health catalogue is curated in [one file](gh:app/services/travel_catalog.py) and is
   not fed from an outside source, so a lookup sends nothing off the server. "Add medication" from a
   destination creates an ongoing medication, not one tied to the trip dates.
@@ -585,8 +588,10 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Global search over encrypted names builds a short-lived index in the API process's memory,
   kept for 90 seconds by default. There is no stored index, because one would reveal which words
-  repeat. A family beyond the index limits gets a slower, truncated search. See
-  [search settings](configuration.md#search) and
+  repeat. A change drops the index in every API process, except that a new custom measurement series
+  from a phone sync or a file import is found once the index expires. While Redis is unreachable, a
+  process can also miss a change made by another one until then. A family beyond the index limits
+  gets a slower, truncated search. See [search settings](configuration.md#search) and
   [search over encrypted data](../explanation/security/encryption-model.md#search-over-encrypted-data).
 - Search does not cover journal text, cycle logs or the shared reference catalogues. Recent
   searches are not remembered.
@@ -640,6 +645,12 @@ item says what does not work or is simplified and, where there is one, the worka
 - A scheduled report whose email the mail server refuses is tried three times in all, on daily
   runs, and then skipped until its next date. A temporary failure is retried daily for as long as
   it lasts. Only the schedule's status says so; nobody is emailed about it.
+- If the worker stops while it sends a scheduled report, it finishes that send within about an hour
+  of starting again. An email that may already have left is not sent again, and the schedule then
+  says that delivery is unconfirmed. Redis keeps the record of what left for one day. After a
+  longer stop the report counts as unconfirmed and waits for its next date. If Redis lost its data
+  or `DM_JWT_SECRET` changed during the stop, the recipient can get a second email with a new link,
+  and the first link stops working.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
   report is built when it is opened.
@@ -844,8 +855,8 @@ item says what does not work or is simplified and, where there is one, the worka
   forms keep what you typed while they stay open. See
   [entries made offline](../explanation/security/devices-and-offline-data.md#entries-made-offline).
 - The offline copy holds document, photo and route details but not the files. It holds 90 days of
-  measurements, thinned, so offline growth charts and wide charts show those 90 days, and the
-  blood-pressure and household checks on the home screen are left out.
+  measurements, thinned, so offline growth charts, the full readings table and wide charts show
+  those 90 days, and the blood-pressure and household checks on the home screen are left out.
 - Clinical records, the family tree, treatment and assessment data, exercise catalogues and
   routines, nutrition trends, links between records and documents, and care-team contacts are not in
   the offline copy. Screens that need every family record (family tree, family history, condition
@@ -1097,8 +1108,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
-  outcome is unknown is never repeated.
+- Security emails (a new sign-in, a changed sign-in email address, a password reset or recovery, a
+  new passkey or API token, a full export) wait in the database and leave within about 15 seconds.
+  They survive a restart. While the mail server or Redis is down they are tried again for up to 23
+  hours, then dropped. Deleting a login first tries its waiting emails once, then drops them.
+- Emails with a code or a link you asked for, invitations and share links are sent at once by the
+  process that needs them. If that process stops first, the email is lost: ask for a new one.
+- An email whose outcome is unknown is never sent again.
 - An invitation waits at most 3 seconds for the mail server. If it has not answered, the app shows
   "share the link below" and the send carries on.
 - Second-factor checks need Redis. While Redis is unreachable they answer a retryable 503 rather

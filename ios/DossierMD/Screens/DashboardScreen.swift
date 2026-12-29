@@ -32,7 +32,7 @@ struct DashboardScreen: View {
 
         // --- Highlights (mirror the web dashboard) ---
         let todayStr = today()
-        let in7 = isoDate(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())
+        let in7 = LocalDate.now().plusDays(7).description
         let scheduled = (events.value ?? []).filter { $0.status == "scheduled" }
         let upcoming7 = scheduled.filter { $0.scheduled_for >= todayStr && $0.scheduled_for <= in7 }
         let upcomingAppointments = upcoming7.filter { $0.event_type == "appointment" }.count

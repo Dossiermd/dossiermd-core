@@ -46,10 +46,11 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   snapshot to requester/family; downloads recheck it before bytes and return 409
   `export_authority_changed` if included intake is no longer readable. **Stored artifacts are ciphertext**: a finished
   archive/backup and a waiting import source are sealed under the family key with
-  `ExportJob.aad_context()` by `store_artifact` and opened only by `open_artifact`
-  (`load_artifact` returns the bytes as stored). File-store refs of sealed artifacts end
-  `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
-  from an earlier release. `rotate_tno_family_keys` retires them rather than re-encrypting
+  a one-use key bound to the job by `store_artifact` and opened only by `open_artifact`
+  (`load_artifact` returns the bytes as stored). They take and return temporary files, never
+  `bytes`: `app/security/artifact_stream.py` seals in 1 MiB frames, and a download starts only
+  after the whole artifact was verified. File-store refs of sealed artifacts end
+  `.zip.enc`, those of a backup, which is ciphertext as built, `.zip`. `rotate_tno_family_keys` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
@@ -90,6 +91,14 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
     section iff `(flags[key] ?? true) AND key not in hidden_features`, with a control to reveal the
     rest. `None` (CLI, operator, move-out transport) means **show everything**, with the
     provenance said in the UI. Data is never dropped from the archive on account of it.
+  - **Readings are staged on disk.** `_stage_readings` decrypts rows and packed days a batch at a
+    time into `StagedReadings` (`app/export/staged_readings.py`), a private temporary SQLite
+    database that also drops duplicates. `data["measurements"]` is that object, not a list: it
+    can be read again and again, always by series and then by time. Never turn it into a list.
+    An import is the same the other way round: `ImportedReadings` (same file) checks
+    `data/measurements.json` a row at a time and keeps one line for each reading in a
+    temporary file. That member alone may pass `DM_MAX_ARCHIVE_MB`; it has a row limit instead.
+    The images set `SQLITE_TMPDIR` so that it lands on the `/tmp` scratch volume.
   - **DICOM previews.** Nothing offline can decode a scan, so `_collect` rasterises each
     exported slice to `viewer/previews/<doc-id>.png` in a **spawned child process holding
     no keys** (`app/export/dicom_preview.py`), recording `{path,w,h}` or the reason there

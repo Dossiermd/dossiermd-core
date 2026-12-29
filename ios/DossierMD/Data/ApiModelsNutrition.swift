@@ -347,6 +347,8 @@ struct SupplementOut: Codable, Hashable, Identifiable {
     @DefaultZeroInt var doses_today: Int = 0
     // The times of today's reminders that a dose in doses_today was logged from.
     var answered_times: [String]?
+    // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
+    var reminder_times_by_day: [String: [String]]?
     var target_per_day: Int?
     // adherence_30d = doses taken / expected over the days the regimen was active, schedule-aware
     // (the expected count comes from the dose schedule). Its nil means TWO different things and must

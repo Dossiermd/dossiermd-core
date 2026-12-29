@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import com.dossiermd.data.EventOut
 import com.dossiermd.data.HereditaryRiskOut
 import com.dossiermd.data.MemberDto
+import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,6 +59,7 @@ class ScreeningStateTest {
     @Test fun `someone who has died keeps past screenings and gets no plan`() {
         fun event(title: String, on: String, status: String) = EventOut(
             id = title + on, member_id = "m1", event_type = "screening", title = title,
+            screening_key = SCREENINGS.first { it.label == title }.key,
             scheduled_for = on, status = status, completed_on = on.takeIf { status == "completed" },
         )
         val events = listOf(
@@ -77,15 +79,42 @@ class ScreeningStateTest {
         }
     }
 
+    @Test fun `only the screening chosen on an event counts, never its title`() {
+        // Same vectors as web screening.test.ts ↔ iOS ImmunizationScheduleTests ↔ tests/test_screening_key.py.
+        val fixture = JsonParser.parseString(
+            javaClass.getResource("/screening_events_v1.json")!!.readText(),
+        ).asJsonObject
+        val rows = fixture.getAsJsonArray("events").map { it.asJsonObject }
+        assertTrue(rows.isNotEmpty())
+        for (row in rows) {
+            val title = row["title"].asString
+            val event = EventOut(
+                id = "e1", member_id = "m1", event_type = row["event_type"].asString, title = title,
+                scheduled_for = "2026-01-05", completed_on = "2026-01-05", status = "completed",
+                screening_key = row["screening_key"].takeUnless { it.isJsonNull }?.asString,
+            )
+            val counted = screeningPlan(adult(), listOf(event), emptyList(), today).filter { it.lastDone != null }
+            assertEquals(title, row.getAsJsonArray("counts_for").map { it.asString }, counted.map { it.def.key })
+        }
+        for (row in fixture.getAsJsonArray("last_done").map { it.asJsonObject }) {
+            val event = EventOut(
+                id = "e1", member_id = "m1", event_type = "screening", title = "", screening_key = "eye_test",
+                scheduled_for = row["scheduled_for"].asString, status = "completed",
+                completed_on = row["completed_on"].takeUnless { it.isJsonNull }?.asString,
+            )
+            val done = screeningPlan(adult(), listOf(event), emptyList(), today).first { it.def.key == "eye_test" }.lastDone
+            assertEquals(row["last_done"].asString, done)
+        }
+    }
+
     @Test fun `the IBD reviews are condition-only and match the web catalog`() {
         val ibd = SCREENINGS.filter { it.key in setOf("ibd_surveillance_colonoscopy", "bone_density_scan") }
         assertEquals(
             listOf(
-                listOf("ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy", 3,
-                    listOf("colonoscopy", "chromoendoscopy", "ibd surveillance")),
-                listOf("bone_density_scan", "Bone density scan (DEXA)", 0, listOf("dexa", "dxa", "bone density")),
+                listOf("ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy", 3),
+                listOf("bone_density_scan", "Bone density scan (DEXA)", 0),
             ),
-            ibd.map { listOf(it.key, it.label, it.intervalYears, it.aliases) },
+            ibd.map { listOf(it.key, it.label, it.intervalYears) },
         )
         assertTrue(ibd.all { it.conditionOnly })
         assertTrue(GENERAL_SCREENINGS.none { it.key == "bone_density_scan" })

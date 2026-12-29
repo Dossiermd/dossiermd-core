@@ -18,6 +18,7 @@ import { ApiError } from "@/lib/api";
 import { DECIMAL_HINT, formatClock, setUserTimeZone } from "@/lib/utils";
 import { indexBounds } from "@/lib/measurementBounds";
 import { resolvedBand, summaryCase } from "@/test/measurementSummaryFixtures";
+import { watchOneRefetch } from "@/test/ownEcho";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import type { Member } from "@/lib/types";
 
@@ -302,6 +303,16 @@ describe("AddMeasurementDialog soft confirmations", () => {
 });
 
 describe("AddMeasurementDialog retries", () => {
+  it("a saved reading refreshes the readings and the bell once each", async () => {
+    const qc = open();
+    const readings = watchOneRefetch(qc, "fam1", "measurements");
+    const bell = watchOneRefetch(qc, "fam1", "notifications");
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "83.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await Promise.all([readings(), bell()]);
+  });
+
   it("response loss keeps the editor and Retry acknowledges an ids-only replay", async () => {
     state.createMeasurement.mockRejectedValueOnce(new Error("response lost"))
       .mockResolvedValueOnce({ id: "saved-1", idempotent_replay: true });
@@ -390,7 +401,9 @@ describe("AddMeasurementDialog retries", () => {
     qc.setQueryData(["measurements", "fam1", "probe"], []);
     qc.setQueryData(["measurements", "fam2", "probe"], []);
     setRealtimeStreamLive(true);
-    handleFamilyEvent(qc, "fam1", "measurements");
+    handleFamilyEvent(qc, "fam1", "measurements", true);
+    qc.setQueryData(["notifications", "fam1"], []);
+    handleFamilyEvent(qc, "fam1", "notifications", true);
     setRealtimeStreamLive(false);
     if (change === "session") {
       state.epoch++;
@@ -404,6 +417,8 @@ describe("AddMeasurementDialog retries", () => {
     for (const f of ["fam1", "fam2"]) {
       expect(qc.getQueryState(["measurements", f, "probe"])?.isInvalidated).toBe(false);
     }
+    // The bell is the family's, whoever is on screen now.
+    expect(qc.getQueryState(["notifications", "fam1"])?.isInvalidated).toBe(true);
     expect(screen.getByLabelText("Value")).toHaveProperty("value", "");
   });
 
@@ -1065,6 +1080,17 @@ describe("keep-open single reading", () => {
 });
 
 describe("day sheet", () => {
+  it("a saved row refreshes the readings and the bell once each", async () => {
+    const qc = open({ initialMode: "day", defaultMetric: "heart_rate" });
+    const readings = watchOneRefetch(qc, "fam1", "measurements");
+    const bell = watchOneRefetch(qc, "fam1", "notifications");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
+    fillDayRow(1, "08:00", "70");
+    fireEvent.click(screen.getByRole("button", { name: "Save readings" }));
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await Promise.all([readings(), bell()]);
+  });
+
   it("preflights all rows before dispatch and keeps distinct equal readings", async () => {
     open({ initialMode: "day", defaultMetric: "heart_rate" });
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });

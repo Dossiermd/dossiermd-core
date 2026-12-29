@@ -41,6 +41,7 @@ import { useUnit } from "@/providers/UnitProvider";
  * `dailyTotals`/`nutritionChartData`/`consistency`, which this page consumes).
  */
 export function NutritionTrendsPage() {
+  const formatContext = useFormatPreferences();
   const { activeUnit } = useUnit();
   const { user } = useAuth();
   const familyId = activeUnit?.id;
@@ -98,7 +99,7 @@ export function NutritionTrendsPage() {
   );
   const chartData = useMemo(
     () => nutritionChartData(days, metric, activeMember),
-    [days, metric, activeMember],
+    [days, metric, activeMember, formatContext],
   );
   const hasChartData = days.some((d) => d.logged);
   // Which control currently owns `metric` — drives which one shows a selection (see the
