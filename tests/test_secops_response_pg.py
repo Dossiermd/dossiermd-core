@@ -463,3 +463,56 @@ async def test_a_release_to_another_admin_during_the_cancel_loses_its_link(pg_cl
         assert (row.status, row.received_by_user_id) == ("released", other)
         link = await session.get(ProfileShareLink, row.released_link_id)
         assert link.revoked_at is not None
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_emergency_access_changed_while_the_account_is_secured_is_listed(
+    pg_client, monkeypatch
+):
+    tag = f"edit-race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, _, _, conn_id = await _setup(pg_client, tag)
+    grant_id = UUID(await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id))
+    editor = await _user_id(f"owner-{tag}@example.com")
+    async with db.SessionLocal() as session:
+        (await session.get(BreakGlassGrant, grant_id)).created_by_user_id = None
+        await session.commit()
+    started = datetime.now(UTC)
+    gate = _pause_after_the_session_check(monkeypatch, breakglass_api)
+    edited = pg_client.patch(
+        f"/families/{owner_fid}/break-glass-grants/{grant_id}",
+        json={"link_expires_days": 3},
+        headers=_auth(owner_tok),
+    )
+
+    reply, ended = await _secured_during(gate, edited, editor)
+
+    assert reply.status_code == 200, reply.text
+    [change] = ended.emergency_changes
+    assert (change.grant_id, change.state, ended.failed) == (grant_id, "on", False)
+    assert change.changed_at >= started
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_an_ended_session_deletes_no_emergency_access(pg_client, monkeypatch):
+    """The delete waited for the family's locks while the account was secured."""
+    tag = f"delete-race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, _, _, conn_id = await _setup(pg_client, tag)
+    grant_id = UUID(await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id))
+    owner = await _user_id(f"owner-{tag}@example.com")
+    async with db.SessionLocal() as holder:
+        await acquire_family_crypto_lock(holder, UUID(owner_fid), blocking=True)
+        deleting = asyncio.create_task(
+            pg_client.delete(
+                f"/families/{owner_fid}/break-glass-grants/{grant_id}", headers=_auth(owner_tok)
+            )
+        )
+        try:
+            async with asyncio.timeout(30):
+                await _until_blocked(deleting)
+            await _secure(owner)
+        finally:
+            await holder.rollback()
+    async with asyncio.timeout(30):
+        assert (await deleting).status_code == 401
+    async with db.SessionLocal() as session:
+        assert await session.get(BreakGlassGrant, grant_id) is not None

@@ -69,7 +69,7 @@ class ConsoleLabelsTest {
 
     @Test fun theLongSentencesAreTheWebConsoles() {
         val secure = source("admin/src/pages/security/SecureAccountDialog.tsx").replace("\" +\n  \"", "")
-        listOf(PLANTED_NONE, PLANTED_FAILED, REISSUED_PHRASE_NOTE).forEach { assertEquals(true, "\"$it\"" in secure) }
+        listOf(PLANTED_NONE, PLANTED_FAILED, REISSUED_PHRASE_NOTE, CHANGES_STAY, CHANGES_INTRO, CHANGES_UNKNOWN).forEach { assertEquals(true, "\"$it\"" in secure) }
         assertEquals(true, FLOORS_NOTE in source("admin/src/pages/AuditPage.tsx"))
         val account = source("admin/src/pages/AccountPage.tsx")
         listOf(PASSWORD_CHANGED, PASSWORD_UNCONFIRMED).forEach { assertEquals(true, it in account) }

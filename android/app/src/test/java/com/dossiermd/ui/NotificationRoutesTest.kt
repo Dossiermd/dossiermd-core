@@ -31,13 +31,15 @@ class NotificationRoutesTest {
             "twofa_enable" to TWOFA_ENABLED_TITLE,
             "twofa_disable" to TWOFA_DISABLED_TITLE,
             "twofa_reissue" to TWOFA_REISSUE_TITLE,
+            "emergency_changed" to EMERGENCY_CHANGED_TITLE,
         )) {
             val note = NotificationOut("n", kind = kind, member_name = "Alex")
-            assertEquals(kind, "security", notificationDestinationFor(note))
+            assertEquals(kind, if (kind == "emergency_changed") "connections" else "security", notificationDestinationFor(note))
             val (deliveredTitle, body) = com.dossiermd.notify.notificationDeliveryText(note)
             assertEquals(kind, title, deliveredTitle)
             assertEquals(kind, securityNoticeCopy(kind)!!.second, body)
             assertFalse(kind, body.contains("Alex"))
+            assertEquals(kind, title to body, com.dossiermd.notify.reminderDeliveryText(true, kind, title, body))
         }
     }
 

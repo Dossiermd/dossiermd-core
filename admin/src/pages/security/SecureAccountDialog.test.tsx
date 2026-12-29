@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OperatorStepUpProvider } from "@/components/OperatorStepUp";
-import { SecureAccountDialog } from "./SecureAccountDialog";
+import type { SecopsPlantedEndedOut } from "@/lib/secopsTypes";
+import { CHANGES_INTRO, CHANGES_UNKNOWN, SecureAccountDialog } from "./SecureAccountDialog";
 
 const USER = "00000000-0000-4000-8000-000000000011";
 const ALERT = "00000000-0000-4000-8000-000000000012";
@@ -44,7 +45,7 @@ const RESULT = {
     claim_grants: 0,
     invitations: 0,
     schedules_paused: 0,
-    emergency_grants: 0, emergency_requests: 0,
+    emergency_grants: 0, emergency_requests: 0, emergency_changes: [],
     failed: false,
   },
 };
@@ -107,13 +108,37 @@ it("says what else securing ends", () => {
   ).toBeInTheDocument();
 });
 
-async function secureWith(planted: Partial<typeof RESULT.planted>) {
+async function secureWith(planted: Partial<SecopsPlantedEndedOut>) {
   mocks.stepUp.mockImplementation((_p, _t, _a, mutate) => mutate("receipt-1"));
   mocks.secureAccount.mockResolvedValue({ ...RESULT, planted: { ...RESULT.planted, ...planted } });
   open(ALERT);
   await confirm();
   await screen.findByText("Account secured");
 }
+
+it("lists changes to other admins' break-glass grants by id and state", async () => {
+  const change = { family_id: "fam-1", changed_at: "2026-12-01T09:00:00Z" };
+  await secureWith({
+    emergency_changes: [
+      { ...change, grant_id: "grant-1", state: "on" },
+      { ...change, grant_id: "grant-2", state: "deleted" },
+    ],
+  });
+  expect(screen.getByText(CHANGES_INTRO)).toBeInTheDocument();
+  expect(screen.getByText(/^Family fam-1, grant grant-1: switched on, last changed .*2026/)).toBeInTheDocument();
+  expect(screen.getByText(/^Family fam-1, grant grant-2: deleted, last changed /)).toBeInTheDocument();
+});
+
+it("says that no family was told when the changes can't be listed", async () => {
+  await secureWith({ emergency_changes: null });
+  expect(screen.getByText(CHANGES_UNKNOWN)).toBeInTheDocument();
+  expect(screen.queryByText(CHANGES_INTRO)).not.toBeInTheDocument();
+});
+
+it("says nothing of other admins' grants when there are no changes", async () => {
+  await secureWith({});
+  expect(screen.queryByText(/other admins/)).not.toBeInTheDocument();
+});
 
 it("states what it ended that works without a session", async () => {
   await secureWith({ document_links: 2, report_links: 1, invitations: 1, schedules_paused: 3, emergency_grants: 1 });

@@ -98,7 +98,8 @@ class SecurityPageTest : ConsolePageHarness() {
             "POST admin/secops/respond/secure-account" to """{"user_id":"$USER","sessions_revoked":true,"tokens_revoked":2,
                 "passkeys_removed":1,"password_invalidated":true,"notice":"sent","planted":{"document_links":1,"report_links":0,
                 "intake_links":0,"connection_codes":0,"claim_grants":0,"emergency_grants":0,"emergency_requests":0,"invitations":0,
-                "schedules_paused":0,"failed":true}}""",
+                "schedules_paused":0,"failed":true,"emergency_changes":[
+                {"family_id":"fam-1","grant_id":"grant-1","state":"off","changed_at":"2026-12-01T09:00:00Z"}]}}""",
         )
         openAlert()
         awaitText("Secure this account")
@@ -108,6 +109,8 @@ class SecurityPageTest : ConsolePageHarness() {
         compose.onNodeWithText("2 API tokens revoked.").assertIsDisplayed()
         compose.onNodeWithText("1 document share link ended.").assertIsDisplayed()
         compose.onNodeWithText(PLANTED_FAILED).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(CHANGES_INTRO).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Family fam-1, grant grant-1: switched off, last changed ", substring = true).performScrollTo().assertIsDisplayed()
         assertEquals(
             """{"target":"$USER","alert_id":"a","user_id":"$USER"}""",
             console.sent["admin/secops/respond/secure-account"].toString(),

@@ -441,6 +441,16 @@ class SecopsSecureAccountRequest(BaseModel):
     user_id: UUID
 
 
+class SecopsEmergencyChangeOut(BaseModel):
+    """Emergency access another admin set up and the secured account changed. It stays as the
+    account left it, and its family gets a notice to check it."""
+
+    family_id: UUID
+    grant_id: UUID
+    state: Literal["on", "off", "deleted"]
+    changed_at: datetime
+
+
 class SecopsPlantedEndedOut(BaseModel):
     """What securing ended that works without a session. `failed` means some of it may still
     work: the secure stands, and the operator checks the rest by hand."""
@@ -455,6 +465,7 @@ class SecopsPlantedEndedOut(BaseModel):
     emergency_grants: int
     emergency_requests: int
     failed: bool
+    emergency_changes: list[SecopsEmergencyChangeOut] | None  # None: it could not be read
 
 
 class SecopsSecureAccountOut(BaseModel):

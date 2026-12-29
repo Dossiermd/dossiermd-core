@@ -321,6 +321,7 @@ data class SecopsEntityOut(
 data class SecopsEntityLookupRequest(val target: String, val kind: String, val value: String, val reason: String)
 
 data class SecopsSecureAccountRequest(val target: String, val alert_id: String?, val user_id: String)
+data class SecopsEmergencyChangeOut(val family_id: String, val grant_id: String, val state: String, val changed_at: String)
 data class SecopsPlantedEndedOut(
     val document_links: Int,
     val report_links: Int,
@@ -332,6 +333,7 @@ data class SecopsPlantedEndedOut(
     val invitations: Int,
     val schedules_paused: Int,
     val failed: Boolean,
+    val emergency_changes: List<SecopsEmergencyChangeOut>?,
 )
 data class SecopsSecureAccountOut(
     val sessions_revoked: Boolean,

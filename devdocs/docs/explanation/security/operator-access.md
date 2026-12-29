@@ -253,6 +253,9 @@ Its design starts from the fact that a security tool is itself a store of sensit
 
 Securing an account revokes its sessions, tokens and passkeys, makes the password unusable, ends
 links, invitations and grants the account created, and cancels the emergency reports it asked for.
+Emergency access that another admin set up and this account changed stays as it is, because ending it
+could cut access a family counts on. The operator sees a list of those grants by identifier, never by
+name, and each family gets a notice to check them.
 The person is told by email and recovers through
 a password reset.
 

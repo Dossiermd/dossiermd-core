@@ -1341,6 +1341,8 @@ export interface ReminderNotification {
     // This family's keys changed / a family with emergency access here has new keys.
     | "key_change"
     | "emergency_key_change"
+    // Emergency access here may have been changed by an account that was taken over.
+    | "emergency_changed"
     | "support"
     | "adherence_drop"
     | "security"

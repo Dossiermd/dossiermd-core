@@ -13,7 +13,9 @@ family or one grant per transaction: those rows sit behind family locks, which c
 row lock this action holds. Left on purpose: a login that already joined a family through one of
 the account's invitations (it may be a real relative's, so removing it is the owner's call and the
 notice names where to look), unit connections and records already shared to another family (the
-other side holds them, and ending them is the owner's call), device and app connections (they only
+other side holds them, and ending them is the owner's call), emergency access another admin set up
+and this account changed (ending it could cut access a family counts on, so the operator sees a list
+and the family gets a notice to check it), device and app connections (they only
 bring readings in), the email-in address (it only takes mail in), and a reissued recovery phrase.
 `tests/test_secops_response.py` lists every such table with its reason.
 """
@@ -25,7 +27,7 @@ import logging
 import os
 from base64 import b64encode
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from http import HTTPStatus
 from secrets import token_bytes
@@ -43,10 +45,10 @@ from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.claim_grant import ClaimGrant
-from app.models.connection import UnitConnection
+from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.connection_code import ConnectionCode
 from app.models.document import DocumentShareLink
-from app.models.family import Invitation, InvitationStatus, Membership
+from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership
 from app.models.intake import IntakeLink
 from app.models.passkey import WebauthnCredential
 from app.models.report import ProfileShareLink, ReportSchedule
@@ -105,7 +107,8 @@ _SECURED_TEMPLATE = (
     "Entries saved on a phone but not yet sent may be lost. Then check Settings > Security "
     "for anything you don't recognise. Check your shared links, invitations, emergency access "
     "and scheduled reports too: remove anything you don't recognise, and resume or switch back "
-    "on only what you set up yourself. {joined}\n\n"
+    "on only what you set up yourself. If you changed emergency access that someone else set up, "
+    "we left it as it was, so check that too. {joined}\n\n"
     "If you weren't expecting this, contact support."
 )
 SECURED_TEXT = _SECURED_TEMPLATE.format(planted=PLANTED_ENDED, joined=JOINED_CHECK)
@@ -135,6 +138,17 @@ class SecuredAccount:
 
 
 @dataclass(frozen=True)
+class EmergencyChange:
+    """Emergency access another admin set up and the secured account changed. Ids only: an
+    operator never learns whom it covers or on what terms."""
+
+    family_id: UUID
+    grant_id: UUID
+    state: Literal["on", "off", "deleted"]
+    changed_at: datetime
+
+
+@dataclass(frozen=True)
 class PlantedEnded:
     """What `after_secure` ended that works without a session. `failed` means a family's or a
     grant's step rolled back, or what to end could not be found; like a failed notice, the secure
@@ -150,6 +164,8 @@ class PlantedEnded:
     emergency_grants: int = 0
     emergency_requests: int = 0
     failed: bool = False
+    # What stays as the account left it. None: it could not be read, and no family was told.
+    emergency_changes: tuple[EmergencyChange, ...] | None = ()
 
 
 # Ordinary audit actions a security response writes as it ends what an account set up. Only a
@@ -444,9 +460,89 @@ async def after_secure(redis: Any, secured: SecuredAccount) -> PlantedEnded:
     await auth_links.invalidate_auth_links(
         redis, email=secured.email, credential_epoch=secured.link_epoch
     )
-    return await end_planted(
+    ended = await end_planted(
         secured.user_id, actor=secured.actor, alert_id=secured.alert_id, now=datetime.now(UTC)
     )
+    # Last: `end_planted` has waited for the locks of the account's families, so a change that was
+    # under way has landed, and a later one is refused with the ended session.
+    return replace(ended, emergency_changes=await _report_emergency_changes(secured.user_id))
+
+
+async def _report_emergency_changes(user_id: UUID) -> tuple[EmergencyChange, ...] | None:
+    """The emergency access other admins set up and this login changed, as far back as the
+    activity log goes, with a notice to each family. Never raises, like `end_planted`."""
+    try:
+        async with db.SessionLocal() as session:
+            touched: dict[UUID, tuple[UUID, datetime]] = {}
+            changes: dict[UUID, EmergencyChange] = {}
+            for row in await session.scalars(
+                select(AuditLog)
+                .where(
+                    AuditLog.actor_id == str(user_id),
+                    AuditLog.action.in_(
+                        (AuditAction.break_glass_grant, AuditAction.break_glass_grant_revoke)
+                    ),
+                )
+                .order_by(AuditLog.created_at)
+            ):
+                # A deletion has evidence only when someone else had set the access up.
+                if not row.evidence_ids or row.family_id is None or row.resource is None:
+                    continue
+                at = as_utc(row.created_at)
+                if row.action == AuditAction.break_glass_grant:
+                    touched[UUID(row.evidence_ids[0])] = (row.family_id, at)
+                else:
+                    grant_id = UUID(row.resource)
+                    changes[grant_id] = EmergencyChange(row.family_id, grant_id, "deleted", at)
+            # A connection that has ended switched its access off for both families already.
+            for grant in await session.scalars(
+                select(BreakGlassGrant)
+                .join(UnitConnection, UnitConnection.id == BreakGlassGrant.connection_id)
+                .where(
+                    BreakGlassGrant.id.in_(touched),
+                    BreakGlassGrant.created_by_user_id.is_distinct_from(user_id),
+                    UnitConnection.status == ConnectionStatus.accepted,
+                )
+            ):
+                family_id, at = touched[grant.id]
+                state: Literal["on", "off"] = "on" if grant.active else "off"
+                changes[grant.id] = EmergencyChange(family_id, grant.id, state, at)
+            if changes:
+                await _notify_families(session, {change.family_id for change in changes.values()})
+                await session.commit()
+            return tuple(sorted(changes.values(), key=lambda c: c.changed_at, reverse=True))
+    except Exception as exc:  # noqa: BLE001 - reported like a failed notice
+        logger.warning("Secure account: listing emergency changes failed: %s", type(exc).__name__)
+        return None
+
+
+async def _notify_families(session: AsyncSession, families: set[UUID]) -> None:
+    """One unread notice for the whole family. It says nothing of the secured account."""
+    for family_id in families:
+        told = await session.scalar(
+            select(Notification.id)
+            .where(
+                Notification.family_id == family_id,
+                Notification.kind == "emergency_changed",
+                Notification.read_at.is_(None),
+            )
+            .limit(1)
+        )
+        member_id = await session.scalar(
+            select(FamilyMember.id)
+            .where(FamilyMember.family_id == family_id)
+            .order_by(FamilyMember.is_self.desc(), FamilyMember.id)
+            .limit(1)
+        )
+        if told is None and member_id is not None:
+            session.add(
+                Notification(
+                    family_id=family_id,
+                    member_id=member_id,
+                    kind="emergency_changed",
+                    due_on=datetime.now(UTC).date(),
+                )
+            )
 
 
 async def end_planted(
@@ -549,7 +645,7 @@ async def end_planted(
                 failed = True
                 continue
             ended.update(counts)
-    return PlantedEnded(**ended, failed=failed)
+    return PlantedEnded(**ended, failed=failed, emergency_changes=())
 
 
 def _asked(user_id: UUID, since: datetime | None) -> ColumnElement[bool]:

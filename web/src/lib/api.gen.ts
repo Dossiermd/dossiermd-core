@@ -23757,6 +23757,33 @@ export interface components {
             /** Revoked At */
             revoked_at?: string | null;
         };
+        /**
+         * SecopsEmergencyChangeOut
+         * @description Emergency access another admin set up and the secured account changed. It stays as the
+         *     account left it, and its family gets a notice to check it.
+         */
+        SecopsEmergencyChangeOut: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Grant Id
+             * Format: uuid
+             */
+            grant_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "on" | "off" | "deleted";
+        };
         /** SecopsEntityLookupRequest */
         SecopsEntityLookupRequest: {
             /**
@@ -24020,6 +24047,8 @@ export interface components {
             connection_codes: number;
             /** Document Links */
             document_links: number;
+            /** Emergency Changes */
+            emergency_changes: components["schemas"]["SecopsEmergencyChangeOut"][] | null;
             /** Emergency Grants */
             emergency_grants: number;
             /** Emergency Requests */

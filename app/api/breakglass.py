@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.log import record_audit
+from app.audit.log import AuditDetails, record_audit
 from app.db import get_session
 from app.deps import (
     CurrentUser,
@@ -584,6 +584,7 @@ async def create_grant(
         family_id=family_id,
         resource=str(req.member_id),
         reason=f"private={'yes' if req.include_private else 'no'}, {req.delay_hours}h window",
+        details=AuditDetails(related_ids=(grant.id,)),
     )
     await session.commit()
     for fid in (family_id, conn.other_family(family_id)):
@@ -719,6 +720,7 @@ async def update_grant(
         action=AuditAction.break_glass_grant,
         family_id=family_id,
         resource=str(grant.member_id),
+        details=AuditDetails(related_ids=(grant.id,)),
     )
     await session.commit()
     # A dead connection's ex-family hears nothing about this grant any more; the owner's
@@ -758,6 +760,9 @@ async def delete_grant(
     grant, conn = await lock_grant(session, grant_id)
     if grant is None or conn is None or grant.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "grant not found")
+    await refresh_current_user(session, current)
+    # The person, only where someone else set the grant up: securing this login lists it then.
+    others = (grant.member_id,) if grant.created_by_user_id != current.user_id else ()
     # Revoke any already-released emergency link BEFORE the request rows cascade away with the
     # grant — otherwise a password-less Tier-2 report stays openable after the owner cut access.
     await revoke_grant_links(session, grant.id)
@@ -770,6 +775,7 @@ async def delete_grant(
         action=AuditAction.break_glass_grant_revoke,
         family_id=family_id,
         resource=str(grant_id),
+        details=AuditDetails(related_ids=others),
     )
     await session.commit()
     # Nothing to the ex-family of a dead connection.

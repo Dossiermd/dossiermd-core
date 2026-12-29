@@ -121,6 +121,14 @@ it.each([
   expect(meta.target).toBe("/security");
 });
 
+// Emergency access changed by an account that was secured: the whole family is told, with fixed copy.
+it("emergency access that may have been changed opens Connections", () => {
+  const meta = notificationMeta({ ...reminder(null, null), kind: "emergency_changed", member_name: "Alex" });
+  expect(meta.heading).toBe("Check your emergency access");
+  expect(meta.subtitle).not.toContain("Alex");
+  expect(meta.target).toBe("/connections");
+});
+
 it("a used share link opens the page that lists links, with fixed copy", () => {
   const meta = notificationMeta({ ...reminder(null, null), kind: "share_used", member_name: "Alex" });
   expect(meta.heading).toBe("Someone opened a link you shared");

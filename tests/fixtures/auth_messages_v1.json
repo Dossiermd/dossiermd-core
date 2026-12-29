@@ -17,6 +17,8 @@
     "TWOFA_DISABLED_NOTICE": "Two-factor authentication was turned off for your DossierMD account. If this wasn't you, change your password and review your signed-in devices.",
     "TWOFA_REISSUE_TITLE": "New recovery codes created",
     "TWOFA_RECOVERY_REISSUE": "New recovery codes were created for your DossierMD account. All earlier recovery codes were replaced. If this wasn't you, change your password and review your signed-in devices.",
+    "EMERGENCY_CHANGED_TITLE": "Check your emergency access",
+    "EMERGENCY_CHANGED_NOTICE": "Some of it may have been changed without your family knowing. Look through it in Connections and undo anything you didn't want.",
     "REFRESH_SUPERSEDED": "Sign in again to continue. Your saved records are safe.",
     "RECOVERY_SAVED_LABEL": "I saved these recovery codes somewhere safe.",
     "RECOVERY_FINISH": "Finish",

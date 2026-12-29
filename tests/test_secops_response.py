@@ -13,7 +13,7 @@ import pytest
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app import db
 from app.audit.log import AUDIT_FIXED_REASON
@@ -1204,3 +1204,128 @@ async def test_a_held_reset_never_lands_after_the_account_is_secured(client, mem
         assert user.password_hash != attacker_hash
         assert not verify_password("an-attacker-chose-this-1", user.password_hash)
         assert await session.get(PasswordResetHold, case.user_id) is None
+
+
+async def _grant_of_another_admin(client, tag: str) -> tuple[UUID, dict[str, str], str, UUID]:
+    """Emergency access in the account's family whose creator has gone, beside a second grant for
+    the same person that the account never touched. Returns the user, headers, URL and grant."""
+    from tests.test_breakglass import _setup
+    from tests.test_breakglass_release import _auth, _grant
+
+    token, family_id, member_id, _, peer_family, conn_id = await _setup(client, tag)
+    grant_id = UUID(await _grant(client, token, family_id, member_id, conn_id))
+    async with db.SessionLocal() as session:
+        # The audit row of its creation goes too: only later edits are this account's.
+        await session.execute(
+            delete(AuditLog).where(AuditLog.action == AuditAction.break_glass_grant)
+        )
+        await session.execute(
+            update(BreakGlassGrant)
+            .where(BreakGlassGrant.id == grant_id)
+            .values(created_by_user_id=None)
+        )
+        other = UnitConnection(
+            requester_family_id=UUID(peer_family),
+            addressee_family_id=UUID(family_id),
+            status=ConnectionStatus.accepted,
+        )
+        session.add(other)
+        await session.flush()
+        session.add(
+            BreakGlassGrant(
+                family_id=UUID(family_id), member_id=UUID(member_id), connection_id=other.id
+            )
+        )
+        await session.commit()
+    url = f"/families/{family_id}/break-glass-grants/{grant_id}"
+    return await _user_id(f"owner-{tag}@example.com"), _auth(token), url, grant_id
+
+
+async def _bells(kind: str = "emergency_changed") -> list[Notification]:
+    async with db.SessionLocal() as session:
+        return list(await session.scalars(select(Notification).where(Notification.kind == kind)))
+
+
+@pytest.mark.usefixtures("patient_hsm")
+@pytest.mark.parametrize("state", ["on", "off", "deleted"])
+async def test_changes_to_other_admins_emergency_access_stay_and_are_listed(
+    client, memory_redis, state
+):
+    user_id, headers, url, grant_id = await _grant_of_another_admin(client, f"listed-{state}")
+    if state == "deleted":
+        reply = await client.delete(url, headers=headers)
+    else:
+        body = {"link_expires_days": 3} if state == "on" else {"active": False}
+        reply = await client.patch(url, json=body, headers=headers)
+    assert reply.status_code in (200, 204), reply.text
+
+    ended = await after_secure(memory_redis, await _secure(user_id))
+
+    [change] = ended.emergency_changes
+    assert (change.grant_id, change.state) == (grant_id, state)
+    assert (ended.emergency_grants, ended.failed) == (0, False)
+    async with db.SessionLocal() as session:
+        grant = await session.get(BreakGlassGrant, grant_id)
+        assert (grant.active if grant else None) == {"on": True, "off": False}.get(state)
+    # The whole family is told, once, and nothing in the notice points at the account.
+    [bell] = await _bells()
+    assert (bell.family_id, bell.user_id, bell.source_record_id) == (change.family_id, None, None)
+    await after_secure(memory_redis, await _secure(user_id))
+    assert len(await _bells()) == 1
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_the_accounts_own_and_cut_off_emergency_access_is_not_listed(client, memory_redis):
+    user_id, headers, url, grant_id = await _grant_of_another_admin(client, "unlisted")
+    await client.patch(url, json={"link_expires_days": 3}, headers=headers)
+    async with db.SessionLocal() as session:
+        grant = await session.get(BreakGlassGrant, grant_id)
+        connection = await session.get(UnitConnection, grant.connection_id)
+        connection.status = ConnectionStatus.revoked
+        await session.commit()
+    assert (await after_secure(memory_redis, await _secure(user_id))).emergency_changes == ()
+
+    async with db.SessionLocal() as session:
+        (await session.get(UnitConnection, connection.id)).status = ConnectionStatus.accepted
+        (await session.get(BreakGlassGrant, grant_id)).created_by_user_id = user_id
+        await session.commit()
+    ended = await after_secure(memory_redis, await _secure(user_id))
+    assert (ended.emergency_changes, ended.emergency_grants) == ((), 1)
+    assert await _bells() == []
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_deleting_ones_own_emergency_access_is_not_listed(client, memory_redis):
+    from tests.test_breakglass import _setup
+    from tests.test_breakglass_release import _auth, _grant
+
+    token, family_id, member_id, _, _, conn_id = await _setup(client, "own-delete")
+    grant_id = await _grant(client, token, family_id, member_id, conn_id)
+    url = f"/families/{family_id}/break-glass-grants/{grant_id}"
+    assert (await client.delete(url, headers=_auth(token))).status_code == 204
+
+    ended = await after_secure(
+        memory_redis, await _secure(await _user_id("owner-own-delete@example.com"))
+    )
+
+    assert ended.emergency_changes == ()
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_a_list_that_cannot_be_read_is_reported_and_claims_no_notice(
+    client, memory_redis, monkeypatch
+):
+    user_id, headers, url, _ = await _grant_of_another_admin(client, "unread")
+    await client.patch(url, json={"link_expires_days": 3}, headers=headers)
+    monkeypatch.setattr(response, "_notify_families", AsyncMock(side_effect=OSError("db")))
+
+    ended = await after_secure(memory_redis, await _secure(user_id))
+
+    # Everything else ended, so the person's own notice stays the complete one.
+    assert (ended.emergency_changes, ended.failed) == (None, False)
+    assert await _bells() == []
+
+
+def test_the_notice_says_what_happens_to_emergency_access_of_others():
+    for text in (SECURED_TEXT, SECURED_PARTIAL_TEXT):
+        assert "emergency access that someone else set up, we left it as it was" in text

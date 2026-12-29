@@ -304,7 +304,8 @@ export function notificationMeta(n: ReminderNotification, held?: HeldNotice): No
     case "session_reuse":
     case "twofa_enable":
     case "twofa_disable":
-    case "twofa_reissue": {
+    case "twofa_reissue":
+    case "emergency_changed": {
       // Account security notices: fixed copy, no member name. TWIN: Android
       // ui/NotificationsScreen.kt + notify/Reminders.kt ↔ iOS Screens/NotificationsScreen.swift.
       const copy = securityNoticeCopy(n.kind)!;
@@ -313,7 +314,7 @@ export function notificationMeta(n: ReminderNotification, held?: HeldNotice): No
         tone: "clay",
         heading: copy.title,
         subtitle: copy.body,
-        target: "/security",
+        target: n.kind === "emergency_changed" ? "/connections" : "/security",
         wide: true,
       };
     }
