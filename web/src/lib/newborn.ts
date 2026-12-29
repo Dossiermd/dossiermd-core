@@ -2,6 +2,7 @@
 // `ui/NewbornScreen.kt` (NEWBORN_KINDS + newbornKindLabel + day summary + feed gap).
 // The details (side, volume, nappy type) are Tier-1 by design — day totals and the
 // gap-since-last-feed are computed client-side over the decrypted list.
+import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 
 export interface NewbornLogItem {
   id: string;
@@ -40,13 +41,10 @@ export const DIAPER_LABEL: Record<string, string> = {
   both: "Wet + dirty",
 };
 
-/** Local YYYY-MM-DD key for a timestamp — day grouping follows the DEVICE day,
- *  matching how a parent thinks about "today's feeds". */
+/** YYYY-MM-DD key for a timestamp: the day it falls on in the account's zone, the one the
+ *  entry's own time is shown in. */
 export function newbornDayKey(iso: string): string {
-  const d = new Date(iso);
-  const m = `${d.getMonth() + 1}`.padStart(2, "0");
-  const day = `${d.getDate()}`.padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
+  return isoDateInZone(iso, effectiveTimeZone()) ?? "";
 }
 
 /** One line per entry, e.g. "Nursing · Left · 25 m" / "Bottle · 90 ml" / "Nappy · Wet". */

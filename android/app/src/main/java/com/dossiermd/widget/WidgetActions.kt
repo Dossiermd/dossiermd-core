@@ -106,9 +106,9 @@ class LogWaterAction : ActionCallback {
                     custom_metric = "hydration",
                     unit = "ml",
                     value = ml.toDouble(),
-                    // Same anchoring as the in-app quick-log: midday UTC of today clamped to now,
+                    // Same anchoring as the in-app quick-log: midday of today clamped to now,
                     // so the reading files under today and is never rejected as future-dated.
-                    measured_at = hydrationMeasuredAt(com.dossiermd.ui.todayAt(System.currentTimeMillis(), formatContext)),
+                    measured_at = hydrationMeasuredAt(com.dossiermd.ui.todayAt(System.currentTimeMillis(), formatContext), context = formatContext),
                     source = "manual",
                 ),
                 // Headless: a widget tap has no screen to put the in-place receipt on, so this

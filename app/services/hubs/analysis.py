@@ -308,7 +308,7 @@ async def overlay_series(ctx: ResolveContext, ref: SeriesRef, axis: str, win: Wi
         ms = await load_measurement(ctx, ref, win)
         if ms.grain == "raw":
             require_single_unit(ms.metric, (r.unit for r in ms.readings))
-        return series_payload(ms, ref, axis)
+        return series_payload(ctx, ms, ref, axis)
     ps = await load_points(ctx, ref, win)
     points = [Reading(at, v) for at, v in ps.points]
     if len(points) > RAW_PROMOTE_MAX_READINGS:

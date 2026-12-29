@@ -704,7 +704,8 @@ enum WidgetRefresh {
         // Before the queue is touched: with no person to write for, every tap stays where it is.
         guard let memberId = session.selfMemberId else { return true }
         let familyId = session.activeFamilyId
-        let zone = displayZone(resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime()))
+        let context = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
+        let zone = displayZone(context)
         var mayRefresh = true
         // One tap that got no verdict in time is enough: the ones behind it don't each wait as well.
         var awaitSync = true
@@ -727,7 +728,7 @@ enum WidgetRefresh {
                                 unit: "ml",
                                 // The tap's OWN time, not now — a glass logged at breakfast belongs to
                                 // breakfast even if the app only ran at lunch.
-                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone), now: action.at),
+                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone), now: action.at, context: context),
                                 source: "manual",
                                 custom_metric: "hydration"
                             ),

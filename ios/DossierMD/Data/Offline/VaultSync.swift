@@ -25,7 +25,7 @@ enum VaultSync {
     static var fetchDeadline: TimeInterval = OfflinePolicy.longRequestDeadline
 
     // TWIN: Android VaultSync.fetchIntakeSnapshot. Keep the request's calendar at fetch start.
-    static func fetchIntakeSnapshot(_ api: ApiService, _ fid: String, day: LocalDate = LocalDate.now(in: .current)) async throws -> IntakeSnapshot {
+    static func fetchIntakeSnapshot(_ api: ApiService, _ fid: String, day: LocalDate = LocalDate.now()) async throws -> IntakeSnapshot {
         let start = day.minusDays(INTAKE_LOOKBACK_DAYS).description
         let rows = try await api.supplementIntakes(fid, start: start, end: day.description)
         // Explicitly taken_on: this snapshot never certifies an account-day (zoned) read.
@@ -182,16 +182,16 @@ enum VaultSync {
         }
         // Full stack incl. inactive; the fallback re-applies each caller's filters.
         await put(VaultDatasets.SUPPLEMENTS) { try await api.supplements(fid, includeInactive: true) }
-        await put(VaultDatasets.SUPPLEMENT_INTAKES) { try await fetchIntakeSnapshot(api, fid) }
+        // The session's own zone: a background replay has not applied the account's to the app.
+        let account = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
+        let accountToday = LocalDate.now(in: displayZone(account))
+        await put(VaultDatasets.SUPPLEMENT_INTAKES) { try await fetchIntakeSnapshot(api, fid, day: accountToday) }
         await put(VaultDatasets.MEASUREMENTS) { try await api.measurements(fid, maxPoints: MEASUREMENT_MAX_POINTS) }
         await put(VaultDatasets.EVENTS) { try await api.events(fid) }
         await put(VaultDatasets.DOSES) { try await api.doses(fid) }
         await put(VaultDatasets.SLEEP_ENTRIES) { try await api.sleepEntries(fid) }
         await put(VaultDatasets.NOTIFICATIONS) { try await api.notifications(fid) }
-        // The session's own zone: a background replay has not applied the account's to the app.
-        let account = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
-        let foodDay = LocalDate.now(in: displayZone(account))
-        await put(VaultDatasets.FOOD_ENTRIES) { try await fetchFoodSnapshot(api, fid, day: foodDay) }
+        await put(VaultDatasets.FOOD_ENTRIES) { try await fetchFoodSnapshot(api, fid, day: accountToday) }
         // Lists/layouts use the sweep's deadline and publication guards; resolver data is visited-only.
         if session.flag("condition_hubs") {
             if session.flag("trigger_finder") {
