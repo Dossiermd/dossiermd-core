@@ -228,7 +228,6 @@ _SYNTHETIC_ID_DATASETS = frozenset(
 # stable, where a per-row guess would invent history.
 _ARCHIVE_CREATED_AT_DATASETS = frozenset(
     {
-        "assessments",
         "care_providers",
         "collections",
         "documents",
@@ -418,14 +417,26 @@ class _BucketSource:
         self.source_app = row.get("source_app")
 
 
+def _series_order(row: dict[str, Any]) -> tuple[str, str, str, str]:
+    return (
+        str(row.get("member_id")),
+        str(row.get("metric_type")),
+        row.get("custom_metric") or "",
+        str(row.get("measured_at")),
+    )
+
+
 def daily_buckets(measurement_rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Exact UTC-day buckets from complete export rows, never the database cache.
 
     Schema-4 known metrics use their checked canonical axis. Custom units remain
     separate, including the blank scale; excluded-only days retain their identity.
     Rows without canonical additions retain the schema-3 unit-partitioned shape.
+
+    Rows come in ``_series_order``, so only one day of one series is held at a time.
     """
     groups: dict[tuple[str, str, str, str, str], list[_Sample]] = {}
+    out: list[tuple[tuple[str, str, str, str, str], dict[str, Any]]] = []
     for row in measurement_rows:
         measured_at = row.get("measured_at")
         if not isinstance(measured_at, str) or (moment := _utc_moment(measured_at)) is None:
@@ -457,42 +468,51 @@ def daily_buckets(measurement_rows: Iterable[dict[str, Any]]) -> list[dict[str, 
             str(unit or ""),
             moment.date().isoformat(),
         )
+        if groups and _without_unit(next(iter(groups))) != _without_unit(key):
+            out.extend((k, _bucket(k, samples)) for k, samples in groups.items())
+            groups.clear()
         groups.setdefault(key, []).append((moment, value, row))
+    out.extend((k, _bucket(k, samples)) for k, samples in groups.items())
+    return [bucket for _, bucket in sorted(out, key=lambda pair: pair[0])]
 
-    out: list[dict[str, Any]] = []
-    for (member_id, metric_type, _custom, unit, day), samples in sorted(groups.items()):
-        ordered = sorted(samples, key=lambda s: s[0])
-        values = [value for _, value, _ in ordered if value is not None]
-        counted = values
-        if is_cumulative_metric(MetricType(metric_type), ordered[0][2].get("custom_metric")):
-            usable = [_BucketSource(v, row) for _, v, row in ordered if v is not None]
-            counted = [s.value for s in counted_in_day_total(usable, lambda _: None)]
-        bucket = {
-            "member_id": member_id,
-            "metric_type": metric_type,
-            "custom_metric": ordered[0][2].get("custom_metric"),
-            "unit": unit or None,
-            "day": day,
-            "count": len(values),
-            "total": sum(counted) if counted else None,
-            "min": min(values) if values else None,
-            "max": max(values) if values else None,
-            "first": values[0] if values else None,
-            "last": values[-1] if values else None,
-        }
-        if any("canonical_status" in row for _, _, row in ordered):
-            bucket.update(
-                n_total=len(ordered),
-                excluded_unconvertible=len(ordered) - len(values),
-                status="custom"
-                if metric_type == "other" and values
-                else "ready"
-                if values
-                else "unconvertible",
-                unavailable_reason=None if values else "no_convertible_values",
-            )
-        out.append(bucket)
-    return out
+
+def _without_unit(key: tuple[str, str, str, str, str]) -> tuple[str, str, str, str]:
+    return key[0], key[1], key[2], key[4]
+
+
+def _bucket(key: tuple[str, str, str, str, str], samples: list[_Sample]) -> dict[str, Any]:
+    member_id, metric_type, _custom, unit, day = key
+    ordered = sorted(samples, key=lambda s: s[0])
+    values = [value for _, value, _ in ordered if value is not None]
+    counted = values
+    if is_cumulative_metric(MetricType(metric_type), ordered[0][2].get("custom_metric")):
+        usable = [_BucketSource(v, row) for _, v, row in ordered if v is not None]
+        counted = [s.value for s in counted_in_day_total(usable, lambda _: None)]
+    bucket = {
+        "member_id": member_id,
+        "metric_type": metric_type,
+        "custom_metric": ordered[0][2].get("custom_metric"),
+        "unit": unit or None,
+        "day": day,
+        "count": len(values),
+        "total": sum(counted) if counted else None,
+        "min": min(values) if values else None,
+        "max": max(values) if values else None,
+        "first": values[0] if values else None,
+        "last": values[-1] if values else None,
+    }
+    if any("canonical_status" in row for _, _, row in ordered):
+        bucket.update(
+            n_total=len(ordered),
+            excluded_unconvertible=len(ordered) - len(values),
+            status="custom"
+            if metric_type == "other" and values
+            else "ready"
+            if values
+            else "unconvertible",
+            unavailable_reason=None if values else "no_convertible_values",
+        )
+    return bucket
 
 
 # --- emission ----------------------------------------------------------------------
@@ -581,7 +601,7 @@ def _shard_rows(
 
 
 def _api_rows(
-    key: str, rows: list[dict[str, Any]], *, created_at: str, document_counts: dict[str, int]
+    key: str, rows: Iterable[dict[str, Any]], *, created_at: str, document_counts: dict[str, int]
 ) -> Iterator[dict[str, Any]]:
     """API-shaped copies of one dataset's rows, one at a time (the archive rows themselves
     are untouched), so a whole second copy of the corpus never exists at once."""
@@ -677,21 +697,17 @@ def iter_viewer_payload(
         )
         if key == "measurements":
             # The one dataset worth ordering before splitting: series-then-time means each
-            # shard covers one contiguous span the viewer can accept or skip whole.
-            ordered = sorted(
-                rows,
-                key=lambda r: (
-                    str(r.get("member_id")),
-                    str(r.get("metric_type")),
-                    r.get("custom_metric") or "",
-                    str(r.get("measured_at")),
-                ),
-            )
-            datasets.append((yield from _shard_rows(key, ordered, span_field="measured_at")))
+            # shard covers one contiguous span the viewer can accept or skip whole. The export
+            # hands its readings over in this order.
+            readings = data[key]
+            if isinstance(readings, list):
+                readings = sorted(readings, key=_series_order)
+            rows = _api_rows(key, readings, created_at=created_at, document_counts=document_counts)
+            datasets.append((yield from _shard_rows(key, rows, span_field="measured_at")))
             datasets.append(
                 (
                     yield from _shard_rows(
-                        MEASUREMENTS_DAILY_KEY, daily_buckets(ordered), span_field="day"
+                        MEASUREMENTS_DAILY_KEY, daily_buckets(readings), span_field="day"
                     )
                 )
             )

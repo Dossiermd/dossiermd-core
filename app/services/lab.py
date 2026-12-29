@@ -620,14 +620,9 @@ async def list_panels_page(
     limit: int,
     cursor: str | None,
     exclude_private: bool = False,
-    for_write: bool = True,
 ) -> HistoryPage[tuple[LabPanel, PanelContent, list[tuple[LabResult, dict]]]]:
     """One keyset page of panels: the source policy and family/member filters apply
-    BEFORE the limit, and the page's results are counted before any is loaded.
-
-    ``for_write=False`` decrypts under a read lease (the family's SHARED crypto lock), for a
-    caller that reads several domains in one transaction and writes nothing after (the patient
-    MCP read tools and prompts): a shared lock is never upgraded to the writer's."""
+    BEFORE the limit, and the page's results are counted before any is loaded."""
     where = [LabPanel.family_id == family_id]
     if exclude_private:
         from app.services.private_egress import source_predicate
@@ -652,7 +647,7 @@ async def list_panels_page(
         children=[child_cost(LabResult.panel_id, LabResult.id, [LabResult.data_ciphertext])],
     )
     return HistoryPage(
-        await _decrypt_panels(session, family_id, principal, page.items, for_write=for_write),
+        await _decrypt_panels(session, family_id, principal, page.items),
         page.next_cursor,
     )
 
@@ -662,8 +657,6 @@ async def _decrypt_panels(
     family_id: uuid.UUID,
     principal: Principal,
     panels: list[LabPanel],
-    *,
-    for_write: bool = True,
 ) -> list[tuple[LabPanel, PanelContent, list[tuple[LabResult, dict]]]]:
     if not panels:
         return []
@@ -680,7 +673,7 @@ async def _decrypt_panels(
 
     out: list[tuple[LabPanel, PanelContent, list[tuple[LabResult, dict]]]] = []
     async with open_family_cipher(
-        session, family_id, principal, reason="read lab panels", for_write=for_write
+        session, family_id, principal, reason="read lab panels", for_write=False
     ) as cipher:
         hydrations: list[tuple[object, str, str]] = []
 
@@ -804,7 +797,7 @@ async def phenoage_for_member(
     member_id: uuid.UUID,
     principal: Principal,
     *,
-    as_of: datetime.date | None = None,
+    today: datetime.date,
 ) -> phenoage.PhenoAgeResult | None:
     """Biological age from the member's most recent bloodwork, or None.
 
@@ -818,13 +811,15 @@ async def phenoage_for_member(
     age coefficient is 0.0804/year, so a mid-year approximation moves the estimate by well
     under a month.
 
+    ``today`` is the day on the reader's account: a lab dated today there counts, even when the
+    server's date is still a day behind.
+
     Only the nine PhenoAge analytes are read, and only within the freshness window: this
     opens the crypto boundary ONCE for the whole set, like `analyte_series` does.
     """
     member = await session.get(FamilyMember, member_id)
     if member is None or member.family_id != family_id:
         return None
-    today = as_of or datetime.date.today()
     if member.birth_date is not None:
         age_years = (today - member.birth_date).days / 365.25
     elif member.birth_year is not None:

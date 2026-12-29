@@ -25,7 +25,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -86,6 +85,8 @@ import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import com.dossiermd.ui.theme.tabular
@@ -147,7 +148,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
 
     if (memberId == null) {
         ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -2121,13 +2122,15 @@ internal fun massToDisplay(grams: Double, imperial: Boolean): Double =
 internal fun formatMass(grams: Double, imperial: Boolean): String =
     "${trimNum(massToDisplay(grams, imperial))} ${massUnit(imperial)}"
 
-/** measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
- *  clamped to now so a morning log is never "in the future" (the server rejects future
+/** measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday in
+ *  the account's zone, moved to where that UTC day starts when noon is before it (UTC+13 and up: the
+ *  server's day buckets are UTC days), and clamped to now so a morning log is never "in the future" (the server rejects future
  *  readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. */
-fun hydrationMeasuredAt(day: String): String {
-    val noonUtc = java.time.Instant.parse("${day}T12:00:00Z")
-    val now = java.time.Instant.now()
-    return (if (noonUtc.isAfter(now)) now else noonUtc).toString()
+fun hydrationMeasuredAt(
+    day: String, now: java.time.Instant = java.time.Instant.now(), context: FormatContext = DateFormatPrefs.context,
+): String {
+    val noon = java.time.Instant.parse(civilNoonIso(day, context))
+    return minOf(maxOf(noon, java.time.Instant.parse("${day}T00:00:00Z")), now).toString()
 }
 
 /** Quick-add chips for one-tap logging, per system (label + ml). */

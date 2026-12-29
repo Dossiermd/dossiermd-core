@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import (
     _spawn_change_mail,
-    _spawn_email_changed_notices,
     admit_request,
+    queue_email_changed,
     reserve_auth_email,
 )
 from app.audit.log import record_audit
@@ -43,7 +43,7 @@ from app.services import email_verification as ev
 from app.services import password_reset_hold as reset_hold
 from app.services import sessions as core
 from app.services.account_acceptance import require_open_signup
-from app.services.account_rescue import email_reserved, issue_rescue_link
+from app.services.account_rescue import email_reserved
 from app.services.api_key import lock_credential_user, revoke_all_for_user
 from app.services.email import MailIntent
 from app.services.inbound_mail.retention import lock_user_inbound_families
@@ -197,9 +197,7 @@ async def _apply_user_challenge(
             await reset_hold.cancel_hold(
                 session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE
             )
-            rescue_token = await issue_rescue_link(
-                session, user, "email_change", restore_email=old_email
-            )
+            await queue_email_changed(session, user, old_email)
             # Retire every chain and retry envelope, with the one version bump.
             await core.revoke_user_sessions_locked(
                 session, user=user, now=now, reason="email_change"
@@ -219,7 +217,6 @@ async def _apply_user_challenge(
             await _consume_after_rollback(session, challenge_id, proven_hmac, user_id=user_id)
             raise HTTPException(status.HTTP_400_BAD_REQUEST, _EMAIL_UNAVAILABLE) from None
         await invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
-        _spawn_email_changed_notices(old_email, user.email, user.id, rescue_token)
         for family_id in family_ids:
             await publish_change(redis, family_id, "memberships")
         await publish_user_change(redis, user.id, "profile")

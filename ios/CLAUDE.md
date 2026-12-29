@@ -187,7 +187,9 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   owner once, or persists sign-in-required. The explicit `beginReauthentication` action calls
   checked `retainForReauthentication`: write held marker, remove active marker, then invalidate
   queues and clear auth. Marker failure keeps credentials, ciphertext, key and usable queue
-  instances for Retry; it never falls back to destructive `hold()`. Existing same-/different-user
+  instances for Retry; it never falls back to destructive `hold()`. A background write
+  can make the scope active again before the old guard is retired, so it is held once more after
+  that. Existing same-/different-user
   `/me` reconciliation and cancelled-sign-in retention stay binding.
 - **Reserved refusal cleanup.** Verified expiry holds before credential removal; other verified
   refusals retain the existing wipe policy. Vault IO runs outside the token monitor. Detach old
@@ -251,7 +253,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   `batchDevice` pass it): the server takes a keyless write only from a request that carries it.
   One exception, as on Android: overwrites of a custom series or a step total (`needsVaultKeysToReplace`) go up
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
-  cursor until a sync that has the keys. Any other background write (sleep entries, health sources) goes keyless without the marker,
+  cursor until a sync that has the keys. "Re-import" sends every row that way, and so does the first sync after a sign-in, with `keep_stored`: the server leaves out what it has, so the person's corrections stay. A HealthKit query that failed (`healthReadResult`) also holds the cursor. The sync sends while it reads (`readSamples(emit:)`, a week of one type at a time), because a year does not fit in memory; `healthUploadCut` keeps the readings of one moment in one upload. One sync runs at a time (`healthSyncLease`). Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.
 - **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
   shared or not (only `UI/JournalShare.swift` sends its words readable, after a yes on this device);
@@ -344,13 +346,20 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   `familyKeysRefreshed`: at most ONE `GET /auth/vault-keys`, taken through
   `VaultCustody.refreshFamilyBundle` (the unlock function `unlockFromVaultKeys` with `onlyFamily`:
   same pin, epoch, signature and AAD checks; only that family; never a lower key epoch), then ONE
-  re-send with a fresh grant. No fetch when another request already brought the newer bundle. If no
+  re-send with a fresh grant. No fetch when another request already brought the newer bundle, or
+  once the prompt shows that need. `streamRequest` answers the vault codes the same way. If no
   newer bundle is held afterwards, or the re-send gets the same code, `execute` throws
   `VaultKeysChangedError` (`VAULT_KEYS_CHANGED`): never a session end, nothing wiped. The replay
   path keeps its 428 (`replayAwaitsVaultKeys`). **Limit:** the user's private keys are not kept after
   sign-in, and the app has no demo session (`VaultCustody.acceptDemoBundles` stays false), so a
-  member family's rotated wrap needs a sign-in (tracked as an issue). Every unlock, a full sign-in
-  included, refuses a bundle below the held epoch or below the per-login floor
+  member family's rotated wrap needs the password: `VaultUnlockPrompt` asks for it in place and
+  never ends the session. `unlockFromVaultKeys` opens each family's copy on its own; one that
+  doesn't open, or that an owner still has to share (`pending_family_keys`), is kept as
+  `VaultUnlockPrompt.blockOf`, and `UI/FamilyKeyGate.swift` replaces that family's pages only.
+  `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
+  (the person is unknown), so sign-in still opens the app; the shell reads the session again once
+  the key is here. Until it has, `SelfPendingPage` stands in for the pages (`selfPending`): a page
+  would take the family's first person for the login's own. Every unlock, a full sign-in included, refuses a bundle below the held epoch or below the per-login floor
   (`keyEpochFloorKey` in `UserDefaults`, kept across sign-out).
 
 ## Offline write queue: "cannot open" is never "empty"

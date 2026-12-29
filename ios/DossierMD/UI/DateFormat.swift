@@ -133,7 +133,9 @@ private func parseIsoDate(_ value: String) -> Date? {
     let check = utcCalendar.dateComponents([.year, .month, .day], from: date)
     return check.year == parts[0] && check.month == parts[1] && check.day == parts[2] ? date : nil
 }
-func isoDate(_ date: Date = Date(), in zone: TimeZone = .current) -> String {
+/// The civil date of an instant in `zone`. There is no default zone: a day a person reads or records
+/// is the account's (`today()`, or `displayZone()` here), never silently the device's.
+func isoDate(_ date: Date = Date(), in zone: TimeZone) -> String {
     var cal = utcCalendar; cal.timeZone = zone
     let c = cal.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)

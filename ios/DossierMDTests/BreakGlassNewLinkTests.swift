@@ -119,7 +119,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "https://example.test/")! })
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic","units":[]}"#.utf8))
         func session(_ family: String) -> Session {
             Session(me: me, activeFamilyId: family, selfMemberId: nil, featureFlags: ["break_glass": true], role: role, flagResolution: .resolved)
         }

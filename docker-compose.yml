@@ -263,7 +263,10 @@ services:
       start_period: 40s
 
   api:
-    build: .
+    build:
+      context: .
+      args:
+        DOSSIERMD_BUILD: ${DOSSIERMD_BUILD:-}
     env_file: .env
     # Egress for OAuth/SMTP, inference services on ai_internal, the key service on
     # kms_internal, and DB/Redis on data_internal. Frontends, scanners and model/key services
@@ -335,7 +338,10 @@ services:
       start_period: 30s
 
   worker:
-    build: .
+    build:
+      context: .
+      args:
+        DOSSIERMD_BUILD: ${DOSSIERMD_BUILD:-}
     command: ["arq", "app.worker.main.WorkerSettings"]
     env_file: .env
     # Same networks as the API: inference, key service, DB/Redis, and egress for

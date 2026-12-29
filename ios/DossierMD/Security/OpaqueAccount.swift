@@ -103,7 +103,8 @@ enum OpaqueAccount {
 
     /// The encoded `body` with its password replaced by `proof`: the field is sent EMPTY (the
     /// schemas that require it accept `""` beside a proof) or, when `omit`, left out (step-up and
-    /// cancelling a held reset, whose schemas refuse an empty one).
+    /// cancelling a held reset, whose schemas refuse an empty one). A mailed code's grant is left
+    /// out too: the start of the proof spent it.
     static func provenBody(_ body: Data, proof: Proof, omit: Bool) throws -> Data {
         guard var object = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
             throw Refusal(message: passwordChangeNotPrepared)
@@ -111,6 +112,7 @@ enum OpaqueAccount {
         for name in provenPasswordFields where object[name] != nil {
             if omit { object.removeValue(forKey: name) } else { object[name] = "" }
         }
+        for name in ["preauth_nonce", "attempt_grant"] { object.removeValue(forKey: name) }
         object["opaque_ceremony_id"] = proof.ceremonyId
         object["opaque_ke3"] = proof.ke3
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])

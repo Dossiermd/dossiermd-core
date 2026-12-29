@@ -1,19 +1,17 @@
 // Screening & prevention planner — the curated catalog + coverage math.
 // TWIN: keep in lockstep with Android `ui/Screening.kt`.
-// ↔ app/services/hubs/screening.py: catalog keys/labels/aliases + matchesDef for egress/archive.
+// ↔ app/services/hubs/screening.py: catalog keys and labels, for egress/archive.
 //
-// Privacy design: there is NO
-// Tier-0 "screening kind" column and NO server-side plan endpoint. Which
-// screening an event is lives in its encrypted title; the client matches the
-// DECRYPTED events it already has against this catalog, and the hereditary
-// tightening matches the decrypted hereditary-risk items — all client-side,
-// so the host never learns which screenings apply to whom.
+// Privacy design: there is NO Tier-0 "screening kind" column and NO server-side plan endpoint.
+// Which screening an event is (`screening_key`) is sealed with its title; the client reads it from
+// the DECRYPTED events it already has, and the hereditary tightening matches the decrypted
+// hereditary-risk items — all client-side, so the host never learns which screenings apply to whom.
 
 import type { CalendarEvent, HereditaryRiskItem } from "@/lib/types";
 
 export interface ScreeningDef {
   key: string;
-  /** Also the title "Schedule it" writes into the event — the match anchor. */
+  /** Also the title "Schedule it" writes into the event. */
   label: string;
   description: string;
   sex: "male" | "female" | null;
@@ -21,8 +19,6 @@ export interface ScreeningDef {
   maxAge: number | null;
   /** Recall interval; 0 = a one-off (AAA). */
   intervalYears: number;
-  /** Extra title substrings that count as this screening (lowercase). */
-  aliases: string[];
   /** Hereditary-risk title substrings (lowercase) that suggest starting earlier. */
   hereditaryTriggers?: string[];
   /** Only surfaced by a condition hub that names it (e.g. diabetic eye/foot review) — kept out
@@ -41,7 +37,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 25,
     maxAge: 64,
     intervalYears: 3,
-    aliases: ["smear", "cervical"],
   },
   {
     key: "mammogram",
@@ -51,7 +46,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 50,
     maxAge: 70,
     intervalYears: 3,
-    aliases: ["mammogram", "breast screening"],
     hereditaryTriggers: ["breast cancer", "brca"],
   },
   {
@@ -62,7 +56,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 50,
     maxAge: 74,
     intervalYears: 2,
-    aliases: ["bowel", "colonoscopy", "colorectal", "fit test"],
     hereditaryTriggers: ["colorectal cancer", "bowel cancer", "colon cancer", "lynch"],
   },
   {
@@ -73,7 +66,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 50,
     maxAge: null,
     intervalYears: 2,
-    aliases: ["psa", "prostate"],
     hereditaryTriggers: ["prostate cancer", "brca"],
   },
   {
@@ -84,7 +76,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 65,
     maxAge: 74,
     intervalYears: 0,
-    aliases: ["aaa", "aortic", "aneurysm"],
   },
   {
     key: "dental_check",
@@ -94,7 +85,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 2,
     maxAge: null,
     intervalYears: 1,
-    aliases: ["dental", "dentist"],
   },
   {
     key: "eye_test",
@@ -104,7 +94,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 3,
     maxAge: null,
     intervalYears: 2,
-    aliases: ["eye test", "sight test", "optician", "optometrist"],
   },
   {
     key: "bp_check",
@@ -114,12 +103,10 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 40,
     maxAge: null,
     intervalYears: 5,
-    aliases: ["blood pressure check", "health check"],
   },
   // --- Condition-specific annual reviews (surfaced only on the hubs that name them) ---------
   // Diabetes annual review (T1D + T2D): the booking-only checks the hub doesn't already cover
   // via labs/vitals. Age/sex are permissive — the hub already gates by "has this condition".
-  // Disjoint aliases so they never collide with the generic `eye_test`.
   {
     key: "diabetic_eye_screening",
     label: "Diabetic eye screening (retinopathy)",
@@ -128,7 +115,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 0,
     maxAge: null,
     intervalYears: 1,
-    aliases: ["retinopathy", "diabetic eye", "retinal screening"],
     conditionOnly: true,
   },
   {
@@ -139,7 +125,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 0,
     maxAge: null,
     intervalYears: 1,
-    aliases: ["foot check", "foot assessment", "podiatry", "podiatrist", "monofilament"],
     conditionOnly: true,
   },
   {
@@ -150,7 +135,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 0,
     maxAge: null,
     intervalYears: 1,
-    aliases: ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
     conditionOnly: true,
   },
   // IBD (Crohn's, ulcerative colitis) reviews. The interval is a middle value: the IBD team
@@ -163,7 +147,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 0,
     maxAge: null,
     intervalYears: 3,
-    aliases: ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
     conditionOnly: true,
   },
   {
@@ -174,7 +157,6 @@ export const SCREENINGS: ScreeningDef[] = [
     minAge: 0,
     maxAge: null,
     intervalYears: 0,
-    aliases: ["dexa", "dxa", "bone density"],
     conditionOnly: true,
   },
 ];
@@ -233,12 +215,6 @@ function ageOf(member: { birth_date?: string | null; birth_year?: number | null 
   return null;
 }
 
-const matchesDef = (title: string, def: ScreeningDef): boolean => {
-  const t = title.toLowerCase();
-  if (t.includes(def.label.toLowerCase())) return true;
-  return def.aliases.some((a) => t.includes(a));
-};
-
 // Pure calendar math (no Date/UTC round-trip — that shifted a day in UTC+13/+14 and
 // rolled Feb 29 to Mar 1): add years, clamping the day like Android LocalDate.plusYears.
 const addYears = (day: string, years: number): string => {
@@ -250,10 +226,10 @@ const addYears = (day: string, years: number): string => {
 };
 
 /**
- * Coverage per screening for one person, from their decrypted events. An event
- * counts when its (decrypted) title matches the catalog entry and its type is a
- * screening-ish one; completed = done, future scheduled = covered. Someone who has died gets no
- * plan: what they had done is `past`, everything else `not_applicable`.
+ * Coverage per screening for one person, from their decrypted events. An event counts only for
+ * the screening the person chose on it (`screening_key`), never by its title: "Bowel surgery
+ * follow-up" is no bowel screening. Completed = done, future scheduled = covered. Someone who
+ * has died gets no plan: what they had done is `past`, everything else `not_applicable`.
  */
 export function screeningPlan(
   member: {
@@ -277,12 +253,12 @@ export function screeningPlan(
       (def.maxAge == null || age <= def.maxAge) &&
       (def.sex == null || member.sex === def.sex);
 
-    const mine = events.filter(
-      (e) => ["screening", "test", "appointment"].includes(e.event_type) && matchesDef(e.title, def),
-    );
+    const mine = events.filter((e) => e.screening_key === def.key);
     const doneDates = mine
       .filter((e) => e.status === "completed")
-      .map((e) => e.completed_on ?? e.scheduled_for)
+      // The planned day, or the day it was marked attended if that came first: marking a past
+      // screening attended later does not make it recent.
+      .map((e) => (e.completed_on && e.completed_on < e.scheduled_for ? e.completed_on : e.scheduled_for))
       .sort();
     const lastDone = doneDates.length ? doneDates[doneDates.length - 1] : null;
     if (member.is_deceased) {

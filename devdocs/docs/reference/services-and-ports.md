@@ -30,6 +30,8 @@ Compose publishes the three ports on `127.0.0.1` only, so no other device reache
 [Keep your installation private](../how-to/self-hosting/keep-your-installation-private.md)
 explains how other devices reach a real installation.
 
+With `DM_METRICS_TOKEN` set, the `worker` container also listens on port 9464 for [Prometheus](../how-to/self-hosting/monitor-your-install.md#prometheus-metrics). No Compose file publishes that port.
+
 No other service publishes a port. The database, Redis, the key service, the recovery service, the AI sidecar, the local model host and ClamAV are reachable only from other containers.
 
 ## Services

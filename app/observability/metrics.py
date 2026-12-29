@@ -43,6 +43,7 @@ class _Hist:
 
         return {
             "count": float(self.count),
+            "sum": self.total,
             "avg": (self.total / self.count) if self.count else 0.0,
             "p50": pct(50),
             "p95": pct(95),

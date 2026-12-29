@@ -144,7 +144,7 @@ private struct DatePickerSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("OK") {
-                    onPick(isoDate(date))
+                    onPick(isoDate(date, in: .current)) // the picker itself works in the device calendar
                     dismiss()
                 }
                 .fontWeight(.semibold)
@@ -340,7 +340,7 @@ private struct YearPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let currentYear = Calendar.current.component(.year, from: Date())
+        let currentYear = LocalDate.now().year
         let years = Array(stride(from: currentYear, through: 1900, by: -1))
         VStack(alignment: .leading, spacing: 8) {
             HStack {

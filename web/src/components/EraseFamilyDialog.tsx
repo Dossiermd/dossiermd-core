@@ -141,9 +141,8 @@ function EraseFamilyDialog({
 
   const erase = useMutation({
     mutationFn: async () => {
-      const proof = await passkey.reauth("password", password);
+      const proof = await passkey.reauth("password", password, owner.take);
       return api.eraseFamily(unit.id, {
-        ...owner.take(),
         totp_code: twofa.data?.enabled ? totpCode || undefined : undefined,
         confirm: typed,
         ...proof,
@@ -221,7 +220,7 @@ function EraseFamilyDialog({
               </div>
             ) : preview.isError ? (
               <div className="space-y-2 text-sm">
-                <p className="text-destructive">Couldn't load what this would remove.</p>
+                <p role="alert" className="text-destructive">Couldn't load what this would remove.</p>
                 <Button variant="outline" size="sm" onClick={() => preview.refetch()}>
                   Try again
                 </Button>

@@ -1,3 +1,5 @@
+import importlib
+import sys
 import uuid
 
 import httpx
@@ -66,3 +68,18 @@ async def test_both_mail_entry_points_are_counted(monkeypatch, mail):
         )
         await mail.flush()
         assert effects.email_sends == 2
+
+
+def test_a_module_first_imported_while_counting_keeps_no_wrapper(monkeypatch):
+    from app.security import boundary
+
+    name = "app.services.connector_ingest"
+    package = importlib.import_module("app.services")
+    importlib.import_module(name)
+    # Load it again as if for the first time; the end of the test puts the loaded one back.
+    monkeypatch.setattr(package, "connector_ingest", sys.modules[name])
+    monkeypatch.delitem(sys.modules, name)
+    with no_policy_effects(monkeypatch):
+        module = importlib.import_module(name)
+        assert module.open_family_cipher is boundary.open_family_cipher
+    assert module.open_family_cipher is boundary.open_family_cipher

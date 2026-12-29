@@ -298,20 +298,25 @@ async def run_report_cut_race(
             permitted[kind] += 1
 
     original_lock = locks.acquire_family_crypto_lock
+    original_read_lock = locks.acquire_family_crypto_read_lock  # the assembly only reads
 
-    async def tracked_lock(session, family_id, *, blocking=False):
+    async def tracked_lock(session, family_id, *, _lock=original_lock, **kwargs):
         actor = _actor.get()
         if armed.is_set() and actor in started and actor not in pids:
             # Announce arrival BEFORE this participant's first conflicting lock.
             pids[actor] = await session.scalar(text("SELECT pg_backend_pid()"))
             started[actor].set()
-        got = await original_lock(session, family_id, blocking=blocking)
+        got = await _lock(session, family_id, **kwargs)
         if armed.is_set() and actor == first and family_id == fid and not locked.is_set():
             locked.set()  # Park the holder only AFTER the real acquisition.
             await release.wait()
         return got
 
+    async def tracked_read_lock(session, family_id):
+        await tracked_lock(session, family_id, _lock=original_read_lock)
+
     _alias_all(monkeypatch, original_lock, tracked_lock)
+    _alias_all(monkeypatch, original_read_lock, tracked_read_lock)
     decrypt = FamilyCipher.decrypt
 
     def counted_decrypt(cipher, *args, **kwargs):

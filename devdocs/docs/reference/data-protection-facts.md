@@ -59,7 +59,7 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | PostgreSQL | every row above | Tier 0 plaintext, Tier 1 and 2 as AES-256-GCM ciphertext |
 | Blob store (`DM_BLOB_BACKEND`: `db`, `fs` or `s3`) | document files, profile photos, GPS routes | ciphertext only |
 | Prepared export archives (same backends) | a portable archive or backup built as a background job, or an uploaded archive waiting to be imported | ciphertext under the family's key; an export is deleted after 24 hours, an uploaded archive when its import ends |
-| Redis | the job queue (ids, not content), live-update events naming the changed resource, rate-limit counters, the last week's server errors (route patterns and code locations), and sealed job tickets | short-lived, not a store of record |
+| Redis | the job queue (ids, not content), live-update events naming the family and the changed resource, rate-limit counters, the last week's server errors (route patterns and code locations), and sealed job tickets | short-lived, not a store of record |
 | Recovery service (`recovery-hsm`, when configured) | pending 72-hour recovery and emergency-release holds and their timers | its own SQLite file on its own volume |
 | API process memory | a family's search index, for up to `DM_SEARCH_CACHE_TTL_SECONDS` (90 by default) | decrypted, never written out |
 | `ai` and `ollama` containers | the text, audio or image a model is processing | decrypted, in memory |
@@ -108,6 +108,7 @@ erasure removes it.
 | Resolved or closed support threads | 365 days after the last activity, guests included | [`app/services/retention.py`](gh:app/services/retention.py) |
 | Prepared export archives | 24 hours | [Data storage](../explanation/architecture/data-storage.md#blob-storage) |
 | Staged file imports not committed | 24 hours | [`app/worker/main.py`](gh:app/worker/main.py) |
+| Holds in the recovery service | a finished 72-hour recovery hold goes after a day, an unused one 7 days after its release time. An emergency hold never stores the owner's address and loses its key share once declined, within a day after the request or its access ends (an open request keeps it), and at the latest 400 days after its last release; random ids, times and hashes stay, so a declined request stays declined | [`recovery_hsm/main.py`](gh:recovery_hsm/main.py) |
 | Unfiled forwarded email | expires 30 days after it arrives | [`app/services/inbound_mail/constants.py`](gh:app/services/inbound_mail/constants.py) |
 | Installation backups | each set expires after `DM_BACKUP_MAX_DAYS` (35 by default); the newest set is kept | [Configuration settings](./configuration.md#whole-installation-backups) |
 | Erasure records | kept permanently, holding ids, timestamps, choices and counts only | [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md#the-permanent-record-and-the-ledger) |

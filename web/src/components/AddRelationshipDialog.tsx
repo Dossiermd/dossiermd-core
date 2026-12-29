@@ -56,6 +56,7 @@ export function AddRelationshipDialog({ familyId, members }: { familyId: string;
     onAcknowledged: () => {
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
+      qc.invalidateQueries({ queryKey: ["hereditary-risk", familyId] });
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["relationships", familyId] });
       toast.success("Relationship added");
@@ -90,9 +91,9 @@ export function AddRelationshipDialog({ familyId, members }: { familyId: string;
     return () => window.removeEventListener("beforeunload", warn);
   }, [write.snapshot]);
   const requestOpen = (next: boolean) => {
-    if (!next && write.snapshot) { setConfirmLeave(true); return; }
+    if (!next && write.unconfirmed) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next) { write.clear(); reset(); setReviewed(false); }
+    if (!next && !write.snapshot) { write.clear(); reset(); setReviewed(false); }
   };
 
   const verb =

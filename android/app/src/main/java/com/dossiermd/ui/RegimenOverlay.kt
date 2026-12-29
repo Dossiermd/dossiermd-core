@@ -16,7 +16,7 @@ import java.time.ZoneOffset
  * `DossierMDTests/TwinLogicTests.swift` — change one, change all three. Per-day targets come
  * from the dose schedule (`expectedDoses(scheduleOf(s))`, the ui/DoseSchedule.kt twin).
  *
- * Days are keyed as UTC dates anchored at noon ([dayCell]), the same anchor
+ * Days are anchored at noon in the display zone ([dayCell]), the same anchor
  * `dateStartMillis` uses for day buckets, so a lane cell lines up with a day-grain chart
  * point. Adherence levels compare ISO date STRINGS and are therefore timezone-free.
  *
@@ -84,11 +84,31 @@ data class BuildOptions(
     val cap: Int = DEFAULT_LANE_CAP,
 )
 
-/** The UTC day an ISO date belongs to, anchored at noon. */
-fun dayCell(iso: String): Long = Instant.parse(iso.take(10) + "T12:00:00Z").toEpochMilli()
+/** Noon of an ISO date in the display zone. */
+fun dayCell(iso: String): Long = Instant.parse(civilNoonIso(iso.take(10))).toEpochMilli()
 
-fun isoDay(ms: Long): String =
-    Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
+/** The day an instant falls on in the display zone. */
+fun isoDay(ms: Long): String = accountDay(ms).toString()
+
+/** Lanes for a chart showing [startMs]..[endMs]: what stands at noon of the first or last shown day is
+ *  moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
+ *  draws that day. A logged dose or a change keeps its real time. */
+fun lanesInView(lanes: List<RegimenLane>, startMs: Long, endMs: Long): List<RegimenLane> {
+    val first = isoDay(startMs)
+    val last = isoDay(endMs)
+    fun at(ms: Long) = when {
+        ms > endMs && isoDay(ms) == last -> endMs
+        ms < startMs && isoDay(ms) == first -> startMs
+        else -> ms
+    }
+    return lanes.map { lane ->
+        lane.copy(
+            spans = lane.spans.map { it.copy(start = at(it.start), end = it.end?.let(::at)) },
+            marks = lane.marks.map { if (it.type == LaneMarkType.START || it.type == LaneMarkType.STOP) it.copy(at = at(it.at)) else it },
+            days = lane.days?.map { it.copy(day = at(it.day)) },
+        )
+    }
+}
 
 fun laneDetailFor(spanDays: Double): LaneDetail =
     if (spanDays <= DOT_MAX_DAYS) LaneDetail.DOTS else LaneDetail.DENSITY
@@ -162,11 +182,15 @@ private fun spansOf(s: SupplementOut, firstIntake: String?, lastIntake: String?)
     return SpanResult(spans, approximate)
 }
 
-private fun overlaps(spans: List<LaneSpan>, win: RegimenWindow, nowMs: Long): Boolean =
-    spans.any { sp ->
+private fun overlaps(spans: List<LaneSpan>, win: RegimenWindow, nowMs: Long): Boolean {
+    // By whole days: a span stands at noon, which a window ending now has not reached every morning.
+    val first = isoDay(win.startMs)
+    val last = isoDay(win.endMs)
+    return spans.any { sp ->
         val end = sp.end ?: maxOf(nowMs, win.startMs)
-        end >= win.startMs && sp.start <= win.endMs
+        isoDay(end) >= first && isoDay(sp.start) <= last
     }
+}
 
 fun buildRegimenLanes(
     input: RegimenInput,

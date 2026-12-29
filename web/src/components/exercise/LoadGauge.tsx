@@ -47,7 +47,7 @@ export function LoadGauge({
       role="img"
       aria-label={
         r != null
-          ? `Acute to chronic training load ${r.toFixed(2)} — ${status}. Optimal band 0.8 to 1.3.`
+          ? `This week's training load is ${r.toFixed(2)} times your 4-week average — ${status}. Optimal band 0.8 to 1.3.`
           : "Training load: building your baseline"
       }
     >
@@ -58,7 +58,7 @@ export function LoadGauge({
             dark ? "text-white/60" : "text-muted-foreground",
           )}
         >
-          Acute : chronic load
+          Load vs 4-week average
         </span>
         <span
           className={cn("text-[13px] font-semibold tabular-nums", dark && "text-white")}
@@ -86,8 +86,10 @@ export function LoadGauge({
           className={cn(
             "absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow",
             dark
-              ? "border-[hsl(38_22%_11%)] bg-[hsl(var(--teal-bright))]"
-              : "border-card bg-primary",
+              ? "border-[hsl(38_22%_11%)]"
+              : "border-card",
+            "bg-current",
+            tint,
           )}
           style={{ left: `${pct}%` }}
         />

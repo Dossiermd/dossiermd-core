@@ -13,7 +13,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +37,7 @@ import kotlinx.coroutines.launch
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 
 // Twin of web/src/components/SocialHistoryCard.tsx. The "social history" every clinician asks
 // about: smoking (with a smoke-free streak), typical alcohol, and PRIVATE substance-use notes

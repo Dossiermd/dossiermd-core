@@ -253,6 +253,7 @@ export async function renderNavigationFixture(row: {hidden: string[]; profile?: 
       listMedicalExpenses: EMPTY_PAGE,
       listMemberHubs: [],
       listMemberships: [],
+      memberPublicKeys: [],
       listMetricRanges: [],
       listNewbornLogs: EMPTY_PAGE,
       listPasskeys: [],

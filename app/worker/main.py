@@ -39,6 +39,8 @@ from app.models.medical_code import CodeSourceStatus
 from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
+from app.observability import exporter
+from app.observability.build import log_build
 from app.observability.metrics import METRICS
 from app.observability.private_logging import install_private_logging
 from app.rag.indexer import families_with_chunks, purge_excluded_chunks, reindex_family
@@ -82,7 +84,7 @@ from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
 from app.services.oauth_health import is_enabled as provider_enabled
 from app.services.observability import capture_snapshot
-from app.services.propagation import propagate_record
+from app.services.propagation import family_history_alerted, propagate_record
 from app.services.report_schedule import send_due_report_schedules
 from app.services.retention import run_retention_sweep
 from app.services.schedule import (
@@ -114,12 +116,6 @@ from app.tasks import (
 install_private_logging()
 
 
-#: Background jobs that could not run because the family's keys were not available to the
-#: worker (a locked ``tno_v3`` family, or a ticket that could not be opened), by job kind.
-#: Process-lifetime counters; each event is also logged.
-LOCKED_JOB_COUNTS: dict[str, int] = {}
-
-
 def locked_reason(exc: BaseException) -> str:
     """The typed code of a 428 (``vault_locked`` …), else a fixed word — never message text."""
     detail = getattr(exc, "detail", None)
@@ -130,7 +126,7 @@ def locked_reason(exc: BaseException) -> str:
 
 def note_locked_job(kind: str, family_id: uuid.UUID | None, reason: str) -> None:
     """Record a job skipped for want of keys: counted, and logged with ids only (no PHI)."""
-    LOCKED_JOB_COUNTS[kind] = LOCKED_JOB_COUNTS.get(kind, 0) + 1
+    METRICS.incr(f"job_locked|{kind}")
     logging.getLogger("mm.worker").warning(
         "job skipped: family keys unavailable kind=%s family=%s reason=%s", kind, family_id, reason
     )
@@ -273,19 +269,8 @@ async def propagate_record_job(
                     PROPAGATION_PRINCIPAL,
                     shared_by_user_id=uuid.UUID(shared_by_user_id),
                 )
-            # Families holding a first-degree nudge for this record (new or from an earlier
-            # try — re-publishing is harmless), read before commit so the targets come from
-            # DB rows, never from the job's arguments.
-            alerted = set(
-                (
-                    await session.execute(
-                        select(Notification.family_id).where(
-                            Notification.source_record_id == record.id,
-                            Notification.kind == "family_history",
-                        )
-                    )
-                ).scalars()
-            )
+            # New or from an earlier try: re-publishing is harmless.
+            alerted = await family_history_alerted(session, record.id)
             await session.commit()
         await clear_job_ticket(redis, "propagation", rec_uuid)
         # Publish only after commit, or an open Family history / bell could refetch the old state.
@@ -435,7 +420,7 @@ async def scan_file_job(ctx: dict[str, Any], kind: str, file_id: str) -> str:
     if out == "locked":
         # Not retried: the same ticket cannot open on a later try. The row stays pending;
         # a signed-in read re-arms a scan ticket and ``scan_sweep`` re-enqueues it.
-        LOCKED_JOB_COUNTS["scan"] = LOCKED_JOB_COUNTS.get("scan", 0) + 1
+        METRICS.incr("job_locked|scan")
     return out
 
 
@@ -594,6 +579,15 @@ async def send_report_schedules(ctx: dict[str, Any]) -> int:
     the email) — app/services/report_schedule.py."""
     async with SessionLocal() as session:
         sent = await send_due_report_schedules(session)
+        await session.commit()
+    return sent
+
+
+async def recover_report_schedules(ctx: dict[str, Any]) -> int:
+    """Cron (hourly): finish the scheduled report emails whose worker died before it wrote the
+    outcome. Hourly because the mail event that says whether the email left lasts one day."""
+    async with SessionLocal() as session:
+        sent = await send_due_report_schedules(session, interrupted_only=True)
         await session.commit()
     return sent
 
@@ -1095,6 +1089,15 @@ async def integrations_sync(ctx: dict[str, Any]) -> int:
     return dispatched
 
 
+async def end_finished_emergency_holds(ctx: dict[str, Any]) -> int:
+    """Daily: the recovery service drops the key shares of emergency access that has ended."""
+    from app.db import SessionLocal  # late-bind: the test harness rebinds this
+    from app.services.breakglass import end_finished_holds
+
+    async with SessionLocal() as session:
+        return await end_finished_holds(session)
+
+
 async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     """Daily: discard tokens for connectors switched off in code, including restored rows."""
     providers = [d.key for d in INTEGRATIONS if is_switched_off(d.key)]
@@ -1260,20 +1263,33 @@ async def bulk_code_import_job(
         raise
 
 
+# A running import records its progress after every batch, so a longer silence means it stopped.
+ICD10_IMPORT_ABANDONED_AFTER = datetime.timedelta(hours=6)
+
+
 async def enqueue_icd10_first_import(ctx: dict[str, Any]) -> None:
     """Queue the one-click ICD-10-CM import on a server that has never imported it, so the
     condition picker searches the full code set without an operator first finding the
     console's Data sources card (a fresh prod database, a new self-hosted install). Once
     only: every import path writes the `icd10` status row first, so any row means it was
-    tried — an offline server keeps its one error rather than retrying. A blank
+    tried — an offline server keeps its one error rather than retrying. The exception is a
+    first import that a stopped worker left ``running``: it is queued again. A blank
     `DM_ICD10_CODES_URL` turns it off. New releases are still never imported automatically."""
     redis = ctx.get("redis")
     if redis is None or not get_settings().icd10_codes_url:
         return
     async with SessionLocal() as session:
-        if await session.get(CodeSourceStatus, "icd10") is not None:
-            return
-    # A fixed job id, so two workers starting together queue it once.
+        row = await session.get(CodeSourceStatus, "icd10")
+        if row is not None:
+            if row.status != "running" or row.last_import_at is not None:
+                return
+            progressed = row.updated_at
+            if progressed.tzinfo is None:  # SQLite
+                progressed = progressed.replace(tzinfo=datetime.UTC)
+            if datetime.datetime.now(datetime.UTC) - progressed < ICD10_IMPORT_ABANDONED_AFTER:
+                return
+    # A fixed job id, so two workers starting together queue it once, and a stopped job that is
+    # still waiting for its own retry is not doubled.
     await redis.enqueue_job("bulk_code_import_job", "icd10", "", _job_id="icd10-first-import")
 
 
@@ -1758,6 +1774,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     assert_parent_protected()
     get_settings().validate_for_production()
     log_loaded_extensions()
+    log_build("worker")
     # Log any process launch the worker never makes by design.
     exec_guard.install("worker")
     if get_settings().egress_allowlist_mode != "off":
@@ -1831,6 +1848,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         )
     ctx["secops_loop"] = flusher.start_loop("worker", lambda: ctx.get("redis"))
     ctx["kms_alarm"] = kms_alarm.start("worker")
+    ctx["metrics_exporter"] = exporter.start()
 
 
 async def on_worker_startup(ctx: dict[str, Any]) -> None:
@@ -1849,6 +1867,8 @@ _SHUTDOWN_EMAIL_DRAIN_S = 5.0
 async def on_shutdown(ctx: dict[str, Any]) -> None:
     if heartbeat := ctx.get("heartbeat"):
         heartbeat.cancel()
+    if metrics_exporter := ctx.get("metrics_exporter"):
+        await metrics_exporter.stop()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     # Mail and webhooks a job has just spawned: a security alert's cool-down is spent, so it is
@@ -1899,7 +1919,7 @@ async def erasure_wake(ctx: dict[str, Any]) -> int:
     from app.services.erasure.engine import run_due_erasures
     from app.services.erasure.outbox import run_due_side_effects
 
-    done = await run_due_erasures()
+    done = await run_due_erasures(redis=ctx.get("redis"))
     await run_due_side_effects()
     return done
 
@@ -1907,7 +1927,7 @@ async def erasure_wake(ctx: dict[str, Any]) -> int:
 async def erasure_sweep(ctx: dict[str, Any]) -> int:
     from app.services.erasure.engine import run_due_erasures
 
-    return await run_due_erasures()
+    return await run_due_erasures(redis=ctx.get("redis"))
 
 
 async def deliver_security_notices_job(ctx: dict[str, Any]) -> int:
@@ -1920,6 +1940,16 @@ async def deliver_security_notices_job(ctx: dict[str, Any]) -> int:
     from app.services.auth_security_notices import deliver_security_notices
 
     return await deliver_security_notices(SessionLocal, redis=ctx.get("redis"))
+
+
+async def send_queued_emails(ctx: dict[str, Any]) -> int:
+    """Four times a minute: send the security emails committed with their change."""
+    from app.services.audit_sink import single_flight
+    from app.services.email_outbox import send_due_emails
+
+    # One run at a time: with a mail server that hangs, runs must not pile up on the job slots.
+    async with single_flight(ctx.get("redis"), "email_outbox:lock", 120) as acquired:
+        return await send_due_emails() if acquired else 0
 
 
 async def prune_sse_tickets_job(ctx: dict[str, Any]) -> int:
@@ -2019,6 +2049,13 @@ class WorkerSettings:
             minute=set(range(60)),
         ),
         cron(
+            instrument(send_queued_emails),  # type: ignore[arg-type]
+            minute=set(range(60)),
+            second={5, 20, 35, 50},
+            timeout=360,
+            max_tries=1,
+        ),
+        cron(
             instrument(release_password_reset_holds),  # type: ignore[arg-type]
             minute=set(range(60)),
         ),
@@ -2047,6 +2084,7 @@ class WorkerSettings:
         # minute; the graph holds ~12h). New providers ride the same cron.
         cron(instrument(integrations_sync), minute={0, 15, 30, 45}),
         cron(instrument(retire_switched_off_integrations), hour=3, minute=15),  # type: ignore[arg-type]
+        cron(instrument(end_finished_emergency_holds), hour=3, minute=25),  # type: ignore[arg-type]
         # Self-host Email in: no-op unless configured; owns its poll lease and backoff.
         cron(instrument(inbound_imap_poll), minute=set(range(60))),
         # Open Food Facts daily delta auto-update (no-op unless DM_OFF_SYNC_ENABLED).
@@ -2081,6 +2119,7 @@ class WorkerSettings:
         cron(instrument(weekly_digest), hour=18, minute=0),
         # Scheduled report emails — daily at 06:30, clear of the 03:00-05:10 cluster.
         cron(instrument(send_report_schedules), hour=6, minute=30),
+        cron(instrument(recover_report_schedules), minute=50),
         # Device-sealed copies (ADR-0061): lease/copy expiry and tombstoned bytes.
         cron(instrument(outward_sweep), minute={8, 23, 38, 53}),  # type: ignore[arg-type]
         # Flush yesterday's public-API usage counters into the durable rollup table

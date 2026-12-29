@@ -250,6 +250,20 @@ describe("AssistantPage — an answer in flight", () => {
     expect(screen.getByRole("button", { name: "Stop answering" })).toBeTruthy();
   });
 
+  it("tryingAgainKeepsAQuestionThatIsBeingTyped", async () => {
+    vi.mocked(assistantChatStream)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: QUESTION }));
+    await screen.findByText(ERROR_COPY);
+    const composer = screen.getByLabelText("Ask about your records") as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: "And my ferritin?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(assistantChatStream).toHaveBeenCalledTimes(2));
+    expect(composer.value).toBe("And my ferritin?");
+  });
+
   it("aStoppedOrFailedTurnIsNotSentBackAsContext", async () => {
     vi.mocked(assistantChatStream)
       .mockRejectedValueOnce(new Error("network"))

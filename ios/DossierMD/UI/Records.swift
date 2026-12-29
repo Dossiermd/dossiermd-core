@@ -119,7 +119,7 @@ private let recordVocabularyTable: [String: RecordVocabulary] = [
     "family_history": RecordVocabulary(titleExample: "e.g. Family history of asthma", dateLabel: "Recorded date", statusFallback: "Family history"),
     "medication": RecordVocabulary(titleExample: "e.g. Amoxicillin", dateLabel: "Started", statusFallback: "Current"),
     "lab_result": RecordVocabulary(titleExample: "e.g. Blood count", dateLabel: "Test date", statusFallback: "Test result"),
-    "immunization": RecordVocabulary(titleExample: "e.g. Flu vaccination", dateLabel: "Given", statusFallback: "Immunization"),
+    "immunization": RecordVocabulary(titleExample: "e.g. Flu vaccination", dateLabel: "Given", statusFallback: "Immunisation"),
 ]
 
 func recordVocabulary(_ type: String) -> RecordVocabulary {

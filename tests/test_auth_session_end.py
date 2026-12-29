@@ -29,6 +29,7 @@ from app.models.device import UserDevice
 from app.models.user import User
 from app.security.tokens import decode_token
 from app.services import email as email_service
+from app.services.email_outbox import send_due_emails
 from tests.account_acceptance import valid_acceptance
 from tests.session_cases import expire_session, refresh
 
@@ -376,11 +377,8 @@ async def test_change_email_does_not_wait_on_smtp(client, monkeypatch):
     try:
         assert resp.status_code == 204, resp.text
 
-        # The change was committed before either send started: a send spawned ahead of the
-        # commit can announce a change that then fails to commit.
-        sends = [i for i, e in enumerate(order) if e.startswith("send:")]
-        assert len(sends) == 2, order
-        assert "commit" in order[: sends[0]], order
+        # Both notices wait in the queue, committed with the change: the request sends none.
+        assert "commit" in order and not [e for e in order if e.startswith("send:")], order
 
         # The change is durable while the relay is still stalled.
         good = await client.post(
@@ -394,6 +392,7 @@ async def test_change_email_does_not_wait_on_smtp(client, monkeypatch):
         # Never leave a stalled send pending past this test's event loop.
         release.set()
         await email_service.drain_spawned_emails(timeout=5)
+        await send_due_emails()
     # The new address, the old one, and the notice of the sign-in on the signed-out device.
     assert sorted(delivered) == ["moved@example.com", "moved@example.com", "moving@example.com"]
 
@@ -454,6 +453,7 @@ async def test_recover_account_does_not_wait_on_smtp(client, monkeypatch):
     finally:
         relay.release.set()
         await _drain()
+        await send_due_emails()
     assert relay.delivered == ["recovering@example.com"]
 
 

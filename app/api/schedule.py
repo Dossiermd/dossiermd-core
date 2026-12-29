@@ -160,6 +160,7 @@ def _out(
         metric_type=event.metric_type,
         custom_metric=event.custom_metric,
         questionnaire_key=event.questionnaire_key,
+        screening_key=(content.screening_key if event.event_type == EventType.screening else None),
         document_id=event.document_id,
         external_uid_hash=event.external_uid_hash,
         reminder_due_at=due_at,
@@ -307,7 +308,12 @@ async def _create_calendar_event(
                 "This questionnaire isn't available for new assessments.",
             )
 
-    content = EventContent(title=req.title, notes=req.notes, location=req.location)
+    content = EventContent(
+        title=req.title,
+        notes=req.notes,
+        location=req.location,
+        screening_key=req.screening_key,
+    )
     event = await create_event(
         session,
         family_id=family_id,
@@ -657,6 +663,7 @@ async def update_calendar_event(
                 title=data.get("title", current_content.title),
                 notes=data.get("notes", current_content.notes),
                 location=data.get("location", current_content.location),
+                screening_key=data.get("screening_key", current_content.screening_key),
             ),
         )
         _encrypt_into(

@@ -163,8 +163,7 @@ export async function addJournalWords(
     return { blob, unopened };
   } catch (error) {
     unchangeable(error);
-    // Without sealed words of their own there is nothing missing to tell the person about.
-    return { blob: zip, unopened: (await mustSealOwnJournal(userId)) ? null : 0 };
+    return { blob: zip, unopened: mustSealOwnJournal(userId) ? null : 0 };
   }
 }
 
@@ -173,15 +172,14 @@ export const ARCHIVE_WORDS_STAY =
   "DossierMD can’t take the words of your journal out of this file before the upload, so nothing was imported. Import the archive exactly as you downloaded it.";
 
 /** What an import sends: the plain archive without the words of sealed entries. The server keeps the
- *  sealed text and must not see the words, so a protected archive is opened here too, and someone
- *  whose journal is sealed can't send a file this can't change. */
-export async function archiveForImport(file: Blob, userId: string, passphrase: string): Promise<Blob> {
+ *  sealed text and must not see the words, so a protected archive is opened here too, and a file
+ *  this can't change is refused. */
+export async function archiveForImport(file: Blob, passphrase: string): Promise<Blob> {
   const zip = await openProtectedArchive(file, passphrase);
   try {
     return await rewriteJournal(zip, async (row) => (row.text && row.encrypted_text ? "" : null));
   } catch (error) {
     unchangeable(error);
-    if (await mustSealOwnJournal(userId)) throw new ArchiveRefused(ARCHIVE_WORDS_STAY);
-    return zip;
+    throw new ArchiveRefused(ARCHIVE_WORDS_STAY);
   }
 }

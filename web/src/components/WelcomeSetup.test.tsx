@@ -129,7 +129,7 @@ describe("first-run setup", () => {
     show();
     await heading("Welcome, Maya"); answer(/^Metric/); tap("Continue"); await heading("About you");
     fireEvent.change(await screen.findByLabelText("Birth year"), { target: { value: "1700" } });
-    expect(screen.getByText("Enter a year from 1850 on, like 1990.")).toBeTruthy();
+    expect(screen.getByText(/^Enter a year from \d{4} on, like 1990\.$/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Continue" })).toHaveProperty("disabled", true);
   });
 

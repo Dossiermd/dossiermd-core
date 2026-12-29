@@ -193,6 +193,8 @@ struct EmailCodeField: View {
     @State private var error: String?
     @State private var cooldown = false
     @State private var sent = false
+    /// Counts address changes: a failure of the last address says nothing about this one.
+    @State private var addresses = 0
     @StateObject private var retries = AuthRetryState()
 
     var body: some View {
@@ -211,6 +213,7 @@ struct EmailCodeField: View {
                 let submitted = normalizeCode(code)
                 busy = true
                 error = nil
+                let address = addresses
                 Task {
                     defer { busy = false }
                     do {
@@ -220,6 +223,7 @@ struct EmailCodeField: View {
                     } catch is CancellationError {
                         return
                     } catch {
+                        guard address == addresses else { return }
                         retries.record("confirm", error)
                         self.error = retries.showsRetry("confirm") ? nil : (codeErrorMessage(error) ?? (
                             changingEmail && outcomeUnknown(error)
@@ -236,6 +240,7 @@ struct EmailCodeField: View {
                 busy = true
                 sent = false
                 error = nil
+                let address = addresses
                 Task {
                     defer { busy = false }
                     do {
@@ -247,6 +252,7 @@ struct EmailCodeField: View {
                     } catch is CancellationError {
                         return
                     } catch {
+                        guard address == addresses else { return }
                         retries.record("resend", error)
                         self.error = retries.showsRetry("resend") ? nil
                             : (codeErrorMessage(error) ?? "Couldn't send a new code. Try again.")
@@ -267,6 +273,13 @@ struct EmailCodeField: View {
         }
         .onChange(of: sent) { _, sent in
             if sent { announce("Sent.") }
+        }
+        // A code belongs to its address; "Sent." and the wait before another one stay.
+        .onChange(of: email) { _, email in
+            addresses += 1
+            code = ""
+            error = nil
+            retries.changeOwner(email)
         }
     }
 }
@@ -367,7 +380,6 @@ struct ChangeEmailDialog: View {
                                 onBack: { self.pending = nil; error = nil; onIssued() },
                                 onIssued: onIssued
                             )
-                            .id(pending)
                         } else {
                             Field("New email address", text: $email, keyboard: .emailAddress)
                             SecureInput("Current password", text: $current)
@@ -445,6 +457,11 @@ struct ChangeEmailDialog: View {
             if me?.mfa_enrolled == true { twoFactorEnabled = (try? await repo.api.twofaStatus())?.enabled }
         }
         .reauthPasskeyUpFront(reauth, me: me, twoFactorEnabled: twoFactorEnabled)
+        // Another device can replace or end the change while this is open: follow the newest /me.
+        // TWIN: Android ChangeEmailDialog.
+        .onChange(of: me?.pending_email) { _, waiting in
+            if pending != nil { pending = waiting }
+        }
         .onDisappear { ownerCode.clear(); current = ""; factorCode = "" }
     }
 }
@@ -908,8 +925,15 @@ struct DeleteFamilyDialog: View {
                             }
                             .padding(16)
                         } else if previewFailed {
-                            MutedText("Couldn't load what this would remove. Check your connection and try again.")
-                                .padding(16)
+                            VStack(alignment: .leading, spacing: 12) {
+                                MutedText("Couldn't load what this would remove. Check your connection and try again.")
+                                Button("Try again") {
+                                    previewFailed = false
+                                    Task { await loadPreview() }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(16)
                         } else {
                             ProgressView().padding(16)
                         }
@@ -966,7 +990,7 @@ struct FeedbackDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 10) {
                         if done {
-                            MutedText("Your feedback was sent to the team. Thank you!")
+                            MutedText("Your feedback was sent to the team. Thank you.")
                         } else {
                             MutedText("Report a bug, suggest an idea, or tell us what's working.")
                             ChipRow(options: categories, selected: category) { category = $0 }
@@ -978,7 +1002,7 @@ struct FeedbackDialog: View {
                 }
             }
             .background(Color.brandBackground)
-            .navigationTitle(done ? "Thanks!" : "Send feedback")
+            .navigationTitle(done ? "Thank you" : "Send feedback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !done {
@@ -1061,7 +1085,7 @@ struct IntimacyDialog: View {
     /// Neither Cancel nor a swipe abandons a write in flight, and an unresolved one asks first.
     private func leave() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { close() }
+        if submit.unconfirmed { leaving = true } else { close() }
     }
 
     // A quick log through ONE retained keyed attempt: the day and choice
@@ -1157,7 +1181,7 @@ struct IntimacyDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: close)
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
         .observeCaptures(repo, captures, "\(familyId)|\(memberId)")
         .onChange(of: captures.writes.map(\.idempotencyKey)) { _, _ in
             let current = captures.current(repo)

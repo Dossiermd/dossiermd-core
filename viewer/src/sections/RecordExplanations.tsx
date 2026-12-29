@@ -60,9 +60,9 @@ export function RecordExplanations() {
   return <div className="mx-auto max-w-3xl space-y-5">
     <PageHeader title="Saved explanations" subtitle="Derived explanations saved with this archive. Read the original records alongside them." />
     {!selected && unchecked > 0 && <p className="rounded-lg border p-3 text-sm">{unchecked} saved explanation{unchecked === 1 ? " was" : "s were"} preserved as historical copies because model configuration could not be checked.</p>}
-    {unavailable && <p role="alert">Some saved explanations are unavailable because their data is damaged or uses an unsupported version.</p>}
-    {!visible.length && !unavailable && <p>{status === "loading" || status === "idle" ? "Loading saved explanations…" : "No saved explanations in this archive."}</p>}
-    {!selected && visible.map(row => <div key={row.id} className="rounded-lg border p-3">
+    {unavailable && <p role="alert" className="rounded-lg border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground">Some saved explanations are unavailable because their data is damaged or uses an unsupported version.</p>}
+    {!visible.length && !unavailable && <p role={status === "loading" || status === "idle" ? "status" : undefined} className="text-sm text-muted-foreground">{status === "loading" || status === "idle" ? "Loading saved explanations…" : "No saved explanations in this archive."}</p>}
+    {!selected && visible.map(row => <div key={row.id} className="space-y-2 rounded-lg border bg-card p-4">
       <p className="font-semibold">{row.result.sources[0].title}</p>
       <p className="text-sm text-muted-foreground">{formatDateTime(row.result.generated_at)}</p>
       <Button variant="outline" onClick={() => { const next = new URLSearchParams(params); next.set("id", row.id); setParams(next); }}>Read saved explanation</Button>
@@ -91,7 +91,7 @@ export function RecordExplanations() {
         <DialogHeader><DialogTitle>Saved source passage</DialogTitle><DialogDescription>This is the source snapshot saved with the explanation.</DialogDescription></DialogHeader>
         {evidenceSource && <p className="text-sm font-medium">{recordExplanationTitle(evidenceSource).title}{` · ${recordExplanationDate(evidenceSource)}`}</p>}
         <blockquote className="whitespace-pre-wrap break-words text-sm">{evidence?.text}</blockquote>
-        {evidence && (originalLink(evidence.source) ? <Link className="underline" to={originalLink(evidence.source)!} onClick={() => { openingOriginal.current = true; }}>Open archived original</Link> : <p>Original unavailable in this archive.</p>)}
+        {evidence && (originalLink(evidence.source) ? <Link className="underline" to={originalLink(evidence.source)!} onClick={() => { openingOriginal.current = true; }}>Open archived original</Link> : <p className="text-sm text-muted-foreground">Original unavailable in this archive.</p>)}
       </DialogContent>
     </Dialog>
   </div>;

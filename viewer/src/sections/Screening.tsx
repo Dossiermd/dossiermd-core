@@ -3,7 +3,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * Screening — which routine checks applied, and where each stood at the export.
  *
  * This page was ALWAYS client-side: there is no server-side screening plan (see the privacy
- * note at the top of `@/lib/screening` — which screening an event is lives in its encrypted
+ * note at the top of `@/lib/screening` — which screening an event is, is sealed with its
  * title, so the host never learns which checks apply to whom). That makes it one of the few
  * pages an archive can reproduce exactly: `screeningPlan` takes the person, their decrypted
  * events, their first-degree hereditary risk and a date, all of which the archive carries.

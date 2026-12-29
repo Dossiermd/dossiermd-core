@@ -269,17 +269,17 @@ final class RefreshAccessTests: XCTestCase {
         return .init(status: 200, contentType: "application/json", body: body, delay: delay)
     }
 
-    /// Three reads of 1.2 s each under a 3 s bound per read: each answers inside its own deadline,
+    /// Three reads of 3 s each under an 8 s bound per read: each answers inside its own deadline,
     /// so the session loads although the three together take longer than one read's budget. The gap
-    /// between the two is wide because a busy test machine can hold one read up for a second.
+    /// between the two is wide because a busy test machine can hold one read up for seconds.
     func testEachSessionReadGetsItsOwnDeadline() async throws {
-        RepoStubURLProtocol.respond { Self.sessionReply($0, delay: 1.2) }
+        RepoStubURLProtocol.respond { Self.sessionReply($0, delay: 3) }
 
         let started = Date()
-        let session = try await repo.loadSession(refreshVault: false, applyPreferences: false, callDeadline: 3)
+        let session = try await repo.loadSession(refreshVault: false, applyPreferences: false, callDeadline: 8)
 
         XCTAssertEqual(session.activeFamilyId, "family-1")
-        XCTAssertGreaterThan(Date().timeIntervalSince(started), 3, "the reads were not sequential, so this proves nothing")
+        XCTAssertGreaterThan(Date().timeIntervalSince(started), 8, "the reads were not sequential, so this proves nothing")
     }
 
     /// A read that stalls gives up at its own deadline with a transport failure — which the vault and

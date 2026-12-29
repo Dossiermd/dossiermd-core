@@ -87,12 +87,10 @@ async def download_document(
     from app.services.private_egress import (
         EgressPurpose,
         SourceRef,
-        lock_source_egress_families,
         sources_eligible,
     )
 
-    # Freeze the sorted family set before parent/source rows and the file snapshot.
-    await lock_source_egress_families(session, family_id=caller.family_id, sources=())
+    # ``resolve_api_caller`` froze the token's family, which holds the file and all its sources.
     document = await session.get(Document, document_id, populate_existing=True)
     if document is None or document.family_id != caller.family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")

@@ -261,7 +261,7 @@ struct PersonHealthSections: View {
                 SocialHistorySection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
                 // Weight goals are adults-only (children get growth percentiles; the server
                 // enforces it too).
-                if birthYear == nil || (Calendar.current.component(.year, from: Date()) - birthYear!) >= 18 {
+                if birthYear == nil || (LocalDate.now().year - birthYear!) >= 18 {
                     WeightGoalSection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
                 }
             }
@@ -1025,14 +1025,14 @@ struct PersonHealthSections: View {
     }
 }
 
-/// ISO date `days` calendar days ago (system zone — Kotlin `LocalDate.now().minusDays(n)`).
+/// ISO date `days` calendar days before the account's today (Kotlin `todayDate().minusDays(n)`).
 private func isoDaysAgo(_ days: Int) -> String {
-    isoDate(Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date())
+    LocalDate.now().minusDays(days).description
 }
 
-/// ISO date `months` calendar months ago (TWIN: web CaregiverCard `localMonthsAgo`).
+/// ISO date `months` calendar months before the account's today (TWIN: web CaregiverCard `localMonthsAgo`).
 private func isoMonthsAgo(_ months: Int) -> String {
-    isoDate(Calendar.current.date(byAdding: .month, value: -months, to: Date()) ?? Date())
+    LocalDate.now().plusMonths(-months).description
 }
 
 /// Caregiver dashboard — a compact geriatric overview shown for adults 65+ (suggest-only,
@@ -1808,7 +1808,7 @@ struct LogDoseDialog: View {
     @State private var leaving = false
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     @State private var kind = "insulin"
@@ -1899,7 +1899,7 @@ struct LogDoseDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.editsLocked == true)
+        .interactiveDismissDisabled(write?.unconfirmed == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in
             if write?.phase == .CONFIRMED || write?.phase == .QUEUED {

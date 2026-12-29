@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -54,6 +53,7 @@ import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineStart
@@ -262,7 +262,7 @@ internal fun EstimateTab(
                 onValueChange = { description = it },
                 enabled = !locked,
                 label = { Text("Describe your meal") },
-                placeholder = { Text("2 eggs, wholemeal toast, black coffee") },
+                placeholder = { Text("e.g. 2 eggs, wholemeal toast, black coffee") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )

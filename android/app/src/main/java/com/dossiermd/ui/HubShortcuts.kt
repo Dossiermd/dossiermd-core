@@ -80,7 +80,10 @@ internal suspend fun resolveHubFavorites(
                 val resolved = api.hub(familyId, id)
                 if (resolved.id != id) aliases[id] = resolved.id
             } catch (e: HttpException) {
-                if (e.code() != 404) throw e // A removed condition is stale; refusals stay failures.
+                // A removed condition is stale, and a private hub can't be told without the private key
+                // (a device that holds it has already sent it): the star stays saved as it is.
+                // Other refusals stay failures.
+                if (e.code() != 404 && !(e.code() == 428 && httpDetailCode(e) == "vault_private_key_required")) throw e
             }
         }
     }
