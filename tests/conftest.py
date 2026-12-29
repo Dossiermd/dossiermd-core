@@ -853,6 +853,16 @@ def no_process_wide_exec_hook(monkeypatch):
     monkeypatch.setattr(exec_guard, "install", lambda role: None)
 
 
+@pytest.fixture(autouse=True)
+def reads_share_the_family_lock(monkeypatch):
+    """Every GET of the whole suite is checked: see tests/read_locks.py."""
+    from tests.read_locks import watch_reads
+
+    with watch_reads(monkeypatch) as found:
+        yield
+    assert not found, "a GET took the family's exclusive lock:\n" + "\n".join(sorted(found))
+
+
 @pytest.fixture
 def secops_on(monkeypatch):
     from app.config import get_settings

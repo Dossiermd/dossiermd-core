@@ -60,7 +60,7 @@ async def hub_blocked(
     refs = await hub_source_metadata(
         session, family_id=family_id, hub_id=hub_id, member_id=member_id
     )
-    await lock_source_egress_families(session, family_id=family_id, sources=refs)
+    await lock_source_egress_families(session, family_id=family_id, sources=refs, shared=True)
     subjects = frozenset(ref.member_id for ref in refs if ref.member_id is not None)
     if not await sources_eligible(
         session,

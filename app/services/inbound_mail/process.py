@@ -100,18 +100,15 @@ async def load_summary(
 ) -> InboundSummary:
     """Decrypt an item's summary. ``summary_ciphertext`` is deferred, so it is read with an
     explicit column select (a lazy load would raise under async)."""
-    await acquire_family_crypto_lock(session, msg.family_id, blocking=True)
-    blob = (
-        await session.execute(
-            select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)
-        )
-    ).scalar_one_or_none()
-    if not blob:
+    stored = select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)
+    if not await session.scalar(stored):
         return InboundSummary()
     async with open_family_cipher(
         session, msg.family_id, principal, reason=reason, for_write=False
     ) as cipher:
-        return decrypt_summary(cipher, msg, blob)
+        # Read again under the family lock, which opening the keys took: they may have changed.
+        blob = await session.scalar(stored)
+        return decrypt_summary(cipher, msg, blob) if blob else InboundSummary()
 
 
 async def load_matched_summary(

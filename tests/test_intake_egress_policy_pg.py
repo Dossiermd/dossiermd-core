@@ -63,11 +63,12 @@ async def run_intake_authority_race(
     arriving = asyncio.Event()
     pids = {}
     real_lock = locks.acquire_family_crypto_lock
+    real_read_lock = locks.acquire_family_crypto_read_lock
     witnessed = False
     status = None
     released = 0
 
-    async def lock(session, family_id, *, archive_reader=False, **kwargs):
+    async def lock(session, family_id, *, archive_reader=False, _lock=real_lock, **kwargs):
         name = _name.get()
         if name == "operation" and not authority_change_first:
             if operation == "archive_build" and not archive_reader:
@@ -81,7 +82,7 @@ async def run_intake_authority_race(
             pids[name] = await session.scalar(text("SELECT pg_backend_pid()"))
             if name == loser:
                 arriving.set()
-        result = await real_lock(session, family_id, **kwargs)
+        result = await _lock(session, family_id, **kwargs)
         if name == winner and family_id == case.family_id and not checkpoint.arrived.is_set():
             await checkpoint.pause()
         return result
@@ -90,6 +91,11 @@ async def run_intake_authority_race(
 
     for module in (deps, intake_api, export_jobs, data_api, locks):
         monkeypatch.setattr(module, "acquire_family_crypto_lock", lock)
+
+    async def read_lock(session, family_id):
+        await lock(session, family_id, _lock=real_read_lock)
+
+    monkeypatch.setattr(intake_api, "acquire_family_crypto_read_lock", read_lock)
 
     async def archive_lock(session, family_id, **kwargs):
         return await lock(session, family_id, archive_reader=True, **kwargs)
