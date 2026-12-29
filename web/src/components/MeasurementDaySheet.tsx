@@ -69,7 +69,7 @@ export function DayRowWriter({ id, owner, isCurrent, onAcknowledged, onState, on
   const write = useFormWrite<MeasurementCreateBody, MeasurementCreateResult>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
-      qc, snapshot.owner.familyId, "measurements", async () => {
+      qc, snapshot.owner.familyId, ["measurements", "notifications"], async () => {
         const created = await api.createMeasurement(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key })
           .catch((failure: unknown) => { onSendFailure(id, failure); throw failure; });
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");

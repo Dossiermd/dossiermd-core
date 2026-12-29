@@ -315,6 +315,14 @@ describe("own-write echo coalescing", () => {
     expect(qc.getQueryData(["nutrition", "f1"])).toEqual(["new entry"]);
   });
 
+  it("someone else's changes never restart a first load, however many arrive", async () => {
+    const read = vi.fn(() => new Promise<string[]>(() => {}));
+    unsubscribes.push(new QueryObserver(qc, { queryKey: ["measurements", "f1"], queryFn: read }).subscribe(() => {}));
+    foreign(); foreign();
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("someone else's change is applied while an own write is in flight", async () => {
     const view = await openView(["measurements", "f1", "m1"]);
     const w = held<string>();

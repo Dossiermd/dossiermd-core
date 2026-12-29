@@ -140,7 +140,7 @@ export async function refreshRealtimeResources(
 /** What a `resource` change in `familyId` refreshes — the ONE rule, run by the SSE bridge for an
  *  event and by `ownWrite` for this tab's own write, so absorbing an echo can never skip a view
  *  the event would have reached. */
-export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: string): void {
+export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: string, own = false): void {
   if (Object.prototype.hasOwnProperty.call(REALTIME_FANOUT, resource)) {
     // Cross-family views (connected tree, family history, sharing, emergency access) are keyed
     // differently from the resource — refresh every one, cancelling any in-flight fetch first so
@@ -150,7 +150,8 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
     // Never a side-effecting GET, whatever name the server publishes.
     const queryKey = [resource, familyId];
     // An invalidate joins a first load still under way, which may answer from before the change.
-    const loading = qc.isFetching({ queryKey, predicate: (q) => q.state.data === undefined }) > 0;
+    // Only an own write replaces it: a phone syncing batch after batch would restart it for ever.
+    const loading = own && qc.isFetching({ queryKey, predicate: (q) => q.state.data === undefined }) > 0;
     void (loading ? refreshQuery(qc, queryKey) : qc.invalidateQueries({ queryKey }));
   }
   if (isExplanationSourceResource(resource)) {
@@ -276,7 +277,7 @@ export async function ownWrite<T>(
     // Nothing changed here, but an event absorbed meanwhile may have been someone else's.
     if (s.deferred && s.inFlight === 0) {
       s.deferred = false;
-      if (canPublish()) applyFamilyEvent(qc, familyId, resource);
+      if (canPublish()) applyFamilyEvent(qc, familyId, resource, true);
     }
     dropIfIdle(key, s);
     throw err;
@@ -291,7 +292,7 @@ export async function ownWrite<T>(
     s.unseen--;
     if (streamLive) s.owed.push(Date.now() + OWN_ECHO_WINDOW_MS);
   }
-  if (canPublish()) applyFamilyEvent(qc, familyId, resource);
+  if (canPublish()) applyFamilyEvent(qc, familyId, resource, true);
   dropIfIdle(key, s);
   return result;
 }

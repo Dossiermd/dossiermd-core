@@ -1076,6 +1076,17 @@ describe("keep-open single reading", () => {
 });
 
 describe("day sheet", () => {
+  it("a saved row refreshes the readings and the bell once each", async () => {
+    const qc = open({ initialMode: "day", defaultMetric: "heart_rate" });
+    const readings = watchOneRefetch(qc, "fam1", "measurements");
+    const bell = watchOneRefetch(qc, "fam1", "notifications");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
+    fillDayRow(1, "08:00", "70");
+    fireEvent.click(screen.getByRole("button", { name: "Save readings" }));
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await Promise.all([readings(), bell()]);
+  });
+
   it("preflights all rows before dispatch and keeps distinct equal readings", async () => {
     open({ initialMode: "day", defaultMetric: "heart_rate" });
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
