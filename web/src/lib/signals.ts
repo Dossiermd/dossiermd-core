@@ -743,9 +743,7 @@ export function diffSignals(
 
 /** Signals whose underlying event falls inside the last `days` — powers the weekly digest. */
 export function signalsSince(signals: Signal[], days: number, now?: string): Signal[] {
-  const from = new Date(`${now ?? today()}T00:00:00`);
-  from.setDate(from.getDate() - days);
-  const cutoff = from.toISOString().slice(0, 10);
+  const cutoff = addDaysIso(now ?? today(), -days);
   return signals.filter((s) => !s.at || s.at >= cutoff);
 }
 
