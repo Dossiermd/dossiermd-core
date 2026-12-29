@@ -707,15 +707,16 @@ struct CycleScreen: View {
         dayError = nil
         dayReseedOnRead = false
         if !daySubmit.editsLocked { daySubmit.clear() }
-        // A review of another day stays.
-        if reviewDay != nil && !reviewOpen { reviewPick = nil }
+        // A review that still waits stays, also one of another day.
+        if let pick = reviewPick, !stillRefused(pick) { reviewPick = nil }
         dayReseed += 1
     }
 
     /// The reviewed refusal still waits: after Discard or "Retry sync" nothing is under review.
-    private var reviewOpen: Bool {
-        guard let key = reviewDay?.idempotencyKey else { return false }
-        return captures.current(repo).writes.contains { $0.idempotencyKey == key && $0.failureStatus != nil }
+    private var reviewOpen: Bool { reviewDay.map(stillRefused) ?? false }
+
+    private func stillRefused(_ write: OfflineQueue.PendingWrite) -> Bool {
+        captures.current(repo).writes.contains { $0.idempotencyKey == write.idempotencyKey && $0.failureStatus != nil }
     }
 
     /// The editor holds something that builds on a saved day: the list doesn't delete it meanwhile.
