@@ -643,8 +643,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - If the worker stops while it sends a scheduled report, it finishes that send within about an hour
   of starting again. An email that may already have left is not sent again, and the schedule then
   says that delivery is unconfirmed. Redis keeps the record of what left for one day. After a
-  longer stop the report counts as unconfirmed and waits for its next date. If Redis lost its data,
-  the recipient can get a second email with a new link, and the first link stops working.
+  longer stop the report counts as unconfirmed and waits for its next date. If Redis lost its data
+  or `DM_JWT_SECRET` changed during the stop, the recipient can get a second email with a new link,
+  and the first link stops working.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
   report is built when it is opened.

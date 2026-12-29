@@ -22,7 +22,7 @@ import logging
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select, true
+from sqlalchemy import or_, select, true
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,6 +84,7 @@ MAX_DELIVERY_ATTEMPTS = 3
 IN_FLIGHT = datetime.timedelta(minutes=15)
 #: Mail event states after which the email may have left: never sent again.
 _MAY_HAVE_LEFT = frozenset({"body", "uncertain", "accepted"})
+_UNSENT = ("reserved", "prepared")
 MAIL_EVENT_LIFE = datetime.timedelta(seconds=EVENT_TTL_SECONDS)
 
 # The minted link outlives the next send slightly, so the recipient always holds one
@@ -292,6 +293,14 @@ def _interrupted(sched: ReportSchedule) -> bool:
     return sched.last_run_at is not None and _aware(sched.last_run_at) >= _aware(sched.next_run_at)
 
 
+def _next_date_after(sched: ReportSchedule, at: datetime.datetime) -> datetime.datetime:
+    """The first date of the schedule after the one now due that is also later than ``at``."""
+    nxt = next_run_after(_aware(sched.next_run_at), sched.cadence)
+    while nxt <= at:
+        nxt = next_run_after(nxt, sched.cadence)
+    return nxt
+
+
 async def _record_send(
     session: AsyncSession,
     *,
@@ -312,6 +321,23 @@ async def _record_send(
     )
 
 
+async def _has_newer_run(
+    session: AsyncSession, schedule_id: uuid.UUID, *, states: tuple[str, ...] = _UNSENT
+) -> bool:
+    """A device has prepared a copy that is not sent yet, or is preparing one right now."""
+    found = await session.scalar(
+        select(ReportScheduleRun.id)
+        .join(OutwardBlob, OutwardBlob.id == ReportScheduleRun.blob_id)
+        .where(
+            ReportScheduleRun.schedule_id == schedule_id,
+            ReportScheduleRun.state.in_(states),
+            or_(ReportScheduleRun.state == "prepared", OutwardBlob.lease_expires_at > _now()),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 async def _withdraw(
     session: AsyncSession, run: ReportScheduleRun, link: ProfileShareLink, now: datetime.datetime
 ) -> None:
@@ -319,19 +345,7 @@ async def _withdraw(
     prepared run again, for a retry under a new link, unless a device has prepared (or is
     preparing) a newer one: a schedule keeps one, and the sweep retires a revoked link's copy."""
     link.revoked_at = link.revoked_at or now
-    newer = await session.scalar(
-        select(ReportScheduleRun.id)
-        .join(OutwardBlob, OutwardBlob.id == ReportScheduleRun.blob_id)
-        .where(
-            ReportScheduleRun.schedule_id == run.schedule_id,
-            or_(
-                ReportScheduleRun.state == "prepared",
-                and_(ReportScheduleRun.state == "reserved", OutwardBlob.lease_expires_at > _now()),
-            ),
-        )
-        .limit(1)
-    )
-    if run.state == "sent" and newer is None:
+    if run.state == "sent" and not await _has_newer_run(session, run.schedule_id):
         link.blob_id = None
         run.state = "prepared"
         run.link_id = None
@@ -496,9 +510,7 @@ async def send_due_report_schedules(
             # A sweep can run for a while, so ``at`` is this schedule's own time: the next date
             # is always later than ``last_run_at``, or a finished send would read as interrupted.
             at = now + (_now() - started)
-            nxt = next_run_after(_aware(sched.next_run_at), sched.cadence)
-            while nxt <= at:
-                nxt = next_run_after(nxt, sched.cadence)
+            nxt = _next_date_after(sched, at)
             if sched.auth_verifier is None:
                 sched.next_run_at = nxt
                 if sched.last_status not in (RECIPIENT_CHANGED_STATUS, RESEAL_REQUIRED_STATUS):
@@ -537,16 +549,18 @@ async def send_due_report_schedules(
                 )
                 resealed = link is not None and link.auth_verifier != sched.auth_verifier
                 if state in _MAY_HAVE_LEFT or (
-                    link is not None
+                    run is not None
                     and (
                         # The mail event is gone by now, so nothing says that it never left.
                         at - _aware(sched.last_run_at) >= MAIL_EVENT_LIFE
                         # Withdrawn, or a source changed: this date's report is not sent.
+                        or link is None
                         or (link.revoked_at is not None and not resealed)
                     )
                 ):
                     outcome = "sent" if state == "accepted" else UNCONFIRMED_STATUS
-                    sched.next_run_at = nxt
+                    # Only this occurrence is settled: a later date that is already due stays due.
+                    sched.next_run_at = _next_date_after(sched, _aware(sched.last_run_at))
                     sched.delivery_failures = 0
                     if sched.last_status == UNCONFIRMED_STATUS:  # an edit keeps its own status
                         sched.last_status = outcome
@@ -561,6 +575,9 @@ async def send_due_report_schedules(
                     await session.commit()
                     continue
                 # The email never left.
+                if await _has_newer_run(session, sched.id, states=("reserved",)):
+                    await session.commit()  # a device is uploading: finish on the next pass
+                    continue
                 sched.last_run_at = None
                 # After a new password the copy can't be sent, and after a new recipient the
                 # event above was not this link's: the link stays as it is, like any sent one.
@@ -657,6 +674,10 @@ async def send_due_report_schedules(
                 .where(ReportSchedule.id == schedule_id)
                 .execution_options(populate_existing=True)
             )
+            if sched is not None and (sched.last_run_at is None or _aware(sched.last_run_at) != at):
+                # Stalled so long that a recovery pass took this occurrence over: it is not ours.
+                await session.commit()
+                continue
             live_link = await session.get(ProfileShareLink, link_id, populate_existing=True)
             live_template = (
                 await session.get(ReportTemplate, sched.template_id, populate_existing=True)

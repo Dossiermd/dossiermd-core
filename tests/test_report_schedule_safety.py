@@ -5,14 +5,14 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import event, select, text, update
+from sqlalchemy import delete, event, select, text, update
 from sqlalchemy.exc import OperationalError
 
 from app import db
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import Family, FamilyMember
 from app.models.idempotency import IdempotencyKey
-from app.models.outward import ReportScheduleRun
+from app.models.outward import OutwardBlob, ReportScheduleRun
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.security.locks import FamilyKeyChangeRunning
 from app.services import report_schedule
@@ -678,7 +678,7 @@ async def test_recovery_never_sends_a_copy_sealed_under_a_replaced_password(clie
     assert row.last_status == report_schedule.NOT_PREPARED_STATUS
 
 
-@pytest.mark.parametrize("case", ["revoked", "a day later"])
+@pytest.mark.parametrize("case", ["revoked", "deleted", "a day later"])
 async def test_recovery_moves_on_when_the_email_must_not_go_again(client, monkeypatch, case):
     """A link someone revoked, or a send so old that no mail event says it never left."""
     token, fid, mid = await _ctx(client, "killed-settled@example.com")
@@ -686,17 +686,104 @@ async def test_recovery_moves_on_when_the_email_must_not_go_again(client, monkey
     now = report_schedule._now()
     await _make_due(created["id"], now=now)
     sender = await _killed_sweep(monkeypatch, now, at="before")
-    if case == "revoked":
-        async with db.SessionLocal() as session:
+    async with db.SessionLocal() as session:
+        if case == "revoked":
             await session.execute(update(ProfileShareLink).values(revoked_at=now))
-            await session.commit()
-    later = now + datetime.timedelta(hours=1 if case == "revoked" else 25)
+        elif case == "deleted":  # "Clear share history" deletes a revoked link
+            await session.execute(update(ReportScheduleRun).values(link_id=None))
+            await session.execute(delete(ProfileShareLink))
+        await session.commit()
+    later = now + datetime.timedelta(hours=25 if case == "a day later" else 1)
     assert await _recover(later) == 0
     row, links, audits, _ = await _schedule_state(created["id"])
-    assert sender.send.await_count == 0 and len(links) == 1 and len(audits) == 2
-    assert (links[0].revoked_at is None) is (case == "a day later")
+    assert sender.send.await_count == 0 and len(audits) == 2
+    assert [link.revoked_at is None for link in links] == {
+        "revoked": [False],
+        "deleted": [],
+        "a day later": [True],
+    }[case]
     assert row.active and report_schedule._aware(row.next_run_at) > later
     assert row.last_status == report_schedule.UNCONFIRMED_STATUS
+
+
+async def test_settling_an_old_send_keeps_a_later_date_due(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "killed-long-stop@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    await _killed_sweep(monkeypatch, now, at="before")
+    later = now + datetime.timedelta(days=9)
+    assert await _recover(later) == 0
+    row, _, _, _ = await _schedule_state(created["id"])
+    assert now < report_schedule._aware(row.next_run_at) < later
+
+
+async def test_recovery_waits_for_a_device_that_is_uploading(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "killed-upload@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    sender = await _killed_sweep(monkeypatch, now, at="before")
+    async with db.SessionLocal() as session:
+        run = (await session.scalars(select(ReportScheduleRun))).one()
+        sent = await session.get(OutwardBlob, run.blob_id)
+        blob = OutwardBlob(
+            family_id=sent.family_id,
+            purpose=sent.purpose,
+            state="reserved",
+            flags=sent.flags,
+            as_of=sent.as_of,
+            expires_at=sent.expires_at,
+            lease_expires_at=now + datetime.timedelta(minutes=10),
+        )
+        session.add(blob)
+        await session.flush()
+        session.add(
+            ReportScheduleRun(
+                schedule_id=run.schedule_id,
+                family_id=run.family_id,
+                run_for=run.run_for,
+                blob_id=blob.id,
+                state="reserved",
+            )
+        )
+        await session.commit()
+        blob_id = blob.id
+    hour = datetime.timedelta(hours=1)
+    assert await _recover(now + hour) == 0
+    row, links, _, _ = await _schedule_state(created["id"])
+    assert report_schedule._interrupted(row) and links[0].revoked_at is None
+    assert sender.send.await_count == 0  # nobody is told that no device prepared it
+    async with db.SessionLocal() as session:  # the upload never finished
+        await session.execute(
+            update(OutwardBlob).where(OutwardBlob.id == blob_id).values(lease_expires_at=now - hour)
+        )
+        await session.commit()
+    assert await _recover(now + 2 * hour) == 1
+
+
+async def test_a_stalled_worker_leaves_a_send_that_recovery_took_over(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "stalled-worker@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    monkeypatch.setattr(report_schedule, "send_link_email", _sent)
+    lock = report_schedule.acquire_family_crypto_lock
+    recovered = []
+
+    async def stalls(session, family_id, **kwargs):
+        if not recovered:
+            recovered.append(0)
+            recovered[0] = await _recover(now + datetime.timedelta(hours=1))
+        return await lock(session, family_id, **kwargs)
+
+    monkeypatch.setattr(report_schedule, "acquire_family_crypto_lock", stalls)
+    async with db.SessionLocal() as session:
+        assert await report_schedule.send_due_report_schedules(session, now=now) == 0
+    assert recovered == [1]
+    row, links, _, _ = await _schedule_state(created["id"])
+    assert row.active and row.last_status == "sent"
+    assert len([link for link in links if link.revoked_at is None]) == 1
 
 
 async def test_recovery_after_a_revoke_and_a_new_password_keeps_the_schedule(client, monkeypatch):
