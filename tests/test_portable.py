@@ -2327,6 +2327,41 @@ async def test_row_and_chunk_unit_provenance_survives_archive_import_and_reexpor
     ]
 
 
+async def test_a_very_large_whole_number_survives_import_and_export(client):
+    token, family, member = await _ctx(client, "archive-large-number@example.com")
+    response = await client.post(
+        f"/families/{family}/measurements",
+        headers=_auth(token),
+        json={
+            "member_id": member,
+            "metric_type": "other",
+            "custom_metric": "Cells",
+            "value": 1,
+            "unit": "x",
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    async def archive_of(headers, unit):
+        answer = await client.get(
+            f"/families/{unit}/archive", headers=await proof_headers(client, headers, unit)
+        )
+        assert answer.status_code == 200, answer.text
+        return answer.content
+
+    blob = _rewrite_dataset(
+        await archive_of(_auth(token), family),
+        "measurements",
+        lambda rows: [
+            {k: v for k, v in rows[0].items() if not k.startswith("canonical")} | {"value": 2**70}
+        ],
+    )
+    auth, target = await _import_into_new_unit(client, blob, "archive-large-number-dst@example.com")
+    with zipfile.ZipFile(io.BytesIO(await archive_of(auth, target))) as z:
+        (row,) = json.loads(z.read("data/measurements.json"))
+    assert row["value"] == 2**70
+
+
 async def _assert_archive_provenance_is_only_a_unit(client):
     from app import db
     from app.models.measurement import Measurement

@@ -3326,6 +3326,12 @@ def _objects(rows: Any, where: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _reading_number(value: Any) -> Any:
+    """A whole number as the float every other write path stores. A stored integer of more than
+    64 bits could not be exported again (``StagedReadings``)."""
+    return float(value) if type(value) is int else value
+
+
 def _read_json(z: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
     try:
         raw = read_archive_member(z, name)
@@ -4155,7 +4161,11 @@ async def apply_portable_import(
                 cipher,
                 measurement,
                 mode="archive",
-                reading=MeasurementValue(ms.get("value"), ms.get("value2"), ms.get("notes")),
+                reading=MeasurementValue(
+                    _reading_number(ms.get("value")),
+                    _reading_number(ms.get("value2")),
+                    ms.get("notes"),
+                ),
             )
             supplied = {
                 key: ms[key]
