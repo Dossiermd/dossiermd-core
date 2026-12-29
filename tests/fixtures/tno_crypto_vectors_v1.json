@@ -97,13 +97,7 @@
     "plaintext": "Slept 8 hours after evening walk; zero migraine aura today.",
     "family_id": "11111111-2222-3333-4444-555555555555",
     "member_id": "bbbbbbbb-1111-2222-3333-444444444444",
-    "encrypted_text": "BISEhISEhISEhISEhMMXIU2-9W2fdIR8LZZPg7JbpzkUxwc9gjHHFZb2MFYXKXrKqzY-M3YP7e41uV2cHYZeCqrg_TDgOVWYznOSnC97LsF-QmpX31808-kf5TmtoAU7pRiXPDKiERS1NQoK3IObB_hRh3B-CyCRNvK9YxXz5fWp-4K3jTpsDzauBoRP99hqP47GpNk-NzS_QIGm8vJnSsXHrzb1IoZRAG7iEMgzy5c",
-    "sealed_without_place": "BISEhISEhISEhISEhB4Zs5L_W2tD5mrnP7MFEPLcjJ3zuOoFPdHiLkNtXGbknRyNS5O68CvwKqcPncK8mrIjAFyaI3KBO7_b1b-mF-gLtF7dY1LfMCO2fw",
-    "edited_before": {
-      "family_id": "11111111-2222-3333-4444-555555555555",
-      "entry_id": "aaaaaaaa-1111-2222-3333-444444444444",
-      "encrypted_text": "BISEhISEhISEhISEhFsVOw_fthtocJ-D_yZXM7ShkCJzOnbs2vC-xtXSbWCLi9wkXkS1tz1rvV15_6yLifTY2Vb5S4BXOGpKgWni3wA1iB2xI70U-fT8ow"
-    }
+    "encrypted_text": "BISEhISEhISEhISEhMMXIU2-9W2fdIR8LZZPg7JbpzkUxwc9gjHHFZb2MFYXKXrKqzY-M3YP7e41uV2cHYZeCqrg_TDgOVWYznOSnC97LsF-QmpX31808-kf5TmtoAU7pRiXPDKiERS1NQoK3IObB_hRh3B-CyCRNvK9YxXz5fWp-4K3jTpsDzauBoRP99hqP47GpNk-NzS_QIGm8vJnSsXHrzb1IoZRAG7iEMgzy5c"
   },
   "recovery_escrow_v4": {
     "recovery_xwing_seed": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",

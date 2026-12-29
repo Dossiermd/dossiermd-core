@@ -1633,16 +1633,14 @@ enum TnoCrypto {
     }
 
     /// Journal words with the place they were sealed for. The place is inside the seal, so the server can
-    /// neither read nor change it. `familyId` is nil for an entry sealed before the place was written;
-    /// `memberId` alone is nil for one that an earlier version edited, whose seal names the family only.
+    /// neither read nor change it.
     struct OpenedJournal: Equatable {
         let text: String
-        let familyId: String?
-        let memberId: String?
+        let familyId: String
+        let memberId: String
 
         /// Whether the words were sealed for this journal. False for one that an import or a move
-        /// brought, for one that an older version of the app sealed, and for one a server put in the wrong
-        /// list. TWIN: web `journalWrittenHere` ↔ Android `OpenedJournal.writtenIn`.
+        /// brought, and for one a server put in the wrong list. TWIN: web `journalWrittenHere` ↔ Android `OpenedJournal.writtenIn`.
         func writtenIn(_ family: String, _ member: String) -> Bool {
             familyId == TnoCrypto.journalId(family) && memberId == TnoCrypto.journalId(member)
         }
@@ -1653,13 +1651,13 @@ enum TnoCrypto {
     /// What a journal seal is bound to: the author and the day, so the words still open after an import
     /// or a move, which give the entry a new id in another family. TWIN: web `tnoCrypto.ts` ↔ Android
     /// `TnoCrypto.kt`.
-    private static func journalAad(_ version: String, _ authorUserId: String, _ entryDateIso: String) -> Data {
+    private static func journalAad(_ authorUserId: String, _ entryDateIso: String) -> Data {
         let day = entryDateIso.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Data("dossiermd/journal/\(version)|user:\(journalId(authorUserId))|date:\(day)".utf8)
+        return Data("dossiermd/journal/v5|user:\(journalId(authorUserId))|date:\(day)".utf8)
     }
 
-    private static func journalSubkey(_ vkJournal: Data, _ version: String, _ aad: Data) -> Data {
-        hkdfSha256(ikm: vkJournal, salt: nil, info: Data("dossiermd/envelope/\(version)/journal|".utf8) + aad, length: 32)
+    private static func journalSubkey(_ vkJournal: Data, _ aad: Data) -> Data {
+        hkdfSha256(ikm: vkJournal, salt: nil, info: Data("dossiermd/envelope/v5/journal|".utf8) + aad, length: 32)
     }
 
     /// The family and person are written INSIDE the seal, in front of the words, so a server that
@@ -1678,10 +1676,10 @@ enum TnoCrypto {
         guard [family, member].allSatisfy({ !$0.isEmpty && !$0.unicodeScalars.contains { $0 == "|" || $0 == "\n" } }) else {
             throw TnoCryptoError.invalidInput("journal words need the family and person they belong to")
         }
-        let aad = journalAad("v5", authorUserId, entryDateIso)
+        let aad = journalAad(authorUserId, entryDateIso)
         let nonce = detNonce ?? randomBytes(12)
         let ct = try aesGcmEncrypt(
-            key: journalSubkey(vkJournal, "v5", aad), nonce: nonce,
+            key: journalSubkey(vkJournal, aad), nonce: nonce,
             plaintext: Data("family:\(family)|member:\(member)\n\(text)".utf8), aad: aad
         )
         return b64uEncode(Data([slotJournal]) + nonce + ct)
@@ -1693,48 +1691,33 @@ enum TnoCrypto {
         return raw.count >= 29 && raw.first == slotJournal
     }
 
-    /// `familyId` and `entryId` are only for an entry that an earlier version edited: it was sealed for
-    /// those two instead of its day.
     static func decryptJournalProse(
         vkJournal: Data,
         encryptedTextB64: String,
         authorUserId: String,
-        entryDateIso: String,
-        familyId: String? = nil,
-        entryId: String? = nil
+        entryDateIso: String
     ) throws -> OpenedJournal {
         guard vkJournal.count == 32 else { throw TnoCryptoError.invalidInput("vkJournal must be 32 bytes") }
         let raw = try b64uDecode(encryptedTextB64)
         guard raw.count >= 29, raw[0] == slotJournal else {
             throw TnoCryptoError.invalidInput("invalid 0x04 journal ciphertext")
         }
-        func open(_ version: String, _ aad: Data) -> Data? {
-            try? aesGcmDecrypt(
-                key: journalSubkey(vkJournal, version, aad), nonce: Data(raw[1..<13]), ciphertextAndTag: Data(raw[13..<raw.count]), aad: aad
-            )
-        }
         func words(_ plain: Data) throws -> String {
             guard let str = String(data: plain, encoding: .utf8) else { throw TnoCryptoError.invalidInput("invalid UTF-8 journal plaintext") }
             return str
         }
-        if let framed = open("v5", journalAad("v5", authorUserId, entryDateIso)) {
-            guard let end = framed.firstIndex(of: 0x0A) else { throw TnoCryptoError.invalidInput("journal words without their place") }
-            let place = try words(Data(framed[..<end])).split(separator: "|", omittingEmptySubsequences: false)
-            guard place.count == 2, place[0].hasPrefix("family:"), place[1].hasPrefix("member:") else {
-                throw TnoCryptoError.invalidInput("journal words without their place")
-            }
-            return OpenedJournal(
-                text: try words(Data(framed[framed.index(after: end)...])),
-                familyId: String(place[0].dropFirst(7)), memberId: String(place[1].dropFirst(7))
-            )
+        let aad = journalAad(authorUserId, entryDateIso)
+        let framed = try aesGcmDecrypt(
+            key: journalSubkey(vkJournal, aad), nonce: Data(raw[1..<13]), ciphertextAndTag: Data(raw[13..<raw.count]), aad: aad
+        )
+        guard let end = framed.firstIndex(of: 0x0A) else { throw TnoCryptoError.invalidInput("journal words without their place") }
+        let place = try words(Data(framed[..<end])).split(separator: "|", omittingEmptySubsequences: false)
+        guard place.count == 2, place[0].hasPrefix("family:"), place[1].hasPrefix("member:") else {
+            throw TnoCryptoError.invalidInput("journal words without their place")
         }
-        if let family = familyId.map(journalId), let entry = entryId.map(journalId), !family.isEmpty, !entry.isEmpty,
-           let edited = open("v4", Data("dm-journal-v3:v2:\(family):\(entry)".utf8)) {
-            return OpenedJournal(text: try words(edited), familyId: family, memberId: nil)
-        }
-        guard let old = open("v4", journalAad("v4", authorUserId, entryDateIso)) else {
-            throw TnoCryptoError.invalidInput("journal words do not open")
-        }
-        return OpenedJournal(text: try words(old), familyId: nil, memberId: nil)
+        return OpenedJournal(
+            text: try words(Data(framed[framed.index(after: end)...])),
+            familyId: String(place[0].dropFirst(7)), memberId: String(place[1].dropFirst(7))
+        )
     }
 }

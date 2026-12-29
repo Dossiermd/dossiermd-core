@@ -126,9 +126,9 @@ import XCTest
 
     // Byte-identical with web journal.ts and Android JournalShareCopy.
     func testTheCopy() {
-        XCTAssertEqual(JournalElsewhereCopy.notShared(1, "5 Sep"), "Your entry for 5 Sep came from another journal or an older version of the app, so its words aren't shared. To share them, open the entry, change the words and save it.")
-        XCTAssertEqual(JournalElsewhereCopy.notShared(2, "5 Sep"), "2 entries, the latest for 5 Sep, came from another journal or an older version of the app, so their words aren't shared. To share one, open the entry, change the words and save it.")
-        XCTAssertEqual(JournalElsewhereCopy.DICTATED, "The entry saved for this day came from another journal or an older version of the app, so your note wasn't added. Open the entry in your journal and add it there.")
+        XCTAssertEqual(JournalElsewhereCopy.notShared(1, "5 Sep"), "Your entry for 5 Sep came from another journal, so its words aren't shared. To share them, open the entry, change the words and save it.")
+        XCTAssertEqual(JournalElsewhereCopy.notShared(2, "5 Sep"), "2 entries, the latest for 5 Sep, came from another journal, so their words aren't shared. To share one, open the entry, change the words and save it.")
+        XCTAssertEqual(JournalElsewhereCopy.DICTATED, "The entry saved for this day came from another journal, so your note wasn't added. Open the entry in your journal and add it there.")
         XCTAssertEqual(JournalShareCopy.title("Doe family"), "Share your journal with Doe family?")
         XCTAssertEqual(JournalShareCopy.body("Doe family"), "Everyone in Doe family will be able to read what you wrote on every day, and can keep a copy. You can make it private again, but words they have already read can't be taken back. Backups made while it is shared keep the words too.")
         XCTAssertEqual(JournalShareCopy.CONFIRM, "Share my journal")

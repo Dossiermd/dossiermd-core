@@ -115,6 +115,7 @@ async def test_claimed_journal_prose_stays_client_only_0x04_and_survives_archive
         secret_prose,
         author_user_id=uid,
         entry_date_iso=today_iso,
+        place=(fid, self_member_id),
     )
 
     # 1. Claimed user PUTs 0x04 encrypted_text (even if client accidentally passed text, server blanks text!)
@@ -142,7 +143,11 @@ async def test_claimed_journal_prose_stays_client_only_0x04_and_survives_archive
     # The author edits the entry. The new text is sealed for the author and day again, as the apps do.
     secret_prose += " Slept better."
     enc_prose = encrypt_journal_prose(
-        vk_journal, secret_prose, author_user_id=uid, entry_date_iso=today_iso
+        vk_journal,
+        secret_prose,
+        author_user_id=uid,
+        entry_date_iso=today_iso,
+        place=(fid, self_member_id),
     )
     r_edit = await client.put(
         put_path,

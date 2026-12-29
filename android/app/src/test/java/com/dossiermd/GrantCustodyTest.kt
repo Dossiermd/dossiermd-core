@@ -48,7 +48,7 @@ import javax.crypto.spec.SecretKeySpec
  * - Background health/CGM/measurement uploads marked `X-DossierMD-Background-Write: 1`
  *        NEVER attach `X-Vault-Grant` and SEND the marker (the server takes a keyless write only
  *        when it reads it). No route is keyless by its path: an unmarked batch carries keys.
- * - `0x04` journal text an earlier version edited opens for its own family and entry only.
+ * - `0x04` journal text opens wherever its entry is now, and says whether it was written there.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
@@ -693,36 +693,16 @@ class GrantCustodyTest {
     }
 
     @Test
-    fun anEntryAnEarlierVersionEditedStillOpensForItsOwnFamilyAndEntryOnly() {
-        val vectors = JsonParser.parseString(File("../../tests/fixtures/tno_crypto_vectors_v1.json").readText()).asJsonObject.getAsJsonObject("journal_v4")
-        val edited = vectors.getAsJsonObject("edited_before")
-        val (familyId, entryId, sealed) = listOf("family_id", "entry_id", "encrypted_text").map { edited.get(it).asString }
-        fun open(familyId: String?, entryId: String?) = runCatching {
-            TnoCrypto.decryptJournalProse(
-                TnoCrypto.hexToBytes(vectors.get("vk_journal").asString), sealed, vectors.get("user_id").asString,
-                vectors.get("entry_date").asString, familyId = familyId, entryId = entryId,
-            )
-        }.getOrNull()
-        assertEquals(TnoCrypto.OpenedJournal(vectors.get("plaintext").asString, familyId, null), open(familyId, entryId))
-        assertNull(open(familyId, familyId))
-        assertNull(open(entryId, entryId))
-        assertNull(open(null, null))
-
-        // The journal reads such an entry, and one sealed for the day whatever its ids are now.
-        val uid = vectors.get("user_id").asString
-        val vk = TnoCrypto.hexToBytes(vectors.get("vk_journal").asString)
+    fun journalWordsOpenWhereverTheEntryIsNowAndSayWhetherTheyWereWrittenThere() {
+        val uid = "u1"
+        val vk = ByteArray(32) { 7 }
         VaultCustody.storeJournalKey(uid, vk, context = null)
-        val entry = JournalEntryOut(
-            id = entryId, member_id = "mem-1", entry_date = vectors.get("entry_date").asString, text = "", encrypted_text = sealed,
+        val sealed = TnoCrypto.encryptJournalProse(vk, "Moved.", uid, "2026-11-30", "f1", "mem-1")
+        val moved = JournalEntryOut(
+            id = "e2", member_id = "mem-1", entry_date = "2026-11-30", text = "", encrypted_text = sealed,
             author_user_id = uid, mood = 4, tags = emptyList(), record_ids = emptyList(),
         )
-        val here = VaultCustody.decryptJournalEntry(entry, familyId, "mem-1")
-        // Its seal does not name the person, so it is not proven to be from this journal.
-        assertEquals(vectors.get("plaintext").asString to false, here.text to here.words_from_here)
-        assertEquals("", VaultCustody.decryptJournalEntry(entry.copy(id = familyId), familyId, "mem-1").text)
-        // It opens wherever it is now, and says whether it was written there.
-        val moved = entry.copy(id = familyId, encrypted_text = TnoCrypto.encryptJournalProse(vk, "Moved.", uid, entry.entry_date, familyId, "mem-1"))
-        listOf(Triple(familyId, "mem-1", true), Triple(familyId, "mem-2", false), Triple(entryId, "mem-1", false)).forEach { (family, member, written) ->
+        listOf(Triple("f1", "mem-1", true), Triple("f1", "mem-2", false), Triple("f2", "mem-1", false)).forEach { (family, member, written) ->
             val opened = VaultCustody.decryptJournalEntry(moved, family, member)
             assertEquals("Moved." to written, opened.text to opened.words_from_here)
         }

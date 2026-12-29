@@ -2692,7 +2692,6 @@ export const api = {
             row.author_user_id,
             row.entry_date,
             row.encrypted_text,
-            { familyId, entryId: row.id },
           );
           if (opened)
             return { ...row, text: opened.text, sealed_elsewhere: !journalWrittenHere(opened, { familyId, memberId }) };
