@@ -62,6 +62,7 @@ from app.export.portable import (
     prepare_portable_import,
 )
 from app.models.export_job import ExportJob
+from app.realtime import publish_search_change
 from app.schemas import ArchiveImportResult, ExportJobOut, ExportRequest
 from app.schemas.foreground import (
     FOREGROUND_ARCHIVE_RESPONSES,
@@ -558,6 +559,7 @@ async def import_archive(
             session, family_id, fingerprint, requested_by=actor_id, filename=file.filename
         )
         await commit_and_run_followups(session)
+        await publish_search_change(redis, family_id)
         return ArchiveImportResult(
             counts=outcome.counts,
             created_member_ids=outcome.created_member_ids,

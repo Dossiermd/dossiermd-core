@@ -17,6 +17,8 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import httpx
+from fastapi import HTTPException
 from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -30,7 +32,7 @@ from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.blobstore import BACKEND_DB, blob_store_for, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
 from app.services.private_egress import (
     EgressPurpose,
@@ -55,6 +57,9 @@ if TYPE_CHECKING:
     from app.services.parser_client import ClientReservation
 
 logger = logging.getLogger("mm.documents")
+
+#: Pages one extraction renders for the vision model (the ``max_pages`` default).
+_VISION_MAX_PAGES = 8
 
 if TYPE_CHECKING:
     from app.services.ai_queue import AiJobClaim
@@ -377,7 +382,13 @@ async def load_document_blob(session: AsyncSession, document: Document) -> bytes
     if getattr(document, "storage_backend", None) != BACKEND_DB or getattr(
         document, "storage_ref", None
     ):
-        return await blob_store_for(document.storage_backend).get(document.storage_ref)
+        try:
+            return await blob_store_for(document.storage_backend).get(document.storage_ref)
+        except OSError:  # BlobNotFound included
+            raise
+        except Exception as exc:
+            # An S3 client's own error types: one kind of failure for a disk and a bucket.
+            raise OSError("blob store unavailable") from exc
     return await load_document_ciphertext(session, document.id)
 
 
@@ -656,7 +667,15 @@ async def prepare_document_parse(
         # the owning context still guarantees cleanup if preparation is cancelled.
         await reservation.close()
     text, coverage = parsed.text, parsed.coverage
-    vision_text = await vision_read(parsed.pages, redis)
+    # Pages can be missing when their images passed the output budget. The vision text replaces
+    # the whole text, so it is only used when every page it should cover was rendered, or when
+    # there is next to no text to lose. A photo ("ocr" without a page count) is one page.
+    if coverage.pages_total is None:
+        whole = coverage.method == "ocr"
+    else:
+        whole = len(parsed.pages) >= min(coverage.pages_total, _VISION_MAX_PAGES)
+    whole = whole or len(text.strip()) < 16  # the reader's own "has text" threshold
+    vision_text = await vision_read(parsed.pages, redis) if whole else ""
     if vision_text.strip():
         text = vision_text
         coverage = ExtractionCoverage(
@@ -784,6 +803,18 @@ async def apply_document_parse(
     return document.parse_status
 
 
+def _is_outage(exc: Exception) -> bool:
+    """The parser, the key service or file storage did not answer: worth another try."""
+    if isinstance(exc, ParserFailure):
+        return exc.code in (ParserCode.parser_busy, ParserCode.parser_unavailable)
+    if isinstance(exc, HTTPException):
+        return exc.status_code == 503
+    # A PermissionError is a refusal (a locked private key, blocked egress), not an outage.
+    return isinstance(exc, (httpx.HTTPError, OSError)) and not isinstance(
+        exc, (BlobNotFound, PermissionError)
+    )
+
+
 async def parse_document(
     session: AsyncSession,
     document_id: uuid.UUID,
@@ -873,12 +904,7 @@ async def parse_document(
                 # A key-service refusal is never a failed parse of the document; the
                 # durable job retries it within its existing bound.
                 raise
-            if (
-                retry_transient
-                and not immediate
-                and isinstance(exc, ParserFailure)
-                and exc.code in (ParserCode.parser_busy, ParserCode.parser_unavailable)
-            ):
+            if retry_transient and not immediate and _is_outage(exc):
                 raise
             result = None
             if snapshot is None:

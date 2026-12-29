@@ -62,7 +62,7 @@
     {
       "method": "post", "path": "/events", "scope": "events:write", "group": "events",
       "operation_sha256": "45669a123493c6148069f4521f8bdcb3b449959e173a759e64b3daf353b8d9cc",
-      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared."]
+      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "Supports Idempotency-Key, stored per family in the database for 7 days: the same key again returns 201 with the first event. If that event was deleted since, it is created again."]
     },
     {
       "method": "get", "path": "/documents", "scope": "documents:read", "group": "documents",
