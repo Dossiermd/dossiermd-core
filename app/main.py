@@ -160,6 +160,7 @@ def _redis_label(url: str) -> str:
 def _arm_redis(app: FastAPI, pool: Any) -> None:
     app.state.dispatcher = ArqDispatcher(pool)
     app.state.redis = pool  # also used for real-time pub/sub (SSE)
+    realtime.get_subscriber(pool).start()  # hears other processes' changes, for the search index
     app.state.redis_degraded = False
 
 
@@ -296,7 +297,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # before the loop goes away; bounded, so a dead relay cannot hold the deploy.
         await drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S)
         await flusher.final_flush()
-        await realtime.close_subscriber()  # stop the shared SSE pub/sub pump
+        await realtime.close_subscriber()  # stop the shared pub/sub pump
         if app.state.redis is not None:
             await app.state.redis.aclose()
         await engine.dispose()

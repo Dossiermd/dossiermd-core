@@ -585,8 +585,9 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Global search over encrypted names builds a short-lived index in the API process's memory,
   kept for 90 seconds by default. There is no stored index, because one would reveal which words
-  repeat. A family beyond the index limits gets a slower, truncated search. See
-  [search settings](configuration.md#search) and
+  repeat. A change drops the index in every API process; while Redis is unreachable, a process can
+  miss a change made by another one until its index expires. A family beyond the index limits gets
+  a slower, truncated search. See [search settings](configuration.md#search) and
   [search over encrypted data](../explanation/security/encryption-model.md#search-over-encrypted-data).
 - Search does not cover journal text, cycle logs or the shared reference catalogues. Recent
   searches are not remembered.
