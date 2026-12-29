@@ -4043,6 +4043,8 @@ data class SupplementOut(
     val doses_today: Int = 0,
     // The times of today's reminders that a dose in doses_today was logged from.
     val answered_times: List<String> = emptyList(),
+    // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
+    val reminder_times_by_day: Map<String, List<String>> = emptyMap(),
     val target_per_day: Int? = null,
     // adherence_30d = doses taken / the doses the SCHEDULE expected over the days the regimen was
     // active (schedule-aware: a skipped day expects nothing). Its null means TWO different things

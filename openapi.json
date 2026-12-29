@@ -44819,6 +44819,19 @@
             "title": "Reminder Times",
             "type": "array"
           },
+          "reminder_times_by_day": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Reminder Times By Day",
+            "type": "object"
+          },
           "route": {
             "anyOf": [
               {
