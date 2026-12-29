@@ -1332,3 +1332,48 @@ JOB_C_SEQUENTIAL_CASES += [
     test_reuse_leaves_sibling_device_chain_usable,
     test_admin_reuse_uses_its_transactional_operator_sink,
 ]
+
+
+async def test_session_case_clean_up_waits_for_a_running_sign_out(pg_race):
+    case = session_case(pg_race, transport="browser")
+    c = await case.__aenter__()
+    held = pg_race.checkpoint("sign-out holds the context")
+    held.start.set()
+    sign_out_pid = 0
+
+    async def sign_out():
+        nonlocal sign_out_pid
+        async with pg_race.participant("sign-out") as participant:
+            sign_out_pid = participant.pid
+            session = participant.session
+            await session.execute(
+                select(BrowserAuthContext.id)
+                .where(BrowserAuthContext.id == c.browser.context_id)
+                .with_for_update()
+            )
+            await held.pause()
+            await session.execute(
+                select(User.id).where(User.id == c.user_id).with_for_update(key_share=True)
+            )
+            await session.commit()
+
+    async def clean_up():
+        await held.arrived.wait()
+        await case.__aexit__(None, None, None)
+
+    async def observe():
+        await held.arrived.wait()
+        async with pg_race.observer() as session:
+            while not await session.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
+                ),
+                {"pid": sign_out_pid},
+            ):
+                await session.rollback()
+        held.release.set()
+
+    await pg_race.run(sign_out, clean_up, observe)
+    async with pg_race.observer() as session:
+        assert await session.get(User, c.user_id) is None
+        assert await session.get(BrowserAuthContext, c.browser.context_id) is None

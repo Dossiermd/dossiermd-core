@@ -17,7 +17,7 @@ from app.models.assistant import (
 )
 from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.user import User
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
 from app.services.private_egress import SourceRef, processing_sources_eligible
 
@@ -37,7 +37,10 @@ async def lock_assistant_access(
     erase: bool = False,
 ) -> None:
     # The complete family set is this one tenant. No source can widen it.
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    if write or erase:
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+    else:
+        await acquire_family_crypto_read_lock(session, family_id)
     if not (
         await evaluate_target_policy(
             session,

@@ -442,6 +442,7 @@ export interface JobMetrics {
   by_name: Record<string, number>;
   durations_ms: Record<string, number>;
   failed_by_name: Record<string, number>;
+  locked_by_kind: Record<string, number>;
 }
 
 export interface RedisHealth {

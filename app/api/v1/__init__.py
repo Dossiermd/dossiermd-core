@@ -65,6 +65,18 @@ for _refusal in RESTORE_REFUSALS:
     api_v1.add_exception_handler(_refusal, restore_refusal_handler)
 
 
+@api_v1.exception_handler(Exception)
+async def _json_internal_error(request: Request, exc: Exception) -> JSONResponse:
+    """The root app's JSON 500 in the v1 envelope: the sub-app's own error middleware would
+    otherwise answer ``text/plain``. It re-raises after sending, so the outer middlewares
+    still record the failure and add their headers."""
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"code": "error", "message": "Internal Server Error"}},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @api_v1.exception_handler(MeasurementDataUnreadable)
 async def _measurement_data_unreadable(
     request: Request, exc: MeasurementDataUnreadable

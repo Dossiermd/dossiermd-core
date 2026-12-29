@@ -134,7 +134,7 @@ internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String
             member_id = memberId,
             metric_type = "other",
             unit = "g",
-            measured_at = "${day}T12:00:00",
+            measured_at = civilNoonIso(day),
             value = kotlin.math.round(carbs),
         )
     }
@@ -234,7 +234,7 @@ internal fun StandTestPanel(
                             metric_type = "other",
                             custom_metric = "Orthostatic ΔHR",
                             unit = "bpm",
-                            measured_at = "${t.date}T12:00:00",
+                            measured_at = civilNoonIso(t.date),
                             value = t.peak_delta,
                         )
                     }
@@ -1042,6 +1042,7 @@ internal fun HubScreeningBody(ctx: HubTileContext, keys: List<String>) {
                         EventCreate(
                             member_id = ctx.memberId,
                             event_type = "screening",
+                            screening_key = def.key,
                             title = def.label,
                             scheduled_for = date,
                             reminder_days_before = 30,

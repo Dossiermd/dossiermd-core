@@ -338,11 +338,10 @@ async def test_change_email_e2e_over_dummy_smtp(client, monkeypatch):
         assert gone.status_code == 401
 
         # Both addresses were emailed over real SMTP (old = security notice, new = confirmation).
-        # The notices are spawned after the commit, so wait for them rather than relying on
-        # the logins above happening to take long enough.
-        from app.services.email import drain_spawned_emails
+        # The notices were queued with the change; the worker sends them.
+        from app.services.email_outbox import send_due_emails
 
-        await drain_spawned_emails(timeout=10)
+        await send_due_emails()
         flat = {addr for rcpts in received for addr in rcpts}
         assert "old-addr@example.com" in flat
         assert "new-addr@example.com" in flat

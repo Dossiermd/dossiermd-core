@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import { metricValueOrNull, metricDefinition } from "./units";
 import { classifyRange, type ResolvedRange as ResolvedBand } from "./measurementSummary";
-import { userMeasurementPrefs, userTempUnit } from "./utils";
+import { today, userMeasurementPrefs, userTempUnit } from "./utils";
 
 export const EVENT_TYPES: { value: EventType; label: string }[] = [
   { value: "appointment", label: "Appointment" },
@@ -614,9 +614,7 @@ export function recurrenceLabel(interval: number | null, unit: RecurrenceUnit | 
 }
 
 function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
+  return new Date(`${today()}T00:00:00`);
 }
 
 /** Human "in 3 days" / "today" / "5 days ago" from a YYYY-MM-DD date. */

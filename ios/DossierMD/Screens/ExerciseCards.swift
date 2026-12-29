@@ -440,7 +440,7 @@ struct ExerciseProgressCard: View {
                             member_id: "",
                             metric_type: "other",
                             unit: nil,
-                            measured_at: "\(p.date)T12:00:00",
+                            measured_at: civilNoonIso(p.date),
                             // Chart in the display unit so the axis label reads true.
                             value: prs.hasWeight ? kgToDisplayWeight(p.e1rm, system) : Double(p.topReps),
                             value2: nil,

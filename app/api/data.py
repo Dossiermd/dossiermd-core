@@ -62,6 +62,7 @@ from app.export.portable import (
     prepare_portable_import,
 )
 from app.models.export_job import ExportJob
+from app.realtime import publish_search_change
 from app.schemas import ArchiveImportResult, ExportJobOut, ExportRequest
 from app.schemas.foreground import (
     FOREGROUND_ARCHIVE_RESPONSES,
@@ -291,9 +292,9 @@ async def export_data(
             session, redis, current, request, family_id, token=step_up_token, kind=fmt
         )
         payload = await export_family(session, family_id, current.principal, fmt=fmt)
-        owners = await security_alerts.notify_export_ordered(session, family_id)
+        await security_alerts.notify_export_ordered(session, family_id, current.user_id)
         await session.commit()
-        await security_alerts.announce_export_ordered(redis, family_id, owners, current.user_id)
+        await security_alerts.announce_export_ordered(redis, family_id)
     return admitted_response(
         JSONResponse(jsonable_encoder(payload), headers=FILE_SECURITY_HEADERS),
         current,
@@ -322,12 +323,12 @@ async def download_backup(
         # The builder reserves its own ZIP build slot (family lease, then a process slot).
         spool, filename = await create_backup_archive(session, family_id, current.principal)
         try:
-            owners = await security_alerts.notify_export_ordered(session, family_id)
+            await security_alerts.notify_export_ordered(session, family_id, current.user_id)
             await session.commit()
         except BaseException:
             spool.close()
             raise
-        await security_alerts.announce_export_ordered(redis, family_id, owners, current.user_id)
+        await security_alerts.announce_export_ordered(redis, family_id)
     return admitted_response(
         _stream_spooled_zip(spool, filename), current, request, family_id, grant, kind="backup"
     )
@@ -420,14 +421,12 @@ async def download_archive(
                             )
                         },
                     )
-                    owners = await security_alerts.notify_export_ordered(session, family_id)
+                    await security_alerts.notify_export_ordered(session, family_id, current.user_id)
                     await commit_and_run_followups(session)
                 except BaseException:
                     spool.close()
                     raise
-                await security_alerts.announce_export_ordered(
-                    redis, family_id, owners, current.user_id
-                )
+                await security_alerts.announce_export_ordered(redis, family_id)
                 if archive_key is not None:
                     # Stream the plain ZIP spool through the passphrase wrapper into a second
                     # spool (1 MiB frames) on this build's ZIP worker, then serve that instead.
@@ -560,6 +559,7 @@ async def import_archive(
             session, family_id, fingerprint, requested_by=actor_id, filename=file.filename
         )
         await commit_and_run_followups(session)
+        await publish_search_change(redis, family_id)
         return ArchiveImportResult(
             counts=outcome.counts,
             created_member_ids=outcome.created_member_ids,
@@ -688,9 +688,9 @@ async def request_export(
         # so it can't derive "what would this user have seen" itself.
         job.viewer_context = await effective_viewer_context(session, current.user, family_id)
     await dispatcher.run_export(session, job.id)
-    owners = await security_alerts.notify_export_ordered(session, family_id)
+    await security_alerts.notify_export_ordered(session, family_id, current.user_id)
     await commit_and_run_followups(session)  # dispatch only after the job is committed
-    await security_alerts.announce_export_ordered(redis, family_id, owners, current.user_id)
+    await security_alerts.announce_export_ordered(redis, family_id)
     await session.refresh(job)  # inline dispatcher may have already finished it
     return _job_out(job)
 
@@ -757,24 +757,19 @@ async def request_import(
         fingerprint = await compute_archive_fingerprint(spool)
         await check_duplicate_import(session, family_id, fingerprint, force=force)
         await _ensure_capacity(session, family_id, spool)
-        spool.seek(0)
-        source = spool.read()
-    finally:
-        spool.close()
-
-    await _require_archive_import_enabled(session, current, family_id=family_id)
-
-    try:
+        await _require_archive_import_enabled(session, current, family_id=family_id)
         job = await create_export_job(
             session,
             family_id=family_id,
             requested_by=current.user.id,
             kind="import",
-            source=source,
+            source=spool,
             source_fingerprint=fingerprint,
         )
     except ArtifactTooLarge:
         raise HTTPException(413, "archive too large to import here") from None
+    finally:
+        spool.close()
     await dispatcher.run_export(session, job.id)
     await commit_and_run_followups(session)
     await session.refresh(job)
@@ -863,7 +858,7 @@ async def _ready_artifact_response(
     if job.storage_backend == "db":
         await session.refresh(job, ["artifact_bytes"])
     try:
-        data = open_artifact(job, await load_artifact(job))
+        artifact = await open_artifact(job, await load_artifact(job))
     except (InvalidTag, LookupError, BlobNotFound):
         # Altered or missing in storage, or the family's key is gone: nothing is released.
         raise HTTPException(
@@ -878,21 +873,9 @@ async def _ready_artifact_response(
         else f"dossiermd-{job.kind}.zip"
     )
 
-    def _iter() -> Iterator[bytes]:
-        view = memoryview(data)
-        for i in range(0, len(view), 1 << 20):
-            yield bytes(view[i : i + (1 << 20)])
-
-    return StreamingResponse(
-        _iter(),
-        media_type="application/zip",
-        headers={
-            "content-disposition": content_disposition(filename),
-            "content-length": str(len(data)),
-            **FILE_SECURITY_HEADERS,
-            **unreadable_days_header(job),
-        },
-    )
+    response = _stream_spooled_zip(artifact, filename)
+    response.headers.update(unreadable_days_header(job))
+    return response
 
 
 @router.get("/exports/{job_id}/download", responses=BULK_RESPONSES)

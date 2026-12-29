@@ -98,6 +98,6 @@ async def load_lab_source(
         ).all()
     )
     async with open_family_cipher(
-        session, family_id, principal, reason="explain lab source"
+        session, family_id, principal, reason="explain lab source", for_write=False
     ) as cipher:
         return lab_snapshot(panel, results, cipher)

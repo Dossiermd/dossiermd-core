@@ -2367,7 +2367,7 @@ private struct BbtChartCard: View {
                         member_id: "",
                         metric_type: "other",
                         unit: tempUnitLabel(),
-                        measured_at: "\(p.date)T12:00:00Z",
+                        measured_at: civilNoonIso(p.date),
                         value: value,
                         value2: nil,
                         custom_metric: "BBT"

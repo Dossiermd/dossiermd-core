@@ -27,7 +27,7 @@ from app.deps import (
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.record import MedicalRecord
-from app.realtime import publish_change
+from app.realtime import publish_change, publish_search_change
 from app.schemas import (
     ConditionCatalogOut,
     ConditionExistsOut,
@@ -41,7 +41,6 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.principal import Principal
 from app.services import records as records_service
-from app.services import search_index
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
@@ -212,11 +211,11 @@ async def create_record(
     # policy. Handed to the background dispatcher (ARQ in production; inline when
     # no worker is available) so the response isn't blocked by the fan-out.
     await dispatcher.propagate(session, record, current.user.id)
-    # Records don't publish a realtime event, so invalidate the search index directly (other
-    # searchable entities go through publish_change → search_index.invalidate). Commit first so a
-    # concurrent rebuild can't re-cache a pre-commit snapshot.
+    # A new record publishes no realtime event of its own, so drop the search index directly
+    # (publish_change does it for the others). Commit first so a concurrent rebuild can't
+    # re-cache a pre-commit snapshot.
     await commit_and_run_followups(session)
-    search_index.invalidate(family_id)
+    await publish_search_change(redis, family_id)
     await publish_propagated_families(redis, session)
     return await _read_record(session, family_id, record.id, current.user.id, current.principal)
 
@@ -360,7 +359,6 @@ async def update_record(
         # refresh it after commit. Private records were retired above.
         await dispatcher.refresh_record_shares(session, written.record.id, current.user.id)
     await commit_and_run_followups(session)  # commit-then-invalidate (see create_record)
-    search_index.invalidate(family_id)
     for affected in sorted(written.affected_families):
         await publish_change(redis, affected, "records")
         await publish_change(redis, affected, "shares")
@@ -408,7 +406,6 @@ async def delete_record(
         resource=str(record_id),
     )
     await session.commit()  # commit-then-invalidate (see create_record)
-    search_index.invalidate(family_id)
     for affected in sorted(affected_families):
         await publish_change(redis, affected, "records")
         await publish_change(redis, affected, "shares")

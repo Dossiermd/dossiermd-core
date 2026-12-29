@@ -53,7 +53,7 @@ from app.schemas.intake_admission import (
 from app.schemas.read_budgets import HISTORY_RESPONSES
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.services import intake_catalog
 from app.services.cost_admission import admit_intake_detail
 from app.services.email import EMAIL_WAIT_S, intake_link, send_link_email, web_base_url
@@ -285,7 +285,7 @@ async def _require_answer_reader(
     if not await user_is_member(session, current.user_id, family_id):
         await note_foreign_refusal(session, current.user_id, family_id)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "feature not available")
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    await acquire_family_crypto_read_lock(session, family_id)
     await refresh_current_user(session, current)
     try:
         await require_target_policy(
@@ -387,7 +387,11 @@ async def _answers_or_refuse(
 ) -> dict[str, Any]:
     await _load_answers(session, sub)
     async with open_family_cipher(
-        session, sub.family_id, current.principal, reason="review intake submissions"
+        session,
+        sub.family_id,
+        current.principal,
+        reason="review intake submissions",
+        for_write=False,
     ) as cipher:
         return decrypt_answers(cipher, sub)
 

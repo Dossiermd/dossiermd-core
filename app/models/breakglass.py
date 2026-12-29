@@ -110,6 +110,11 @@ class BreakGlassRequest(UUIDPrimaryKey, Timestamps, Base):
     released_link_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("profile_share_links.id", ondelete="SET NULL"), default=None
     )
+    # The admin whose poll or reissue received that link. It opens only while they still run the
+    # requesting family, so a deleted login ends it.
+    received_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
     # A device-sealed release (ADR-0061): the grant's key epoch it handed over. A reissue
     # works only while the grant still holds that epoch's Share A.
     release_epoch: Mapped[int | None] = mapped_column(Integer, default=None)

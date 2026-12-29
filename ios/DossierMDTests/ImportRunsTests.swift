@@ -13,7 +13,7 @@ final class ImportRunsTests: XCTestCase {
 
     /// Twin: Android ImportGateTest. Import needs explicit availability plus edit authority.
     func testFileImportRequiresResolvedExplicitTrueAndEditableVisibleSession() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"a@example.com","display_name":"A"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"a@example.com","display_name":"A","units":[]}"#.utf8))
         var session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", flagResolution: .resolved)
         XCTAssertFalse(fileImportEnabled(session))
         session.featureFlags = ["integration_file_import": true]

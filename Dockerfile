@@ -66,7 +66,9 @@ RUN mkdir -p /opt/pg16/bin /opt/pg16/lib /opt/pg16/copyright \
 # quick-start server (target `server`).
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS api
 
+# SQLite would put an archive's staged readings in /var/tmp; /tmp is the scratch volume.
 ENV PYTHONUNBUFFERED=1 \
+    SQLITE_TMPDIR=/tmp \
     PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /srv
@@ -120,7 +122,8 @@ LABEL org.dossiermd.operator-security="1"
 # Postgres max_connections). Startup migrations are advisory-locked (app/main.py),
 # so concurrent workers are safe.
 ENV DM_API_WORKERS=2
-# Which build this is, for the operator console's bug reports. Empty for a build from source.
+# The commit this image is built from: in the start-up log line, /readyz and the operator
+# console's bug reports. Empty reads as `unknown`.
 ARG DOSSIERMD_BUILD=""
 ENV DOSSIERMD_BUILD=${DOSSIERMD_BUILD}
 CMD ["sh", "-c", "exec uvicorn app.main:app --no-access-log --no-server-header --no-proxy-headers --host 0.0.0.0 --port 8000 --workers ${DM_API_WORKERS:-2}"]
