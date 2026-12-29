@@ -8,7 +8,7 @@ from cryptography.exceptions import InvalidTag
 
 from app.security.envelope import (
     ENVELOPE_V2_1,
-    ENVELOPE_V3,
+    MIN_V2_1_LEN,
     FamilyCipher,
     LockedPrivateEpochError,
     PrivateSlotUnavailableError,
@@ -23,23 +23,24 @@ def unreadable_reason(
     """Why the stored day ``blob`` could not be opened, None when ``exc`` is about something else
     and must propagate (a request that still has to unlock the family is an HTTP 428).
 
-    ``damaged`` only when no key opens it: it failed under the family's CURRENT key, or it opened
-    and is not a saved day (how a key change keeps a damaged one, ``rotation.DAMAGED_PREFIX``). A
-    day under another key epoch, an ungranted private key or a batch key is ``locked``: a key for
-    it may still exist, so it is never offered for replacement. An entry whose version byte is none
-    that is ever written is damaged. A day that is not ``private`` is under the family's one
-    standard key, so there is no other key to wait for."""
-    if not private and isinstance(exc, InvalidTag | LockedPrivateEpochError):
+    ``locked`` only when a key for it may still exist: the private key isn't granted, or the day is
+    whole and names an EARLIER key epoch. It is never offered for replacement. Anything else is
+    ``damaged``: it failed under the family's current key, its header names a key that was never
+    made for a journal or cycle day, or it opened and is not a saved day (how a key change keeps a
+    damaged one, ``rotation.DAMAGED_PREFIX``). A day that is not ``private`` is under the family's
+    one standard key, so there is no other key to wait for."""
+    if isinstance(exc, InvalidTag | LockedPrivateEpochError):
+        if private and (not cipher.has_private_key or _names_earlier_epoch(cipher, blob)):
+            return "locked"
         return "damaged"
-    if private and isinstance(exc, InvalidTag) and not cipher.has_private_key:
-        return "locked"  # damage in its header hides which key it is under
-    if isinstance(exc, LockedPrivateEpochError | PrivateSlotUnavailableError):
+    if isinstance(exc, PrivateSlotUnavailableError):
         return "locked"
-    if isinstance(exc, InvalidTag):
-        version = blob[:1]
-        if version == bytes([ENVELOPE_V2_1]):
-            final = int.from_bytes(blob[2:4], "big") == cipher.key_epoch
-        else:
-            final = version != bytes([ENVELOPE_V3])  # a batch key may not be loaded
-        return "damaged" if final else "locked"
     return "damaged" if isinstance(exc, ValueError) else None
+
+
+def _names_earlier_epoch(cipher: FamilyCipher, blob: bytes) -> bool:
+    return (
+        len(blob) >= MIN_V2_1_LEN
+        and blob[0] == ENVELOPE_V2_1
+        and 0 < int.from_bytes(blob[2:4], "big") < cipher.key_epoch
+    )

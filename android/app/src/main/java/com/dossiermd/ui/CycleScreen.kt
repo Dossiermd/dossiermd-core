@@ -763,8 +763,10 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     val prefState by load(Triple(fid, memberId, "cyclepref-$refresh")) {
         if (memberId == null) null else repo.api.cyclePreference(fid, memberId)
     }
+    // Days deleted here are gone at once: `load` keeps the last answer while the list is read again.
+    var deletedDays by remember { mutableStateOf(emptySet<String>()) }
     // Read-safe: the status card shows a failed read, and the cards that say "none" are not drawn.
-    val logs = (logsState?.getOrNull()) ?: emptyList()
+    val logs = logsState?.getOrNull()?.filterNot { it.id in deletedDays } ?: emptyList()
     val prefFact = prefState.readFact()
     // The Person page's rule: a failed preference read is a "Fertile window" told to someone on the
     // pill, a failed pregnancy read a period predicted for someone pregnant. No answer from all
@@ -818,7 +820,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     var toolsOpen by remember { mutableStateOf(false) }
     // Which "Log a day" chip opened the editor — "" when the calendar or a row opened it.
     var logChip by remember { mutableStateOf("") }
-    val current = logByDay[date] ?: olderDay?.log
+    val current = logByDay[date] ?: olderDay?.log?.takeIf { it.id !in deletedDays }
     // TWIN: iOS CycleScreen `dayLanded`.
     val dayRead = listRead == refresh && logsState?.isSuccess == true && (!olderDayNeeded || (olderDay != null && olderDayRead == refresh))
     val unsentChange = unsentDay?.let { unsentDayChange(it, pending, current, dayRead && !OfflineState.offline) }
@@ -834,6 +836,13 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
     // once a read brings a newer revision than the one it holds (DayEditorCard).
     var dayReseed by dayMemory.state("reseed") { false }
+    // The open day's form empties with the day, before the next read: what is typed after that is a
+    // new day's. TWIN: iOS `dayDeleted`.
+    val dayDeleted = { day: CycleLogOut ->
+        deletedDays = deletedDays + day.id
+        if (day.logged_on == date) dayReseed = true
+        refresh++
+    }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
     // The add sheet's "Cycle day" (and Today's way in) lands here with PendingAdd.target = "cycle":
@@ -1005,7 +1014,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                         try {
                             // Filled from a refused capture, or before any day was saved: the person has not seen this one.
                             if (seen == null) throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
-                            repo.deleteCycle(fid, c.id, seen)
+                            deleteSavedDay(repo, fid, c.id, seen)
                         } catch (e: Exception) {
                             if (e !is LocalWriteRefusal && !isCycleDayConflict(e)) throw e
                             // Nothing was deleted: show the day as it is saved now, for review.
@@ -1014,9 +1023,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                             refresh++
                             throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
                         }
-                        // The day is gone: the form empties, and the next save names no revision.
-                        dayReseed = true
-                        refresh++
+                        dayDeleted(c)
                     }
                 },
             ) }
@@ -1131,7 +1138,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
             onDelete = if (!editable) {
                 null
             } else {
-                { day -> deleteDay(repo, fid, day) { refresh++ } }
+                { day -> deleteDay(repo, fid, day) { refresh++ }; dayDeleted(day) }
             },
         )
 
@@ -2308,9 +2315,21 @@ private fun SymptomPatternsCard(logs: List<CycleLogOut>, stats: CycleStats) {
     }
 }
 
+/** A day that is already gone is deleted: an earlier attempt whose answer was lost, or another
+ *  device. TWIN: iOS `ActionWrites.run(deleting:)`. */
+private suspend fun deleteSavedDay(repo: DossierMDRepository, familyId: String, id: String, revision: String) {
+    try {
+        repo.deleteCycle(familyId, id, revision)
+    } catch (e: retrofit2.HttpException) {
+        val gone = com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e, setOf(404)) &&
+            policyDeniedMessage(com.dossiermd.data.errorDetailCode(e)) == null
+        if (!gone) throw e
+    }
+}
+
 private suspend fun deleteDay(repo: DossierMDRepository, familyId: String, day: CycleLogOut, onChanged: () -> Unit) {
     try {
-        repo.deleteCycle(familyId, day.id, day.updated_at.orEmpty())
+        deleteSavedDay(repo, familyId, day.id, day.updated_at.orEmpty())
     } catch (e: retrofit2.HttpException) {
         if (!isCycleDayConflict(e)) throw e
         // Nothing was deleted: the list shows the day as it is saved now.
