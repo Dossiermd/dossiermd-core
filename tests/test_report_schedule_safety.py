@@ -12,6 +12,7 @@ from app import db
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import Family, FamilyMember
 from app.models.idempotency import IdempotencyKey
+from app.models.outward import ReportScheduleRun
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.security.locks import FamilyKeyChangeRunning
 from app.services import report_schedule
@@ -556,6 +557,127 @@ async def test_cron_sends_after_commit_and_audits_real_link_id(client, monkeypat
         assert (link.revoked_at is None) is ok
 
 
+class _Killed(BaseException):
+    """The worker process dies here: nothing after it runs."""
+
+
+async def _killed_sweep(monkeypatch, now, *, at):
+    """One sweep that dies ``before`` the send, while the mail server reads the ``body``, or
+    ``after`` the mail server took the email. Returns the sender."""
+    from unittest.mock import AsyncMock
+
+    from app.services import email
+
+    sender = AsyncMock()
+    if at == "body":
+        sender.send.side_effect = _Killed()
+    monkeypatch.setattr(email, "get_email_sender", lambda: sender)
+    lock = report_schedule.acquire_family_crypto_lock
+    calls = 0
+
+    async def dying_lock(session, family_id, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == {"before": 1, "body": 0, "after": 2}[at]:
+            raise _Killed()
+        return await lock(session, family_id, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(report_schedule, "acquire_family_crypto_lock", dying_lock)
+        async with db.SessionLocal() as session:
+            with pytest.raises(_Killed):
+                await report_schedule.send_due_report_schedules(session, now=now)
+            await session.rollback()
+    sender.send.side_effect = None
+    return sender
+
+
+async def _recover(now):
+    async with db.SessionLocal() as session:
+        return await report_schedule.send_due_report_schedules(
+            session, now=now, interrupted_only=True
+        )
+
+
+async def _schedule_state(schedule_id):
+    async with db.SessionLocal() as session:
+        row = await session.get(ReportSchedule, uuid.UUID(schedule_id))
+        links = list(await session.scalars(select(ProfileShareLink)))
+        audits = list(
+            await session.scalars(
+                select(AuditLog).where(AuditLog.action == AuditAction.report_schedule_send)
+            )
+        )
+        runs = list(await session.scalars(select(ReportScheduleRun)))
+        return row, links, audits, runs
+
+
+@pytest.mark.parametrize("at", ["before", "body", "after"])
+async def test_a_worker_killed_around_the_send_loses_no_report_and_repeats_none(
+    client, monkeypatch, at
+):
+    token, fid, mid = await _ctx(client, f"killed-{at}@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    run_at = now - datetime.timedelta(days=1)
+    sender = await _killed_sweep(monkeypatch, now, at=at)
+    assert sender.send.await_count == (0 if at == "before" else 1)
+
+    # Another worker may still be sending: a pass right after touches nothing.
+    assert await _recover(now + datetime.timedelta(minutes=5)) == 0
+    row, links, audits, _ = await _schedule_state(created["id"])
+    assert len(links) == len(audits) == 1 and links[0].revoked_at is None
+
+    later = now + datetime.timedelta(hours=1)
+    assert await _recover(later) == int(at == "before")
+    assert sender.send.await_count == 1
+    row, links, audits, runs = await _schedule_state(created["id"])
+    assert row.active
+    assert report_schedule._aware(row.next_run_at) == report_schedule.next_run_after(
+        run_at, row.cadence
+    )
+    assert row.last_status == (report_schedule.UNCONFIRMED_STATUS if at == "body" else "sent")
+    live = [link for link in links if link.revoked_at is None]
+    assert len(links) == (2 if at == "before" else 1) and len(live) == 1
+    assert [(run.state, run.link_id) for run in runs] == [("sent", live[0].id)]
+    # The intent, then the outcome; a new link has its own intent.
+    assert len(audits) == (3 if at == "before" else 2)
+    assert sum(str(live[0].id) in audit.evidence_ids for audit in audits) == 2
+
+    assert await _recover(later + datetime.timedelta(hours=1)) == 0  # settled once
+    assert len((await _schedule_state(created["id"]))[2]) == len(audits)
+
+
+async def test_the_recovery_pass_starts_no_new_send_and_no_early_retry(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "recovery-only@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    hour = datetime.timedelta(hours=1)
+    monkeypatch.setattr(report_schedule, "send_link_email", _sent)
+    assert await _recover(now) == 0
+    _, row, links = await _daily_sweep(created["id"], monkeypatch, now, _refused)
+    assert row.last_run_at is None and len(links) == 1
+    monkeypatch.setattr(report_schedule, "send_link_email", _sent)
+    assert await _recover(now + hour) == 0  # a refused email waits for the daily run
+    assert (await _daily_sweep(created["id"], monkeypatch, now + hour, _sent))[0] == 1
+
+
+async def test_recovery_never_sends_a_copy_sealed_under_a_replaced_password(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "killed-password@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    sender = await _killed_sweep(monkeypatch, now, at="before")
+    await set_schedule_password(client, _auth(token), fid, created["id"])
+    assert await _recover(now + datetime.timedelta(hours=1)) == 0
+    row, links, _, _ = await _schedule_state(created["id"])
+    assert sender.send.await_count == 1  # only the notice that no device has prepared it
+    assert links[0].revoked_at is not None
+    assert row.last_status == report_schedule.NOT_PREPARED_STATUS
+
+
 async def test_failed_link_commit_sends_nothing(client, monkeypatch):
     token, fid, mid = await _ctx(client, "failed-commit@example.com")
     created = await _schedule(client, token, fid, mid)
@@ -658,9 +780,8 @@ async def test_lock_error_rolls_back_one_schedule_and_continues(
             PASSWORD_SET if stage == "mint" else "Link created; email delivery unconfirmed."
         )
         assert (first.last_run_at is None) == (stage == "mint")
-        assert (
-            report_schedule._aware(first.next_run_at) < datetime.datetime.now(datetime.UTC)
-        ) == (stage == "mint")
+        # Without a written outcome the date stays due, and the recovery pass settles it.
+        assert report_schedule._aware(first.next_run_at) < datetime.datetime.now(datetime.UTC)
         assert second.last_status == "sent"
     records = [record for record in caplog.records if record.name == report_schedule.__name__]
     assert len(records) == 1

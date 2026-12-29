@@ -184,7 +184,8 @@ The cron list is long; these are the groups. Times are UTC.
 - **Daily nudges:** teen record-handover reminders and caregiver adherence-drop alerts, at 05:10
   and 05:20. Refill alerts have no job: they are raised when a member opens the list of
   medications or supplements ([ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)).
-- **Digests and reports:** scheduled report emails at 06:30, the caregiver digest on Mondays and
+- **Digests and reports:** scheduled report emails at 06:30 (and an hourly pass that finishes a
+  send that a stopped worker left without an outcome), the caregiver digest on Mondays and
   the weekly "what changed" digest on Sundays, each opt-in per family.
 
 Each scheduled job checks its own switch and does nothing when its feature is off, so the list
