@@ -9,9 +9,11 @@ reindex is incremental (pg lane — SQLite has no vector table, see conftest).
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 import zipfile
+from contextlib import asynccontextmanager
 
 import pytest
 from sqlalchemy import inspect as sa_inspect
@@ -219,9 +221,8 @@ async def test_search_truncated_when_corpus_exceeds_row_cap(client, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_search_doc_text_cap_zero_excludes_bodies(client, monkeypatch):
+async def test_search_without_a_text_budget_reads_document_names_only(client, monkeypatch):
     from app.config import get_settings
-    from app.services import search_index
 
     token, unit_id, self_id = await _ctx(client, "budget@example.com")
     await _upload(
@@ -234,17 +235,221 @@ async def test_search_doc_text_cap_zero_excludes_bodies(client, monkeypatch):
         content_type="text/plain",
     )
 
-    # By default document bodies are folded into the index → a body word matches.
+    # By default document texts are read → a body word matches.
     res = (await client.get(f"/families/{unit_id}/search?q=zebra", headers=_auth(token))).json()
     assert any(h["kind"] == "document" for h in res["hits"])
     assert res["truncated"] is False
 
-    # search_doc_text_cap=0 excludes document BODIES from the RAM index (filenames stay
-    # Tier-0-searchable); a body-only word no longer matches.
-    monkeypatch.setattr(get_settings(), "search_doc_text_cap", 0, raising=False)
-    search_index.clear_all()
+    # A budget of 0 leaves them out; a body-only word no longer matches.
+    monkeypatch.setattr(get_settings(), "search_doc_scan_bytes", 0)
     capped = (await client.get(f"/families/{unit_id}/search?q=zebra", headers=_auth(token))).json()
     assert not any(h["kind"] == "document" for h in capped["hits"])
+    assert capped["truncated"] is False
+
+
+async def _documents_with_texts(
+    client, texts: list[str], *, private: int | None = None, events: tuple[str, ...] = ()
+):
+    """One document per text, newest first, all in one family."""
+    import datetime
+
+    from app import db
+    from app.models.document import DocumentType
+    from app.security.boundary import open_family_cipher
+    from app.security.principal import Principal
+
+    token, unit_id, self_id = await _ctx(client, "texts@example.com")
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        async with open_family_cipher(
+            session, uuid.UUID(unit_id), Principal.user("test"), reason="test"
+        ) as cipher:
+            for i, text in enumerate(texts):
+                doc = Document(
+                    id=uuid.uuid4(),
+                    family_id=uuid.UUID(unit_id),
+                    member_id=uuid.UUID(self_id),
+                    filename=f"report-{i}.txt",
+                    content_type="text/plain",
+                    size_bytes=len(text),
+                    document_type=DocumentType.other,
+                    exclude_from_processing=i == private,
+                    created_at=now - datetime.timedelta(minutes=i),
+                )
+                doc.content_ciphertext = b"unused"
+                doc.text_ciphertext = cipher.encrypt_str(
+                    text, context=doc.aad_context("text_ciphertext")
+                )
+                session.add(doc)
+        await session.commit()
+
+    for title in events:
+        res = await client.post(
+            f"/families/{unit_id}/events",
+            headers=_auth(token),
+            json={
+                "member_id": self_id,
+                "title": title,
+                "event_type": "appointment",
+                "scheduled_for": "2026-12-01",
+            },
+        )
+        assert res.status_code == 201, res.text
+
+    async def search(q: str) -> tuple[list[str], bool]:
+        res = await client.get(f"/families/{unit_id}/search?q={q}", headers=_auth(token))
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert len(body["hits"]) >= len(events)
+        files = [h["title"] for h in body["hits"] if h["kind"] == "document"]
+        return files, body["truncated"]
+
+    return search
+
+
+@pytest.mark.asyncio
+async def test_search_reads_the_whole_text_of_every_document(client):
+    texts = ["nothing here"] * 330
+    texts[0] = "x " * 5_000 + "Zebra finding"  # past byte 10,000
+    texts[310] = "an old zebra"
+    search = await _documents_with_texts(client, texts)
+    assert await search("zebra") == (["report-0.txt", "report-310.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_search_never_matches_the_text_of_a_private_document(client):
+    search = await _documents_with_texts(client, ["zebra one", "zebra two"], private=0)
+    assert await search("zebra") == (["report-1.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_search_holds_one_small_batch_of_document_texts_at_a_time(client, monkeypatch):
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    batches: list[int] = []
+    match = search_index._match_texts  # noqa: SLF001
+
+    def measured(cipher, rows, needle):
+        batches.append(sum(len(row.text_ciphertext) for row in rows))
+        return match(cipher, rows, needle)
+
+    monkeypatch.setattr(search_index, "_match_texts", measured)
+    search = await _documents_with_texts(client, ["y" * 20_000] * 20 + ["zebra"])
+    assert await search("zebra") == (["report-20.txt"], False)
+    assert max(batches) <= 50_000
+    assert len(batches) == 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "limit",
+    [
+        ("search_doc_scan_bytes", 60_000, ["report-0.txt"]),
+        ("search_doc_scan_seconds", 0.0, []),
+    ],
+)
+async def test_search_says_when_it_did_not_read_every_document(client, monkeypatch, limit):
+    from app.config import get_settings
+    from app.services import search_index
+
+    setting, value, found = limit
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    monkeypatch.setattr(get_settings(), setting, value)
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
+    assert await search("zebra") == (found, True)
+
+
+@pytest.mark.asyncio
+async def test_a_small_text_budget_still_reads_the_newest_documents(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "search_doc_scan_bytes", 70_000)  # under one batch
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
+    assert await search("zebra") == (["report-0.txt", "report-1.txt"], True)
+
+
+@pytest.mark.asyncio
+async def test_a_text_over_the_budget_does_not_hide_the_smaller_ones(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "search_doc_scan_bytes", 10_000)
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000, "zebra"])
+    assert await search("zebra") == (["report-1.txt"], True)
+
+
+@pytest.mark.asyncio
+async def test_a_search_goes_on_when_another_sign_in_searches_too(client, monkeypatch):
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    search = await _documents_with_texts(client, ["zebra", *["y" * 30_000] * 4])
+    match, others = search_index._match_texts, []  # noqa: SLF001
+
+    def beside(cipher, rows, needle):
+        (family_id, session_id) = next(iter(search_index._scan_turns))  # noqa: SLF001
+        assert session_id is not None
+        others.append(search_index._Turn())  # noqa: SLF001
+        search_index._scan_turns[family_id, uuid.uuid4()] = others[-1]  # noqa: SLF001
+        return match(cipher, rows, needle)
+
+    monkeypatch.setattr(search_index, "_match_texts", beside)
+    assert await search("zebra") == (["report-0.txt"], False)
+    assert len(others) > 1
+
+
+@pytest.mark.asyncio
+async def test_a_newer_search_of_the_same_sign_in_stops_the_older_one(client, monkeypatch):
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    search = await _documents_with_texts(client, ["y" * 30_000] * 5 + ["zebra"])
+    await search("nothing")
+    match = search_index._match_texts  # noqa: SLF001
+    loop, newer, read = asyncio.get_running_loop(), [], []
+
+    def typed_on(cipher, rows, needle):
+        read.append(needle)
+        if not newer:  # while the first text of "zeb" is read, the person types on
+
+            async def start() -> None:
+                newer.append(asyncio.create_task(search("zebra")))
+                while len(search_index._scan_turns) == 0 or turn is current():  # noqa: SLF001
+                    await asyncio.sleep(0.005)
+
+            turn = current()
+            asyncio.run_coroutine_threadsafe(start(), loop).result(10)
+        return match(cipher, rows, needle)
+
+    def current():
+        return next(iter(search_index._scan_turns.values()), None)  # noqa: SLF001
+
+    monkeypatch.setattr(search_index, "_match_texts", typed_on)
+    assert await search("zeb") == ([], True)
+    assert read.count("zeb") == 1
+    assert await newer[0] == (["report-5.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_search_answers_without_texts_when_every_scan_slot_is_taken(client, monkeypatch):
+    from app.config import get_settings
+    from app.services import search_index
+
+    search = await _documents_with_texts(client, ["zebra"])
+    assert await search("zebra") == (["report-0.txt"], False)
+    monkeypatch.setattr(get_settings(), "search_doc_scan_seconds", 0.05)
+    monkeypatch.setattr(search_index, "_scan_sem", asyncio.Semaphore(0))
+    assert await search("zebra") == ([], True)
+    # Nothing is left to read: the answer is whole, and doesn't wait.
+    assert await search("report") == (["report-0.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_search_stops_reading_documents_when_the_list_is_full(client):
+    search = await _documents_with_texts(client, ["zebra"] * 60)
+    titles, truncated = await search("zebra")
+    assert len(titles) == 50
+    assert truncated
 
 
 # --- (e) incremental reindex ------------------------------------------------------
@@ -340,3 +545,74 @@ async def test_reindex_skips_unchanged_and_rebuilds_changed(pg_client):
         await s.commit()
     assert forced >= 1
     assert await _chunk_ids() != ids_after_third
+
+
+@pytest.mark.asyncio
+async def test_other_matches_never_crowd_out_a_document_text(client, monkeypatch):
+    from app.api import search as search_api
+
+    monkeypatch.setattr(search_api, "_TIER1_LIMIT", 2)
+    search = await _documents_with_texts(client, ["a zebra"], events=("Zebra one", "Zebra two"))
+    assert await search("zebra") == (["report-0.txt"], False)
+
+
+@pytest.mark.asyncio
+async def test_file_names_a_typo_away_come_after_a_document_text(client, monkeypatch):
+    from app.api import search as search_api
+
+    monkeypatch.setattr(search_api, "_TIER1_LIMIT", 2)
+    # Every file is named "report-<n>.txt", one letter away from the search.
+    search = await _documents_with_texts(client, ["-", "-", "-", "see the repart-0.txt file"])
+    titles, _ = await search("repart-0.txt")
+    assert titles == ["report-3.txt", "report-0.txt"]
+
+
+@pytest.mark.asyncio
+async def test_a_search_opens_documents_only_while_its_reader_has_access(client, monkeypatch):
+    """Each batch asks again: a person removed during a long search gets no further texts."""
+    from fastapi import HTTPException
+
+    from app.api import search as search_api
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    search = await _documents_with_texts(client, ["zebra " + "y" * 30_000] * 3)
+    await search("zebra")  # the index is built, so only the text scan asks from here on
+    opened: list[int] = []
+    match, allowed = search_index._match_texts, search_api.require_family_access  # noqa: SLF001
+
+    def count(cipher, rows, needle):
+        opened.append(len(rows))
+        return match(cipher, rows, needle)
+
+    async def once_opened_refuse(*args, **kwargs):
+        if opened:
+            raise HTTPException(403, "removed")
+        return await allowed(*args, **kwargs)
+
+    monkeypatch.setattr(search_index, "_match_texts", count)
+    monkeypatch.setattr(search_api, "require_family_access", once_opened_refuse)
+    with pytest.raises(AssertionError, match="removed"):
+        await search("zebra")
+    assert len(opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_search_that_waited_for_another_still_reads_the_texts(client, monkeypatch):
+    from app.config import get_settings
+    from app.services import search_index
+
+    search = await _documents_with_texts(client, ["zebra"])
+    await search("zebra")
+    now, wait = [1000.0], search_index._scan_slot  # noqa: SLF001
+
+    @asynccontextmanager
+    async def slow(*args):
+        async with wait(*args) as admitted:
+            now[0] += get_settings().search_doc_scan_seconds
+            yield admitted
+
+    monkeypatch.setattr(search_index, "_scan_slot", slow)
+    monkeypatch.setattr(search_index.time, "monotonic", lambda: now[0])
+    search_index.clear_all()
+    assert await search("zebra") == (["report-0.txt"], False)
