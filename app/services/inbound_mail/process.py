@@ -33,7 +33,7 @@ from app.realtime import publish_change
 from app.schemas.inbound_mail import InboundSummary, InboxPartOut, InboxProposalOut
 from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.security.principal import Principal
 from app.services.documents import extract_text_isolated, probe_protection_isolated
 from app.services.inbound_mail.appointments import extract_free_text, match_events
@@ -99,7 +99,7 @@ async def load_summary(
 ) -> InboundSummary:
     """Decrypt an item's summary. ``summary_ciphertext`` is deferred, so it is read with an
     explicit column select (a lazy load would raise under async)."""
-    await acquire_family_crypto_lock(session, msg.family_id, blocking=True)
+    await acquire_family_crypto_read_lock(session, msg.family_id)
     blob = (
         await session.execute(
             select(InboundMessage.summary_ciphertext).where(InboundMessage.id == msg.id)

@@ -617,7 +617,13 @@ async def resolve_api_caller(
     else:
         from app.services.inbound_mail.retention import lock_user_inbound_families
 
-        await lock_user_inbound_families(session, user.id, additional_family_ids={row.family_id})
+        await lock_user_inbound_families(
+            session,
+            user.id,
+            additional_family_ids={row.family_id},
+            # Reads of one family run together; the token is read again under the lock.
+            shared=request.method in ("GET", "HEAD", "OPTIONS"),
+        )
         row, user, scopes = await _resolve_api_identity(authorization, session)
 
     from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy

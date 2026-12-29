@@ -22,6 +22,7 @@ from app.security.locks import (
 )
 from app.security.principal import Principal
 from tests.hub_helpers import add_condition, add_reading, add_supplement, auth, ctx
+from tests.test_photos import PNG
 
 pytestmark = [
     pytest.mark.pg,
@@ -271,3 +272,84 @@ async def test_two_readers_cannot_upgrade_into_a_deadlock(pg_race, pg_client):
         await second.session.rollback()
         async with open_family_cipher(first.session, fid, PRINCIPAL, reason="write"):
             pass
+
+
+async def _token(pg_client, session_token):
+    from tests.hub_helpers import PW
+
+    minted = await pg_client.post(
+        "/me/api-tokens",
+        json={"name": "reader", "scopes": ["read"], "current_password": PW},
+        headers=auth(session_token),
+    )
+    assert minted.status_code == 201, minted.text
+    return minted.json()["token"]
+
+
+async def _login(pg_race, fid):
+    from app.models.family import Membership
+
+    async with pg_race.observer() as session:
+        return await session.scalar(select(Membership.user_id).where(Membership.family_id == fid))
+
+
+async def test_api_and_page_reads_do_not_wait_for_another_reader(pg_race, pg_client):
+    """A second read by the same login, which holds its row FOR SHARE too, holds up nothing."""
+    from app.services.inbound_mail.retention import lock_user_inbound_families
+
+    token, fid, mid = await _seeded_family(pg_client)
+    photo = await pg_client.put(
+        f"/families/{fid}/members/{mid}/photo",
+        files={"file": ("photo.png", PNG, "image/png")},
+        headers=auth(token),
+    )
+    assert photo.status_code == 200, photo.text
+    pat = await _token(pg_client, token)
+    reads = [
+        (pat, f"/api/v1/{path}")
+        for path in ("members", "measurements", "supplements", "events", "records", "labs")
+    ] + [
+        (token, path)
+        for path in (
+            f"/families/{fid}/members/{mid}/photo",
+            f"/families/{fid}/members/{mid}/report",
+            f"/families/{fid}/lab-panels",
+            f"/families/{fid}/journal-entries?member_id={mid}",
+            f"/families/{fid}/family-history",
+            f"/families/{fid}/intake-submissions",
+            f"/feature-flags?family_id={fid}",
+            "/auth/close-account/preview",
+        )
+    ]
+    user_id = await _login(pg_race, fid)
+    async with pg_race.participant("long-reader") as reader:
+        await lock_user_inbound_families(reader.session, user_id, shared=True)
+        for bearer, path in reads:
+            async with asyncio.timeout(5):
+                response = await pg_client.get(path, headers=auth(bearer))
+            assert response.status_code == 200, (path, response.text)
+
+
+async def test_revoking_all_tokens_waits_for_their_reads(pg_race, pg_client):
+    """The answer that says the tokens are revoked comes after their last read has ended."""
+    from app.services.inbound_mail.retention import lock_user_inbound_families
+
+    token, fid, _ = await _seeded_family(pg_client)
+    pat = await _token(pg_client, token)
+    user_id = await _login(pg_race, fid)
+    responses = []
+    async with pg_race.participant("api-read") as reader:
+        await lock_user_inbound_families(reader.session, user_id, shared=True)
+
+        async def revoke():
+            responses.append(await pg_client.delete("/me/api-tokens", headers=auth(token)))
+
+        async def witness():
+            await _blocked_by(pg_race, reader.pid)
+            assert not responses
+            await reader.session.commit()
+
+        await pg_race.run(revoke, witness)
+    assert responses[0].status_code == 204, responses[0].text
+    refused = await pg_client.get("/api/v1/members", headers=auth(pat))
+    assert refused.status_code == 401

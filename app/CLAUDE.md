@@ -133,7 +133,8 @@ sealed to the worker. The KMS master key wraps the server's own secrets and neve
   Write scopes take the family advisory transaction lock (exclusive) before a refreshed key
   read; `for_write=False` takes it SHARED and cannot encrypt. Pure-read paths (GET handlers,
   their list/summary services) pass `for_write=False` so reads of one family don't serialize;
-  a transaction that writes after reading must open its write scope first (no upgrade). Injected ciphers must belong to the same family,
+  a transaction that writes after reading must open its write scope first (no upgrade). A test
+  whose GET takes the exclusive lock fails; `tests/read_locks.py` lists the few that may. Injected ciphers must belong to the same family,
   Session and root transaction. Commit/rollback/close invalidates leases immediately;
   rolled-back savepoints invalidate leases created inside them. Discover all families
   and acquire their sorted lock set before target row locks or encrypted mutations.

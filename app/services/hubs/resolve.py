@@ -136,7 +136,7 @@ async def resolve_request(
         if await hub_blocked(session, family_id=family_id, hub_id=hub_id, member_id=member_id):
             raise private_hub_refusal()
     async with open_family_cipher(
-        session, family_id, principal, reason="resolve hub tiles"
+        session, family_id, principal, reason="resolve hub tiles", for_write=False
     ) as cipher:
         record_id = None
         if hub_id is not None:
