@@ -335,7 +335,7 @@ describe("MeasurementsCard one refetch per write", () => {
     fireEvent.click((await screen.findAllByRole("button", { name: "Delete measurement" }))[0]);
     await waitFor(() => expect(urls.filter(isIndex)).toHaveLength(1));
     expect(qc.getQueryState(["measurements", "fam_demo", "dashboard-probe"])?.isInvalidated).toBe(true);
-    handleFamilyEvent(qc, "fam_demo", "measurements");
+    handleFamilyEvent(qc, "fam_demo", "measurements", true);
     await new Promise((r) => setTimeout(r, 50));
     expect(urls.filter(isIndex)).toHaveLength(1);
   });

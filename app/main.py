@@ -886,6 +886,7 @@ class _CorsOutermostApp(FastAPI):
                 "X-Display-Timezone",
                 "X-Vault-Grant",
                 "X-Graduation-Key",
+                "X-Event-Origin",
             ],
             expose_headers=[
                 "Retry-After",
@@ -952,6 +953,7 @@ def create_app() -> FastAPI:
     # beside it times the routed handler. CORS is not in this list: _CorsOutermostApp wraps it
     # around the whole stack so even an unhandled 500 keeps its CORS headers.
     app.add_middleware(AuditContextMiddleware)
+    app.add_middleware(realtime.EventOriginMiddleware)
     app.add_middleware(MetricsMiddleware)
     app.add_middleware(PublicBodyCapMiddleware)
     # Stamps received_at at HTTP header arrival (before streaming slow multipart uploads)

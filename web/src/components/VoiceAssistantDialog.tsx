@@ -21,7 +21,7 @@ import { LocalWriteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
-import { ownWrite, refreshRealtimeResources } from "@/lib/realtime";
+import { applyFamilyEvent, ownWrite } from "@/lib/realtime";
 import {
   localSpeechAvailable,
   localSpeechDecided,
@@ -34,6 +34,7 @@ import {
 import {
   savedMessage,
   transcribeHints,
+  VOICE_RESOURCE,
   voiceTimeZone,
   type VoiceApplyRequest,
   type VoiceIntentOut,
@@ -51,33 +52,24 @@ export const VOICE_OFFLINE_COPY =
 // Resources whose reminders a new row can satisfy — the bell and the calendar re-read them.
 const REMINDER_RESOURCES = new Set(["measurements", "supplements", "sleep", "journal"]);
 
-/** Delete one row a voice save created, through that resource's own DELETE. Measurement writes
- *  always publish, so they go through `ownWrite` (web/CLAUDE.md); the rest are refreshed by the
- *  caller. A journal merge created nothing and is never undone. */
+/** Delete one row a voice save created, through that resource's own DELETE. A journal merge created nothing and is never undone. */
 function deleteCreated(
   qc: ReturnType<typeof useQueryClient>,
   familyId: string,
   resource: string,
   id: string,
 ): Promise<unknown> {
-  switch (resource) {
-    case "measurements":
-      return ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, id));
-    case "supplements":
-      return api.deleteSupplementIntake(familyId, id);
-    case "sleep":
-      return api.deleteSleep(familyId, id);
-    case "doses":
-      return api.deleteDose(familyId, id);
-    case "episodes":
-      return api.deleteEpisode(familyId, id);
-    case "nutrition":
-      return api.deleteFood(familyId, id);
-    case "workouts":
-      return api.deleteWorkout(familyId, id);
-    default:
-      return Promise.resolve();
-  }
+  const deletes: Record<string, ((familyId: string, id: string) => Promise<unknown>) | undefined> = {
+    measurements: api.deleteMeasurement,
+    supplements: api.deleteSupplementIntake,
+    sleep: api.deleteSleep,
+    doses: api.deleteDose,
+    episodes: api.deleteEpisode,
+    nutrition: api.deleteFood,
+    workouts: api.deleteWorkout,
+  };
+  const del = deletes[resource];
+  return del ? ownWrite(qc, familyId, resource, () => del(familyId, id)) : Promise.resolve();
 }
 
 /**
@@ -264,14 +256,8 @@ export function VoiceAssistantDialog({
     };
   }, [open]);
 
-  // `ownRefreshed` = resources a write already refreshed through `ownWrite` (the measurement
-  // DELETEs of an Undo) — refreshing them again would refetch each view twice.
-  const refresh = (fid: string, resources: string[], ownRefreshed: string[] = []) => {
-    void refreshRealtimeResources(
-      qc,
-      fid,
-      resources.filter((r) => !ownRefreshed.includes(r)),
-    );
+  // The saved rows themselves are refreshed by `ownWrite`.
+  const refreshReminders = (fid: string, resources: string[]) => {
     if (resources.some((r) => REMINDER_RESOURCES.has(r))) {
       void qc.invalidateQueries({ queryKey: ["events", fid] });
       void qc.invalidateQueries({ queryKey: ["notifications", fid] });
@@ -299,10 +285,12 @@ export function VoiceAssistantDialog({
         }
       }
       try {
-        return { outcome: "confirmed", result: await api.applyVoiceBatch(fid, snapshot.body, snapshot.key, {
-          sealAuthorUserId: user?.id ?? null,
-          sealMemberId: roster ? roster.find((m) => m.user_id === user?.id)?.id ?? null : undefined,
-        }) };
+        const changes = snapshot.body.actions.flatMap((a) => (a.kind === "unknown" ? [] : [VOICE_RESOURCE[a.kind]]));
+        return { outcome: "confirmed", result: await ownWrite(qc, fid, [...new Set(changes)], () =>
+          api.applyVoiceBatch(fid, snapshot.body, snapshot.key, {
+            sealAuthorUserId: user?.id ?? null,
+            sealMemberId: roster ? roster.find((m) => m.user_id === user?.id)?.id ?? null : undefined,
+          }), (out) => !out.idempotent_replay) };
       } catch (err) {
         // The whole batch was refused and no receipt was spent. Each send reads the day and seals
         // the note onto it again, so confirming again adds it to what is saved now.
@@ -323,7 +311,7 @@ export function VoiceAssistantDialog({
         return;
       }
       const resources = [...new Set(out.results.map((r) => r.resource))];
-      refresh(fid, resources);
+      refreshReminders(fid, resources);
       const created = out.results.flatMap((r) => r.created_ids.map((id) => ({ resource: r.resource, id })));
       const onlyJournal = out.results.every((r) => r.kind === "journal");
       const hasJournal = out.results.some((r) => r.kind === "journal");
@@ -339,7 +327,10 @@ export function VoiceAssistantDialog({
                     const settled = await Promise.allSettled(
                       created.map((c) => deleteCreated(qc, fid, c.resource, c.id)),
                     );
-                    refresh(fid, resources, ["measurements"]);
+                    refreshReminders(fid, resources);
+                    // `ownWrite` reads nothing again after a refusal, but the row may be gone already.
+                    const refused = created.filter((_, i) => settled[i].status === "rejected");
+                    for (const r of new Set(refused.map((c) => c.resource))) applyFamilyEvent(qc, fid, r);
                     if (settled.some((s) => s.status === "rejected")) {
                       toast.error("Couldn't undo everything — remove it from the page instead.");
                     } else {
