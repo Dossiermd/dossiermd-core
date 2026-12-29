@@ -2327,7 +2327,7 @@ async def test_row_and_chunk_unit_provenance_survives_archive_import_and_reexpor
     ]
 
 
-@pytest.mark.parametrize("change", [{"value": 2**70}, {"notes": "\ud800"}])
+@pytest.mark.parametrize("change", [{"value": 2**70}, {"notes": "x\ud800y"}])
 async def test_a_reading_that_could_not_be_exported_again_is_refused(client, change):
     token, family, member = await _ctx(client, "archive-odd-reading@example.com")
     response = await client.post(

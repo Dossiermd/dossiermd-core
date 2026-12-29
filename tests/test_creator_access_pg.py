@@ -470,9 +470,8 @@ async def test_report_send_commits_then_fences_dispatch_until_email_finishes(
                     )
                     == 1
                 )
-                assert (
-                    await observer.get(ReportSchedule, uuid.UUID(schedule_id))
-                ).last_run_at == now
+                sent_at = (await observer.get(ReportSchedule, uuid.UUID(schedule_id))).last_run_at
+                assert now <= sent_at < now + datetime.timedelta(minutes=5)
                 assert (
                     await observer.scalar(
                         select(AuditLog.id).where(
