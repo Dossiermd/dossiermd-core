@@ -27,11 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {variant: base, workers: 2, recorder: "1", coverage: "YES"}
-          - {variant: norecorder, workers: 2, recorder: "", coverage: "YES"}
-          - {variant: oneworker, workers: 1, recorder: "1", coverage: "YES"}
-          - {variant: oneworker-norecorder, workers: 1, recorder: "", coverage: "YES"}
-          - {variant: nocoverage, workers: 2, recorder: "1", coverage: "NO"}
+          - {variant: noclone, quiet: ""}
+          - {variant: noclone-noapsd, quiet: "1"}
     runs-on: macos-15
     timeout-minutes: 240
     steps:
@@ -81,6 +78,9 @@ jobs:
               output.write(f"udid={available[0]}\n")
           PY
 
+      - name: Boot early
+        run: xcrun simctl boot "${{ steps.simulator.outputs.udid }}"
+
       # One build for the app, its widget extension and the test bundles. `-continue-building-after-errors` compiles every file even after one fails, so a
       # broken build lists all of its errors at once. Full log to a file, the tail to the console;
       # the failure step extracts the actual `error:` lines.
@@ -102,6 +102,13 @@ jobs:
             'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
+      - name: Settle
+        if: matrix.quiet
+        run: |
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl disable system/com.apple.apsd || true
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl bootout system/com.apple.apsd || true
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl list | grep -i apsd || true
+
       - name: Unit tests + coverage
         working-directory: ios
         # A hung test must fail by itself, leaving time for the summary and the upload below.
@@ -117,7 +124,7 @@ jobs:
           (while sleep 20; do { echo "@@ $(date -u +%H%M%S)"; sysctl -n vm.loadavg vm.swapusage; vm_stat | egrep 'free|compressor|Swap'; top -l 2 -s 5 -n 14 -o cpu -stats pid,command,cpu,time,mem | awk '/^Processes/{n++} n==2' ; } >> load.log; done) &
           loader=$!
           # On an overloaded machine one sample can take many minutes, so one app's never holds up another's.
-          [ -n "${{ matrix.recorder }}" ] && (while sleep 45; do for pid in $(pgrep -x DossierMD); do
+          (while sleep 45; do for pid in $(pgrep -x DossierMD); do
             mkdir "$RUNNER_TEMP/sampling-$pid" 2>/dev/null || continue
             { sudo sample "$pid" 1 -mayDie 2>/dev/null | head -400 > "samples/$(date -u +%H%M%S)-$pid.txt" || true
               rmdir "$RUNNER_TEMP/sampling-$pid"; } &
@@ -131,12 +138,11 @@ jobs:
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests \
-            -parallel-testing-enabled YES \
-            -parallel-testing-worker-count ${{ matrix.workers }} \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 900 \
-            -enableCodeCoverage ${{ matrix.coverage }} \
+            -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee unit-tests.log | tail -60 || echo $? > unit-tests-failed.txt
