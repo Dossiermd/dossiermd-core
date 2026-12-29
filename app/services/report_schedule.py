@@ -22,7 +22,7 @@ import logging
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import select, true
+from sqlalchemy import and_, or_, select, true
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,6 +45,7 @@ from app.services.email import (
     send_email,
     send_link_email,
 )
+from app.services.email_budgets import EVENT_TTL_SECONDS
 from app.services.erasure.guard import SUBJECT_DELETING_STATUS, subject_erasure_pending
 from app.services.feature_flags import (
     POLICY_DENIED,
@@ -83,6 +84,7 @@ MAX_DELIVERY_ATTEMPTS = 3
 IN_FLIGHT = datetime.timedelta(minutes=15)
 #: Mail event states after which the email may have left: never sent again.
 _MAY_HAVE_LEFT = frozenset({"body", "uncertain", "accepted"})
+MAIL_EVENT_LIFE = datetime.timedelta(seconds=EVENT_TTL_SECONDS)
 
 # The minted link outlives the next send slightly, so the recipient always holds one
 # working link per cadence period (weekly → 14d, fortnightly → 21d, monthly → 40d).
@@ -314,14 +316,18 @@ async def _withdraw(
     session: AsyncSession, run: ReportScheduleRun, link: ProfileShareLink, now: datetime.datetime
 ) -> None:
     """The link was never delivered: revoke it. Its sealed copy becomes this occurrence's
-    prepared run again, for a retry under a new link, unless a device has prepared a newer one:
-    a schedule keeps one, and the sweep retires the copy of a revoked link."""
+    prepared run again, for a retry under a new link, unless a device has prepared (or is
+    preparing) a newer one: a schedule keeps one, and the sweep retires a revoked link's copy."""
     link.revoked_at = link.revoked_at or now
     newer = await session.scalar(
         select(ReportScheduleRun.id)
+        .join(OutwardBlob, OutwardBlob.id == ReportScheduleRun.blob_id)
         .where(
             ReportScheduleRun.schedule_id == run.schedule_id,
-            ReportScheduleRun.state.in_(("reserved", "prepared")),
+            or_(
+                ReportScheduleRun.state == "prepared",
+                and_(ReportScheduleRun.state == "reserved", OutwardBlob.lease_expires_at > _now()),
+            ),
         )
         .limit(1)
     )
@@ -529,7 +535,16 @@ async def send_due_report_schedules(
                     if run is not None and run.link_id is not None
                     else None
                 )
-                if state in _MAY_HAVE_LEFT:
+                resealed = link is not None and link.auth_verifier != sched.auth_verifier
+                if state in _MAY_HAVE_LEFT or (
+                    link is not None
+                    and (
+                        # The mail event is gone by now, so nothing says that it never left.
+                        at - _aware(sched.last_run_at) >= MAIL_EVENT_LIFE
+                        # Withdrawn, or a source changed: this date's report is not sent.
+                        or (link.revoked_at is not None and not resealed)
+                    )
+                ):
                     outcome = "sent" if state == "accepted" else UNCONFIRMED_STATUS
                     sched.next_run_at = nxt
                     sched.delivery_failures = 0
@@ -546,17 +561,10 @@ async def send_due_report_schedules(
                     await session.commit()
                     continue
                 # The email never left.
-                if run is None or link is None or link.revoked_at is not None:
-                    # Someone withdrew the share: as before a dispatch, never send it again.
-                    sched.active = False
-                    sched.last_status = POLICY_DENIED
-                    sched.last_run_at = None
-                    await session.commit()
-                    continue
                 sched.last_run_at = None
                 # After a new password the copy can't be sent, and after a new recipient the
                 # event above was not this link's: the link stays as it is, like any sent one.
-                if link.auth_verifier == sched.auth_verifier:
+                if run is not None and link is not None and not resealed:
                     await _withdraw(session, run, link, now)
                 await session.flush()
             prepared = await prepared_run(session, sched, run_at)

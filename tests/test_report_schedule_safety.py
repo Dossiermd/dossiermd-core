@@ -678,20 +678,40 @@ async def test_recovery_never_sends_a_copy_sealed_under_a_replaced_password(clie
     assert row.last_status == report_schedule.NOT_PREPARED_STATUS
 
 
-async def test_recovery_never_sends_again_after_the_link_was_revoked(client, monkeypatch):
-    token, fid, mid = await _ctx(client, "killed-revoked@example.com")
+@pytest.mark.parametrize("case", ["revoked", "a day later"])
+async def test_recovery_moves_on_when_the_email_must_not_go_again(client, monkeypatch, case):
+    """A link someone revoked, or a send so old that no mail event says it never left."""
+    token, fid, mid = await _ctx(client, "killed-settled@example.com")
     created = await _schedule(client, token, fid, mid)
     now = report_schedule._now()
     await _make_due(created["id"], now=now)
     sender = await _killed_sweep(monkeypatch, now, at="before")
+    if case == "revoked":
+        async with db.SessionLocal() as session:
+            await session.execute(update(ProfileShareLink).values(revoked_at=now))
+            await session.commit()
+    later = now + datetime.timedelta(hours=1 if case == "revoked" else 25)
+    assert await _recover(later) == 0
+    row, links, audits, _ = await _schedule_state(created["id"])
+    assert sender.send.await_count == 0 and len(links) == 1 and len(audits) == 2
+    assert (links[0].revoked_at is None) is (case == "a day later")
+    assert row.active and report_schedule._aware(row.next_run_at) > later
+    assert row.last_status == report_schedule.UNCONFIRMED_STATUS
+
+
+async def test_recovery_after_a_revoke_and_a_new_password_keeps_the_schedule(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "killed-reset@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    await _killed_sweep(monkeypatch, now, at="before")
     async with db.SessionLocal() as session:
         await session.execute(update(ProfileShareLink).values(revoked_at=now))
         await session.commit()
-    later = now + datetime.timedelta(hours=1)
-    assert await _recover(later) == 0
+    await ready_to_send(client, _auth(token), fid, created["id"])
+    assert await _recover(now + datetime.timedelta(hours=1)) == 1
     row, links, _, _ = await _schedule_state(created["id"])
-    assert sender.send.await_count == 0 and len(links) == 1
-    assert (row.active, row.last_status) == (False, report_schedule.POLICY_DENIED)
+    assert row.active and row.last_status == "sent" and len(links) == 2
 
 
 async def test_recovery_sends_a_newer_copy_and_keeps_no_older_one(client, monkeypatch):
