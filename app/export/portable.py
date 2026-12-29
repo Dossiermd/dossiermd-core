@@ -3201,6 +3201,14 @@ def _archive_recorded_at(value: object) -> datetime.datetime:
     return recorded_at
 
 
+class _ArchivedSupply(SupplyIn):
+    """A request refuses a number sent as text; an archive is still read."""
+
+    per_dose: float = Field(gt=0, le=1000, allow_inf_nan=False)
+    pack_size: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
+    warn_left: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
+
+
 def _archive_supply(
     sup: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, float | None, list[_ArchivedEntry]]:
@@ -3218,7 +3226,7 @@ def _archive_supply(
         if not isinstance(raw, dict):
             raise ValueError(_INVALID_SUPPLY)
         try:
-            checked = SupplyIn.model_validate(
+            checked = _ArchivedSupply.model_validate(
                 {k: raw[k] for k in _SUPPLY_SETTINGS if raw.get(k) is not None}
             )
         except ValidationError as exc:
