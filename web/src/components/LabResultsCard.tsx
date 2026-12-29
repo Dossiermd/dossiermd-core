@@ -2,7 +2,7 @@ import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Lock, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
@@ -48,7 +48,7 @@ import {
   type LabPointRange,
 } from "@/lib/labs";
 import { readState, sectionReadError } from "@/lib/readState";
-import { dayInRange, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
+import { dayInRange, type TimeRangeSel } from "@/lib/timeRange";
 import type { AnalyteCatalogEntry, LabPanel, Measurement, Member, ResultFlag } from "@/lib/types";
 import { civilNoonIso, cn, formatDate } from "@/lib/utils";
 
@@ -268,10 +268,8 @@ export function LabTrendBox({
     });
   }
 
-  // Parent-owned window — starts at the shared default preset ("14d", matching the chart's
-  // prior internal default) so the initial paint is unchanged. The chart consumes this via
-  // its controlled `range` prop; TimeRangeChips below is the visible selector.
-  const [ownRange, setRange] = useState<TimeRangeSel>({ preset: "14d" });
+  // Lab tests are often months apart, so the trend starts on every result.
+  const [ownRange, setRange] = useState<TimeRangeSel>({ preset: "all" });
   const range = controlledRange ?? ownRange;
 
   const {
@@ -287,53 +285,6 @@ export function LabTrendBox({
     surface: "labs",
     metricKey: activeAnalyte,
   });
-  // Once the user picks a preset by hand we stop auto-widening — respect their choice even
-  // if the shorter window has <2 points.
-  const [userChosenWindow, setUserChosenWindow] = useState(false);
-  // Note surfaced under the chart when we auto-widened, e.g. "Showing all results — 3 in the
-  // last 14 days." Cleared as soon as the user picks a preset themselves.
-  const [autoWidenNote, setAutoWidenNote] = useState<string | null>(null);
-
-  // Reset the "user chose" latch + note when the analyte changes — each analyte gets one
-  // fresh chance to auto-widen.
-  const lastAnalyte = useRef(activeAnalyte);
-  useEffect(() => {
-    if (lastAnalyte.current !== activeAnalyte) {
-      lastAnalyte.current = activeAnalyte;
-      setUserChosenWindow(false);
-      setAutoWidenNote(null);
-      setRange({ preset: "14d" });
-    }
-  }, [activeAnalyte]);
-
-  // Count how many series points fall inside the currently-selected window (client-side —
-  // same math the chart uses). Runs on mount and whenever the analyte's series arrives.
-  useEffect(() => {
-    if (controlledRange || userChosenWindow) return;
-    if (chartData.length < 2) return; // single-point card handles this case
-    const inWindow = plot.points.filter(({ point }) => dayInRange(point.collected_on, range)).length;
-    if (inWindow >= 2) {
-      // Enough to draw a trend already — clear any stale note.
-      if (autoWidenNote) setAutoWidenNote(null);
-      return;
-    }
-    // Auto-widen once: switch to "All" and stamp a caption naming the window we widened from.
-    if (range.preset !== "all") {
-      const presetLabel = TIME_RANGE_PRESETS.find((p) => p.key === range.preset)?.label ?? "";
-      const days = TIME_RANGE_PRESETS.find((p) => p.key === range.preset)?.days;
-      const windowLabel = days != null ? `last ${days} days` : (presetLabel || "selected window");
-      setAutoWidenNote(`Showing all results — ${inWindow} in the ${windowLabel}.`);
-      setRange({ preset: "all" });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAnalyte, trend.data]);
-
-  const onPickRange = (v: TimeRangeSel) => {
-    setUserChosenWindow(true);
-    setAutoWidenNote(null);
-    setRange(v);
-  };
-
   // Each plotted result's OWN range, converted alongside its value (a range left in the source
   // unit is worse than none). One shared range is a band; otherwise each result is drawn with its
   // own, so one report's range never judges another report's result.
@@ -414,11 +365,8 @@ export function LabTrendBox({
                 onChange={setOverlaySel}
               />
             )}
-            {!controlledRange && <TimeRangeChips value={range} onChange={onPickRange} />}
+            {!controlledRange && <TimeRangeChips value={range} onChange={setRange} />}
           </div>
-          {autoWidenNote && (
-            <p className="mt-1 text-center text-xs text-muted-foreground">{autoWidenNote}</p>
-          )}
           <UnitNote converted={convertedCount} excluded={excludedCount} unit={plotUnit} />
           {/* Whiskers always carry a caption: why they differ, or (one shared one-sided range)
               simply what they are. */}

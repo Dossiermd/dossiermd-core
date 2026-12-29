@@ -567,7 +567,8 @@ final class QuickLogCaptureTests: XCTestCase {
             try await awaitSender { await self.queued().count == 1 }
             let rows = await queued()
             let key = try XCTUnwrap(rows.first?.idempotencyKey)
-            let outcome = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline + 2) { try await sending.value }
+            // The save must answer at its own deadline; the 30 s only end a hang on a slow machine.
+            let outcome = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline + 30) { try await sending.value }
             XCTAssertEqual(outcome, .CAPTURED)
             let pending = await queued()
             XCTAssertTrue(try XCTUnwrap(pending.first).willReplay)

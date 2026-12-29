@@ -10,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDto
@@ -301,10 +303,10 @@ class MarketingScreenshotTest {
             LabsScreen(api.repository().also { repo = it }, session(), preselectMemberId = "mem-1")
         }
         compose.awaitText("Meridian Labs")
-        compose.awaitText("Free T4")
-        // The trend loads after the panels, and its range chips show only once the chart has points.
-        compose.waitUntilShowing(20_000) { compose.onAllNodesWithText("All").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("All").performClick()
+        // The trend loads after the panels, and its range menu shows only once the chart has points.
+        val range = "Time range, All time. Change"
+        compose.waitUntilShowing(20_000) { compose.onAllNodesWithContentDescription(range).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithContentDescription("Date axis", substring = true).onFirst().performScrollTo()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Add another reading", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
         compose.capture("marketing-lab-trend")
