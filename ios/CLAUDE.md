@@ -366,7 +366,13 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
   (the person is unknown), so sign-in still opens the app; the shell reads the session again once
   the key is here. Until it has, `SelfPendingPage` stands in for the pages (`selfPending`): a page
-  would take the family's first person for the login's own. Every unlock, a full sign-in included, refuses a bundle below the held epoch or below the per-login floor
+  would take the family's first person for the login's own. Offline the page is a
+  chooser instead (`ChoosePersonPage`): a saved copy that names nobody as the login's own is
+  `Session.selfUnknown` too, because only the server can say that a login has no person. While it
+  is, nothing falls back to the family's first person: the chosen one (`ActivePerson.standInId`,
+  someone shared from another family only when there is nobody else) ends the wait. A fallback for a new entry is
+  `Session.defaultPersonId`, never `selfMemberId` alone. Every
+  unlock, a full sign-in included, refuses a bundle below the held epoch or below the per-login floor
   (`keyEpochFloorKey` in `UserDefaults`, kept across sign-out).
 
 ## Offline write queue: "cannot open" is never "empty"

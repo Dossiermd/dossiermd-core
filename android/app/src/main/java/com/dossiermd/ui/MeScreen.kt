@@ -146,7 +146,7 @@ private fun MeScreenContent(
     val me = meProfile(membersState?.getOrNull().orEmpty(), session.me.id)
     if (me == null) {
         DossierScreen {
-            MutedText(if(membersState?.isFailure == true) "Couldn't load your profile." else "No personal profile is linked to this account.")
+            MutedText(if(membersState?.isFailure == true || session.selfUnknown) "Couldn't load your profile." else "No personal profile is linked to this account.")
             OutlinedButton(onClick = onOpenDashboard) { Text("Open household") }
         }
         return

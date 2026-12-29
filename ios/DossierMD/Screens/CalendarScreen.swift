@@ -169,7 +169,7 @@ struct CalendarScreen: View {
             addDefaultType: "appointment",
             addDefaultMemberId: effectiveCalendarAddMemberId(
                 memberFilter: memberFilter,
-                selfMemberId: session.selfMemberId
+                selfMemberId: session.defaultPersonId
             ),
             initialEventId: initialEventId,
             onInitialEventResolved: onInitialEventResolved,
@@ -618,7 +618,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 repo: repo,
                 session: session,
                 members: people,
-                defaultMemberId: ActivePerson.shared.memberId ?? addDefaultMemberId,
+                defaultMemberId: people.first { $0.id == ActivePerson.shared.memberId }?.id ?? addDefaultMemberId,
                 onEvent: { person, kind in
                     quickAdd = (person, kind)
                     addOpenRevision += 1 // a fresh form for this choice
@@ -669,7 +669,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         self.title = title
         self.addLabel = addLabel
         self.addDefaultType = addDefaultType
-        self.addDefaultMemberId = session.selfMemberId
+        self.addDefaultMemberId = session.defaultPersonId
         self.initialEventId = nil
         self.onInitialEventResolved = { _ in }
         self._pendingInitialEventId = State(initialValue: nil)

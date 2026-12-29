@@ -495,10 +495,10 @@ struct ReportsScreen: View {
         }
         .actionWriteErrors(actions)
         .onChange(of: memberIds, initial: true) {
-            // Mirrors Kotlin `remember(members) { session.selfMemberId ?: members.first?.id ?: "" }`:
+            // Mirrors Kotlin `remember(members) { session.defaultPersonId ?: members.first?.id ?: "" }`:
             // default the picked person once members arrive; keep a valid user choice.
             if memberId.isEmpty || !memberIds.contains(memberId) {
-                memberId = session.selfMemberId ?? members.first?.id ?? ""
+                memberId = session.defaultPersonId ?? members.first?.id ?? ""
             }
         }
         .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
