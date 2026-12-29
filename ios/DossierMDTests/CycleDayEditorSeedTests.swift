@@ -101,35 +101,55 @@ import CryptoKit
         XCTAssertEqual(answers.asked, ["r1", "r2"])
     }
 
-    /// The deleted day's revision and damage go with it, so the next save is an ordinary new day.
-    func testAClearedDayLeavesAnEmptyFormThatSavesANewDay() async throws {
+    /// The form empties with the day: what is entered before the list is read again is a new day's.
+    func testAClearedDayLeavesAnEmptyForm() async throws { try await deletedDayLeavesAnEmptyForm(changedBefore: true, delete: "Clear this day") }
+    func testClearingAnUntouchedDayLeavesAnEmptyForm() async throws { try await deletedDayLeavesAnEmptyForm(changedBefore: false, delete: "Clear this day") }
+    func testDeletingTheOpenDayFromTheListLeavesAnEmptyForm() async throws { try await deletedDayLeavesAnEmptyForm(changedBefore: true, delete: "Delete entry") }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+        func set() { lock.lock(); value = true; lock.unlock() }
+    }
+
+    private func deletedDayLeavesAnEmptyForm(changedBefore: Bool, delete: String) async throws {
         let damaged = #"[{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}]"#
         let saved = #"{"id":"c2","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        let gate = RecoveryResponseGate()
+        let deleted = Flag()
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
-            if request.httpMethod == "DELETE" { return .init(status: 204, contentType: "application/json", body: "") }
-            let deleted = !RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs/c1", method: "DELETE").isEmpty
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            if path.hasSuffix("/cycle-logs"), request.httpMethod == "GET", deleted.isSet {
+                return .init(status: 200, contentType: "application/json", body: "[]", gate: gate)
+            }
             let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
                 : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
                 : path.hasSuffix("/usage") ? #"{"default_private":false}"#
-                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : deleted ? "[]" : damaged) : "[]"
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : damaged) : "[]"
             return .init(status: 200, contentType: "application/json", body: body)
         }
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
-        defer { host.close() }
+        defer { gate.release(); host.close() }
         try await host.reveal(JournalUnreadableCopy.REPLACE_CONFIRM)
         try await Task.sleep(nanoseconds: 300_000_000)
-        try await host.activate("Heavy")
-        try await host.activate("Clear this day")
+        if changedBefore { try await host.activate("cramps") }
+        try await host.reveal(delete)
+        try await host.activate(delete)
         try await host.activate("Delete day")
+        try await host.waitFor { gate.isPending }
         try await host.reveal("Save day")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Heavy")
+        gate.release()
+        try await host.reveal("Save day")
+        try await Task.sleep(nanoseconds: 500_000_000)
         try await host.activate("Save day")
         try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
-        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
-        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
-        XCTAssertNil(sent["flow"])
+        let sent = try posted()
+        XCTAssertEqual(sent["flow"] as? String, "heavy")
+        XCTAssertEqual(sent["symptoms"] as? [String], [])
         XCTAssertNil(sent["expected_updated_at"])
         XCTAssertNil(sent["replace_unreadable"])
     }

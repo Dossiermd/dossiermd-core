@@ -571,6 +571,8 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
+    // Days deleted here are gone at once, before the list is read again.
+    @State private var deletedDays: Set<String> = []
     @State private var refresh = 0
     // Bumped by "Retry privacy default" to read the family's default again.
     @State private var usageRetry = 0
@@ -697,6 +699,17 @@ struct CycleScreen: View {
         dayReseed += 1
     }
 
+    /// The open day's form empties with the day, before the next read: what is typed after that is a
+    /// new day's. TWIN: Android `dayDeleted`.
+    private func dayDeleted(_ day: CycleLogOut, memberId deletedMember: String?) {
+        deletedDays.insert(day.id)
+        guard date == day.logged_on, memberId == deletedMember else { return }
+        if !daySubmit.editsLocked { daySubmit.clear() }
+        dayError = nil
+        dayReseedOnRead = false
+        dayReseed += 1
+    }
+
     /// The saves of the shown day this phone will still send, the newest last.
     private func unsentSaves() -> [UnsentCycleDay] {
         captures.current(repo).writes
@@ -730,7 +743,8 @@ struct CycleScreen: View {
         // device has a health store. iOS keeps read-permission status opaque, so the manager
         // requests authorization lazily during the read — no separate permission launcher.
         let hcAvailable = HKHealthStore.isHealthDataAvailable()
-        let logsRead: [CycleLogOut]? = logsMemberId == memberId ? logsState.value : nil
+        let logsRead: [CycleLogOut]? = logsMemberId == memberId
+            ? logsState.value?.filter { !deletedDays.contains($0.id) } : nil
         let logs = logsRead ?? []
         // Unknown while the family's settings load or after that read failed: the editor holds
         // Save until it is known or the person chooses. TWIN: Android `privacyReady`.
@@ -891,13 +905,7 @@ struct CycleScreen: View {
                                         }
                                         throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
                                     }
-                                } onLanded: {
-                                    // The day is gone: once that is read back the form empties, and
-                                    // the next save names no revision.
-                                    guard date == c.logged_on, memberId == clearedMember else { return }
-                                    daySubmit.clear()
-                                    dayReseedOnRead = true
-                                } onDone: { refresh += 1 }
+                                } onLanded: { dayDeleted(c, memberId: clearedMember) } onDone: { refresh += 1 }
                             }
                         }
                     )
@@ -986,7 +994,8 @@ struct CycleScreen: View {
                     onSelectDay: { date = $0; closeUnsent() },
                     // Deleting an entry is a write — viewers get the read-only list.
                     onDelete: !editable ? nil : { day in
-                        deleteDay(day, repo: repo, familyId: fid, actions: actions) { refresh += 1 }
+                        deleteDay(day, repo: repo, familyId: fid, actions: actions,
+                                  onDeleted: { [shown = memberId] in dayDeleted(day, memberId: shown) }) { refresh += 1 }
                     }
                 ) }
 
@@ -2552,7 +2561,8 @@ func intimacyCaptureStatus(_ write: OfflineQueue.PendingWrite) -> String {
 }
 
 @MainActor
-private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites, onChanged: @escaping @MainActor () -> Void) {
+private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites,
+                       onDeleted: @escaping @MainActor () -> Void = {}, onChanged: @escaping @MainActor () -> Void) {
     actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
         do {
             try await repo.deleteCycle(familyId, day.id, expectedUpdatedAt: day.updated_at ?? "")
@@ -2561,7 +2571,7 @@ private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: 
             await MainActor.run { onChanged() }
             throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
         }
-    } onDone: { onChanged() }
+    } onLanded: { onDeleted() } onDone: { onChanged() }
 }
 
 private struct IntimacyHistory: View {

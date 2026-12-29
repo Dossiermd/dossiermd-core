@@ -81,6 +81,8 @@ _VALID_SERVER_SLOTS = frozenset({SLOT_STANDARD, SLOT_PRIVATE})
 
 ENVELOPE_VERSION = 2
 ENVELOPE_V2_1 = 0x21
+# Header, nonce and tag.
+MIN_V2_1_LEN = 4 + _NONCE_LEN + 16
 ENVELOPE_V3 = 0x03
 
 
@@ -432,7 +434,7 @@ class FamilyCipher:
 
         # 1. Envelope v2.1: 0x21 || slot(1B) || epoch(2B BE) || nonce(12B) || ct+tag
         if (
-            len(blob) >= 4 + _NONCE_LEN + 16
+            len(blob) >= MIN_V2_1_LEN
             and blob[0] == ENVELOPE_V2_1
             and blob[1] in _VALID_SERVER_SLOTS
         ):

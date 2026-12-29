@@ -150,22 +150,32 @@ class CycleWriteRetryTest {
         Assert.assertEquals("Written again", json["notes"].asString)
     }
 
-    /** The deleted day's revision and damage go with it, so the next save is an ordinary new day. */
-    @Test fun aClearedDayLeavesAnEmptyFormThatSavesANewDay() {
+    /** The form empties with the day: what is typed before the list is read again is a new day's. */
+    private fun deletedDayLeavesAnEmptyForm(typedBefore: Boolean, delete: () -> Unit, status: Int = 204) {
+        val otherDay = damagedDay.replace("c1", "c9").replace("08-30", "08-29").replace("[]", "[\"other day\"]").replace(",\"unreadable\":\"damaged\"", "")
         api.on("$base/cycle-logs", "[$damagedDay]")
         api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        val read = java.util.concurrent.CountDownLatch(1)
         api.onMethodResponse("$base/cycle-logs/c1", "DELETE") {
-            api.on("$base/cycle-logs", "[]")
-            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+            api.onMethodResponse("$base/cycle-logs", "GET") {
+                read.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                okhttp3.mockwebserver.MockResponse().setHeader("content-type", "application/json").setBody("[$otherDay]")
+            }
+            okhttp3.mockwebserver.MockResponse().setResponseCode(status)
+                .apply { if (status == 404) setHeader("content-type", "application/json").setBody("""{"detail":"not found"}""") }
         }
         open()
         compose.awaitText(JournalUnreadableCopy.DAMAGED)
         compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
-        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed before")
-        compose.onNodeWithText("Clear this day").performScrollTo().performClick()
-        compose.onNodeWithText("Delete day").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Typed before").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed after")
+        if (typedBefore) compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed before")
+        try {
+            delete()
+            compose.onNodeWithText("Delete day").performClick()
+            compose.awaitText("Save day")
+            compose.onNodeWithText("Typed before").assertDoesNotExist()
+            compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed after")
+        } finally { read.countDown() }
+        compose.awaitText("other day")
         compose.onNodeWithText("Save day").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
         val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
@@ -173,13 +183,20 @@ class CycleWriteRetryTest {
         Assert.assertFalse(json.has("expected_updated_at"))
         Assert.assertFalse(json.has("replace_unreadable"))
     }
+    private val clearDay = { compose.onNodeWithText("Clear this day").performScrollTo().performClick(); Unit }
+    private val deleteListed = { compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick(); Unit }
+    @Test fun aClearedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay)
+    @Test fun clearingADayThatIsAlreadyGoneLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay, status = 404)
+    @Test fun clearingAnUntouchedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = false, clearDay)
+    @Test fun deletingTheOpenDayFromTheListLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, deleteListed)
+    @Test fun deletingAListedDayThatIsAlreadyGoneLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, deleteListed, status = 404)
 
     @Test fun aDamagedDayIsDeletedOnPurposeAndALockedOneIsOnlyListed() {
         api.on("$base/cycle-logs", "[$damagedDay]")
         val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
         api.onMethodResponse("$base/cycle-logs/c1", "DELETE") { request ->
             asked += request.requestUrl!!.queryParameter("expected_updated_at")
-            api.on("$base/cycle-logs", "[${damagedDay.replace("\"damaged\"", "\"locked\"")}]")
+            api.on("$base/cycle-logs", "[${damagedDay.replace("\"damaged\"", "\"locked\"").replace("\"c1\"", "\"c2\"")}]")
             okhttp3.mockwebserver.MockResponse().setResponseCode(204)
         }
         open()

@@ -24,6 +24,7 @@ from app.security.envelope import (
     encrypt_journal_prose,
 )
 from app.services.unreadable_day import unreadable_reason
+from tests.key_change_helpers import change_family_keys
 from tests.test_journal import _auth, _ctx
 from tests.test_voice import _unit
 
@@ -253,7 +254,10 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
     token, unit, me = await _ctx(client, "journal-locked@example.com")
     h = _auth(token)
     saved = (await _save(client, unit, h, me, "Earlier words")).json()
-    await _rewrite(saved["id"], lambda _old: bytes([ENVELOPE_V2_1, 1, 0, 9]) + b"\x05" * 60)
+    async with _db.SessionLocal() as session:
+        await change_family_keys(session, uuid.UUID(unit))
+        await session.commit()
+    await _rewrite(saved["id"], lambda _old: bytes([ENVELOPE_V2_1, 2, 0, 1]) + b"\x05" * 60)
 
     (day,) = await _list(client, unit, h, me)
     assert (day["unreadable"], day["text"]) == ("locked", "")
@@ -270,12 +274,16 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 3]) + b"x" * 40, "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 2]) + b"x" * 40, "locked"),
         (InvalidTag(), bytes([2]) + b"x" * 40, "damaged"),
-        # Nothing is written with this version byte, or with none.
+        # Damage in the header names a key that was never made for such an entry.
+        (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 4]) + b"x" * 40, "damaged"),
+        (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 0]) + b"x" * 40, "damaged"),
+        (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0]), "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1 ^ 0x80, 2, 0, 3]) + b"x" * 40, "damaged"),
         (InvalidTag(), b"", "damaged"),
-        (InvalidTag(), bytes([ENVELOPE_V3, 1]) + b"x" * 60, "locked"),
+        (InvalidTag(), bytes([ENVELOPE_V3, 1]) + b"x" * 60, "damaged"),
         (ValueError("not an entry"), b"", "damaged"),
-        (LockedPrivateEpochError(), b"", "locked"),
+        (LockedPrivateEpochError(), bytes([ENVELOPE_V2_1, 2, 0, 2]) + b"x" * 40, "locked"),
+        (LockedPrivateEpochError(), bytes([ENVELOPE_V2_1, 2, 0, 4]) + b"x" * 40, "damaged"),
         (PrivateSlotUnavailableError(), b"", "locked"),
         (HTTPException(428), b"", None),
         (RuntimeError(), b"", None),
@@ -287,7 +295,7 @@ def test_only_an_entry_no_key_opens_counts_as_damaged(exc, blob, reason):
     assert unreadable_reason(cipher, blob, exc) == reason
     # Without the private key nobody can tell whether a private entry is damaged.
     cipher.has_private_key = False
-    without = "locked" if isinstance(exc, InvalidTag) else reason
+    without = "locked" if isinstance(exc, InvalidTag | LockedPrivateEpochError) else reason
     assert unreadable_reason(cipher, blob, exc) == without
     # The standard key at hand is the only one an entry that is not private can be under.
     if isinstance(exc, InvalidTag | LockedPrivateEpochError):
