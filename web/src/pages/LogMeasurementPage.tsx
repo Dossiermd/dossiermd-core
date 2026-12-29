@@ -98,7 +98,8 @@ export function LogMeasurementPage() {
     );
   }
 
-  if (person.state === "pending" || customUnit.isLoading) return <LoadingScreen />;
+  // Only the first read holds the page: a later one must not close a form that is being filled in.
+  if (person.state === "pending" || (customUnit.isLoading && !customUnit.isFetched)) return <LoadingScreen />;
   if (person.state === "unavailable")
     return (
       <div>

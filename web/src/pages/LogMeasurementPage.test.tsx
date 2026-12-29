@@ -71,7 +71,7 @@ function renderPage({ seed = true }: { seed?: boolean } = {}) {
     );
   }
 
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={["/log/event-1"]}>
         <RouteFocusScope>
@@ -84,6 +84,7 @@ function renderPage({ seed = true }: { seed?: boolean } = {}) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 describe("a custom series' reminder", () => {
@@ -97,6 +98,19 @@ describe("a custom series' reminder", () => {
     expect(api.listMeasurements).toHaveBeenCalledWith("family-1",
       { member_id: "person-2", metric_type: "other", custom_metric: "Ketones", limit: 1 });
   });
+});
+
+it("keeps a typed custom reading when the unit is read again after a failure", async () => {
+  vi.mocked(api.listEvents).mockResolvedValue([{ ...event, metric_type: "other", custom_metric: "Ketones" }] as never);
+  vi.mocked(api.listMeasurements).mockRejectedValue(new Error("offline"));
+  const { queryClient } = renderPage({ seed: false });
+  const value = await screen.findByLabelText<HTMLInputElement>("Value");
+  fireEvent.change(value, { target: { value: "1.2" } });
+  vi.mocked(api.listMeasurements).mockReturnValue(new Promise(() => {}));
+  void queryClient.invalidateQueries({ queryKey: ["measurements", "family-1"] });
+  await waitFor(() => expect(queryClient.isFetching()).toBeGreaterThan(0));
+  expect(value.isConnected).toBe(true);
+  expect(value.value).toBe("1.2");
 });
 
 describe("LogMeasurementPage person context", () => {

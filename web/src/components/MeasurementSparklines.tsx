@@ -430,7 +430,7 @@ export function MeasurementSparklines({
                 metricType={s.latest.metric_type}
                 customMetric={s.latest.custom_metric}
                 favorite={isFav(s)}
-                className={cn("absolute right-0.5 top-0.5", !panel && "bg-card/80")}
+                className={cn("absolute right-0.5 top-0.5", !panel && "size-6 bg-card/80")}
               />
             </WriteGate>
           </div>
