@@ -120,6 +120,17 @@ class RestoreGuardedSession(Session):
         _refused(self)
         return super().connection(*args, **kwargs)
 
+    def close(self) -> None:
+        """The log of the family keys a job opened outlives its failure. A request folds that log
+        into one row and saves it itself (:func:`request_session`)."""
+        from app.audit.log import save_rolled_back_key_unwraps
+
+        try:
+            save_rolled_back_key_unwraps(self)
+        except Exception as exc:  # noqa: BLE001 - never replaces the job's own error
+            logger.error("could not save the key_unwrap log of a job (%s)", type(exc).__name__)
+        super().close()
+
 
 _GATE_REFUSED = "restore_gate_refused"
 
