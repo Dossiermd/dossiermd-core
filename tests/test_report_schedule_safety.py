@@ -729,12 +729,8 @@ async def test_settling_an_old_send_keeps_a_later_date_due(client, monkeypatch):
     assert now < report_schedule._aware(row.next_run_at) < later
 
 
-async def test_recovery_waits_for_a_device_that_is_uploading(client, monkeypatch):
-    token, fid, mid = await _ctx(client, "killed-upload@example.com")
-    created = await _schedule(client, token, fid, mid)
-    now = report_schedule._now()
-    await _make_due(created["id"], now=now)
-    sender = await _killed_sweep(monkeypatch, now, at="before")
+async def _start_upload(now) -> uuid.UUID:
+    """A device reserves a newer copy and has not finished uploading it."""
     async with db.SessionLocal() as session:
         run = (await session.scalars(select(ReportScheduleRun))).one()
         sent = await session.get(OutwardBlob, run.blob_id)
@@ -759,7 +755,16 @@ async def test_recovery_waits_for_a_device_that_is_uploading(client, monkeypatch
             )
         )
         await session.commit()
-        blob_id = blob.id
+        return blob.id
+
+
+async def test_recovery_waits_for_a_device_that_is_uploading(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "killed-upload@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    sender = await _killed_sweep(monkeypatch, now, at="before")
+    blob_id = await _start_upload(now)
     hour = datetime.timedelta(hours=1)
     assert await _recover(now + hour) == 0
     row, links, _, _ = await _schedule_state(created["id"])
@@ -771,6 +776,24 @@ async def test_recovery_waits_for_a_device_that_is_uploading(client, monkeypatch
         )
         await session.commit()
     assert await _recover(now + 2 * hour) == 1
+
+
+async def test_a_refused_email_keeps_its_copy_while_a_device_is_uploading(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "refused-upload@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+
+    async def refused(*args, **kwargs):
+        await _start_upload(now)
+        return await _outage(*args, **kwargs)
+
+    monkeypatch.setattr(report_schedule, "send_link_email", refused)
+    async with db.SessionLocal() as session:
+        assert await report_schedule.send_due_report_schedules(session, now=now) == 0
+    monkeypatch.setattr(report_schedule, "send_link_email", _sent)
+    async with db.SessionLocal() as session:
+        assert await report_schedule.send_due_report_schedules(session, now=now) == 1
 
 
 async def test_a_stalled_worker_leaves_a_send_that_recovery_took_over(client, monkeypatch):

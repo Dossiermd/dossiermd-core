@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime
 import logging
 import uuid
+from typing import Literal
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select, true
@@ -84,7 +85,6 @@ MAX_DELIVERY_ATTEMPTS = 3
 IN_FLIGHT = datetime.timedelta(minutes=15)
 #: Mail event states after which the email may have left: never sent again.
 _MAY_HAVE_LEFT = frozenset({"body", "uncertain", "accepted"})
-_UNSENT = ("reserved", "prepared")
 MAIL_EVENT_LIFE = datetime.timedelta(seconds=EVENT_TTL_SECONDS)
 
 # The minted link outlives the next send slightly, so the recipient always holds one
@@ -322,15 +322,15 @@ async def _record_send(
 
 
 async def _has_newer_run(
-    session: AsyncSession, schedule_id: uuid.UUID, *, states: tuple[str, ...] = _UNSENT
+    session: AsyncSession, schedule_id: uuid.UUID, state: Literal["reserved", "prepared"]
 ) -> bool:
-    """A device has prepared a copy that is not sent yet, or is preparing one right now."""
+    """A device has prepared a copy that is not sent yet, or is uploading one right now."""
     found = await session.scalar(
         select(ReportScheduleRun.id)
         .join(OutwardBlob, OutwardBlob.id == ReportScheduleRun.blob_id)
         .where(
             ReportScheduleRun.schedule_id == schedule_id,
-            ReportScheduleRun.state.in_(states),
+            ReportScheduleRun.state == state,
             or_(ReportScheduleRun.state == "prepared", OutwardBlob.lease_expires_at > _now()),
         )
         .limit(1)
@@ -342,10 +342,11 @@ async def _withdraw(
     session: AsyncSession, run: ReportScheduleRun, link: ProfileShareLink, now: datetime.datetime
 ) -> None:
     """The link was never delivered: revoke it. Its sealed copy becomes this occurrence's
-    prepared run again, for a retry under a new link, unless a device has prepared (or is
-    preparing) a newer one: a schedule keeps one, and the sweep retires a revoked link's copy."""
+    prepared run again, for a retry under a new link, unless a device has prepared a
+    newer one: a schedule keeps one, and the sweep retires a revoked link's copy. An upload that
+    is still running doesn't count, because it may never finish."""
     link.revoked_at = link.revoked_at or now
-    if run.state == "sent" and not await _has_newer_run(session, run.schedule_id):
+    if run.state == "sent" and not await _has_newer_run(session, run.schedule_id, "prepared"):
         link.blob_id = None
         run.state = "prepared"
         run.link_id = None
@@ -575,7 +576,7 @@ async def send_due_report_schedules(
                     await session.commit()
                     continue
                 # The email never left.
-                if await _has_newer_run(session, sched.id, states=("reserved",)):
+                if await _has_newer_run(session, sched.id, "reserved"):
                     await session.commit()  # a device is uploading: finish on the next pass
                     continue
                 sched.last_run_at = None
