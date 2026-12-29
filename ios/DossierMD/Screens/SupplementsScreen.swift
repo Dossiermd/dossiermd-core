@@ -1524,8 +1524,8 @@ private struct DoseChangeDialog: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Field("Medication", text: $med, placeholder: "e.g. Sertraline")
                         HStack(spacing: 12) {
-                            Field("From", text: $from, placeholder: "50 mg")
-                            Field("To", text: $to, placeholder: "100 mg")
+                            Field("From", text: $from, placeholder: "e.g. 50 mg")
+                            Field("To", text: $to, placeholder: "e.g. 100 mg")
                         }
                         DateField("Date of change", value: date) { date = $0 }
                     }

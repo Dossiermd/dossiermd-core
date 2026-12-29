@@ -47,7 +47,7 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * One hub: header (title, linked condition, the hub window via the shared
- * TimeRangeChips, Customize / Share), the responsive tile grid ([hubColumns] from the window
+ * RangeMenu, Customize / Share), the responsive tile grid ([hubColumns] from the window
  * width), and edit mode — Add tile, per-tile Edit / Move up / Move down / Size / Remove, one PUT on
  * Save with the layout version, and the 409 "Load theirs / Keep mine" dialog. Every number is
  * resolved server-side (POST hub-data); offline, the vaulted layout + last data render read-only.
@@ -160,44 +160,51 @@ fun HubScreen(
         })
     }
 
-    ScreenColumn(draft?.title ?: hub?.title ?: "Hub", eyebrow = listOfNotNull(memberState?.getOrNull()?.display_name, linked).joinToString(" · ").ifBlank { null }, onBack = onBack) {
+    var shortcutProblem by remember(session.me.id, fid, hubId) { mutableStateOf<ShortcutProblem?>(null) }
+    ScreenColumn(
+        draft?.title ?: hub?.title ?: "Hub",
+        // A hub named after its condition says the name once. TWIN: iOS HubScreen, web HubPage.
+        eyebrow = listOfNotNull(memberState?.getOrNull()?.display_name, linked?.takeIf { it != hub?.title }).joinToString(" · ").ifBlank { null },
+        onBack = onBack,
+        trailing = hub?.let { h ->
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FavoriteHubButton(repo, session, h.id, legacyRecordId = h.record_id, memberId = h.member_id, onProblem = { shortcutProblem = it })
+                    if (draft == null) {
+                        HubOverflow(
+                            h,
+                            editable = editable,
+                            enabled = !offline && !saving,
+                            onCustomize = if (canCustomize) ({ error = null; draft = draftFrom(h) }) else null,
+                            onHide = { act({ repo.api.hideHub(fid, h.id) }, onBack) },
+                            onRevert = { act({ revertHub(repo.api, fid, h.id) { HubsRefresh.bump(HubRefreshKind.LAYOUT) } }, onBack) },
+                            onDelete = { confirmDelete = true },
+                        )
+                    }
+                }
+            }
+        },
+    ) {
         val h = hub
         val c = ctx
         when {
             hubState == null -> SectionLoading()
             h == null || c == null -> MutedText(hubReadError(hubState?.exceptionOrNull()))
             else -> {
-                FavoriteHubButton(repo, session, h.id, legacyRecordId = h.record_id, memberId = h.member_id)
                 if (offline) {
                     resolvedData?.let { saved ->
                         MutedText("Saved view: ${fmtDate(shownWindow.start)}–${fmtDate(shownWindow.end)}. " +
                             "Updated ${fmtInstant(hubInstantMs(saved.generated_at))}.")
                     }
-                } else TimeRangeChips(sel) { sel = it }
+                } else RangeMenu(sel, onChange = { sel = it })
                 if (offline && canCustomize) MutedText(HubCopy.OFFLINE)
                 (error ?: writes.error)?.let { WriteError(it) }
+                shortcutProblem?.let { problem ->
+                    MutedText(problem.message)
+                    problem.retry?.let { TextButton(onClick = it) { Text("Try again") } }
+                }
                 val d = draft
-                if (d == null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (canCustomize) {
-                            OutlinedButton(enabled = !offline && !saving, onClick = { error = null; draft = draftFrom(h) }) {
-                                Text(HubCopy.CUSTOMIZE)
-                            }
-                        }
-                        if (editable) {
-                            HubOverflow(
-                                h,
-                                enabled = !offline && !saving,
-                                onHide = { act({ repo.api.hideHub(fid, h.id) }, onBack) },
-                                onRevert = { act({ revertHub(repo.api, fid, h.id) { HubsRefresh.bump(HubRefreshKind.LAYOUT) } }, onBack) },
-                                onDelete = { confirmDelete = true },
-                            )
-                        }
-                    }
-                } else {
+                if (d != null) {
                     OutlinedTextField(
                         value = d.title,
                         enabled = canCustomize && !saving && !offline,
@@ -412,19 +419,24 @@ private fun HubEmptyState(canCustomize: Boolean, onAddFirst: () -> Unit, onTempl
 @Composable
 private fun HubOverflow(
     hub: HubOut,
+    editable: Boolean,
     enabled: Boolean,
+    onCustomize: (() -> Unit)?,
     onHide: () -> Unit,
     onRevert: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val actions = hubActions(hub)
-    if (actions.isEmpty()) return
+    val actions = if (editable) hubActions(hub) else emptySet()
+    if (actions.isEmpty() && onCustomize == null) return
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreVert, contentDescription = "More actions for ${hub.title}")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onCustomize != null) {
+                DropdownMenuItem(text = { Text(HubCopy.CUSTOMIZE) }, enabled = enabled, onClick = { open = false; onCustomize() })
+            }
             if ("hide" in actions) {
                 DropdownMenuItem(text = { Text(HubCopy.HIDE_HUB) }, enabled = enabled, onClick = { open = false; onHide() })
             }

@@ -162,10 +162,10 @@ const notes = [med, change].filter(Boolean).join(": ");
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="From" htmlFor="dc-from">
-              <Input id="dc-from" placeholder="50 mg" value={from} onChange={(e) => setFrom(e.target.value)} />
+              <Input id="dc-from" placeholder="e.g. 50 mg" value={from} onChange={(e) => setFrom(e.target.value)} />
             </Field>
             <Field label="To" htmlFor="dc-to">
-              <Input id="dc-to" placeholder="100 mg" value={to} onChange={(e) => setTo(e.target.value)} />
+              <Input id="dc-to" placeholder="e.g. 100 mg" value={to} onChange={(e) => setTo(e.target.value)} />
             </Field>
           </div>
           <Field label="Date of change" htmlFor="dc-date">

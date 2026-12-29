@@ -22,6 +22,7 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { BlurredPreview, EmptyState, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
+import { pillFilter } from "@/components/ui/pillFilter";
 import { allRecordsQuery, personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
@@ -33,14 +34,6 @@ import { useMemberRoute } from "@/lib/memberRoute";
 import type { DocumentMeta, DocumentType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
-
-// A filter <select> styled as a rounded pill — teal-tinted while a non-default value is
-// active, matching the design's teal-tint filter chips.
-const pillFilter = (active: boolean) =>
-  cn(
-    "w-auto min-w-0 max-w-[12rem] rounded-full font-medium",
-    active && "border-transparent bg-accent font-semibold text-primary",
-  );
 
 export function DocumentsPage() {
   const navigate = useNavigate();
