@@ -58,6 +58,8 @@ services:
     build:
       context: .
       target: server
+      args:
+        DOSSIERMD_BUILD: ${DOSSIERMD_BUILD:-}
     logging: *logging
     restart: unless-stopped
     env_file: .env

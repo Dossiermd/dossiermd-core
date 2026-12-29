@@ -287,7 +287,7 @@ import SwiftUI
             view: { AnyView(ExerciseScreen(repo: $0.repo, session: $0.session, view: "classes", preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:resolveEvent:1"],
             group: "people", endpoint: "/events/event-1/resolve", response: event, responseStatus: 200,
-            reads: ["/families/family-1/events": "[\(event.replacingOccurrences(of: "2026-10-21", with: isoDate(Date().addingTimeInterval(-86_400))))]"], submit: "Attended",
+            reads: ["/families/family-1/events": "[\(event.replacingOccurrences(of: "2026-10-21", with: isoDate(Date().addingTimeInterval(-86_400), in: displayZone())))]"], submit: "Attended",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", initialEventId: "event-1", onOpenReminders: {})) }),
     ] }
 

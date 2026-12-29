@@ -240,6 +240,7 @@ async def family_history(
         family_id=family_id,
         sources=(),
         source_family_ids=frozenset(s.owner_family_id for s in shares),
+        shared=True,
     )
     for shared in shares:
         try:

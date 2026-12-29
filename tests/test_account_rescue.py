@@ -19,6 +19,7 @@ from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.services import account_rescue as rescue
+from app.services import rescue_links
 from app.services.password_reset_hold import release_due_holds
 from tests.account_acceptance import valid_acceptance
 from tests.account_takeover_support import (
@@ -32,6 +33,7 @@ from tests.account_takeover_support import (
     enforced_mode,  # noqa: F401
     passkey_ids,
     password_login,
+    rescue_token,
     rescue_token_for,
     reset,
     reset_token_for,
@@ -227,7 +229,7 @@ async def _link(email: str, purpose: str = "new_device", *, age_hours: float = 0
     """A live alert link, mailed ``age_hours`` ago. Returns its raw token."""
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == email))
-        raw = await rescue.issue_rescue_link(session, user, purpose)
+        raw = await rescue_token(session, user, purpose)
         await session.execute(
             update(AccountRescueLink)
             .where(AccountRescueLink.token_hash == hashlib.sha256(raw.encode()).hexdigest())
@@ -372,7 +374,7 @@ async def test_totp_older_than_a_day_or_undated_stays(
         await enable_totp(email, age_hours=age)
         async with db.SessionLocal() as session:
             user = await session.scalar(select(User).where(User.email == email))
-            raw = await rescue.issue_rescue_link(session, user, "new_device")
+            raw = await rescue_token(session, user, "new_device")
             await session.commit()
         assert (await _redeem(client, raw)).status_code == 200
         assert (await account(email)).totp_enabled is True
@@ -478,7 +480,7 @@ async def test_a_pending_signup_cannot_finish_on_a_reserved_address(
         )
         session.add(other)
         await session.flush()
-        await rescue.issue_rescue_link(session, other, "email_change", restore_email=EMAIL)
+        await rescue_links.issue_rescue_link(session, other, "email_change", restore_email=EMAIL)
         await session.commit()
     monkeypatch.setattr(get_settings(), "email_verification", True)
     reply = await client.post(
@@ -613,11 +615,13 @@ async def test_the_link_is_hashed_at_rest(
     link = (await _links())[0]
     assert link.token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert token not in link.token_hash
-    assert link.expires_at - link.created_at == timedelta(hours=rescue.RESCUE_TTL_HOURS)
+    # The hours start when the email leaves, a moment after the change.
+    lives = link.expires_at - link.created_at - timedelta(hours=rescue_links.RESCUE_TTL_HOURS)
+    assert timedelta() <= lives < timedelta(minutes=5)
 
 
 async def test_the_url_keeps_the_token_out_of_the_query():
-    url = rescue.rescue_url("abc")
+    url = rescue_links.rescue_url("abc")
     assert url.endswith("/secure-account#token=abc") and "?" not in url
 
 
@@ -655,7 +659,7 @@ async def test_securing_kills_a_pending_email_change(client, mail, monkeypatch, 
     link = mail.last_link_token(ATTACKER)
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == EMAIL))
-        raw = await rescue.issue_rescue_link(session, user, "new_device")
+        raw = await rescue_token(session, user, "new_device")
         await session.commit()
     assert (await _redeem(client, raw)).json()["outcome"] == "account_secured"
     # The discarded change link no longer opens (the uniform capability refusal).
@@ -886,7 +890,7 @@ async def test_rescue_never_bypasses_the_hold(
     assert registered
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == EMAIL))
-        raw = await rescue.issue_rescue_link(session, user, "new_device")
+        raw = await rescue_token(session, user, "new_device")
         await session.commit()
     assert (await _redeem(client, raw)).json()["outcome"] == "account_secured"
     await mail.flush()
@@ -907,7 +911,7 @@ async def test_securing_deletes_a_waiting_hold(
     assert (await reset(client, await reset_token_for(client, mail, EMAIL))).status_code == 202
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == EMAIL))
-        raw = await rescue.issue_rescue_link(session, user, "new_device")
+        raw = await rescue_token(session, user, "new_device")
         await session.commit()
     assert (await _redeem(client, raw)).status_code == 200
     async with db.SessionLocal() as session:

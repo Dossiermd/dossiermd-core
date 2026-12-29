@@ -42,15 +42,11 @@ import {
   type Policy,
 } from "@/lib/insurance";
 import { readState } from "@/lib/readState";
-import { parseNumber, formatDecimalInput, formatDate } from "@/lib/utils";
+import { parseNumber, formatDecimalInput, formatDate, today } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 function daysUntil(iso: string): number {
-  const [y, m, d] = iso.split("-").map(Number);
-  const target = new Date(y, m - 1, d);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+  return Math.round((Date.parse(iso.slice(0, 10)) - Date.parse(today())) / 86_400_000);
 }
 
 function renewalBadge(policy: Policy) {
@@ -197,7 +193,7 @@ function OverviewTab({
   onAddPolicy: () => void;
 }) {
   if (loading) return <PageSkeleton kind="cards" rows={3} />;
-  const year = new Date().getFullYear();
+  const year = Number(today().slice(0, 4));
   const cur = primaryCurrency([...expenses, ...claims, ...policies]);
   const ytd = ytdOutOfPocket(expenses, year);
   const owed = reimbursableOwed(expenses);

@@ -90,7 +90,7 @@ object VaultSync {
 
     /** Lower bound for instant-stamped rows, compared lexicographically like the read fallback. */
     private fun sinceInstantUtc(days: Long): String =
-        LocalDate.now().minusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().toString()
+        com.dossiermd.ui.todayDate().minusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().toString()
 
     /**
      * The whole-family fetch for ONE dataset — the single definition [refresh] and
@@ -117,7 +117,7 @@ object VaultSync {
             VaultDatasets.SLEEP_ENTRIES -> api.sleepEntries(fid)
             VaultDatasets.NOTIFICATIONS -> api.notifications(fid)
             VaultDatasets.CYCLE_LOGS ->
-                api.cycleLogs(fid, since = LocalDate.now().minusDays(CYCLE_LOOKBACK_DAYS).toString())
+                api.cycleLogs(fid, since = com.dossiermd.ui.todayDate().minusDays(CYCLE_LOOKBACK_DAYS).toString())
             // History pages: the server-side window, every page, and a dataset is
             // published ONLY when it was read to its end — `completeOrThrow` keeps the previous
             // snapshot untouched otherwise (a prefix must never stand in for the history).
@@ -130,7 +130,7 @@ object VaultSync {
         }
 
     // TWIN: iOS VaultSync.fetchIntakeSnapshot. Capture the calendar before the request starts.
-    internal suspend fun fetchIntakeSnapshot(api: ApiService, fid: String, day: LocalDate = LocalDate.now()): IntakeSnapshot {
+    internal suspend fun fetchIntakeSnapshot(api: ApiService, fid: String, day: LocalDate = com.dossiermd.ui.todayDate()): IntakeSnapshot {
         val start = day.minusDays(INTAKE_LOOKBACK_DAYS).toString()
         val rows = api.supplementIntakes(fid, start = start, end = day.toString())
         // Explicitly taken_on: this snapshot never certifies an account-day (zoned) read.
@@ -161,7 +161,7 @@ object VaultSync {
     private suspend fun fetchRosterDataset(api: ApiService, fid: String, dataset: String): Any? =
         when (dataset) {
             VaultDatasets.JOURNAL_ENTRIES -> {
-                val today = LocalDate.now()
+                val today = com.dossiermd.ui.todayDate()
                 api.members(fid).filter { it.linked_unit_name == null }.flatMap { m ->
                     try {
                         api.journalEntries(
@@ -306,7 +306,9 @@ object VaultSync {
                 try { fetch(m) } catch (denied: HttpException) { if (denied.code() == 403) emptyList() else throw denied }
             }
         }
-        val today = LocalDate.now()
+        // The session's own zone: a replay in a cold process has not applied the account's to the app.
+        val account = com.dossiermd.ui.resolveFormatContext(com.dossiermd.ui.accountFormatPreferences(session.me), com.dossiermd.ui.deviceDisplayRuntime())
+        val today = LocalDate.now(com.dossiermd.ui.displayZone(account))
         fun since(days: Long) = today.minusDays(days).toString()
         // Lower bound for instant-stamped rows, compared lexicographically like the read fallback.
         fun sinceInstant(days: Long) = today.minusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().toString()
@@ -331,7 +333,7 @@ object VaultSync {
         if (session.flag("care_team")) putFamily(VaultDatasets.CARE_PROVIDERS)
         else runCatching { publish { if (vault.activeScope() == (uid to fid)) vault.remove(uid, fid, VaultDatasets.CARE_PROVIDERS) } }
         putFamily(VaultDatasets.SUPPLEMENTS)
-        putFamily(VaultDatasets.SUPPLEMENT_INTAKES)
+        put(VaultDatasets.SUPPLEMENT_INTAKES) { fetchIntakeSnapshot(api, fid, today) }
         putFamily(VaultDatasets.MEASUREMENTS)
         putFamily(VaultDatasets.EVENTS)
         putFamily(VaultDatasets.DOSES)
@@ -349,11 +351,7 @@ object VaultSync {
         putFamily(VaultDatasets.CYCLE_LOGS)
         putFamily(VaultDatasets.NEWBORN_LOGS)
         putFamily(VaultDatasets.EPISODES)
-        // The session's own zone: a replay in a cold process has not applied the account's to the app.
-        put(VaultDatasets.FOOD_ENTRIES) {
-            val account = com.dossiermd.ui.resolveFormatContext(com.dossiermd.ui.accountFormatPreferences(session.me), com.dossiermd.ui.deviceDisplayRuntime())
-            fetchFoodSnapshot(api, fid, LocalDate.now(com.dossiermd.ui.displayZone(account)))
-        }
+        put(VaultDatasets.FOOD_ENTRIES) { fetchFoodSnapshot(api, fid, today) }
         var pregnancies: List<PregnancyOut>? = null
         put(VaultDatasets.PREGNANCIES) { api.pregnancyHistory(fid).completeOrThrow().also { pregnancies = it } }
         put(VaultDatasets.PREGNANCY_LOGS) {

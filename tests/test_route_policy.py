@@ -3546,7 +3546,7 @@ INTAKE_EXPORT_ROUTES = [
         "app.api.intake.list_submissions",
         "tests/test_intake_egress_policy.py::test_live_and_archive_intake_authority",
         (
-            "app.security.locks.acquire_family_crypto_lock",
+            "app.security.locks.acquire_family_crypto_read_lock",
             "app.deps.refresh_current_user",
             "app.services.feature_flags.require_target_policy",
         ),

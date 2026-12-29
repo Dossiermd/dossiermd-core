@@ -13,9 +13,9 @@ ownership alone must never become a way to open records the member could not ope
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Coroutine
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +27,7 @@ from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
-from app.services.email import MailIntent, MailResult, email_delivery_configured, send_email
+from app.services.email_outbox import queue_email
 from app.services.email_verification import trusted_email
 from app.services.erasure.guard import pending_login_erasure
 from app.services.password_reset_hold import wrap_is_usable
@@ -80,8 +80,6 @@ class RosterEntry:
 class Assignment:
     family_id: uuid.UUID
     user_id: uuid.UUID
-    # Every login of the family to tell, captured before the commit expires the rows.
-    recipients: tuple[tuple[uuid.UUID, str], ...]
 
 
 def _blocker(user: User, pending: bool, wrap: FamilyMemberKey | None) -> MemberBlocker | None:
@@ -169,7 +167,8 @@ async def assign_owner(
     """Make this member the owner, or raise :class:`OwnerRefused` with nothing written.
 
     ``authorize`` runs last, under every lock and after every refusal, so a refused request
-    never spends the operator's confirmation. The caller commits, then sends the notices.
+    never spends the operator's confirmation. The caller commits; the
+    notices are queued with the change.
     """
     # The same order as every other ownership change: family crypto lock, roster, login.
     await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -216,33 +215,7 @@ async def assign_owner(
         resource=str(chosen.user.id),
         reason="owner assigned by operator",
     )
-    return Assignment(
-        family_id=family_id,
-        user_id=chosen.user.id,
-        recipients=tuple(
-            (e.user.id, e.user.email)
-            for e in roster
-            if e.user.is_active and not e.user.is_demo and not e.erasure_pending
-        ),
-    )
-
-
-def owner_notices(assignment: Assignment) -> list[Coroutine[Any, Any, MailResult]]:
-    """One fixed-text security mail per login of the family; none without configured mail.
-    Call only after the commit."""
-    if not email_delivery_configured():
-        return []
-    return [
-        send_email(
-            MailIntent("security", email, str(uuid.uuid4()), user_id, None),
-            subject="Your DossierMD family has a new owner",
-            text=(
-                "A family you belong to on DossierMD had no owner, so nobody could manage it. "
-                "The operator of the server has made one of its members the owner. The operator "
-                "did not get access to your family's records.\n\n"
-                "Sign in to DossierMD to see who the owner is now. If you did not expect this, "
-                "contact the person who runs the server."
-            ),
-        )
-        for user_id, email in assignment.recipients
-    ]
+    for e in roster:
+        if e.user.is_active and not e.user.is_demo and not e.erasure_pending:
+            await queue_email(session, "family_owner_assigned", user_id=e.user.id, to=e.user.email)
+    return Assignment(family_id=family_id, user_id=chosen.user.id)

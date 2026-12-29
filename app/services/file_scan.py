@@ -163,7 +163,16 @@ async def _load(
                         expected_kind="document",
                     )
                     try:
-                        pt = decrypt_with_file_dek(
+                        await record_audit(
+                            session,
+                            actor_type=SCAN_PRINCIPAL.actor_type,
+                            actor_id=SCAN_PRINCIPAL.actor_id,
+                            action=AuditAction.key_unwrap,
+                            family_id=doc.family_id,
+                            resource=str(doc.id),
+                            reason="malware scan (file-dek ticket)",
+                        )
+                        return decrypt_with_file_dek(
                             bytes(opened.file_dek),
                             blob,
                             family_id=str(doc.family_id),
@@ -171,16 +180,6 @@ async def _load(
                         )
                     finally:
                         opened.zeroize()
-                    await record_audit(
-                        session,
-                        actor_type=SCAN_PRINCIPAL.actor_type,
-                        actor_id=SCAN_PRINCIPAL.actor_id,
-                        action=AuditAction.key_unwrap,
-                        family_id=doc.family_id,
-                        resource=str(doc.id),
-                        reason="malware scan (file-dek ticket)",
-                    )
-                    return pt
                 async with open_family_cipher(
                     session, doc.family_id, SCAN_PRINCIPAL, reason="malware scan", for_write=False
                 ) as cipher:

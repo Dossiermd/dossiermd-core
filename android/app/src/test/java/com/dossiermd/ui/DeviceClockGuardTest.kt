@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,14 +19,9 @@ import org.junit.Test
  * `Instant.now()` is EXCLUDED by design: an instant has no zone and needs none. What is forbidden
  * is deriving a civil day or a wall-clock time without saying in which zone.
  *
- * `ZoneId.systemDefault()` is ALSO not scanned, and that is a deliberate blind spot rather than an
- * oversight — do not assume this guard covers it. The remaining uses are the instant→day/month
- * BUCKETING cluster (`Analytics.kt`, `YearReviewScreen.kt:98`, `MeasurementsScreen.kt:838`,
- * `NewbornScreen.kt:78`, …), which are byte-identical to their web twins, where the browser zone is
- * what the twin uses. Re-zoning the Android half alone would swap one divergence for another; the
- * fix is a web+Android+iOS+viewer unit of work, tracked as an issue. One further use
- * is correct as-is: `SettingsScreen.kt` shows the DEVICE zone deliberately, beside the account-zone
- * picker.
+ * `ZoneId.systemDefault()` is scanned too: grouping instants into days, weekdays or months uses
+ * `displayZone()`, as web and iOS do. The few files that need the device's own zone are in
+ * [deviceZoneAllowed].
  *
  * Scope is `ui/` and `widget/` — the surfaces that render to, and capture from, a person.
  * `data/` and `health/` are deliberately out of scope: they mirror a platform's own day boundaries
@@ -52,6 +48,22 @@ class DeviceClockGuardTest {
     private val allowed = mapOf(
         "EpisodesScreen.kt" to "nowIso() is an INSTANT, not a civil day — device-local is correct",
     )
+
+    /** Files that ask for the DEVICE zone on purpose, with the reason. */
+    private val deviceZoneAllowed = mapOf(
+        "DateFormat.kt" to "the fallback when the account has no zone",
+        "HubScreen.kt" to "the same fallback, for a hub",
+        "SettingsScreen.kt" to "shows the device zone beside the account-zone picker",
+        "SignUpScreen.kt" to "the first zone of a new account",
+    )
+
+    @Test
+    fun noScreenOrWidgetGroupsByTheDeviceZone() {
+        val offenders = productSources()
+            .filter { file -> codeOnly(file.readText()).lines().any { "ZoneId.systemDefault()" in it.substringBefore("//") } }
+            .map { it.name }.toSet()
+        assertEquals("Use displayZone(), or list the file with its reason", deviceZoneAllowed.keys, offenders)
+    }
 
     @Test
     fun noScreenOrWidgetDerivesACivilDayFromTheDeviceClock() {
