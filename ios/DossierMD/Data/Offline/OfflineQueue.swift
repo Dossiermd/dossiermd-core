@@ -127,6 +127,21 @@ final class OfflineQueue {
         var failureBody: String? = nil
         var notificationId: String? = nil
         var sourceDocumentId: String? = nil // encrypted local review routing; never sent to the API
+        // A reading whose time is this phone's clock, not one typed in. [timePutRight] is that time
+        // corrected after DossierMD refused it as future (`readingTimePutRight`).
+        var takenNow: Bool = false
+        var timePutRight: String? = nil
+        // The monotonic clock at the capture of a [takenNow] reading, so its age never rests on the wall clock.
+        var capturedMonoMs: Int64? = nil
+        // Set on a log that belongs to a day rather than a moment: when that day began (`dayTimePutRight`).
+        var dayStartMs: Int64? = nil
+
+        /// What is sent: [bodyJson], with the time put right once it was. Every send uses this one.
+        var sentBodyJson: String {
+            guard let timePutRight, var body = try? JSONDecoder().decode(MeasurementCreate.self, from: Data(bodyJson.utf8)) else { return bodyJson }
+            body.measured_at = timePutRight
+            return (try? captureBodyJson(body)) ?? bodyJson
+        }
 
         /// Whether this row is still in the drain and WILL be sent — the queue's own definition,
         /// so a reader never has to infer it from [failureStatus]. Twin of Android `willReplay`.
@@ -178,6 +193,10 @@ final class OfflineQueue {
     private var entries: [PendingWrite] = []
     private struct AgeAnchor { let age: Int64; let wall: Int64; let mono: Int64 }
     private var ageAnchors: [String: AgeAnchor] = [:]
+    /// Readings this process stamped, so its monotonic clock has run ever since. TWIN: Android stampedHere.
+    private var stampedHere: Set<String> = []
+    /// How far two clocks may differ and still tell the same story. TWIN: Android CLOCK_AGREEMENT_MS.
+    static let CLOCK_AGREEMENT_MS: Int64 = 60_000
     private var receipts: [String: PendingWrite] = [:]
     /// Ticked doses whose Undo window is still open (`holdNow`): key to when the hold ends by itself,
     /// on the monotonic clock. In memory only, so after the process dies nothing is held and the next
@@ -335,15 +354,18 @@ final class OfflineQueue {
     /// `replaces`: the key of an unsent entry this one takes the place of, in one write. The caller
     /// holds `sender`, so that entry is not on its way; `UnsentEntryGone` when it no longer waits.
     /// TWIN: Android OfflineQueue.enqueueNow(replaces).
-    func enqueueNow(_ entry: PendingWrite, replaceRefused: Bool = false, replaces: String? = nil) throws {
+    func enqueueNow(_ write: PendingWrite, replaceRefused: Bool = false, replaces: String? = nil) throws {
         try locked {
             guard valid else { throw CocoaError(.fileWriteNoPermission) }
             ensureLoaded()
+            var entry = stampCapture(write)
             if replaceRefused, let refused = entries.first(where: { $0.idempotencyKey == entry.idempotencyKey }),
                refused.failureStatus != nil, refused.confirmedId == nil, refused.retryBlockedReason == nil,
                refused.familyId == entry.familyId, refused.kind == entry.kind,
                refused.pathSuffix == entry.pathSuffix, refused.method == entry.method,
                !refused.bodyJson.utf8.elementsEqual(entry.bodyJson.utf8) {
+                // Corrected later, the reading was still captured when the refused one was.
+                entry.capturedMonoMs = refused.capturedMonoMs
                 try publish(entries.map { $0.idempotencyKey == entry.idempotencyKey ? entry : $0 })
                 ageAnchors[entry.idempotencyKey] = nil
                 observeAge(entry)
@@ -437,12 +459,35 @@ final class OfflineQueue {
         }
     }
 
+    /// Note the monotonic time of a `takenNow` reading captured just now. TWIN: Android stampCapture.
+    private func stampCapture(_ entry: PendingWrite) -> PendingWrite {
+        let age = retryClock.wallMs() - entry.capturedAtEpochMs, mono = retryClock.monotonicMs()
+        guard entry.takenNow, mono >= 0, (0...Self.CLOCK_AGREEMENT_MS).contains(age) else { return entry }
+        if !entries.contains(where: { $0.idempotencyKey == entry.idempotencyKey }) { stampedHere.insert(entry.idempotencyKey) }
+        var next = entry
+        next.capturedMonoMs = mono - age
+        return next
+    }
+
+    /// How old `entry` was when it was sent (`prepareForSend`), or nil when that can't be shown. The
+    /// monotonic clock starts again when the phone does, so after an app restart it counts only while
+    /// the wall clock agrees. An answer read long after the send (the app was suspended) shows nothing:
+    /// its `Date` may be from either end of the wait. TWIN: Android provenAge.
+    private func provenAge(_ entry: PendingWrite) -> Int64? {
+        let mono = retryClock.monotonicMs()
+        guard let captured = entry.capturedMonoMs, let sent = ageAnchors[entry.idempotencyKey]?.mono, sent >= 0, sent >= captured,
+              (0...Self.CLOCK_AGREEMENT_MS).contains(mono - sent) else { return nil }
+        let agrees = abs(retryClock.wallMs() - entry.capturedAtEpochMs - (mono - captured)) <= Self.CLOCK_AGREEMENT_MS
+        return agrees || stampedHere.contains(entry.idempotencyKey) ? sent - captured : nil
+    }
+
     // TWIN: Android observeAge. Count the first lease/offline wait, never renew an existing origin.
     private func observeAge(_ entry: PendingWrite) {
         guard ageAnchors[entry.idempotencyKey] == nil, entry.confirmedId == nil, entry.retryBlockedReason == nil else { return }
         let now = retryClock.wallMs()
         ageAnchors[entry.idempotencyKey] = OfflinePolicy.retryBlockReason(entry.capturedAtEpochMs, entry.lastObservedAtEpochMs, now) == "clock"
-            ? AgeAnchor(age: 0, wall: now, mono: -1) : AgeAnchor(age: max(now - entry.capturedAtEpochMs, 0), wall: now, mono: retryClock.monotonicMs())
+            ? AgeAnchor(age: 0, wall: now, mono: -1)
+            : AgeAnchor(age: max(now - entry.capturedAtEpochMs, 0), wall: now, mono: retryClock.monotonicMs())
     }
 
     /// TWIN: Android prepareForSend. Persist the age verdict before the sender can dispatch.
@@ -470,6 +515,23 @@ final class OfflineQueue {
             }
             guard reason == nil else { return nil }
             ageAnchors[id] = AgeAnchor(age: max(nowEpochMs - entry.capturedAtEpochMs, elapsed ?? 0), wall: nowEpochMs, mono: mono)
+            return next
+        }
+    }
+
+    /// DossierMD refused this reading's time as future: keep the time put right, so that every later
+    /// send carries the same one. nil, and nothing changes, when it can't be (`readingTimePutRight`,
+    /// `dayTimePutRight`).
+    /// TWIN: Android putTimeRight.
+    func putTimeRight(_ id: String, serverMs: Int64) async throws -> PendingWrite? {
+        try locked {
+            guard valid else { throw CocoaError(.fileWriteNoPermission) }
+            ensureLoaded()
+            guard let entry = entries.first(where: { $0.idempotencyKey == id && $0.willReplay }) else { return nil }
+            guard let corrected = dayTimePutRight(entry, serverMs: serverMs) ?? readingTimePutRight(entry, elapsedMs: provenAge(entry), serverMs: serverMs) else { return nil }
+            var next = entry
+            next.timePutRight = corrected
+            try publish(entries.map { $0.idempotencyKey == id ? next : $0 })
             return next
         }
     }
@@ -682,7 +744,7 @@ final class OfflineQueue {
 
 extension OfflineQueue.PendingWrite {
     /// Written out (in an extension, so the memberwise initializer survives) for the keys added
-    /// later, `method` and `serverFailures`: the synthesized decoder requires every non-optional
+    /// later, `method`, `serverFailures` and `takenNow`: the synthesized decoder requires every non-optional
     /// key, and entries already on a device predate them. an entry that fails to decode is kept raw but no longer sent
     /// (`Slot`), so the first launch after the field was added would have parked every unsent entry.
     init(from decoder: Decoder) throws {
@@ -705,5 +767,9 @@ extension OfflineQueue.PendingWrite {
         failureBody = try container.decodeIfPresent(String.self, forKey: .failureBody)
         notificationId = try container.decodeIfPresent(String.self, forKey: .notificationId)
         sourceDocumentId = try container.decodeIfPresent(String.self, forKey: .sourceDocumentId)
+        takenNow = try container.decodeIfPresent(Bool.self, forKey: .takenNow) ?? false
+        timePutRight = try container.decodeIfPresent(String.self, forKey: .timePutRight)
+        capturedMonoMs = try container.decodeIfPresent(Int64.self, forKey: .capturedMonoMs)
+        dayStartMs = try container.decodeIfPresent(Int64.self, forKey: .dayStartMs)
     }
 }

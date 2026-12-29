@@ -61,6 +61,17 @@ class RegimenCreationTest {
         ).forEach { (raw, expected) -> assertEquals("'$raw'", expected, parseCourseDays(raw)) }
     }
 
+    @Test fun aCourseStartedAgainVectors() {
+        listOf(
+            Triple("2026-06-01", "2026-06-07", "7"), Triple("2026-06-01", "2026-06-01", "1"), Triple("2026-02-27", "2026-03-01", "3"),
+            Triple("2026-06-01", "2026-05-31", ""), Triple(null, "2026-06-07", ""), Triple("2026-06-01", null, ""),
+        ).forEach { (started, ended, days) -> assertEquals("$started to $ended", days, courseLength(started, ended)) }
+        assertEquals("2027-01-03", restartedCourseEnd("2026-06-01", "2026-12-28", 7))
+        assertEquals("2026-12-28", restartedCourseEnd(null, "2026-12-28", 1))
+        // Its planned start is still ahead.
+        assertEquals("2027-01-16", restartedCourseEnd("2027-01-10", "2026-12-28", 7))
+    }
+
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label, substring = false))
     private fun notKnown() = compose.onNodeWithContentDescription(DOSE_NOT_KNOWN)
     private fun save(text: String) = compose.onNode(hasText(text, substring = false) and hasClickAction())

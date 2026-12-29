@@ -141,6 +141,7 @@ class PersonNavigationTest {
                 validMemberIds = roster,
                 selectionScope = com.dossiermd.ui.PersonSelectionScope("user", "family"),
                 sessionScope = com.dossiermd.ui.PersonSelectionScope("user", "family"),
+                selfUnknown = false,
             ),
         )
         assertEquals(
@@ -153,6 +154,7 @@ class PersonNavigationTest {
                 validMemberIds = roster,
                 selectionScope = com.dossiermd.ui.PersonSelectionScope("user", "family"),
                 sessionScope = com.dossiermd.ui.PersonSelectionScope("user", "family"),
+                selfUnknown = false,
             ),
         )
     }

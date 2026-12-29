@@ -41,7 +41,9 @@ internal data class WriteUploadPart(val fieldName: String, val filename: String,
 internal class WriteUpload(parts: List<WriteUploadPart>) {
     val parts: List<WriteUploadPart> = java.util.Collections.unmodifiableList(parts.toList())
 }
-internal data class WriteSnapshot(val owner: WriteOwner, val bodyJson: String, val key: String, val capturedAtEpochMs: Long, val upload: WriteUpload? = null)
+internal data class WriteSnapshot(val owner: WriteOwner, val bodyJson: String, val key: String, val capturedAtEpochMs: Long, val upload: WriteUpload? = null,
+    /** A reading whose time is this phone's clock, not one typed in (`logMeasurement(takenNow)`). */
+    val takenNow: Boolean = false)
 internal enum class WritePhase { EDITING, SUBMITTING, CONFIRMED, QUEUED, FAILED, UNKNOWN, PARKED }
 
 /** A definite refusal that stored nothing: a client gate that never sent (another upload holds
@@ -258,7 +260,7 @@ internal class FormWriteState(
             startedMono = retryClock.monotonicMs()
             initialAge = (retryClock.wallMs() - snapshot.capturedAtEpochMs).coerceAtLeast(0)
         } else if (correctable && !uncertain) {
-            this.snapshot = old.copy(bodyJson = snapshot.bodyJson, upload = snapshot.upload)
+            this.snapshot = old.copy(bodyJson = snapshot.bodyJson, upload = snapshot.upload, takenNow = snapshot.takenNow)
         }
         bindKeyed(write, onSuccess)
         keyedDeadlineMs = deadlineMs

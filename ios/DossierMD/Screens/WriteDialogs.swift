@@ -78,7 +78,7 @@ struct CreateSubmit {
         if let previous = snapshot {
             guard previous.owner == proposed.owner else { clear(); return nil }
             if correctable && !uncertain {
-                snapshot = WriteSnapshot(owner: previous.owner, bodyJson: proposed.bodyJson, key: previous.key, capturedAtEpochMs: previous.capturedAtEpochMs, upload: proposed.upload)
+                snapshot = WriteSnapshot(owner: previous.owner, bodyJson: proposed.bodyJson, key: previous.key, capturedAtEpochMs: previous.capturedAtEpochMs, upload: proposed.upload, takenNow: proposed.takenNow)
             }
         } else {
             snapshot = proposed; key = proposed.key

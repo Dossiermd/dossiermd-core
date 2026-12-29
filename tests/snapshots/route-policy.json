@@ -9160,26 +9160,6 @@
       "operation": "GET /families/{family_id}/supplement-catalog"
     },
     {
-      "dependencies": [
-        "app.api.supplement.create_food > app.deps.require_locked_family_member",
-        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
-        "app.deps.require_locked_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_locked_family_access > app.db.get_session",
-        "app.deps.require_locked_family_member > app.db.get_session",
-        "app.api.supplement.create_food > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.schemas.SupplementCatalogItemOut",
-        "app.services.idempotency.form_endpoint",
-        "app.services.idempotency.reserve",
-        "app.services.supplement.create_catalog_item"
-      ],
-      "endpoint": "app.api.supplement.create_food",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/supplement-catalog"
-    },
-    {
       "cost_evidence": [
         "decrypt: app.api.voice.parse_voice_intent > app.api.voice._supplement_vocab > app.services.supplement.list_supplements > app.security.boundary.family_cipher_scope",
         "parser: app.api.voice.parse_voice_intent > app.api.voice._llm_parse > app.services.parser_algorithms.validate_voice_hint_isolated",

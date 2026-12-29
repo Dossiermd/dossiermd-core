@@ -103,10 +103,12 @@ fun SearchScreen(
     onJump: (String) -> Unit,
     onQuickAdd: (route: String, key: String) -> Unit,
     onCancel: () -> Unit = {},
+    /** Whether the shell has read the family's people. Then no [personId] means nobody to add for. */
+    peopleKnown: Boolean = false,
 ) {
     val generation by repo.tokens.formEpoch.collectAsState()
     key(repo, session.me.id, session.activeFamilyId, session.selfMemberId, personId, generation) {
-        SearchContent(repo, session, personId, gotoTargets, onOpenPerson, onOpen, onJump, onQuickAdd, onCancel)
+        SearchContent(repo, session, personId, gotoTargets, onOpenPerson, onOpen, onJump, onQuickAdd, onCancel, peopleKnown)
     }
 }
 
@@ -122,6 +124,7 @@ private fun SearchContent(
     onJump: (String) -> Unit,
     onQuickAdd: (String, String) -> Unit,
     onCancel: () -> Unit,
+    peopleKnown: Boolean,
 ) {
     val fid = session.activeFamilyId
     val searchIdentity = Triple(repo, session.me.id, fid)
@@ -228,16 +231,16 @@ private fun SearchContent(
     // `person/{me}` with a key nothing consumed, so it navigated to a profile and opened no form
     // at all. Taking the route from the registry means the palette cannot drift away from the
     // sheet, and cannot emit an intent with no consumer.
-    // `rosterResolved = false`: the palette holds no member list at all, so it wants the
-    // registry's fallbacks (self, then the un-scoped hub) rather than the sheet's "a resolved
-    // roster with nobody writable offers nothing" ruling.
-    val addRows = quickAddTargets(session, personId, rosterResolved = false).mapNotNull { target ->
+    // Until the shell has read the people, the registry's fallbacks apply (self, then the
+    // un-scoped hub). After that, a family with nobody to add for is offered nothing.
+    val addRows = quickAddTargets(session, personId, rosterResolved = peopleKnown).mapNotNull { target ->
         SEARCH_ADD_ROWS[target.key]?.let { row ->
             QuickActionItem(row.first, row.second, row.third, target.route, target.key, null)
         }
     }
-    val quickActions = listOf(
-        QuickActionItem("Log a reading", Icons.Outlined.Timeline, Tone.TEAL, personId?.let { "person/$it/reading" } ?: "measurements", null, null),
+    val quickActions = listOfNotNull(
+        if (peopleKnown && personId == null) null
+        else QuickActionItem("Log a reading", Icons.Outlined.Timeline, Tone.TEAL, personId?.let { "person/$it/reading" } ?: "measurements", null, null),
     ) + addRows + listOf(
         QuickActionItem("Ask the assistant", Icons.Outlined.Forum, Tone.TEAL, "assistant", null, "assistant"),
         QuickActionItem("Measurement data table", Icons.Outlined.TableChart, Tone.SAGE, "measurement-data", null, "measurements"),

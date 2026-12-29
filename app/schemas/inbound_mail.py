@@ -19,6 +19,7 @@ from app.schemas import (
     MedicalExpenseCreate,
     MedicalExpenseUpdate,
     NormalizedEmail,
+    RegimenDuplicateReviewDetail,
     SupplementCreate,
     SupplementUpdate,
 )
@@ -250,6 +251,14 @@ class InboxFileRequest(BaseModel):
 
     def has_records(self) -> bool:
         return bool(self.new_appointments or self.claims or self.expenses or self.medications)
+
+
+class InboxDuplicateReviewDetail(RegimenDuplicateReviewDetail):
+    medication: int  # the position in the request's `medications` that needs the review
+
+
+class InboxFileConflictResponse(BaseModel):
+    detail: InboxDuplicateReviewDetail | str
 
 
 class InboxFileResult(BaseModel):

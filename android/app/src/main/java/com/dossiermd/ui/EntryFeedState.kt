@@ -254,7 +254,7 @@ internal fun projectQueuedEntries(
             return@mapNotNull null
         }
         try {
-            val json = JsonParser.parseString(write.bodyJson).asJsonObject
+            val json = JsonParser.parseString(write.sentBodyJson).asJsonObject
             // The FIFTH funnel, and the one that mattered most: a projector returning null.
             // Its only producer is the supplement_intake projector's `if (hidden) null`, and
             // that kind's flag lambda is an OR — so the branch above never fires for it, and a

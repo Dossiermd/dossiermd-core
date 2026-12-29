@@ -242,13 +242,22 @@ object ActivePerson {
     internal var scope by mutableStateOf<PersonSelectionScope?>(null)
         private set
 
+    /** Whom the person chose while the login's own person isn't known ([Session.selfUnknown]).
+     *  Someone shared from another family only when the saved copy holds nobody else. */
+    internal var standInId by mutableStateOf<String?>(null)
+
+    internal fun standIn(id: String?) {
+        standInId = id
+        memberId = id
+    }
+
     internal fun bindScope(next: PersonSelectionScope) {
-        if (scope != next) memberId = null
+        if (scope != next) standIn(null)
         scope = next
     }
 
     fun clear() {
-        memberId = null
+        standIn(null)
         scope = null
     }
 }
@@ -1313,7 +1322,7 @@ private fun MainShellContent(
     var voiceAutoStart by remember { mutableStateOf(false) }
     val editable = canEdit(state.session)
     // Nothing can be added to a family whose key this login doesn't hold.
-    val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null
+    val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null && !nobodyKnown(state.session)
     LaunchedEffect(canAdd) { if (!canAdd) quickAddOpen = false }
     val selfId = state.session.selfMemberId
     // Acceptance belongs to the requesting login, and survives the family-keyed route's adoption.
@@ -1332,11 +1341,11 @@ private fun MainShellContent(
     val shellRoster by androidx.compose.runtime.key(state.session.activeFamilyId) {
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
-    // Still loading while the login's own person isn't known: the first person must not stand in.
-    val shellMembers = shellRoster.takeUnless { state.session.selfUnknown }
+    // Still loading while nobody is chosen and the login's own person isn't known ([selfPending]).
+    val shellMembers = shellRoster.takeUnless { nobodyKnown(state.session) }
     // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
-    val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)
+    val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, state.session.defaultPersonId)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
         if (canAdd && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
             if (quickAddOpen) focusHandoff.handoff()
@@ -1346,17 +1355,43 @@ private fun MainShellContent(
             voiceAutoStart = autoStart
             voiceOpen = true
         }) else null
-    val shellMemberIds = shellMembers?.getOrNull()?.mapTo(linkedSetOf()) { it.id }
+    val shellMemberIds = shellRoster?.getOrNull()?.mapTo(linkedSetOf()) { it.id }
     val routeMemberId = backStack?.arguments?.getString("memberId")
-    LaunchedEffect(state.session.me.id, state.session.activeFamilyId, selfId, shellMemberIds, route, routeMemberId) {
+    // Another person: a page opened for one person opens for the new one.
+    fun selectPerson(selectedMemberId: String) {
+        ActivePerson.memberId = selectedMemberId
+        // A link to one item or event of this person stays open.
+        if (selectedMemberId == routeMemberId) return
+        val replacement = switchedScopedMemberRoute(
+            route,
+            selectedMemberId,
+            mapOf(
+                "log" to backStack?.arguments?.getString("log"),
+                "metric" to backStack?.arguments?.getString("metric"),
+                "take" to backStack?.arguments?.getString("take"),
+            ),
+        )
+        if (replacement != null) {
+            val currentDestinationId = backStack?.destination?.id
+            nav.navigate(replacement) {
+                if (currentDestinationId != null) {
+                    popUpTo(currentDestinationId) { inclusive = true }
+                }
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(state.session.me.id, state.session.activeFamilyId, selfId, state.session.selfUnknown, shellMemberIds, route, routeMemberId) {
+        if (shellMemberIds != null && ActivePerson.standInId !in shellMemberIds) ActivePerson.standInId = null
         ActivePerson.memberId = resolvedActivePerson(
             routePattern = route,
             routeMemberId = routeMemberId,
             currentMemberId = ActivePerson.memberId,
-            selfMemberId = selfId,
+            selfMemberId = state.session.defaultPersonId,
             validMemberIds = shellMemberIds,
             selectionScope = ActivePerson.scope,
             sessionScope = PersonSelectionScope(state.session.me.id, state.session.activeFamilyId),
+            selfUnknown = state.session.selfUnknown,
         )
     }
 
@@ -1534,7 +1569,17 @@ private fun MainShellContent(
                 )
             familyKeyGated(route, state.session.activeFamilyId) ->
                 FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
-            selfPending(route, state.session) -> SelfPendingPage(state.session.activeFamilyId, onRetry = vm::reloadSession)
+            selfPending(route, state.session) -> SelfPendingPage(
+                vm.repo,
+                state.session.activeFamilyId,
+                onChoose = {
+                    ActivePerson.standIn(it)
+                    // The shell's own read of the people may have failed before the connection did.
+                    MembersRefresh.bump()
+                    selectPerson(it)
+                },
+                onRetry = vm::reloadSession,
+            )
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
@@ -1743,27 +1788,7 @@ private fun MainShellContent(
                         familyId = state.session.activeFamilyId,
                         members = shellMemberList,
                         selectedId = ActivePerson.memberId,
-                        onSelect = { selectedMemberId ->
-                            val replacement = switchedScopedMemberRoute(
-                                route,
-                                selectedMemberId,
-                                mapOf(
-                                    "log" to backStack?.arguments?.getString("log"),
-                                    "metric" to backStack?.arguments?.getString("metric"),
-                                    "take" to backStack?.arguments?.getString("take"),
-                                ),
-                            )
-                            ActivePerson.memberId = selectedMemberId
-                            if (replacement != null) {
-                                val currentDestinationId = backStack?.destination?.id
-                                nav.navigate(replacement) {
-                                    if (currentDestinationId != null) {
-                                        popUpTo(currentDestinationId) { inclusive = true }
-                                    }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
+                        onSelect = ::selectPerson,
                         // People left the bar, so the household's front door rides the switcher.
                         // A viewer can manage nobody into the unit, so gets no add.
                         // Neither is a tab: each opens its own screen fresh, never a stack saved
@@ -1802,7 +1827,8 @@ private fun MainShellContent(
                     state.session,
                     // The palette's create rows act on the add sheet's person — the header's active
                     // local person, else self — never always the signed-in user.
-                    personId = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)?.id ?: selfId,
+                    personId = targetPerson?.id ?: selfId,
+                    peopleKnown = shellMemberIds != null,
                     gotoTargets = searchJumpTargets(state.session),
                     onCancel = { if (!nav.popBackStack()) nav.navigate(Dest.Home.route) },
                     onOpenPerson = { nav.navigate("person/$it") },

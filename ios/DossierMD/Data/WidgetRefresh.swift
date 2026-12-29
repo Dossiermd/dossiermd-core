@@ -737,7 +737,8 @@ enum WidgetRefresh {
                             // own key, so a re-drain replays this glass rather than adding one.
                             headless: true,
                             idempotencyKey: action.idempotencyKey,
-                            awaitSync: awaitSync
+                            awaitSync: awaitSync,
+                            dayLogZone: zone
                         )
                     case .dose:
                         return try await repo.logSupplementIntake(

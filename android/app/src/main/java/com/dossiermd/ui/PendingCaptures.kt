@@ -42,8 +42,8 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
     Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).testTag("measurement-capture-feedback")) {
     visible.forEach { write ->
         key(queue, write.idempotencyKey) {
-            val body = remember(write.bodyJson) { runCatching {
-                AppGson.fromJson(write.bodyJson, com.dossiermd.data.MeasurementCreate::class.java)
+            val body = remember(write.sentBodyJson) { runCatching {
+                AppGson.fromJson(write.sentBodyJson, com.dossiermd.data.MeasurementCreate::class.java)
             }.getOrNull() }
             val context = androidx.compose.ui.platform.LocalContext.current
             val scope = rememberCoroutineScope()

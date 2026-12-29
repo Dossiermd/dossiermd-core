@@ -222,10 +222,10 @@ class RegimenDuplicateReviewTest {
     private val stopped = """{"id":"s4","member_id":"m1","kind":"medication","active":false,"name":"Ramipril","dose":2.5,"dose_unit":"mg","frequency":"daily","target_per_day":1,"started_on":"2026-01-01","ended_on":"2026-02-01"}"""
     private fun patches() = api.requestBodies.filter { it.first == "PATCH" }.map { it.second to JsonParser.parseString(it.third).asJsonObject.toString() }
 
-    @Test fun aRestartAsksBeforeASecondActiveEntry() {
-        api.on(path, "[$stopped]")
+    private fun openRegimens(item: String, vararg replies: MockResponse) {
+        api.on(path, "[$item]")
         var n = 0
-        api.onMethodResponse("$path/s4", "PATCH") { if (n++ == 0) json(409, required) else json(200, stopped.replace("false", "true")) }
+        api.onMethodResponse("$path/s4", "PATCH") { replies[minOf(n++, replies.size - 1)] }
         val session = testSession(onboarding = mapOf("welcome" to "done", "supplements" to "done", "medications" to "done"))
         val vm = compose.loggedInTestViewModel(api.repository(), session)
         compose.renderScreen(widthDp = 840, heightDp = 1200) {
@@ -233,6 +233,13 @@ class RegimenDuplicateReviewTest {
         }
         tap("All regimens")
         compose.awaitText("Ramipril")
+    }
+    private fun tapInDialog(text: String) =
+        compose.onAllNodes(button(text) and hasAnyAncestor(isDialog())).onLast().performClick()
+
+    @Test fun aRestartAsksBeforeASecondActiveEntry() {
+        val started = json(200, stopped.replace("false", "true"))
+        openRegimens(stopped, json(409, required), json(409, required), started)
         val start = regimenVocabulary("medication").start
         tap(start)
         compose.awaitText("Start taking again?")
@@ -241,12 +248,36 @@ class RegimenDuplicateReviewTest {
         gone("Start taking again?")
         assertEquals(1, patches().size)
 
-        n = 0
         tap(start)
         compose.awaitText("Start taking again?")
-        compose.onNode(hasText("Start taking again", substring = false) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        tapInDialog("Start taking again")
         compose.waitUntil(10_000) { patches().size == 3 }
         assertEquals("""{"active":true,"confirm_duplicate":true,"review_version":"v1"}""", patches()[2].second)
+        gone("Start taking again?")
+    }
+
+    @Test fun aCourseStartedAgainAsksHowLongAndEndsOnThatDay() {
+        val course = stopped.replace("\"ended_on\":\"2026-02-01\"", """"is_course":true,"ended_on":"2026-01-07"""")
+        openRegimens(course, json(422, """{"detail":"Not now"}"""), json(409, required), json(200, course.replace("\"active\":false", "\"active\":true")))
+        tap(regimenVocabulary("medication").start)
+        val length = { compose.onNode(hasSetTextAction() and hasText("Course length (days)")) }
+        compose.awaitText("Course length (days)")
+        length().assertTextContains("7")
+        assertTrue("nothing is sent before the length is confirmed", patches().isEmpty())
+        length().performTextReplacement("")
+        compose.awaitText(COURSE_DAYS_REQUIRED)
+        compose.onNode(hasText("Start taking again", substring = false) and hasClickAction() and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        length().performTextReplacement("10")
+        tapInDialog("Start taking again")
+        // A refusal is shown in the dialog, over the length as typed.
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Not now", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        length().assertTextContains("10")
+        tapInDialog("Start taking again")
+        compose.awaitText("For Sam Rivera")
+        tapInDialog("Start taking again")
+        compose.waitUntil(10_000) { patches().size == 3 }
+        val body = """{"active":true,"ended_on":"${today().let { LocalDate.parse(it).plusDays(9) }}""""
+        assertEquals(listOf("$body}", "$body}", """$body,"confirm_duplicate":true,"review_version":"v1"}"""), patches().map { it.second })
         gone("Start taking again?")
     }
 }

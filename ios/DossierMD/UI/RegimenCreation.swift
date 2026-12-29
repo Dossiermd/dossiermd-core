@@ -39,6 +39,20 @@ func courseStart(_ startedOn: String?, _ spans: [SupplementSpanOut]?) -> String?
     (spans ?? []).map(\.started_on).max() ?? startedOn
 }
 
+/// Whole days from one ISO date to another, both counted, as the length field shows them. Empty when
+/// either is missing or the end is before the start.
+func courseLength(_ started: String?, _ ended: String?) -> String {
+    guard let started, let ended, suppCivilDate(started) != nil, suppCivilDate(ended) != nil else { return "" }
+    let days = daysBetweenIso(started, ended) + 1
+    return days > 0 ? String(days) : ""
+}
+
+/// The last day of a course of `days` started again on `today`, the day of its own schedule. One
+/// whose planned start is still ahead begins then, as on the server.
+func restartedCourseEnd(_ startedOn: String?, _ today: String, _ days: Int) -> String {
+    suppAddDaysIso(max(startedOn ?? today, today), days - 1)
+}
+
 // MARK: - a possible duplicate
 
 /// The fixed copy of the duplicate review. TWIN: web `DUPLICATE_REVIEW_COPY` ↔ Android `DuplicateReviewCopy`.
@@ -57,7 +71,7 @@ enum DuplicateReviewCopy {
 let REGIMEN_INTENT_CHANGED = "This entry was already saved with different details."
 
 /// `detail` of DossierMD's own JSON 409; nil for anything else.
-private func conflictDetail(_ error: Error?) -> [String: Any]? {
+func conflictDetail(_ error: Error?) -> [String: Any]? {
     guard OfflinePolicy.isApiRejection(error, statusCodes: [409]) else { return nil }
     return (error as? ApiError)?.httpError.structuredDetail
 }

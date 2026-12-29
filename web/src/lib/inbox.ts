@@ -8,6 +8,7 @@
  */
 import type { SupplementCreateBody, SupplementUpdateBody } from "@/components/AddSupplementDialog";
 import type { Claim, Expense } from "@/lib/insurance";
+import { confirmingDuplicate, type DuplicateReview, duplicateReview } from "@/lib/regimenCreation";
 import type { Schemas } from "@/lib/schema";
 import type { DocumentType, EventDraft, Supplement } from "@/lib/types";
 
@@ -611,6 +612,46 @@ export function buildFileRequest(input: {
           ],
     ) as Schemas["InboxFileMedication"][],
   };
+}
+
+/** A filing with the reviews the person answered "Add another" to, by the medication's position in the
+ *  request. TWIN: Android ui/Inbox.kt ↔ iOS Screens/InboxScreen.swift `confirmingMedications`. */
+export function confirmingMedications(
+  req: Schemas["InboxFileRequest"],
+  reviews: Readonly<Record<number, DuplicateReview>>,
+): Schemas["InboxFileRequest"] {
+  return {
+    ...req,
+    medications: (req.medications ?? []).map((m, i) => ({
+      ...m,
+      ...(m.create ? { create: confirmingDuplicate(m.create, reviews[i] ?? null) } : {}),
+      ...(m.update ? { update: confirmingDuplicate(m.update, reviews[i] ?? null) } : {}),
+    })),
+  };
+}
+
+/** Which medication of a refused filing needs its duplicate review: null for any other refusal. */
+export function reviewedMedication(error: unknown, memberId: string): { position: number; review: DuplicateReview } | null {
+  const review = duplicateReview(error, { member_id: memberId, kind: "medication" });
+  const position = (error as { detail?: { medication?: unknown } } | null)?.detail?.medication;
+  return review && typeof position === "number" ? { position, review } : null;
+}
+
+/** Files with those reviews. When the entries one was confirmed against are gone there is nothing left
+ *  to review, so it goes again without that confirmation (`sendRegimen`'s rule). */
+export async function sendFiling<R>(
+  req: Schemas["InboxFileRequest"],
+  reviews: Readonly<Record<number, DuplicateReview>>,
+  send: (req: Schemas["InboxFileRequest"]) => Promise<R>,
+): Promise<R> {
+  try {
+    return await send(confirmingMedications(req, reviews));
+  } catch (error) {
+    const refused = reviewedMedication(error, req.member_id);
+    if (!refused || refused.review.candidates.length > 0 || !(refused.position in reviews)) throw error;
+    const { [refused.position]: _gone, ...rest } = reviews;
+    return sendFiling(req, rest, send);
+  }
 }
 
 /** Mirrors the server's 422 "Nothing to file": no email, no attachment, every appointment

@@ -18,6 +18,8 @@ import {
   NO_FILE,
   NO_FILE_LABEL,
   PRIVATE_MEDICATIONS_NOTE,
+  reviewedMedication,
+  sendFiling,
   PRIVATE_PROPOSALS_NOTE,
   PRIVATE_RECORDS_NOTE,
   RECORDS_ADD,
@@ -1011,5 +1013,46 @@ describe("draftChangesNothing (web-only)", () => {
 
   it.each(newDrafts.map((d) => [`${d.kind} ${d.op}`, d] as const))("never holds a new record (%s)", (_name, draft) => {
     expect(draftChangesNothing(draft, false, [])).toBe(false);
+  });
+});
+
+// TWIN: Android InboxFilingTest.kt ↔ iOS RegimenDuplicateReviewTests.swift, the same filing.
+describe("a filing's duplicate reviews", () => {
+  const req = { member_id: "m1", medications: [
+    { supplement_id: null, create: { name: "Ibuprofen" } },
+    { supplement_id: null, create: { name: "Amoxicillin" } },
+    { supplement_id: "s3", update: { ended_on: "2027-01-03" } },
+  ] } as unknown as Schemas["InboxFileRequest"];
+  const refusal = (medication: unknown, review_version: string, candidates: object[], code = "regimen_duplicate_review_required") => ({
+    status: 409, isApiResponse: true, detail: { code, member_id: "m1", kind: "medication", medication, candidates, review_version } });
+
+  it("names the medication to review, and nothing for another refusal", () => {
+    expect(reviewedMedication(refusal(1, "v1", [{}]), "m1")).toMatchObject({ position: 1, review: { review_version: "v1" } });
+    expect(reviewedMedication(refusal(undefined, "v1", [{}]), "m1")).toBeNull();
+    expect(reviewedMedication(refusal(1, "v1", [{}]), "m2")).toBeNull();
+    expect(reviewedMedication({ status: 409, isApiResponse: true, detail: "That medication no longer exists" }, "m1")).toBeNull();
+  });
+
+  it("confirms each reviewed medication only, and drops a confirmation with no entry left", async () => {
+    const first = reviewedMedication(refusal(1, "v1", [{}]), "m1")!.review;
+    const third = reviewedMedication(refusal(2, "v3", [{}]), "m1")!.review;
+    const sent: unknown[] = [];
+    const answer = await sendFiling(req, { 1: first, 2: third }, async (body) => {
+      sent.push((body.medications ?? []).map((m) => m.create ?? m.update));
+      if (sent.length === 1) throw refusal(1, "v2", [], "regimen_duplicate_review_changed");
+      return "filed";
+    });
+    expect(answer).toBe("filed");
+    const last = { ended_on: "2027-01-03", confirm_duplicate: true, review_version: "v3" };
+    expect(sent).toEqual([
+      [{ name: "Ibuprofen" }, { name: "Amoxicillin", confirm_duplicate: true, review_version: "v1" }, last],
+      [{ name: "Ibuprofen" }, { name: "Amoxicillin" }, last],
+    ]);
+  });
+
+  it("hands a list that changed back for its own review", async () => {
+    const changed = refusal(1, "v2", [{}], "regimen_duplicate_review_changed");
+    const review = reviewedMedication(refusal(1, "v1", [{}]), "m1")!.review;
+    await expect(sendFiling(req, { 1: review }, async () => { throw changed; })).rejects.toBe(changed);
   });
 });

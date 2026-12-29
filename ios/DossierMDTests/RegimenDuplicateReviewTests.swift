@@ -111,6 +111,60 @@ import XCTest
         XCTAssertEqual(candidateCourse(c, f), "Course")
     }
 
+    // MARK: - a filing from the Inbox
+
+    // TWIN: web lib/inbox.test.ts "a filing's duplicate reviews" ↔ Android InboxFilingTest.kt, the same filing.
+    private static func filingRefusal(_ medication: Int?, _ version: String, candidates: String = "[\(ramipril)]",
+                                      code: String = "regimen_duplicate_review_required") -> String {
+        let body = refusal(code, candidates: candidates, version: version)
+        guard let medication else { return body }
+        return body.replacingOccurrences(of: #""review_version":"#, with: #""medication":\#(medication),"review_version":"#)
+    }
+
+    func testARefusedFilingNamesTheMedicationToReviewAndNothingForAnotherRefusal() throws {
+        let refused = try XCTUnwrap(reviewedMedication(http(Self.filingRefusal(1, "v1")), memberId: "m"))
+        XCTAssertEqual(refused.position, 1)
+        XCTAssertEqual(refused.review.review_version, "v1")
+        XCTAssertNil(reviewedMedication(http(Self.filingRefusal(nil, "v1")), memberId: "m"))
+        XCTAssertNil(reviewedMedication(http(Self.filingRefusal(1, "v1")), memberId: "m2"))
+        XCTAssertNil(reviewedMedication(http(#"{"detail":"That medication no longer exists"}"#), memberId: "m"))
+    }
+
+    func testEachReviewedMedicationAloneIsConfirmedAndAConfirmationWithNoEntryLeftIsDropped() async throws {
+        let change: [String: JSONValue] = ["ended_on": .string("2027-01-03"), "notes": .null]
+        let req = InboxFileRequest(member_id: "m", medications: [
+            InboxFileMedication(create: SupplementCreate(member_id: "m", name: "Ibuprofen")),
+            InboxFileMedication(create: SupplementCreate(member_id: "m", name: "Amoxicillin")),
+            InboxFileMedication(supplement_id: "s3", update: change),
+        ])
+        let first = try XCTUnwrap(reviewedMedication(http(Self.filingRefusal(1, "v1")), memberId: "m")).review
+        let third = try XCTUnwrap(reviewedMedication(http(Self.filingRefusal(2, "v3")), memberId: "m")).review
+        let gone = http(Self.filingRefusal(1, "v2", candidates: "[]", code: "regimen_duplicate_review_changed"))
+        var sent: [[InboxFileMedication]] = []
+        let answer = try await sendFiling(req, [1: first, 2: third]) { body -> String in
+            sent.append(body.medications)
+            if sent.count == 1 { throw gone }
+            return "filed"
+        }
+        XCTAssertEqual(answer, "filed")
+        XCTAssertEqual(sent.count, 2)
+        var confirmed = change
+        confirmed["confirm_duplicate"] = .bool(true); confirmed["review_version"] = .string("v3")
+        for medications in sent {
+            XCTAssertEqual(medications[0], req.medications[0])
+            XCTAssertEqual(medications[2].update, confirmed)
+        }
+        XCTAssertEqual(sent[0][1].create?.confirm_duplicate, true)
+        XCTAssertEqual(sent[0][1].create?.review_version, "v1")
+        XCTAssertEqual(sent[1][1], req.medications[1])
+
+        let changed = http(Self.filingRefusal(1, "v2", code: "regimen_duplicate_review_changed"))
+        do {
+            _ = try await sendFiling(req, [1: first]) { _ -> String in throw changed }
+            XCTFail("A changed list must be reviewed again")
+        } catch { XCTAssertEqual(reviewedMedication(error, memberId: "m")?.review.review_version, "v2") }
+    }
+
     // MARK: - adding
 
     private let title = "You already have Ramipril 5 mg. Add another?"
@@ -284,6 +338,52 @@ import XCTest
         XCTAssertEqual(last["confirm_duplicate"] as? Bool, true)
         XCTAssertEqual(last["review_version"] as? String, "v1")
         XCTAssertEqual(withoutConfirmation(last), try patches()[0])
+        try await form.waitFor { !self.shows("Start taking again?") }
+    }
+
+    func testACourseStartedAgainAsksHowLongAndEndsOnThatDay() async throws {
+        let course = #"{"id":"s4","member_id":"m","kind":"medication","active":true,"course_complete":true,"name":"Ramipril","dose":2.5,"dose_unit":"mg","frequency":"daily","target_per_day":1,"is_course":true,"started_on":"2026-01-01","ended_on":"2026-01-07"}"#
+        let me = try JSONDecoder().decode(Me.self, from: Data(CreateRetryFixtures.Context.me.utf8))
+        let session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "m", flagResolution: .resolved)
+        let row = try JSONDecoder().decode(SupplementOut.self, from: Data(course.utf8))
+        let repo = repository("PATCH", "/supplements/s4", [
+            Self.json(422, #"{"detail":"Not now"}"#), Self.json(409, Self.required), Self.json(200, course),
+        ])
+        let form = DecimalFormHost(AnyView(StoppedRegimensSection(
+            repo: repo, session: session, familyId: "family-1", noun: "medication", editable: true, inactive: [row],
+            onSaved: { [weak self] in self?.saved += 1 }, personOf: { $0 == "m" ? "Sam Rivera" : nil })), inScene: true)
+        host = form
+        func patches() throws -> [NSDictionary] { try writes("PATCH", "/supplements/s4").map(body) }
+        // The row's own button, under the sheet, reads the same: the sheet's comes last.
+        func confirm() throws {
+            let button = try XCTUnwrap(form.accessibleObjects.last {
+                $0.accessibilityLabel == DuplicateReviewCopy.restart && $0.accessibilityTraits.contains(.button)
+                    && !$0.accessibilityTraits.contains(.notEnabled)
+            })
+            if let button = button as? UIButton { button.sendActions(for: .touchUpInside) } else { XCTAssertTrue(button.accessibilityActivate()) }
+        }
+        try await form.activate(regimenVocabulary("medication").start)
+        let label = "Course length (days)"
+        try await form.waitFor { form.fields.contains { $0.accessibilityLabel == label || $0.placeholder == label } }
+        XCTAssertEqual(try form.field(label).text, "7")
+        XCTAssertTrue(try patches().isEmpty, "nothing is sent before the length is confirmed")
+        try await form.paste("10", into: try form.field(label))
+        try confirm()
+        // A refusal is shown over the length as typed.
+        try await form.waitFor { self.shows("Not now") }
+        XCTAssertEqual(try form.field(label).text, "10")
+        try confirm()
+        try await form.waitFor { self.shows("For Sam Rivera") }
+        try confirm()
+        try await form.waitFor { self.saved == 1 }
+        let sent = try patches()
+        XCTAssertEqual(sent.count, 3)
+        for body in sent {
+            XCTAssertEqual(body["active"] as? Bool, true)
+            XCTAssertEqual(body["ended_on"] as? String, suppAddDaysIso(today(), 9))
+        }
+        XCTAssertNil(sent[1]["confirm_duplicate"])
+        XCTAssertEqual(sent[2]["review_version"] as? String, "v1")
         try await form.waitFor { !self.shows("Start taking again?") }
     }
 

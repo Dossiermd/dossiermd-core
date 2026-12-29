@@ -675,12 +675,6 @@ EXCEPTIONS = (
         "Conservative historic ISO coverage bounds.",
     ),
     ExceptionRecord(
-        "ios/DossierMD/Data/DossierMDRepository.swift",
-        "localDate",
-        "platform-date-api",
-        "Health import local ISO date keys.",
-    ),
-    ExceptionRecord(
         "ios/DossierMD/Health/HealthKitManager.swift",
         "localDayFmt",
         "platform-date-api",

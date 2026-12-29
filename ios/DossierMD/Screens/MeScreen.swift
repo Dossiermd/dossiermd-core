@@ -128,12 +128,12 @@ private struct MeScreenContent: View {
     @State private var firstStepsDone: LoadState<Set<String>> = .loading
 
     /// The person this snapshot is about — my login's member, else the family's "self",
-    /// else anyone (the Kotlin fallback chain).
+    /// else anyone; only the chosen person while the login's own isn't known.
     private var me: MemberDto? {
         let members = membersState.value ?? []
         return members.first { $0.user_id == session.me.id }
             ?? members.first { $0.is_self }
-            ?? members.first
+            ?? (session.selfUnknown ? members.first { $0.id == session.defaultPersonId } : members.first)
     }
 
     @Environment(\.regimenDisplay) private var display

@@ -133,6 +133,20 @@ final class RegimenCreationTests: XCTestCase {
         XCTAssertFalse(EditSupplementFields(item(nil, "mg"), today()).dose.unknown)
     }
 
+    func testACourseStartedAgainVectors() {
+        let lengths: [(String?, String?, String)] = [
+            ("2026-06-01", "2026-06-07", "7"), ("2026-06-01", "2026-06-01", "1"), ("2026-02-27", "2026-03-01", "3"),
+            ("2026-06-01", "2026-05-31", ""), (nil, "2026-06-07", ""), ("2026-06-01", nil, ""),
+        ]
+        for (started, ended, days) in lengths {
+            XCTAssertEqual(courseLength(started, ended), days, "\(started ?? "-") to \(ended ?? "-")")
+        }
+        XCTAssertEqual(restartedCourseEnd("2026-06-01", "2026-12-28", 7), "2027-01-03")
+        XCTAssertEqual(restartedCourseEnd(nil, "2026-12-28", 1), "2026-12-28")
+        // Its planned start is still ahead.
+        XCTAssertEqual(restartedCourseEnd("2027-01-10", "2026-12-28", 7), "2027-01-16")
+    }
+
     func testACourseStartedAgainCountsFromItsNewStart() {
         var course = item(500, "mg")
         course.is_course = true

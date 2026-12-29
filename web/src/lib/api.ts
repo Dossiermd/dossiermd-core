@@ -839,6 +839,8 @@ export interface SupplementWriteBody {
   member_id?: string;
   kind?: string; // "supplement" | "medication"
   name?: string;
+  // A create only: also keep it in the family's own catalogue, in the same write.
+  save_to_catalog?: boolean;
   brand?: string | null;
   // Medication-specific (encrypted in the payload).
   route?: string | null;
@@ -3565,11 +3567,6 @@ export const api = {
       `/families/${seg(familyId)}/supplement-catalog?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ""}`,
       signal,
     ),
-  createCustomSupplement: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
-    request<SupplementCatalogItem>(`/families/${seg(familyId)}/supplement-catalog`, {
-      method: "POST", headers: idempotencyHeader(opts),
-      body,
-    }),
 
   // --- integrations (server-pulled sources) ---
   listIntegrations: (familyId: string) =>

@@ -47,7 +47,6 @@ NOT_COMPARED = {
     "mcp_token": "it belongs to the login, not to a person",
     "exercise_catalog": "it belongs to the family, not to a person",
     "food_catalog": "it belongs to the family, not to a person",
-    "supp_catalog": "it belongs to the family, not to a person",
     "routine_copy": "it belongs to the family, not to a person",
 }
 

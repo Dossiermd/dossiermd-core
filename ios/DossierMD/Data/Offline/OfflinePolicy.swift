@@ -291,7 +291,8 @@ struct RetryClock {
     let monotonicMs: () -> Int64
     static let system = RetryClock(
         wallMs: { milliseconds(Date().timeIntervalSince1970) },
-        monotonicMs: { milliseconds(ProcessInfo.processInfo.systemUptime) }
+        // Counts the time the phone sleeps (systemUptime does not): a reading can wait hours in a pocket.
+        monotonicMs: { Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_000) }
     )
     private static func milliseconds(_ seconds: TimeInterval) -> Int64 {
         let value = seconds * 1000

@@ -1397,7 +1397,7 @@ private fun MoodCheckinCard(
                                         // The row says "Queued — available to edit after sync" in
                                         // place, so the headless toast would be a second receipt.
                                         repo.logMeasurement(frozen.owner.familyId, frozen.decoded<com.dossiermd.data.MeasurementCreate>(),
-                                            confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key)
+                                            confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key, dayLogZone = displayZone())
                                     },
                                     onSuccess = { outcome ->
                                         // Acknowledged creates keep the value while the refetch lands.
