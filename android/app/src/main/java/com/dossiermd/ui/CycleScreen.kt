@@ -1143,7 +1143,8 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 { day ->
                     // The editor holds something that builds on a saved day. TWIN: iOS `deleteBlocked`.
                     val openEntry = day.logged_on == date && (reviewDay != null || unsentDay != null)
-                    if (openEntry || dayWrite.editsLocked) throw LocalWriteRefusal(CYCLE_DAY_ENTRY_OPEN)
+                    val heldDay = dayWrite.snapshot?.takeIf { dayWrite.editsLocked }?.decoded<CycleLogCreate>()?.logged_on
+                    if (openEntry || heldDay == day.logged_on) throw LocalWriteRefusal(CYCLE_DAY_ENTRY_OPEN)
                     deleteDay(repo, fid, day) { refresh++ }
                     dayDeleted(day)
                 }

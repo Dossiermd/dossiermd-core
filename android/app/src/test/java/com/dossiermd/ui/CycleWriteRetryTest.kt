@@ -239,6 +239,25 @@ class CycleWriteRetryTest {
         Assert.assertTrue(json["exclude_from_processing"].asBoolean)
     }
 
+    /** An unconfirmed save holds its own day only. */
+    @Test fun theListKeepsADayWithAnUnconfirmedSaveAndDeletesAnother() {
+        val other = damagedDay.replace("c1", "c9").replace("08-30", "08-29").replace(",\"unreadable\":\"damaged\"", "")
+        api.on("$base/cycle-logs", "[$entry,$other]")
+        api.onMethod("$base/cycle-logs", "POST", "{}", 503)
+        api.onMethodResponse("$base/cycle-logs/c9", "DELETE") { okhttp3.mockwebserver.MockResponse().setResponseCode(204) }
+        open()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onAllNodesWithContentDescription("Delete entry").onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText(CYCLE_DAY_ENTRY_OPEN)
+        Assert.assertTrue(writes("DELETE", "cycle-logs/c1").isEmpty())
+        compose.onAllNodesWithContentDescription("Delete entry").onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("DELETE", "cycle-logs/c9").size == 1 }
+    }
+
     private val clearDay = { compose.onNodeWithText("Clear this day").performScrollTo().performClick(); Unit }
     private val deleteListed = { compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick(); Unit }
     @Test fun aClearedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay)

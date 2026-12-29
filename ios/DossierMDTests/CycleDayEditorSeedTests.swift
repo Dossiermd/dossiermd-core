@@ -249,6 +249,78 @@ import CryptoKit
         XCTAssertEqual(sent["expected_updated_at"] as? String, "r2")
     }
 
+    /// A discarded refusal is no longer under review, so its day can be deleted.
+    func testTheListDeletesADayWhoseRefusedCaptureWasDiscarded() async throws {
+        let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (deleted.isSet ? "[]" : "[" + day + "]") : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let vault = OfflineVault(baseDir: directory) { key }
+        vault.setActiveScope("u1", "f1")
+        defer { vault.wipeAll(); try? FileManager.default.removeItem(at: directory) }
+        try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        let queue = try XCTUnwrap(vaultRepo.offlineQueue())
+        let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
+        try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
+        let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.activate("Review day")
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await queue.remove("refused-day")
+        try await host.waitFor { !host.accessibleObjects.contains { $0.accessibilityLabel == "Review day" } }
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { deleted.isSet }
+        // The form lets go of the discarded capture with the day.
+        try await host.reveal("Save day")
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let sent = try posted()
+        XCTAssertNil(sent["notes"])
+        XCTAssertNil(sent["expected_updated_at"])
+    }
+
+    /// An unconfirmed save holds its own day only.
+    func testAnUnconfirmedSaveDoesNotKeepAnotherDay() async throws {
+        let other = #"[{"id":"c9","member_id":"m1","logged_on":"2026-06-01","symptoms":[],"exclude_from_processing":false,"updated_at":"r1"}]"#
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            if request.httpMethod == "POST" { return .init(status: 503, contentType: "application/json", body: #"{"detail":"Unavailable"}"#) }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (deleted.isSet ? "[]" : other) : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.reveal("Save day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Save day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(KEYED_WRITE_UNKNOWN) == true } }
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { deleted.isSet }
+    }
+
     /// The day is corrected before its last save has sent: only the newer content waits to go out.
     /// TWIN: Android CycleDayCaptureTest.anUnsentDayIsChangedInPlaceAndOnlyTheNewerContentIsSent.
     func testAnUnsentDayIsChangedInPlace() async throws {

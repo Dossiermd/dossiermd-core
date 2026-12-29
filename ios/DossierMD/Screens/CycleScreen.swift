@@ -693,13 +693,22 @@ struct CycleScreen: View {
         dayError = nil
         dayReseedOnRead = false
         if !daySubmit.editsLocked { daySubmit.clear() }
+        if !reviewOpen { reviewPick = nil }
         dayReseed += 1
+    }
+
+    /// The reviewed refusal still waits: after Discard or "Retry sync" nothing is under review.
+    private var reviewOpen: Bool {
+        guard let key = reviewDay?.idempotencyKey else { return false }
+        return captures.current(repo).writes.contains { $0.idempotencyKey == key && $0.failureStatus != nil }
     }
 
     /// The editor holds something that builds on a saved day: the list doesn't delete it meanwhile.
     /// TWIN: Android `openEntry`.
     private func deleteBlocked(_ day: CycleLogOut) -> Bool {
-        (day.logged_on == date && (reviewDay != nil || unsentDay != nil)) || daySubmit.editsLocked
+        if day.logged_on == date && (reviewOpen || unsentDay != nil) { return true }
+        guard daySubmit.editsLocked, let held = try? daySubmit.snapshot?.decoded(CycleLogCreate.self) else { return false }
+        return held.logged_on == day.logged_on
     }
 
     /// The saves of the shown day this phone will still send, the newest last.
@@ -2518,7 +2527,7 @@ func intimacyCaptureStatus(_ write: OfflineQueue.PendingWrite) -> String {
 private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites, blocked: @escaping @MainActor () -> Bool = { false },
                        onDeleted: @escaping @MainActor () -> Void = {}, onChanged: @escaping @MainActor () -> Void) {
     actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
-        if blocked() { throw LocalWriteRefusal(message: CYCLE_DAY_ENTRY_OPEN) }
+        if await blocked() { throw LocalWriteRefusal(message: CYCLE_DAY_ENTRY_OPEN) }
         do {
             try await repo.deleteCycle(familyId, day.id, expectedUpdatedAt: day.updated_at ?? "")
         } catch where isCycleDayConflict(error) {
