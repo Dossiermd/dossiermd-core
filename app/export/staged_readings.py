@@ -35,6 +35,8 @@ FIELDS = (
     "canonical_version",
 )
 _JSON_BYTES = 1 << 20
+# For a flat object these separators give the same text as ``indent``, much faster.
+_INDENTED = json.JSONEncoder(separators=(",\n    ", ": "))
 
 
 def _digest(key: tuple[Any, ...]) -> bytes:
@@ -108,7 +110,8 @@ class StagedReadings:
         """``json.dumps(list(self), indent=2)`` in pieces of about 1 MiB."""
         parts, size, separator = ["["], 0, "\n  "
         for row in self:
-            text = separator + json.dumps(row, indent=2).replace("\n", "\n  ")
+            fields = _INDENTED.encode(row)[1:-1]
+            text = f"{separator}{{\n    {fields}\n  }}"
             separator = ",\n  "
             parts.append(text)
             size += len(text)
