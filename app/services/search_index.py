@@ -231,6 +231,13 @@ _scan_sem: asyncio.Semaphore | None = None
 _scan_locks: WeakValueDictionary[uuid.UUID, asyncio.Lock] = WeakValueDictionary()
 
 
+class _Turn:
+    """A person's newest search. An older one still reading texts stops: they typed on."""
+
+
+_scan_turns: WeakValueDictionary[tuple[uuid.UUID, str], _Turn] = WeakValueDictionary()
+
+
 @asynccontextmanager
 async def _scan_slot(family_id: uuid.UUID, seconds: float) -> AsyncIterator[bool]:
     """Whether a text scan may start: False when no slot came free in ``seconds``."""
@@ -1023,6 +1030,8 @@ async def search_document_text(
     newest = (Document.collection_id.is_not(None), Document.created_at.desc(), Document.id)
     matches: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
     all_read = True
+    person = (family_id, principal.actor_id)
+    turn = _scan_turns[person] = _Turn()
     async with (
         _scan_slot(family_id, settings.search_doc_scan_seconds) as admitted,
         side_session(session) as side,
@@ -1045,7 +1054,11 @@ async def search_document_text(
         await side.commit()
         start = 0
         while start < len(waiting):
-            if len(matches) >= limit or time.monotonic() >= deadline:
+            if (
+                len(matches) >= limit
+                or time.monotonic() >= deadline
+                or _scan_turns.get(person) is not turn
+            ):
                 return matches[:limit], False
             end, size, room = start, 0, min(_DOC_BATCH_BYTES, budget)
             while end < len(waiting) and end - start < _DOC_BATCH_ROWS:

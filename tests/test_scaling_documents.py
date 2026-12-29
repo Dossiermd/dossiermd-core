@@ -391,6 +391,38 @@ async def test_a_family_reads_its_document_texts_for_one_search_at_a_time():
 
 
 @pytest.mark.asyncio
+async def test_a_newer_search_of_the_same_person_stops_the_older_one(client, monkeypatch):
+    from app.services import search_index
+
+    monkeypatch.setattr(search_index, "_DOC_BATCH_BYTES", 50_000)
+    search = await _documents_with_texts(client, ["y" * 30_000] * 5 + ["zebra"])
+    await search("nothing")
+    match = search_index._match_texts  # noqa: SLF001
+    loop, newer, read = asyncio.get_running_loop(), [], []
+
+    def typed_on(cipher, rows, needle):
+        read.append(needle)
+        if not newer:  # while the first text of "zeb" is read, the person types on
+
+            async def start() -> None:
+                newer.append(asyncio.create_task(search("zebra")))
+                while len(search_index._scan_turns) == 0 or turn is current():  # noqa: SLF001
+                    await asyncio.sleep(0.005)
+
+            turn = current()
+            asyncio.run_coroutine_threadsafe(start(), loop).result(10)
+        return match(cipher, rows, needle)
+
+    def current():
+        return next(iter(search_index._scan_turns.values()), None)  # noqa: SLF001
+
+    monkeypatch.setattr(search_index, "_match_texts", typed_on)
+    assert await search("zeb") == ([], True)
+    assert read.count("zeb") == 1
+    assert await newer[0] == (["report-5.txt"], False)
+
+
+@pytest.mark.asyncio
 async def test_search_answers_without_texts_when_every_scan_slot_is_taken(client, monkeypatch):
     from app.config import get_settings
     from app.services import search_index
