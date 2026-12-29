@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import os
+import socket
 from typing import Any
 
 from sqlalchemy import text
@@ -206,6 +208,8 @@ async def capture_snapshot(
     commits."""
     payload = {
         "role": role,
+        # Each API process saves its own row; this tells them apart.
+        "process": f"{socket.gethostname()}:{os.getpid()}",
         "metrics": METRICS.snapshot(),
         "pool": pool_stats(engine),
         "db": await db_gauges(session),

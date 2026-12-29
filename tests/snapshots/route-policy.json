@@ -11334,7 +11334,8 @@
     {
       "cost_evidence": [
         "decrypt: app.api.search.search > app.api.search._own_private_regimen_hits > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.search.search > app.services.search_index.get_family_index > app.services.search_index._build > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.search.search > app.services.search_index.get_family_index > app.services.search_index._build > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.search.search > app.services.search_index.search_document_text > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.search.search > app.deps.require_family_access",
@@ -11357,9 +11358,12 @@
         "app.security.tno_metadata.hydrate_member_display_names",
         "app.services.private_egress.source_predicate",
         "app.services.search_index.FamilySearchIndex",
+        "app.services.search_index.SearchEntry",
+        "app.services.search_index._score",
         "app.services.search_index.current_search_entries",
         "app.services.search_index.get_family_index",
-        "app.services.search_index.live_search_members"
+        "app.services.search_index.live_search_members",
+        "app.services.search_index.search_document_text"
       ],
       "endpoint": "app.api.search.search",
       "middleware": 0,
