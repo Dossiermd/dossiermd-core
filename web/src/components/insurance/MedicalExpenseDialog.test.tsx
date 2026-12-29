@@ -109,6 +109,30 @@ afterEach(() => {
 });
 
 describe("MedicalExpenseDialog on the Insurance page", () => {
+  // The Insurance page can open the editor before a policy or claim added elsewhere is in its lists.
+  it("brings an untouched policy and claim back when the lists grow to hold them", async () => {
+    const latePolicy = { ...policy, id: "policy-late", insurer: "Late Mutual" };
+    const lateClaim = { ...claim, id: "claim-late", provider: "Late Clinic" };
+    const props = {
+      existing: { ...expense, policy_id: "policy-late", claim_id: "claim-late" },
+      open: true,
+      onOpenChange: () => {},
+    };
+    const { rerenderDialog } = renderDialog(props);
+    expect(field("Policy").value).toBe("");
+    expect(field("Claim").value).toBe("");
+    type("Claim", "claim-1");
+    rerenderDialog({ ...props, policies: [policy, latePolicy], claims: [claim, lateClaim] });
+    expect(field("Policy").value).toBe("policy-late");
+    expect(field("Claim").value).toBe("claim-1");
+    fireEvent.click(submitButton("Save changes"));
+    await waitFor(() => expect(state.updateMedicalExpense).toHaveBeenCalledTimes(1));
+    expect(state.updateMedicalExpense.mock.calls[0][2]).toMatchObject({
+      policy_id: "policy-late",
+      claim_id: "claim-1",
+    });
+  });
+
   // The default date is TODAY in the account's time zone, as on Android and iOS. It used to be
   // the UTC date, so an expense logged on a New Zealand morning was dated the day before.
   it("dates a new expense today in the account's time zone and saves it through the API", async () => {

@@ -134,7 +134,8 @@ func friendlyWriteError(_ e: Error, _ fallback: String) -> String {
            let message = detail["message"] as? String, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return message.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return api.detail ?? fallback
+        // A 422 list's sentences (never its `input`, which can hold what was typed).
+        return api.detail ?? (status == 422 ? serverDetail(body) : nil) ?? fallback
     }
     let message = friendlyError(e)
     return message.isEmpty ? fallback : message

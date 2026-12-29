@@ -60,6 +60,7 @@ struct PersonScreen: View {
     // The edit sheet swaps to the password confirm before a person is deleted.
     @State private var deleteConfirm = false
     @State private var deleteRel: RelationshipOut? = nil
+    @State private var parentLinksLeft = false
     @State private var memberRefresh = 0
     @State private var relRefresh = 0
     @State private var member: LoadState<MemberDto> = .loading
@@ -321,7 +322,7 @@ struct PersonScreen: View {
         }
         .alert(
             "Remove relationship?",
-            isPresented: Binding(get: { deleteRel != nil }, set: { if !$0 { deleteRel = nil } }),
+            isPresented: Binding(get: { deleteRel != nil && removalParentLinks.isEmpty }, set: { if !$0 { deleteRel = nil } }),
             presenting: deleteRel
         ) { rel in
             Button("Remove", role: .destructive) {
@@ -332,6 +333,9 @@ struct PersonScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("This removes the link, not the person.")
+        }
+        .sheet(isPresented: Binding(get: { deleteRel != nil && !removalParentLinks.isEmpty }, set: { if !$0 { deleteRel = nil } })) {
+            if let rel = deleteRel { removeSiblingDialog(rel) }
         }
         .toast(message: $toast)
     }
@@ -452,6 +456,38 @@ struct PersonScreen: View {
             Button("Back to people", action: onBackToPeople).buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// The parent links a sibling's removal offers too; empty for any other relationship.
+    private var removalParentLinks: [RelationshipOut] {
+        guard let rel = deleteRel, rel.relation_type == "sibling" else { return [] }
+        return sharedParentLinks(rels.value ?? [], memberId, interpretRelation(rel, memberId).1)
+    }
+
+    private func removeSiblingDialog(_ rel: RelationshipOut) -> some View {
+        let people = members.value ?? []
+        return RemoveSiblingDialog(
+            parentLinks: removalParentLinks,
+            nameOf: { id in people.first { $0.id == id }?.display_name ?? "Unknown" },
+            onDismiss: { deleteRel = nil },
+            onRemove: { parentIds in
+                let api = repo.api, family = fid
+                func remove(_ id: String) async throws {
+                    do { _ = try await api.deleteRelationship(family, id) }
+                    catch { if !OfflinePolicy.isApiRejection(error, statusCodes: [404]) { throw error } }
+                }
+                try await remove(rel.id)
+                parentLinksLeft = false
+                for id in parentIds {
+                    do { try await remove(id) } catch { try Task.checkCancellation(); parentLinksLeft = true }
+                }
+            },
+            onRemoved: {
+                deleteRel = nil
+                relRefresh += 1
+                if parentLinksLeft { toast = PARENT_LINKS_LEFT }
+            }
+        )
     }
 
     private var relationshipsCard: some View {

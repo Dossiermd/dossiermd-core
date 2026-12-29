@@ -29,6 +29,13 @@ export function MemberSelect({ familyId, value, onChange }: { familyId: string; 
 /** What every Insurance editor says under its title. */
 export const ENCRYPTED_NOTE = "Your medical data is encrypted with a key unique to your family.";
 
+/** `id` when `list` offers it, else "" (none): a link shows, and is sent, only while its record is known.
+ *  The editors keep the record's own id and ask this at each use, so a link its list didn't hold yet
+ *  comes back when the list grows. TWIN: Android ui/InsuranceScreen.kt ↔ iOS Screens/InsuranceDialogs.swift. */
+export function offered(id: string, list: readonly { id: string }[]): string {
+  return list.some((x) => x.id === id) ? id : "";
+}
+
 /** The slice of a list query `ListsWaitDialog` waits for. */
 export interface ListQuery {
   data: unknown;
@@ -39,7 +46,7 @@ export interface ListQuery {
 
 /**
  * What a host shows instead of the claim or expense editor while the lists its Policy and Claim
- * choices come from aren't known. The editor seeds a link its list doesn't hold as none, so on a
+ * choices come from aren't known. The editor shows a link its list doesn't hold as none, so on a
  * list still loading, or one that failed, a save would clear the record's link unseen — and an
  * empty list reads as "you have none". Under the given title it waits (the canonical spinner) or
  * says the lists didn't load, with Try again for the ones that failed, and Cancel.

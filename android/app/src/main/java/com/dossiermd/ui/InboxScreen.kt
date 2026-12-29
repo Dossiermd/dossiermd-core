@@ -1160,13 +1160,13 @@ private fun <T> RecordPicker(
     }
 }
 
-/** An editor that needs its option lists opens once they are known; until then, or when the first
+/** An editor that needs its option lists (the Inbox's drafts, the Insurance page's edits) opens once they are known; until then, or when the first
  *  read fails, a dialog under its own title says so. Once known they stay known: a failed re-read
  *  behind the open editor (a recovery sweep, say) keeps the last known lists rather than swap the
  *  editor — and what was typed into it — out for the read error (the ReadFact rule).
- *  TWIN: iOS Screens/InboxScreen.swift `RecordListsGate`; web RecordDrafts' editor gate. */
+ *  TWIN: iOS Screens/InboxScreen.swift `RecordListsGate`; web `ListsWaitDialog`. */
 @Composable
-private fun <T> RecordListsGate(
+internal fun <T> RecordListsGate(
     title: String,
     subject: String,
     lists: ReadFact<T>,

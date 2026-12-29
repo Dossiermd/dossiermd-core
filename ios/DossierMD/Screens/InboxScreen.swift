@@ -1344,27 +1344,42 @@ private struct RecordListsGate<Content: View>: View {
 
     @State private var policies: LoadState<[InsurancePolicyOut]> = .loading
     @State private var claims: LoadState<[InsuranceClaimOut]> = .loading
-    @State private var known: InsuranceChoiceLists?
     @State private var refresh = 0
 
     var body: some View {
-        let lists = insuranceChoiceLists(policies, withClaims ? claims : nil)
-        Group {
-            if let shown = lists.value ?? known {
-                content(shown.policies, shown.claims)
-            } else {
-                RecordReadDialog(title: title, state: lists,
-                                 subject: withClaims ? "your insurance policies and claims" : "your insurance policies",
-                                 onRetry: { retryRead { refresh += 1 } }, onDismiss: onDismiss) { _ in EmptyView() }
-            }
-        }
-        .onChange(of: lists.value) { _, now in if let now { known = now } }
+        InsuranceListsGate(lists: insuranceChoiceLists(policies, withClaims ? claims : nil), title: title, withClaims: withClaims,
+                           onRetry: { refresh += 1 }, onDismiss: onDismiss, content: content)
         .loadTask(id: "\(familyId)|\(refresh)", into: $policies) { try await repo.api.insurancePolicyHistory(familyId).items }
         .loadTask(id: "\(familyId)|\(withClaims)|\(refresh)", into: $claims) {
             // Pickers list the newest-first collected window (up to 20 pages / 10,000 rows).
             if withClaims { return try await repo.api.insuranceClaimHistory(familyId).items }
             return []
         }
+    }
+}
+
+/// The gate itself, over lists the host reads: the Inbox's drafts (`RecordListsGate`) and the Insurance
+/// page's edits. Twins: Android ui/InboxScreen.kt `RecordListsGate`, web `ListsWaitDialog`.
+struct InsuranceListsGate<Content: View>: View {
+    let lists: LoadState<InsuranceChoiceLists>
+    let title: String
+    var withClaims = false
+    let onRetry: () -> Void
+    let onDismiss: () -> Void
+    @ViewBuilder let content: (_ policies: [InsurancePolicyOut], _ claims: [InsuranceClaimOut]) -> Content
+    @State private var known: InsuranceChoiceLists?
+
+    var body: some View {
+        Group {
+            if let shown = lists.value ?? known {
+                content(shown.policies, shown.claims)
+            } else {
+                RecordReadDialog(title: title, state: lists,
+                                 subject: withClaims ? "your insurance policies and claims" : "your insurance policies",
+                                 onRetry: { retryRead(onRetry) }, onDismiss: onDismiss) { _ in EmptyView() }
+            }
+        }
+        .onChange(of: lists.value, initial: true) { _, now in if let now { known = now } }
     }
 }
 

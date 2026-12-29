@@ -9,18 +9,17 @@ import { api } from "@/lib/api";
 import { CLAIM_STATUSES, claimStatusLabel, type Claim, type Policy } from "@/lib/insurance";
 import type { Schemas } from "@/lib/schema";
 import { cn, formatDecimalInput, parseNumber } from "@/lib/utils";
-import { ENCRYPTED_NOTE, MemberSelect } from "./InsuranceDialogParts";
+import { ENCRYPTED_NOTE, MemberSelect, offered } from "./InsuranceDialogParts";
 
 /** What the dialog sends: a create, or an update when it edits an `existing` claim. */
 export type ClaimBody = Schemas["InsuranceClaimCreate"] | Schemas["InsuranceClaimUpdate"];
 
 type ClaimSource = Partial<Schemas["InsuranceClaimCreate"]>;
 
-/** The form's fields for a claim or a draft — or, for neither, a fresh create. A policy the list
- *  doesn't offer (deleted since) seeds as none: what the select shows is what is sent. */
-function claimFields(src: ClaimSource | undefined, policies: readonly Policy[]) {
+/** The form's fields for a claim or a draft — or, for neither, a fresh create. */
+function claimFields(src: ClaimSource | undefined) {
   return {
-    policyId: policies.some((p) => p.id === src?.policy_id) ? (src?.policy_id ?? "") : "",
+    policyId: src?.policy_id ?? "",
     memberId: src?.member_id ?? "",
     serviceDate: src?.service_date ?? "",
     status: src?.status ?? "submitted",
@@ -55,8 +54,8 @@ export function InsuranceClaimDialog({
   onSubmitDraft,
 }: {
   familyId: string;
-  /** The Policy choices. A policy this list doesn't hold seeds as none, so a host edits a record
-   *  (or a draft with a policy) only over the KNOWN list — `ListsWaitDialog` until it has loaded. */
+  /** The Policy choices. A policy this list doesn't hold shows, and is sent, as none, so a host edits a
+   *  record (or a draft with a policy) only over the KNOWN list — `ListsWaitDialog` until it has loaded. */
   policies: Policy[];
   existing?: Claim;
   /** Prefill a fresh form. Ignored when editing `existing`. */
@@ -70,8 +69,8 @@ export function InsuranceClaimDialog({
   onSubmitDraft?: (body: ClaimBody) => void;
 }) {
   const collect = !!onSubmitDraft;
-  const seed = (src?: ClaimSource) => claimFields(src, policies);
-  const [f, setF] = useState(() => seed(existing ?? draft));
+  const [f, setF] = useState(() => claimFields(existing ?? draft));
+  const policyId = offered(f.policyId, policies);
   const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
   const dialog = useRecordDialog<Schemas["InsuranceClaimCreate"], Claim>({
     familyId,
@@ -84,7 +83,7 @@ export function InsuranceClaimDialog({
       result: await api.createInsuranceClaim(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
     }),
     update: (body) => api.updateInsuranceClaim(familyId, existing!.id, body),
-    reset: () => setF(seed(draft)),
+    reset: () => setF(claimFields(draft)),
     refresh: [["insurance-claims", familyId]],
     messages: {
       added: "Claim added",
@@ -98,7 +97,7 @@ export function InsuranceClaimDialog({
   const wasOpen = useRef(dialog.open);
   useEffect(() => {
     // An unresolved create keeps its fields (and its frozen attempt) when the form reopens.
-    if (dialog.open && !wasOpen.current && !dialog.write.snapshot) setF(seed(existing ?? draft));
+    if (dialog.open && !wasOpen.current && !dialog.write.snapshot) setF(claimFields(existing ?? draft));
     wasOpen.current = dialog.open;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog.open, existing, draft]);
@@ -106,7 +105,7 @@ export function InsuranceClaimDialog({
   const body = () => {
     const text = (s: string) => s.trim() || (existing ? "" : null);
     return {
-      policy_id: f.policyId || null,
+      policy_id: policyId || null,
       service_date: f.serviceDate || null,
       status: f.status,
       provider: text(f.provider),
@@ -159,7 +158,7 @@ export function InsuranceClaimDialog({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Policy" htmlFor="cl-policy">
-          <Select id="cl-policy" value={f.policyId} onChange={(e) => set({ policyId: e.target.value })}>
+          <Select id="cl-policy" value={policyId} onChange={(e) => set({ policyId: e.target.value })}>
             <option value="">—</option>
             {policies.map((p) => (
               <option key={p.id} value={p.id}>

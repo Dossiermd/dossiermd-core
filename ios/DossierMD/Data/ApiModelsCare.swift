@@ -333,23 +333,6 @@ struct InsuranceClaimCreate: Codable, Hashable {
     var document_id: String?
 }
 
-struct InsuranceClaimUpdate: Codable, Hashable {
-    var member_id: String?
-    var policy_id: String?
-    var provider: String?
-    var status: String?
-    var service_date: String?
-    var claim_number: String?
-    var billed_amount: Double?
-    var allowed_amount: Double?
-    var insurer_paid: Double?
-    var patient_owes: Double?
-    var currency: String?
-    var description: String?
-    var notes: String?
-    var document_id: String?
-}
-
 // --- out-of-pocket medical expenses ---
 struct MedicalExpenseOut: Codable, Hashable, Identifiable {
     var id: String
@@ -376,22 +359,6 @@ struct MedicalExpenseCreate: Codable, Hashable {
     var expense_date: String
     var category: String?
     var amount: Double
-    var currency: String?
-    var paid_to: String?
-    var reimbursable: Bool?
-    var reimbursed_amount: Double?
-    var description: String?
-    var notes: String?
-    var document_id: String?
-}
-
-struct MedicalExpenseUpdate: Codable, Hashable {
-    var member_id: String?
-    var policy_id: String?
-    var claim_id: String?
-    var expense_date: String?
-    var category: String?
-    var amount: Double?
     var currency: String?
     var paid_to: String?
     var reimbursable: Bool?

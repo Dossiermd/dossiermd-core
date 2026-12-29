@@ -28,6 +28,7 @@ import com.dossiermd.data.ImportIssue
 import com.dossiermd.data.ImportLimits
 import com.dossiermd.data.ImportPreviewOut
 import com.dossiermd.data.ImportSeriesSummary
+import com.dossiermd.data.MemberDto
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.Space
@@ -74,6 +75,7 @@ class ImportPreviewScreenshotTest {
   "limits": {"max_import_rows": 10000, "max_parse_rows": 20000, "max_upload_mb": 25},
   "expires_at": "2026-10-17T12:00:00Z"
 }"""
+    private val people = listOf(MemberDto("member-1", "Maya Rivera"), MemberDto("member-2", "Leo Rivera"))
     private fun preview() = ImportPreviewOut(
         run_id = "run-1", member_id = "member-1", format = "csv", detection = "unknown", filename = "fixture.csv",
         rows = 1, staged = 1, series = listOf(pair), issues = emptyList(),
@@ -108,7 +110,7 @@ class ImportPreviewScreenshotTest {
     ) {
         compose.renderScreen(theme = theme, widthDp = widthDp, heightDp = heightDp, fontScale = fontScale) {
             DossierMDTheme(mode = theme, highContrast = highContrast) {
-                ImportPreviewDialog(preview, false, onCommit, {})
+                ImportPreviewDialog(preview, false, onCommit, {}, members = people)
             }
         }
         assertDeviceAndDialog(widthDp, heightDp, fontScale)
