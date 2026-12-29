@@ -191,6 +191,8 @@ final class FamilyKeyChangeTests: XCTestCase {
             "waiting_still": FamilyKeyGateCopy.WAITING_STILL, "check_failed": FamilyKeyGateCopy.CHECK_FAILED,
             "check_again": FamilyKeyGateCopy.CHECK_AGAIN, "unreadable_title": FamilyKeyGateCopy.UNREADABLE_TITLE,
             "unreadable_body": FamilyKeyGateCopy.UNREADABLE_BODY, "try_again": FamilyKeyGateCopy.TRY_AGAIN,
+            "choose_title": FamilyKeyGateCopy.CHOOSE_TITLE, "choose_body": FamilyKeyGateCopy.CHOOSE_BODY,
+            "choose_empty": FamilyKeyGateCopy.CHOOSE_EMPTY,
         ])
     }
 
@@ -612,9 +614,9 @@ final class FamilyKeyChangeTests: XCTestCase {
         fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, #"[{"id":"member-0","display_name":"Ana","journal_visibility":"private"}]"#)
         let older = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
         XCTAssertTrue(older.selfUnknown)
-        // Offline there is nothing newer to wait for, unless the copy has no people at all.
+        // Nor offline: only the server can say that a login has no person of its own.
         let offline = await fixture.repository.loadSessionOffline()
-        XCTAssertEqual(offline?.selfUnknown, false)
+        XCTAssertEqual(offline?.selfUnknown, true)
         fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, "null")
         let without = await fixture.repository.loadSessionOffline()
         XCTAssertEqual(without?.selfUnknown, true)
@@ -629,6 +631,38 @@ final class FamilyKeyChangeTests: XCTestCase {
             let failed = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
             XCTAssertNil(failed)
         }
+    }
+
+    /// An offline start whose saved copy doesn't say who the login is. Twin: Android ChoosePersonTest.
+    @MainActor func testNobodyIsOpenedOfflineUntilOneIsChosen() async throws {
+        fixture.seedVault()
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS,
+            #"[{"id":"member-0","display_name":"Ana","journal_visibility":"private"},{"id":"member-2","display_name":"Robert","journal_visibility":"private"},{"id":"member-3","display_name":"Zoe","linked_unit_name":"Silva family","journal_visibility":"private"}]"#)
+        let chosen = ActivePerson.shared
+        chosen.bindScope(PersonSelectionScope(userId: "user-1", familyId: "family-1"))
+        defer { chosen.clear(); OfflineState.shared.markOnline() }
+        let loaded = await fixture.repository.loadSessionOffline()
+        let session = try XCTUnwrap(loaded)
+        XCTAssertTrue(selfPending(Dest.Home.route, session))
+        OfflineState.shared.markOffline(nil)
+
+        let host = DecimalFormHost(SelfPendingPage(repo: fixture.repository, familyId: "family-1", onRetry: {}))
+        defer { host.close() }
+        try await host.reveal(FamilyKeyGateCopy.CHOOSE_BODY)
+        XCTAssertNil(chosen.memberId)
+        // Someone shared from another family can't stand in: nothing can be added for them here.
+        XCTAssertFalse(host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains("Zoe") })
+        try await host.activate("Robert")
+        XCTAssertEqual(chosen.memberId, "member-2")
+        XCTAssertFalse(selfPending(Dest.Home.route, session))
+        // New entries fall back to them, not to the family's first person, also while someone
+        // shared from another family is open.
+        chosen.memberId = "member-3"
+        XCTAssertEqual(session.defaultPersonId, "member-2")
+        // Once the server has said that the login has no person of its own, the choice is over.
+        var known = session
+        known.selfUnknown = false
+        XCTAssertNil(known.defaultPersonId)
     }
 
     /// The keys changed while the app was closed: it opens, and a read with the new keys names the person.

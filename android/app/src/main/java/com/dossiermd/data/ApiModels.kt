@@ -2670,7 +2670,14 @@ data class OpaqueRebindRequest(
 ) {
     override fun toString() = "OpaqueRebindRequest([redacted])"
 }
-data class OpaqueChangePasswordStartIn(val ke1: String, val blinded_element: String)
+data class OpaqueChangePasswordStartIn(
+    val ke1: String,
+    val blinded_element: String,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
+) {
+    override fun toString() = "OpaqueChangePasswordStartIn([redacted])"
+}
 data class OpaqueChangePasswordStartOut(
     val ceremony_id: String,
     val ke2: String,
@@ -6432,6 +6439,9 @@ data class FamilyKeyChangeOut(
 
 data class StrictTnoIn(
     val family_id: String,
+    // A mailed sign-in code's admission: only beside `rebind_ke1`, the step that waits.
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
     val strict_tno: Boolean? = null,
     val rebind_blinded_element: String? = null,
     val rebind_ke1: String? = null,

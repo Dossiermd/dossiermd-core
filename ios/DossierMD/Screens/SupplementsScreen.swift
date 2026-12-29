@@ -391,6 +391,7 @@ private struct RegimenScreenContent: View {
                     if session.onboarding[onboardKey] == nil { vm.markOnboarding(onboardKey, "done") }
                 },
                 personName: members.value?.first { $0.id == memberId }?.display_name,
+                person: members.value?.first { $0.id == memberId },
                 onOpenItem: { kind, member, id in
                     addOpen = false
                     onOpenItem(kind, member, id)
@@ -407,6 +408,7 @@ private struct RegimenScreenContent: View {
                     refresh += 1
                 },
                 personOf: { id in members.value?.first { $0.id == id }?.display_name },
+                person: members.value?.first { $0.id == s.member_id },
                 onOpenItem: { kind, member, id in
                     editTarget = nil
                     onOpenItem(kind, member, id)
@@ -1620,6 +1622,8 @@ struct RegimenEditor: View {
     let onSaved: () -> Void
     /// The roster's name for a person, and the way to another entry, for the duplicate review.
     var personOf: (String) -> String? = { _ in nil }
+    /// Whose entry this is, when the roster is at hand.
+    var person: MemberDto?
     var onOpenItem: OpenRegimen?
     @State private var confirmDelete = false
     @StateObject private var actions = ActionWrites()
@@ -1651,6 +1655,7 @@ struct RegimenEditor: View {
             },
             onDelete: { confirmDelete = true },
             personOf: personOf,
+            person: person,
             onOpenItem: onOpenItem
         )
         .actionWriteErrors(actions)

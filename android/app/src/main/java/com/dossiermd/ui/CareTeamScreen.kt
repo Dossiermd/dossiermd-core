@@ -679,7 +679,7 @@ private fun ProviderDialog(
                 field(specialty, "Specialty (optional)", enabled = !locked) { if (!locked) specialty = it }
                 MutedText("Mainly for")
                 ChipRow(
-                    listOf("" to "Whole family") + members.map { it.id to it.display_name },
+                    listOf("" to "Whole family") + personOptions(members),
                     memberId,
                 enabled = !locked,) { if (!locked) memberId = it }
                 field(phone, if (emergency) "Phone" else "Phone (optional)", enabled = !locked) { if (!locked) phone = it }

@@ -11,6 +11,9 @@ enum FamilyKeyGateCopy {
     static let UNREADABLE_TITLE = "This family's records can't be opened on this device"
     static let UNREADABLE_BODY = "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
     static let TRY_AGAIN = "Try again"
+    static let CHOOSE_TITLE = "Whose records do you want to open?"
+    static let CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
+    static let CHOOSE_EMPTY = "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
 }
 
 /// Pages that work without the family's records: the login's own account, help and support.
@@ -30,27 +33,49 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
 }
 
-/// Which person this login is was not read yet: a page would take the first person instead. No page
-/// opens before that, so none is replaced with a draft in it.
+/// Which person this login is was not read yet, and nobody is chosen.
+@MainActor
+func nobodyKnown(_ session: Session) -> Bool { session.selfUnknown && ActivePerson.shared.standInId == nil }
+
+/// While `nobodyKnown`, a page would take the first person instead, so none opens.
 @MainActor
 func selfPending(_ route: String, _ session: Session) -> Bool {
-    !familyKeyOpenRoutes.contains(parseRoute(route).0) && session.selfUnknown
+    !familyKeyOpenRoutes.contains(parseRoute(route).0) && nobodyKnown(session)
 }
 
 let SELF_PENDING_TITLE = "Loading your records"
 
+extension Session {
+    /// The login's own person, or the one chosen in their place: who a new entry falls back to.
+    @MainActor var defaultPersonId: String? { selfMemberId ?? (selfUnknown ? ActivePerson.shared.standInId : nil) }
+}
+
 /// In place of a page while `selfPending`: the password, when the family's key needs it. Then the
-/// shell reads the session again by itself; when that takes too long, or offline, it can be asked
-/// for. TWIN: Android `SelfPendingPage`.
+/// shell reads the session again by itself; when that takes too long, it can be asked for. Offline
+/// the person chooses whose saved records to open. TWIN: Android `SelfPendingPage`.
 struct SelfPendingPage: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let onRetry: () -> Void
+    @ObservedObject private var offlineState = OfflineState.shared
+
+    var body: some View {
+        if offlineState.offline {
+            ChoosePersonPage(repo: repo, familyId: familyId, onRetry: onRetry)
+        } else {
+            SelfLoadingPage(familyId: familyId, onRetry: onRetry)
+        }
+    }
+}
+
+private struct SelfLoadingPage: View {
     let familyId: String
     let onRetry: () -> Void
     @ObservedObject private var prompt = VaultUnlockPrompt.shared
-    @ObservedObject private var offlineState = OfflineState.shared
     @State private var tries = 0
     @State private var late = false
 
-    private var asks: Bool { !offlineState.offline && prompt.needed(familyId) != nil }
+    private var asks: Bool { prompt.needed(familyId) != nil }
 
     var body: some View {
         ScreenColumn(asks ? KeyChangeCopy.PROMPT_TITLE : SELF_PENDING_TITLE) {
@@ -59,7 +84,7 @@ struct SelfPendingPage: View {
                 Button(KeyChangeCopy.PROMPT_BANNER_ACTION) { prompt.show() }
                     .buttonStyle(.brandProminent)
                     .accessibilityIdentifier("keys.pending.password")
-            } else if late || offlineState.offline {
+            } else if late {
                 SectionReadError(message: readFailureMessage(ReadFailure(kind: .unavailable))) {
                     tries += 1
                     onRetry()
@@ -73,6 +98,57 @@ struct SelfPendingPage: View {
             try? await Task.sleep(nanoseconds: UInt64(OfflinePolicy.readDeadline * 1_000_000_000))
             if !Task.isCancelled { late = true }
         }
+        .focusDestinationGate()
+    }
+}
+
+/// TWIN: Android `ChoosePersonPage`.
+private struct ChoosePersonPage: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let onRetry: () -> Void
+    @State private var tries = 0
+    @State private var saved: LoadState<[MemberDto]> = .loading
+
+    var body: some View {
+        // New entries go to the chosen person, so people shared from another family are offered only
+        // when there is nobody else to open.
+        let everyone = saved.value ?? []
+        let own = everyone.filter { $0.linked_unit_name == nil }
+        let people = own.isEmpty ? everyone : own
+        ScreenColumn(people.isEmpty ? SELF_PENDING_TITLE : FamilyKeyGateCopy.CHOOSE_TITLE) {
+            if !people.isEmpty {
+                MutedText(FamilyKeyGateCopy.CHOOSE_BODY)
+                SectionCard {
+                    ForEach(people) { person in
+                        RowItem(
+                            title: person.display_name,
+                            subtitle: person.linked_unit_name.map { "Shared from \($0)" } ?? "",
+                            onClick: {
+                                ActivePerson.shared.standIn(person.id)
+                                // The shell's own read of the people may have failed before the connection did.
+                                MembersRefresh.shared.bump()
+                            },
+                            leading: {
+                                MemberAvatar(
+                                    repo: repo, familyId: familyId, memberId: person.id, name: person.display_name,
+                                    hasPhoto: person.has_photo, size: 40, photoScanStatus: person.photo_scan_status
+                                )
+                            },
+                            trailing: { EmptyView() }
+                        )
+                    }
+                }
+            } else if case .loading = saved {
+                ProgressView().accessibilityLabel(SELF_PENDING_TITLE)
+            } else {
+                SectionReadError(message: saved.value == nil ? readFailureMessage(ReadFailure(kind: .unavailable)) : FamilyKeyGateCopy.CHOOSE_EMPTY) {
+                    tries += 1
+                    onRetry()
+                }
+            }
+        }
+        .loadTask(id: "\(familyId)|\(tries)", into: $saved) { try await repo.api.members(familyId) }
         .focusDestinationGate()
     }
 }

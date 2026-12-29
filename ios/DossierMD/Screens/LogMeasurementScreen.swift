@@ -13,6 +13,7 @@ struct LogMeasurementScreen: View {
     let onDone: () -> Void
 
     @State private var events: LoadState<[EventOut]> = .loading
+    @State private var members: LoadState<[MemberDto]> = .loading
     // The resolved reminder, presented as the shared pre-filled measurement sheet
     // (Compose overlays the AlertDialog on arrival; the auto-presented sheet is the
     // iOS equivalent — dismissing it, saved or not, pops back via onDone).
@@ -46,6 +47,7 @@ struct LogMeasurementScreen: View {
             }
         }
         .loadTask(id: fid, into: $events) { try await repo.api.events(fid) }
+        .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
         .onChange(of: events.value) { _, list in
             guard logging == nil, let list,
                   let e = list.first(where: { $0.id == eventId }),
@@ -65,7 +67,9 @@ struct LogMeasurementScreen: View {
                 repo: repo,
                 familyId: fid,
                 userId: session.me.id,
-                onCreated: { logging = nil }
+                onCreated: { logging = nil },
+                memberName: members.value?.first { $0.id == e.member_id }?.display_name,
+                member: members.value?.first { $0.id == e.member_id }
             )
 
         }

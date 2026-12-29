@@ -192,7 +192,7 @@ struct DocumentsScreen: View {
             SectionCard("Filter") {
                 MutedText("Person")
                 ChipRow(
-                    options: [("", "All people")] + (members.value ?? []).map { ($0.id, $0.display_name) },
+                    options: [("", "All people")] + personOptions(members.value ?? []),
                     selected: memberId
                 ) { memberId = $0 }
                 MutedText("Type")
@@ -254,7 +254,7 @@ struct DocumentsScreen: View {
             case .failed:
                 SectionReadError("your documents") { documentsRefresh.bump() }
             case .loaded(let list):
-                if list.isEmpty {
+                if list.isEmpty && (collections.value ?? []).isEmpty && !filtersActive {
                     BlurredPreview(
                         title: "No documents yet",
                         description: "Upload a letter, lab result or report — everything is encrypted before it's stored. Files appear like the preview behind this.",
@@ -288,7 +288,14 @@ struct DocumentsScreen: View {
                     let undated = feed.filter { ($0.date ?? "").isEmpty }
                     let ordered = (sortDir == "oldest" ? dated : dated.reversed()) + undated
                     if ordered.isEmpty {
-                        MutedText("No documents match the selected conditions.")
+                        EmptyState(icon: "doc.text", title: "No documents match these filters",
+                                   description: "Clear your filters to see the rest of your library.")
+                        Button {
+                            memberId = ""; type = ""; year = ""; conditionIds = []; tagFilter = ""
+                        } label: {
+                            Text("Clear filters").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
                     } else {
                         if !cols.isEmpty && editable {
                             MutedText("Long-press a scan to share it with a temporary link.")
@@ -352,7 +359,7 @@ struct DocumentsScreen: View {
         .sheet(isPresented: $uploadOpen, onDismiss: { focusHost?.dismissed(uploadSheet) }) {
             UploadDocumentDialog(
                 members: members.value ?? [],
-                defaultMemberId: session.selfMemberId,
+                defaultMemberId: session.defaultPersonId,
                 owner: vm.uploadWriteOwner(session, endpoint: "documents"),
                 onDismiss: { uploadOpen = false },
                 // One frozen attempt: the sheet's snapshot carries the bytes, fields and key.
@@ -365,7 +372,7 @@ struct DocumentsScreen: View {
         .sheet(isPresented: $collectionUploadOpen) {
             UploadCollectionDialog(
                 members: members.value ?? [],
-                defaultMemberId: session.selfMemberId,
+                defaultMemberId: session.defaultPersonId,
                 owner: vm.uploadWriteOwner(session, endpoint: "collections"),
                 onDismiss: { collectionUploadOpen = false },
                 onUpload: { sending in
@@ -377,6 +384,10 @@ struct DocumentsScreen: View {
 
     private func conditionOptions(_ records: [RecordOut], names: [String: String]) -> [ConditionOption] {
         documentConditionOptions(records, memberNames: names, memberId: memberId.isEmpty ? nil : memberId)
+    }
+
+    private var filtersActive: Bool {
+        ![memberId, type, year, tagFilter].allSatisfy(\.isEmpty) || !conditionIds.isEmpty
     }
 
     /// The stored selection only filters while the current person's options still offer it.

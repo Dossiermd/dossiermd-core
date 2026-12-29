@@ -14,12 +14,16 @@ struct RouteView: View {
     // Solo declutter (UI/Capabilities.swift): the single member's id when the unit is
     // 1-seat with exactly one person — the People route redirects there. Nil = no redirect.
     var soloPeopleOnlyId: String? = nil
+    /// Who a quick entry is for (`MainShell.quickAddSubject`).
+    var quickAddSubject: String? = nil
     var assessmentRequestGeneration = 0
 
     @EnvironmentObject var vm: MainViewModel
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var keyPrompt = VaultUnlockPrompt.shared
     @ObservedObject private var offlineState = OfflineState.shared
+    // `selfPending` ends when a person is chosen.
+    @ObservedObject private var activePerson = ActivePerson.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,7 +33,7 @@ struct RouteView: View {
             if familyKeyGated(route, session.activeFamilyId) {
                 FamilyKeyGate(repo: vm.repo, familyId: session.activeFamilyId) { navigate(Dest.Settings.route) }
             } else if selfPending(route, session) {
-                SelfPendingPage(familyId: session.activeFamilyId, onRetry: vm.reloadSession)
+                SelfPendingPage(repo: vm.repo, familyId: session.activeFamilyId, onRetry: vm.reloadSession)
             } else if let flag = routeGateFlag(route) {
                 RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
                     routeContent
@@ -55,6 +59,7 @@ struct RouteView: View {
                 repo: vm.repo,
                 session: session,
                 selfId: session.selfMemberId,
+                addFor: quickAddSubject,
                 gotoTargets: searchJumpTargets(session),
                 onOpenPerson: { navigate("person/\($0)") },
                 onOpen: { hit in

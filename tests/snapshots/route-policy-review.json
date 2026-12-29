@@ -404,6 +404,71 @@
       "absence_reasons": [
         [
           "family",
+          "Own login only; no family data or family-role authority."
+        ],
+        [
+          "capability",
+          "Authenticated patient session only; no request input selects the account."
+        ],
+        [
+          "feature",
+          "Account security action, available without a patient feature or plan gate."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.auth_email.cancel_email_change",
+              "app.services.api_key.lock_credential_user"
+            ],
+            "callable": "app.services.api_key.lock_credential_user",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_email_change_pg.py::test_cancelling_and_confirming_a_change_have_one_winner"
+          }
+        ],
+        "reason": "Patient-session user drops only their own pending email change, under lock_credential_user with token_version recheck. The session user id alone selects the rows. The sign-in address, sessions and a pending verification of the current address stay, so no credential proof is asked. Demo writes, PAT and operator realms are denied by get_current_user. No KDF, decrypt or mail; bounded account metadata delete and one audit row.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Patient-session user drops only their own pending email change, under lock_credential_user with token_version recheck. The session user id alone selects the rows. The sign-in address, sessions and a pending verification of the current address stay, so no credential proof is asked. Demo writes, PAT and operator realms are denied by get_current_user. No KDF, decrypt or mail; bounded account metadata delete and one audit row."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.auth_email.cancel_email_change",
+      "exposure": "public",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "DELETE",
+        "path": "/auth/change-email"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "auth.email_change_cancel.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
           "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
         ],
         [

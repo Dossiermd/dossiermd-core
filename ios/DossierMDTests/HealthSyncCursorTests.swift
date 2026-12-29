@@ -1168,4 +1168,8 @@ private final class FakeHealthStore: HealthSyncing {
         return sleep
     }
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { cycle }
+    let readingKinds: [String] = []
+    let totalKinds: [String] = []
+    func readAdded(_ kind: String, after anchor: Data?, since floor: Date, limit: Int) async throws -> HealthPage { HealthPage() }
+    func readDayTotals(since: Date, until: Date) async throws -> [HcSample] { [] }
 }

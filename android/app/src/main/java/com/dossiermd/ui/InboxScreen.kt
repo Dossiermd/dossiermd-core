@@ -466,7 +466,7 @@ private fun InboxItemForm(
                         else -> ReadyItem(
                             d = d,
                             editable = editable,
-                            members = members.map { it.id to it.display_name },
+                            members = personOptions(members),
                             memberId = memberId,
                             onMember = { memberId = it },
                             keepEmail = keepEmail,

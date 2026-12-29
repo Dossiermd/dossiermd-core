@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -226,9 +228,21 @@ private fun ScopedSleepScreen(
         return
     }
 
-    val sleepMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "add-sleep"))
+    // Whose night the new-night form is for: this page's person until the form's picker names
+    // another. Each person has their own attempt, so one unconfirmed night never blocks another's.
+    var loggerMemberId by rememberSaveable(memberId) { mutableStateOf(memberId) }
+    var savedForOther by remember(memberId) { mutableStateOf<String?>(null) }
+    val carried = remember(memberId) { arrayOfNulls<Map<String, Any?>>(1) }
+    val sleepMemory = rememberCreateFormMemory(repo, fid, listOf(loggerMemberId, "add-sleep"))
     val sleepWrite = rememberCreateFormWrite(repo, fid, "add-sleep", memory = sleepMemory)
-    var showAdd by remember(sleepMemory) { sleepMemory.state("open") { false } }
+    var showAdd by remember(sleepMemory) {
+        val typed = carried[0]
+        carried[0] = null
+        typed?.let(sleepMemory::adopt)
+        sleepMemory.state("open") { false }.also { if (typed != null) it.value = true }
+    }
+    // The next opening is for this page's person again.
+    LaunchedEffect(showAdd) { if (showAdd) savedForOther = null else loggerMemberId = memberId }
     LaunchedEffect(openLogger, editable, memberId) {
         if (openLogger && editable) {
             onLoggerAutoOpened()
@@ -429,6 +443,9 @@ private fun ScopedSleepScreen(
         // more (the Trends library replaced it). Falls back to the shell's ambient slot (the
         // person chip), same as every other Trends leaf.
         ScreenColumn("Sleep", eyebrow = "Track · Sleep") {
+            savedForOther?.let {
+                Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
         
             refusedSleep.forEach { write ->
                     val night = runCatching { AppGson.fromJson(write.bodyJson, SleepEntryCreate::class.java).night_of }.getOrDefault("")
@@ -619,8 +636,16 @@ private fun ScopedSleepScreen(
 
     if (showAdd || editing != null) {
         SleepEntryDialog(
-            memberId = memberId,
-            memberName = members.firstOrNull { it.id == memberId }?.display_name.orEmpty(),
+            memberId = if (editing == null) loggerMemberId else memberId,
+            memberName = members.firstOrNull { it.id == if (editing == null) loggerMemberId else memberId }?.display_name.orEmpty(),
+            // A profile linked to another family is logged there.
+            members = members.filter { it.linked_unit_name == null || it.id == memberId },
+            onMemberChange = { id ->
+                // A night already sent stays with its person: only a draft goes along.
+                carried[0] = if (sleepMemory.holdsAttempt()) emptyMap() else sleepMemory.fields()
+                showAdd = false
+                loggerMemberId = id
+            },
             existing = editing,
             error = if (editing == null) sleepWrite.error else saveError,
             busy = if (editing == null) sleepWrite.busy else saving,
@@ -628,22 +653,29 @@ private fun ScopedSleepScreen(
             memory = if (editing == null) sleepMemory else null,
             onDismiss = { if (!saving && !sleepWrite.busy) { showAdd = false; editing = null; saveError = null } },
             onCreate = { create ->
-                sleepWrite.runKeyed(sleepWrite.snapshotFor(repo, fid, memberId, "sleep-entries", create),
+                sleepWrite.runKeyed(sleepWrite.snapshotFor(repo, fid, loggerMemberId, "sleep-entries", create),
                     write = { frozen ->
                         try {
                             repo.logSleep(frozen.owner.familyId, frozen.decoded<SleepEntryCreate>(), idempotencyKey = frozen.key)
                         } catch (refused: retrofit2.HttpException) {
                             // One night per person: a live 409 hands back the night already logged,
                             // offered as an edit (TWIN: iOS SleepScreen dispatchNight, web
-                            // AddSleepDialog). The refused attempt stays reviewable.
-                            if (refused.code() == 409) {
+                            // AddSleepDialog). The refused attempt stays reviewable. Another person's
+                            // nights are not on this page, so their form stays open on the refusal.
+                            if (refused.code() == 409 && frozen.owner.subjectId == memberId) {
                                 refused.response()?.errorBody()?.source()?.peek()?.readUtf8()
                                     ?.let(::sleepConflictEntryId)?.let { id -> showAdd = false; conflictId = id }
                             }
                             throw refused
                         }
                     },
-                    onSuccess = { showAdd = false; sleepMemory.clearForm(); refresh++ })
+                    onSuccess = { outcome ->
+                        val name = members.firstOrNull { it.id == loggerMemberId }?.display_name
+                        savedForOther = if (loggerMemberId == memberId || name == null) null
+                            else if (outcome == com.dossiermd.data.QuickLogOutcome.SAVED_OFFLINE) "Sleep saved offline for $name."
+                            else "Sleep saved for $name."
+                        showAdd = false; sleepMemory.clearForm(); refresh++
+                    })
             },
             onUpdate = { entryId, patch ->
                 if (!saving) {
@@ -2109,6 +2141,8 @@ internal fun SleepEntryDialog(
     onUpdate: (String, com.google.gson.JsonObject) -> Unit,
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
+    members: List<MemberDto> = emptyList(),
+    onMemberChange: (String) -> Unit = {},
 ) {
     var nightOf by rememberField(memory, "nightOf", existing) { existing?.night_of ?: today() }
     var bedtime by rememberField(memory, "bedtime", existing) { clockOf(existing?.sleep_start) ?: "23:00" }
@@ -2176,6 +2210,15 @@ internal fun SleepEntryDialog(
                     onRetry = createWrite?.takeIf { it.canRetry }?.let { { it.retry() } },
                     failureRevision = createWrite?.failureRevision ?: 0,
                     onStartNewAfterReview = createWrite?.takeIf { it.phase == WritePhase.PARKED }?.let { { it.startNewAfterReview() } })
+                val person = members.firstOrNull { it.id == memberId }
+                if (existing == null && (members.size > 1 || person?.is_deceased == true)) Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (members.size > 1) {
+                        MutedText("Person")
+                        // Open while this person's night is unconfirmed: it never blocks another's.
+                        ChipRow(personOptions(members), memberId, enabled = !busy) { if (it != memberId) onMemberChange(it) }
+                    }
+                    DeceasedNotice(person)
+                }
                 DateField("Night of (morning you woke)", nightOf, enabled = !locked) { if (!locked) { nightOf = it; changed = changed + setOf("night_of", "sleep_start", "sleep_end") } }
                 Spacer(Modifier.height(8.dp))
                 ChipRow(

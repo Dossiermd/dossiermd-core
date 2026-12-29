@@ -1901,6 +1901,7 @@ export const api = {
     request<Schemas["VerificationSentOut"]>("/auth/email/verify", { method: "POST" }),
   confirmEmail: (code: string) =>
     request<void>("/auth/email/confirm", { method: "POST", body: { code: normalizeCode(code) } }),
+  cancelEmailChange: () => request<void>("/auth/change-email", { method: "DELETE" }),
   resendEmailCode: () =>
     request<Schemas["VerificationSentOut"]>("/auth/email/resend", { method: "POST" }),
   // An explicit confirmation of an opened verification link.

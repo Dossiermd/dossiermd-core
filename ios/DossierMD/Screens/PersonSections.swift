@@ -441,7 +441,8 @@ struct PersonHealthSections: View {
                 onCreated: { addReadingOpen = false },
                 // Each acknowledged reading refreshes; only an ordinary Save or Done closes.
                 onReadingSaved: { measRefresh += 1 },
-                memberName: memberName
+                memberName: memberName,
+                member: MemberDto(id: memberId, display_name: memberName, is_deceased: isDeceased)
             )
             // Twin: Android PersonReadingScreen account/unit/route draft owner. This caller's
             // patient is fixed; rotation retains the sheet and an owner change resets its fields.

@@ -342,6 +342,50 @@ class MainViewModelOfflineRecoveryTest {
         )
     }
 
+    /** Recovery has a live answer inside the minimum dwell when something else ends the episode, and
+     *  no later read succeeds. */
+    private fun anotherReadEndsTheEpisodeInsideTheDwell(meanwhile: () -> Unit = {}) {
+        signedIn()
+        OfflineState.nowMs = { 1_000_000L }
+        api.on("me", Gson().toJson(testSession().me.copy(display_name = "Live account")))
+        compose.runOnIdle { OfflineState.markOffline(1_234L); vm.reloadSession() }
+        compose.waitUntil(5_000) { pumpMainClock(); api.requests.contains("GET families/$FAMILY_ID/usage") }
+        val until = System.nanoTime() + 500_000_000L
+        compose.waitUntil(3_000) { pumpMainClock(); System.nanoTime() >= until }
+        assertTrue(OfflineState.offline)
+        api.on("me", "{}", statusCode = 503)
+        compose.runOnIdle { meanwhile(); OfflineState.markOnline() }
+    }
+
+    private fun shownName() = (vm.auth as? AuthState.LoggedIn)?.session?.me?.display_name
+
+    // TWIN: iOS OfflineRecoveryTests.testAnAnswerInsideTheDwellIsUsedWhenSomethingElseEndsTheEpisode.
+    @Test fun anAnswerInsideTheDwellIsUsedWhenSomethingElseEndsTheEpisode() {
+        anotherReadEndsTheEpisodeInsideTheDwell()
+        compose.waitUntil(10_000) { pumpMainClock(); shownName() == "Live account" }
+        assertEquals("no second read was needed", 1, api.requests.count { it == "GET me" })
+    }
+
+    @Test fun anAnswerInsideTheDwellDoesNotReplaceANewerSession() {
+        anotherReadEndsTheEpisodeInsideTheDwell {
+            val session = checkNotNull((vm.auth as? AuthState.LoggedIn)?.session)
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any>(vm, "publishSession",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(com.dossiermd.data.Session::class.java,
+                    session.copy(me = session.me.copy(display_name = "Newer account"))))
+        }
+        compose.waitUntil(10_000) { pumpMainClock(); api.requests.count { it == "GET me" } > 1 }
+        assertEquals("Newer account", shownName())
+    }
+
+    // TWIN: iOS OfflineRecoveryTests.testAReloadAskedForInsideTheDwellIsReadAgain.
+    @Test fun aReloadAskedForInsideTheDwellIsReadAgain() {
+        anotherReadEndsTheEpisodeInsideTheDwell {
+            api.on("me", Gson().toJson(testSession().me.copy(display_name = "Changed account")))
+            vm.reloadSession()
+        }
+        compose.waitUntil(10_000) { pumpMainClock(); shownName() == "Changed account" }
+    }
+
     /**
      * ONE `RECOVERY_DEADLINE_MS` used to cover the token mint AND
      * `loadSession`'s four sequential reads, with the mint's own `RECOVERY_DEADLINE_MS` nested

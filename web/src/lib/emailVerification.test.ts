@@ -12,6 +12,9 @@ import {
   isVerificationSent,
   normalizeCode,
   PENDING_COPY,
+  CANCEL_CHANGE_COPY,
+  CANCEL_CHANGE_FAILED_COPY,
+  CHANGE_CANCELLED_COPY,
   RESEND_COPY,
   UNVERIFIED_COPY,
   VERIFIED_COPY,
@@ -54,6 +57,9 @@ describe("emailVerification twin", () => {
     expect(VERIFIED_COPY).toBe("Verified");
     expect(UNVERIFIED_COPY).toBe("Unverified");
     expect(PENDING_COPY).toBe("Waiting for confirmation");
+    expect(CANCEL_CHANGE_COPY).toBe("Cancel change");
+    expect(CHANGE_CANCELLED_COPY).toBe("Email change cancelled.");
+    expect(CANCEL_CHANGE_FAILED_COPY).toBe("Couldn't cancel the change. Try again.");
   });
   it("recognises the verification-sent body", () => {
     expect(isVerificationSent({ status: "verification_sent" })).toBe(true);

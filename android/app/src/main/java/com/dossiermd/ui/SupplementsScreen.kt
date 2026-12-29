@@ -677,7 +677,7 @@ private fun RegimenContent(
      *  here carries a person switcher, so this is a starting point rather than a decision. */
     fun formMemberId(): String = memberId
         ?: ActivePerson.memberId?.takeIf { id -> memberList.any { it.id == id } }
-        ?: selfId?.takeIf { id -> memberList.any { it.id == id } }
+        ?: session.defaultPersonId?.takeIf { id -> memberList.any { it.id == id } }
         ?: memberList.first().id
     /** Opens the add form for the selected person, else the active person, else self. The form
      *  carries a person switcher, so no separate "who is this for?" step is needed. */
@@ -1314,6 +1314,7 @@ private fun RegimenContent(
             onDismiss = { editTarget = null },
             onSaved = { editTarget = null; refresh++ },
             onOpenItem = { k, person, id -> editTarget = null; onOpenItem(k, person, id) },
+            person = memberList.find { it.id == s.member_id },
         )
     }
 
@@ -1574,7 +1575,7 @@ private fun RegimenPersonSlot(
         )
         return
     }
-    val people = remember(members) { members.map { SwitchablePerson(it.id, it.display_name) } }
+    val people = remember(members) { members.map { SwitchablePerson(it.id, it.display_name, it.is_deceased) } }
     PersonSwitcherChip(
         people = people,
         selectedId = selectedId,
@@ -2996,6 +2997,7 @@ internal fun AddSupplementDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                DeceasedNotice(members.find { it.id == memberId })
                 if (!reopened) {
                     ChipRow(
                         options = listOf("search" to "Search", "custom" to "Custom"),
@@ -3258,6 +3260,8 @@ internal fun RegimenEditor(
     onSaved: () -> Unit,
     /** Leaves for an entry the person already has. */
     onOpenItem: OpenRegimen? = null,
+    /** Whose entry this is, when the roster is at hand. */
+    person: MemberDto? = null,
 ) {
     val fid = session.activeFamilyId
     val editWrite = rememberFormWrite(listOf(repo, session.me.id, fid, scope, "edit", supplement.id))
@@ -3312,6 +3316,7 @@ internal fun RegimenEditor(
     EditSupplementDialog(
         supplement = supplement,
         owner = personOf(supplement.member_id),
+        person = person,
         busy = editWrite.busy,
         error = if (lostEdit == null) editWrite.error else if (editSpent) REGIMEN_EDIT_SPENT else KEYED_WRITE_UNKNOWN,
         unresolved = lostEdit != null,
@@ -3366,6 +3371,7 @@ internal fun EditSupplementDialog(
     timingRefusal: ScheduleTimingRefusal? = null,
     onTimingRefusalResolved: () -> Unit = {},
     onDraft: ((JsonObject) -> Unit)? = null,
+    person: MemberDto? = null,
 ) {
     val noun = if (supplement.kind == "medication") "medication" else "supplement"
     val draftMode = onDraft != null
@@ -3506,6 +3512,7 @@ internal fun EditSupplementDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                DeceasedNotice(person)
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

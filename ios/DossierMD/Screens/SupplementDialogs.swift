@@ -357,6 +357,8 @@ struct AddSupplementDialog: View {
     let onSaved: () -> Void
     /// The roster's name for `memberId`, for the review of an entry they already have.
     let personName: String?
+    /// Whose entry this is, when the roster is at hand.
+    let person: MemberDto?
     /// Leaves for an entry the person already has.
     let onOpenItem: OpenRegimen?
     // Draft mode (the Inbox's "Add to your records"): with `onDraft` set, Save
@@ -437,6 +439,7 @@ struct AddSupplementDialog: View {
         onDismiss: @escaping () -> Void,
         onSaved: @escaping () -> Void,
         personName: String? = nil,
+        person: MemberDto? = nil,
         onOpenItem: OpenRegimen? = nil,
         submitState: RegimenSubmitState? = nil,
         draft: SupplementCreate? = nil,
@@ -449,6 +452,7 @@ struct AddSupplementDialog: View {
         self.onDismiss = onDismiss
         self.onSaved = onSaved
         self.personName = personName
+        self.person = person
         self.onOpenItem = onOpenItem
         // Tests pass their own state to observe the production refusal capture; the app owns one.
         self._submitState = StateObject(wrappedValue: submitState ?? RegimenSubmitState())
@@ -508,6 +512,8 @@ struct AddSupplementDialog: View {
             onDismiss: onDismiss,
             onSave: save
         ) {
+            if let personName { MutedText("For \(personName).") }
+            DeceasedNotice(person: person)
             Group {
                 if !reopened {
                     ChipRow(
@@ -1051,6 +1057,7 @@ struct EditSupplementDialog: View {
     let onDelete: () -> Void
     /// The roster's name for a person, and the way to another entry, for the duplicate review.
     var personOf: (String) -> String?
+    let person: MemberDto?
     var onOpenItem: OpenRegimen?
     @StateObject private var submitState: RegimenSubmitState
     /// The schedule as the editor opened it: left untouched, it is not sent or re-checked. An
@@ -1085,11 +1092,13 @@ struct EditSupplementDialog: View {
         onDelete: @escaping () -> Void,
         submitState: RegimenSubmitState? = nil,
         personOf: @escaping (String) -> String? = { _ in nil },
+        person: MemberDto? = nil,
         onOpenItem: OpenRegimen? = nil,
         onDraft: ((SupplementUpdate) -> Void)? = nil
     ) {
         self.supplement = supplement
         self.personOf = personOf
+        self.person = person
         self.onOpenItem = onOpenItem
         self.onDismiss = onDismiss
         self.onSave = onSave
@@ -1170,6 +1179,8 @@ struct EditSupplementDialog: View {
                 if let onDraft { onDraft(update) } else { save() }
             }
         ) {
+            if let name = personOf(supplement.member_id) { MutedText("For \(name).") }
+            DeceasedNotice(person: person)
             Field("Name", text: $fields.name)
             RegimenDoseFields(value: $fields.dose)
             // A supplement's question, not a medication's — as on the add form (web and android

@@ -1590,6 +1590,24 @@
     },
     {
       "dependencies": [
+        "app.api.auth_email.cancel_email_change > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.api.auth_email.cancel_email_change > app.db.get_session",
+        "app.api.auth_email.cancel_email_change > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.auth.admit_request",
+        "app.audit.log.record_audit",
+        "app.realtime.publish_user_change",
+        "app.services.api_key.lock_credential_user",
+        "app.services.email_verification.cancel_change"
+      ],
+      "endpoint": "app.api.auth_email.cancel_email_change",
+      "middleware": 0,
+      "operation": "DELETE /auth/change-email"
+    },
+    {
+      "dependencies": [
         "app.api.passkeys.register_begin > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.api.passkeys.register_begin > app.db.get_session",

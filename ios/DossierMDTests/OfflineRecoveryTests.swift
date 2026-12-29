@@ -409,6 +409,44 @@ final class OfflineRecoveryTests: XCTestCase {
         XCTAssertGreaterThan(RecoveryURLProtocol.count("/me"), answeredInsideTheDwell, "the exit did not re-read")
     }
 
+    /// Recovery has a live answer inside the dwell when something else ends the episode, and no later
+    /// read succeeds.
+    @MainActor private func anotherReadEndsTheEpisodeInsideTheDwell(_ meanwhile: () -> Void = {}) async throws {
+        let clock = FrozenClock()
+        OfflineState.shared.now = { clock.now }
+        try await openOffline()
+        RecoveryURLProtocol.configure(status: 200)
+        let before = RecoveryURLProtocol.count("/usage")
+        vm.onAppForegrounded()
+        try await waitUntil { RecoveryURLProtocol.count("/usage") > before }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(OfflineState.shared.offline)
+        RecoveryURLProtocol.configure(status: 503)
+        meanwhile()
+        OfflineState.shared.markOnline()
+    }
+
+    /// Twin: Android anAnswerInsideTheDwellIsUsedWhenSomethingElseEndsTheEpisode.
+    @MainActor func testAnAnswerInsideTheDwellIsUsedWhenSomethingElseEndsTheEpisode() async throws {
+        try await anotherReadEndsTheEpisodeInsideTheDwell()
+        try await waitUntil {
+            guard case .LoggedIn(let live) = self.vm.auth else { return false }
+            return live.me.display_name == "Live account"
+        }
+    }
+
+    /// Twin: Android aReloadAskedForInsideTheDwellIsReadAgain.
+    @MainActor func testAReloadAskedForInsideTheDwellIsReadAgain() async throws {
+        try await anotherReadEndsTheEpisodeInsideTheDwell {
+            RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Changed account")))
+            self.vm.reloadSession()
+        }
+        try await waitUntil {
+            guard case .LoggedIn(let live) = self.vm.auth else { return false }
+            return live.me.display_name == "Changed account"
+        }
+    }
+
     /// The banner's Retry is the user asking: it lifts the dwell, so the answer ends the episode at
     /// once instead of after it.
     @MainActor func testBannerRetryEndsADwellingEpisodeAtOnce() async throws {

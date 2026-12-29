@@ -351,6 +351,30 @@ async def resend_email_code(
     return VerificationSentOut()
 
 
+@router.delete("/change-email", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_email_change(
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> None:
+    """Drop the user's pending email change: its code and link stop working and the sign-in
+    address stays. 204 also when nothing is pending. No password, because it changes nothing."""
+    await admit_request(redis, request, "email_change_cancel", current=current)
+    user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
+    if not await ev.cancel_change(session, user.id):
+        return
+    await record_audit(
+        session,
+        actor_type=ActorType.user,
+        actor_id=str(user.id),
+        action=AuditAction.email_change_cancel,
+        reason="pending email change cancelled",
+    )
+    await session.commit()
+    await publish_user_change(redis, user.id, "profile")
+
+
 async def verify_email_link_action(
     session: AsyncSession, redis: Any, ch: EmailChallenge, *, link_hash: str
 ) -> EmailNonIssuingOut:

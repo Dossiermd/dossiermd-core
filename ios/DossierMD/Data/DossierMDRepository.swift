@@ -29,8 +29,8 @@ struct Session {
     /// The server can't name the family's people without its key, so `selfMemberId` is only what the
     /// saved copy says. The shell reads the session again once the key is here.
     var selfLocked = false
-    /// Which person this login is was never read: nobody may be picked in their place. A login that
-    /// has no person of its own is not this: that was read.
+    /// Which person this login is was never read: nobody may be picked in their place. Only the
+    /// server can say that a login has no person of its own; a saved copy may be from before it got one.
     var selfUnknown = false
 
     /// A feature shows iff the operator flag resolves on AND the user hasn't
@@ -116,8 +116,72 @@ struct HealthSyncResult {
     /// holds none right now (`needsVaultKeysToReplace`). They hold the cursor, and the next sync
     /// that has the keys sends them.
     var heldForKeys: Int = 0
+    /// Items DossierMD refused for good: the same item gets the same answer on every sync.
+    var refused: [RefusedHealthItem] = []
     /// False when a part did not reach the server and still can.
     var complete: Bool = true
+    /// Older or late data is left: a later sync goes on with it.
+    var moreToSend: Bool = false
+    /// Why older or late data was left, unless the keys are missing.
+    var failure: Error?
+}
+
+/// One reading or night DossierMD refused, on [day] (or at that instant), and the reason it gave.
+/// TWIN: Android `RefusedHealthItem`.
+struct RefusedHealthItem: Equatable {
+    let what: String
+    let day: String
+    let reason: String
+}
+
+/// TWIN: Android `refusedReading`.
+func refusedHealthItem(_ row: MeasurementCreate, _ detail: MeasurementRejectionDetail) -> RefusedHealthItem {
+    let reason: String
+    if let min = detail.min, let max = detail.max {
+        reason = "must be between \(entryBoundNumber(min)) and \(entryBoundNumber(max))"
+    } else {
+        reason = detail.message ?? "the value or unit is not valid"
+    }
+    return RefusedHealthItem(
+        what: prettyMetric(row.metric_type, row.custom_metric), day: row.total_day ?? row.measured_at ?? "", reason: reason)
+}
+
+/// What is left to send besides the last days, and how far the phone has read (`catchUpHealth`). It belongs
+/// to one unit and one login.
+struct HealthCatchUp: Codable, Equatable {
+    var familyId: String
+    /// Older samples are never read. It stays the same, because a place in the health store counts only for one query.
+    var floor: Date
+    /// By type: everything written to the health store before it is sent, or named in [days] or [nights].
+    var anchors: [String: Data] = [:]
+    /// Local days whose totals are still to send.
+    var days: Set<String> = []
+    /// Nights still to send, by the day they end on.
+    var nights: Set<String> = []
+    /// The last sync in this unit left nothing.
+    var done = false
+}
+
+/// The local days a sample from [start] to [end] counts for. One that ends at midnight is not in the next day.
+func healthSampleDays(_ start: Date, _ end: Date, calendar: Calendar = .current) -> Set<String> {
+    var days: Set<String> = [isoDate(start, in: calendar.timeZone)]
+    var day = calendar.startOfDay(for: start)
+    while let next = calendar.date(byAdding: .day, value: 1, to: day), next < end {
+        days.insert(isoDate(next, in: calendar.timeZone))
+        day = next
+    }
+    return days
+}
+
+/// When the local day [day] (yyyy-MM-dd) begins.
+func healthDayStart(_ day: String) -> Date? {
+    let parts = day.split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3 else { return nil }
+    // Not the phone's own calendar, which may count other years.
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        .map { calendar.startOfDay(for: $0) }
 }
 
 /// Whether the server can file `row` only with the family's keys. Two kinds of `overwrite` row need
@@ -278,6 +342,18 @@ struct HcCycleDay {
     var sexualActivity: String? = nil // "protected"|"unprotected"
 }
 
+/// What was written to one type of the health store after a place in it.
+struct HealthPage {
+    /// Empty for totals and sleep, which are read whole from their [days].
+    var samples: [HcSample] = []
+    var days: Set<String> = []
+    /// The place after this page, or nil when nothing was written.
+    var anchor: Data?
+}
+
+/// Sleep, as `HealthSyncing.readAdded` names it.
+let HEALTH_SLEEP_KIND = "sleep"
+
 /// What the repository needs from the device health store — implemented by
 /// `Health/HealthKitManager.swift` (the HealthConnectManager port). Kept protocol-shaped so
 /// this file compiles and tests without HealthKit.
@@ -291,6 +367,13 @@ protocol HealthSyncing {
     func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession]
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay]
+    /// The types `readAdded` reads as readings, in the order to send them, and those that add up to a day's total.
+    var readingKinds: [String] { get }
+    var totalKinds: [String] { get }
+    /// Up to [limit] samples of [kind] from [floor] on, in the order they were written, after [anchor].
+    func readAdded(_ kind: String, after anchor: Data?, since floor: Date, limit: Int) async throws -> HealthPage
+    /// The totals of whole local days. Throws when one could not be read.
+    func readDayTotals(since: Date, until: Date) async throws -> [HcSample]
 }
 
 /// Default no-op health store (no permissions / HealthKit unavailable / tests).
@@ -301,6 +384,10 @@ struct NoopHealthSync: HealthSyncing {
     func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool { true }
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { [] }
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { [] }
+    var readingKinds: [String] { [] }
+    var totalKinds: [String] { [] }
+    func readAdded(_ kind: String, after anchor: Data?, since floor: Date, limit: Int) async throws -> HealthPage { HealthPage() }
+    func readDayTotals(since: Date, until: Date) async throws -> [HcSample] { [] }
 }
 
 /// Service-local error for the Kotlin `error(...)` / NoSuchElementException sites.
@@ -461,6 +548,9 @@ final class DossierMDRepository: @unchecked Sendable {
     // How far back each incremental health-store sync re-reads, to catch readings that
     // source apps write with a back-dated timestamp after the cursor advanced.
     private static let BACKFILL_LOOKBACK_DAYS: TimeInterval = 3
+
+    /// A first sync sends these days first, and then the rest of the year.
+    private static let FIRST_SYNC_DAYS: TimeInterval = 14
     // Label for the HealthDataSource row that on-device CGM readings are attributed to
     // (kind="device"; there's no CGM-specific SourceKind — the label carries the meaning).
     private static let CGM_SOURCE_LABEL = "FreeStyle Libre (CGM)"
@@ -489,14 +579,6 @@ final class DossierMDRepository: @unchecked Sendable {
     private static func parseInstant(_ iso: String) -> Date? {
         isoInstant.date(from: iso) ?? isoInstantFractional.date(from: iso)
     }
-
-    private static let localDate: DateFormatter = {
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "yyyy-MM-dd"
-        fmt.timeZone = .current // Kotlin: ZoneId.systemDefault()
-        return fmt
-    }()
 
     func openRecordExplanation(_ family: String, _ source: SourceRef) async throws -> ExplanationOpening { try await RecordExplanationAccess(rawApi, vault).open(family, source) }
     func readRecordExplanation(_ family: String, _ id: String) async throws -> ExplanationRead { try await RecordExplanationAccess(rawApi, vault).read(family, id) }
@@ -806,14 +888,20 @@ final class DossierMDRepository: @unchecked Sendable {
     /// delete the entries waiting to be sent. False when the server has no copy of `familyId`'s
     /// keys for this login; a stored copy settles the prompt itself.
     /// TWIN: web `api.unlockVaultInPlace` ↔ Android `unlockVaultInPlace`.
-    func unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?) async throws -> Bool {
+    func unlockVaultInPlace(
+        familyId: String, email: String, password: String, secretKey: String?,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof? = { nil }
+    ) async throws -> Bool {
         let login = tokens.loginGeneration()
         let generation = tokens.displayGeneration()
         // What can fail without the password comes first: a started proof is charged as an attempt.
         let keys = try await rawApi.vaultKeys()
         try requireServerKeysVerified(VaultEpochOut(epoch: keys.vault_epoch))
         let (proof, muk) = try await OpaqueAccount.reauthProofAndKey(email: email, password: password, secretKey: secretKey) {
-            [rawApi] in try await rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1: $0))
+            [rawApi] ke1 in
+            let admitted = await admission()
+            return try await rawApi.opaqueReauthStart(OpaqueProofStartIn(
+                ke1: ke1, preauth_nonce: admitted?.preauth_nonce, attempt_grant: admitted?.attempt_grant))
         }
         // Clears the charged attempt. The keys open without it.
         try? await rawApi.opaqueReauthFinish(OpaqueLoginFinishIn(ceremony_id: proof.ceremonyId, ke3: proof.ke3))
@@ -1172,9 +1260,9 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         // Until the key is here the saved copy says which person this login is, so going offline
         // doesn't show someone else's records first.
-        let own: SelfPerson?
+        let own: String?
         if let members {
-            own = SelfPerson(id: members.first(where: { $0.is_self })?.id)
+            own = members.first(where: { $0.is_self })?.id
         } else {
             own = vault.flatMap { savedSelf($0, me.id, unit.id) }
         }
@@ -1207,12 +1295,12 @@ final class DossierMDRepository: @unchecked Sendable {
         let session = Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: own?.id,
+            selfMemberId: own,
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
             flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil,
-            selfUnknown: members == nil && own?.id == nil
+            selfUnknown: members == nil && own == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1321,7 +1409,7 @@ final class DossierMDRepository: @unchecked Sendable {
         return Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: own?.id,
+            selfMemberId: own,
             featureFlags: flags ?? [:],
             role: unit.role ?? "member",
             usage: nil,
@@ -1331,17 +1419,13 @@ final class DossierMDRepository: @unchecked Sendable {
         )
     }
 
-    /// The login's own person, or that it has none.
-    private struct SelfPerson { let id: String? }
-
-    /// What the saved copy says about the login's own person; one the server has refused since is
-    /// none. Nil when no people can be read there. The copy may be from before the login got its
-    /// person, so a start online without the family's key waits for the server on "none" too.
-    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SelfPerson? {
+    /// The login's own person in the saved copy, unless the server has refused them since. Nil
+    /// doesn't mean that the login has none: the copy may be from before it got its person.
+    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> String? {
         guard let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) else { return nil }
         // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
         guard let refused = try? v.refusedPeople.of(userId, familyId) else { return nil }
-        return SelfPerson(id: saved.first(where: { $0.is_self && refused[$0.id] == nil })?.id)
+        return saved.first(where: { $0.is_self && refused[$0.id] == nil })?.id
     }
 
     private func readVault<T: Decodable>(
@@ -1489,16 +1573,17 @@ final class DossierMDRepository: @unchecked Sendable {
     /// TWIN: Android DossierMDRepository.changeOpaquePassword ↔ web lib/opaqueAccount.ts `changeOpaquePassword`.
     func changeOpaquePassword(
         email: String, current: String, next: String, deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof? = { nil },
         secondFactor: @escaping @Sendable () async throws -> SecondFactor
     ) async throws {
         try await runCredentialChange { [self] in
             // An earlier change with no known outcome first: a second one would replace its ID.
             guard await settlePendingChange() else { throw URLError(.notConnectedToInternet) }
             do {
-                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, secondFactor: secondFactor)
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, admission: admission, secondFactor: secondFactor)
             } catch let error as ApiError {
                 guard case .http(409, _, _, _, _) = error, errorDetailCode(error) == "stale_credential_version" else { throw error }
-                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, secondFactor: secondFactor)
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, admission: admission, secondFactor: secondFactor)
             }
         }
     }
@@ -1512,22 +1597,27 @@ final class DossierMDRepository: @unchecked Sendable {
 
     private func changeOpaquePasswordNow(
         email: String, current: String, next: String, deadline: TimeInterval,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof?,
         secondFactor: () async throws -> SecondFactor
     ) async throws {
+        // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+        let factor = try await secondFactor()
         let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [self, api] () async throws -> PreparedPasswordChange in
             #if DEBUG
             if let prepared = preparedPasswordChangeForTest { return prepared }
             #endif
             let vaultKeys = try await api.vaultKeys()
             if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+            let admitted = await admission()
             let (built, credential) = try await OpaqueAccount.changePasswordFinish(
                 email: email, currentPassword: current, newPassword: next, secretKey: nil, vaultKeys: vaultKeys
             ) { ke1, blinded in
-                try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1: ke1, blinded_element: blinded))
+                try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(
+                    ke1: ke1, blinded_element: blinded,
+                    preauth_nonce: admitted?.preauth_nonce, attempt_grant: admitted?.attempt_grant))
             }
             return (vaultKeys, built, credential)
         }
-        let factor = try await secondFactor()
         var finish = built
         finish.totp_code = factor.totpCode
         finish.passkey_handle = factor.passkey?.handle
@@ -3213,79 +3303,77 @@ final class DossierMDRepository: @unchecked Sendable {
     /// twice. TWIN: Android `healthSyncLock`.
     private let healthSyncLease = CaptureSender()
 
-    /// An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs to the
-    /// [login] it began under: the next one must not inherit a cursor for history it never sent.
+    /// What one health sync has done so far.
+    private final class HealthRun {
+        let familyId: String
+        let memberId: String
+        let sourceId: String
+        /// An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs to the
+        /// login it began under: the next one must not inherit a cursor for history it never sent.
+        let login: Int
+        let until = Date()
+        var accepted = 0
+        var skippedCloud = 0
+        var skippedStored = 0
+        var heldForKeys = 0
+        var sleepImported = 0
+        var sleepFailed = 0
+        var sleepFound = false
+        var refused: [RefusedHealthItem] = []
+        /// Nights this sync already tried to send. The window and the catch-up may both name one.
+        var triedNights: Set<String> = []
+        /// Those that did not get there and still can.
+        var unsentNights: Set<String> = []
+        var failure: Error?
+
+        init(familyId: String, memberId: String, sourceId: String, login: Int) {
+            self.familyId = familyId
+            self.memberId = memberId
+            self.sourceId = sourceId
+            self.login = login
+        }
+    }
+
+    /// Send the last days, then what is left of the year and what was written late (`catchUpHealth`).
     private func syncHealthNow(_ session: Session, login: Int, reimport: Bool) async throws -> HealthSyncResult {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
         let familyId = session.activeFamilyId
         try tokens.withLogin(login)
-        // A full year needs the family's keys, which no background write carries: reading it would only
+        // A first sync needs the family's keys, which no background write carries: reading it would only
         // keep the app's own sync waiting.
         if ApiService.backgroundWrite, tokens.lastSync() == nil {
             return HealthSyncResult(count: 0, incremental: false, complete: false)
         }
-        let sourceId = try await ensureSource(familyId, memberId, login)
-        let until = Date()
-        // First sync (or after a reset): look back a full year so existing history is
-        // pulled, not just data created since install. Then incremental from the cursor.
+        let run = HealthRun(
+            familyId: familyId, memberId: memberId, sourceId: try await ensureSource(familyId, memberId, login), login: login)
+        let until = run.until
         let lastSyncIso = tokens.lastSync()
         let cursor = reimport ? nil : lastSyncIso.flatMap { Self.parseInstant($0) }
         let incremental = cursor != nil
-        // The first sync after a sign-in. Part of the year may be stored already: by an earlier login or
+        // The first sync after a sign-in. Part of it may be stored already: by an earlier login or
         // another app, from an archive, or by a first sync that was cut short. Nobody asked to replace
         // it, so it stays as it is, corrections included, and only what is missing is added.
         let keepStored = !incremental && !reimport
-        // Overlap the incremental window by a few days. Health-store source apps (watches,
-        // Fitbit, Oura, OMRON, …) commonly write readings LATER but stamped with an EARLIER
-        // time — a pure time-cursor at `since` never sees those back-dated inserts, so
-        // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
-        // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
-        // them.
+        // Overlap the incremental window by a few days, with `overwrite` so re-reads replace rather than
+        // duplicate: apps correct their recent readings, and a background sync has no catch-up.
         let since: Date
         if let cursor {
             since = min(cursor, until.addingTimeInterval(-Self.BACKFILL_LOOKBACK_DAYS * 86_400))
         } else {
-            since = until.addingTimeInterval(-365 * 86_400)
+            since = until.addingTimeInterval(-(reimport ? 365 : Self.FIRST_SYNC_DAYS) * 86_400)
         }
         var found = 0
-        var accepted = 0
-        var skippedCloud = 0
-        var skippedStored = 0
-        var heldForKeys = 0
-        func upload(_ chunk: [MeasurementCreate], keyed: Bool) async throws {
-            try tokens.withLogin(login)
-            do {
-                let receipt = try await api.batchDevice(
-                    familyId,
-                    MeasurementBatch(source_id: sourceId, keep_stored: keepStored && keyed, measurements: chunk),
-                    keyless: !keyed)
-                accepted += receipt.measurements.count
-                skippedCloud += receipt.skipped_cloud
-                skippedStored += receipt.skipped_stored
-            } catch {
-                if keyed, (error as? ApiError)?.status == 428 || error is VaultKeysChangedError {
-                    heldForKeys += chunk.count
-                    return
-                }
-                // Defence in depth: the server no longer 404s a batch over a deleted source
-                // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
-                // foreign source as "no source"), but if this id is ever reported gone, forget
-                // it so the NEXT sync recreates one instead of reusing a dead id forever.
-                if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearHealthSourceId() } }
-                throw error
-            }
-        }
         // The keyed rows carry the family's keys when this device holds them; in a background run no
         // write does (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay
-        // on the phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
+        // on the phone and hold the cursor. TWIN: Android importHealthWindow sendKeyless / sendKeyed.
         var keylessRows: [MeasurementCreate] = []
         var keyedRows: [MeasurementCreate] = []
         func sendKeyless(over limit: Int) async throws {
             while keylessRows.count > limit {
                 let cut = healthUploadCut(keylessRows, max: Self.HEALTH_BATCH)
-                try await upload(Array(keylessRows.prefix(cut)), keyed: false)
+                _ = try await uploadHealthRows(run, Array(keylessRows.prefix(cut)), keyed: false)
                 keylessRows.removeFirst(cut)
             }
         }
@@ -3294,13 +3382,13 @@ final class DossierMDRepository: @unchecked Sendable {
             if keyedRows.count > limit { try await sendKeyless(over: 0) }
             while keyedRows.count > limit {
                 // Once refused, the rest would be too: a full year has many.
-                if heldForKeys > 0 {
-                    heldForKeys += keyedRows.count
+                if run.heldForKeys > 0 {
+                    run.heldForKeys += keyedRows.count
                     keyedRows.removeAll()
                     return
                 }
                 let cut = healthUploadCut(keyedRows, max: Self.HEALTH_BATCH)
-                try await upload(Array(keyedRows.prefix(cut)), keyed: true)
+                _ = try await uploadHealthRows(run, Array(keyedRows.prefix(cut)), keyed: true, keepStored: keepStored)
                 keyedRows.removeFirst(cut)
             }
         }
@@ -3309,8 +3397,8 @@ final class DossierMDRepository: @unchecked Sendable {
             let rows = Self.buildHealthDrafts(samples: part, memberId: memberId, overwrite: !keepStored)
             found += rows.count
             for row in rows {
-                // A full year goes up with the keys: without them the server does not find a reading
-                // that came from an archive or another app, and would store it twice.
+                // A first sync or a full year goes up with the keys: without them the server does not find
+                // a reading that came from an archive or another app, and would store it twice.
                 if !incremental || needsVaultKeysToReplace(row) {
                     keyedRows.append(row)
                 } else {
@@ -3322,102 +3410,26 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         try await sendKeyless(over: 0)
         try await sendKeyed(over: 0)
-        // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
-        // to vanish into `try?`, and the cursor then advanced on the readings alone — with only
-        // BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read. So the
-        // loop counts what did not upload, and any night a later sync could still send holds the
-        // cursor (`unsent`). Twin: Android syncHealth.
-        var sleepImported = 0
-        var sleepFailed = 0
-        var unsent = 0
-        // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
-        // night_of so re-syncs don't create duplicate health_app entries.
-        func asleepMinutes(_ s: HcSleepSession) -> Double? {
-            deviceStageMinutes(SleepEntryOut(
-                id: "", member_id: memberId, night_of: "",
-                sleep_start: Self.isoInstant.string(from: s.start), sleep_end: Self.isoInstant.string(from: s.end),
-                stages: s.stages.map {
-                    SleepStage(stage: $0.stage, start: Self.isoInstant.string(from: $0.start), end: Self.isoInstant.string(from: $0.end))
-                }
-            ))
-        }
-        // The server keeps one entry per night, so of several sessions ending on one day the most
-        // sleep is offered first. A session without stages counts for half its length: a similar one
-        // with stages wins over it, a nap with stages does not.
-        let sessions = try await health.readSleepSessions(since: since, until: until)
-            .map { (session: $0, rank: asleepMinutes($0) ?? $0.end.timeIntervalSince($0.start) / 120) }
-            .sorted { $0.rank > $1.rank }
-            .map(\.session)
-        if !sessions.isEmpty {
-            // The only duplicate check a night has on this side, so a lookup that failed is not "none
-            // on the server yet": send none this time and keep the window open for the next sync.
-            try tokens.withLogin(login)
-            let listed: [SleepEntryOut]?
-            do {
-                listed = try await api.sleepEntries(familyId, memberId: memberId)
-            } catch {
-                if Self.isCancellation(error) { throw error }
-                listed = nil
-            }
-            if let listed {
-                var existingNights = Set(listed.filter { $0.source == "health_app" }.map { $0.night_of })
-                for s in sessions {
-                    let night = Self.localDate.string(from: s.end)
-                    if existingNights.contains(night) { continue }
-                    // One key per night, minted before its write: any re-send of THIS request (the
-                    // auth refresh resend) replays its receipt. A later sync is a new attempt and
-                    // skips the night by the night_of read above. TWIN: Android syncHealth.
-                    let idempotencyKey = UUID().uuidString
-                    let stages = s.stages.isEmpty ? nil : s.stages.map {
-                        SleepStage(stage:$0.stage,start:Self.isoInstant.string(from:$0.start),end:Self.isoInstant.string(from:$0.end))
-                    }
-                    let asleep = asleepMinutes(s)
-                    try tokens.withLogin(login)
-                    let upload = try await uploadHealthItem {
-                        _ = try await api.createSleep(
-                            familyId,
-                            idempotencyKey: idempotencyKey,
-                            SleepEntryCreate(
-                                member_id: memberId,
-                                night_of: night,
-                                sleep_start: Self.isoInstant.string(from: s.start),
-                                sleep_end: Self.isoInstant.string(from: s.end),
-                                duration_min: asleep,
-                                stages: stages,
-                                source: "health_app",
-                                source_app: s.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
-                                duration_basis: asleep == nil ? "unknown" : "device"
-                            )
-                        )
-                    }
-                    switch upload {
-                    case .stored:
-                        existingNights.insert(night)
-                        sleepImported += 1
-                    case .alreadyStored: existingNights.insert(night)
-                    case .skippedCloud: skippedCloud += 1
-                    case .refused: sleepFailed += 1
-                    // The next sync sends it. Another session of that night must not take its place now.
-                    case .unsent: existingNights.insert(night); sleepFailed += 1; unsent += 1
-                    }
-                }
-            } else {
-                let nights = Set(sessions.map { Self.localDate.string(from: $0.end) }).count
-                sleepFailed += nights
-                unsent += nights
-            }
-        }
+        // A night belongs to the window it ends in, and may begin before it. From midnight, or a nap after
+        // [since] would take the place of that day's night.
+        let firstNight = Calendar.current.startOfDay(for: since)
+        let sessions = try await health.readSleepSessions(since: firstNight.addingTimeInterval(-86_400), until: until)
+            .filter { $0.end >= firstNight }
+        // Any night a later sync could still send holds the cursor: a night that failed a week ago is
+        // outside the next window. Twin: Android importHealthWindow.
+        try await sendHealthNights(run, sessions)
+        let complete = readComplete && run.unsentNights.isEmpty && run.heldForKeys == 0
         // A non-empty reading window settles even when the cloud supplies every reading instead.
-        // An empty sync must NOT pin the window to "now", or backfilled history (older timestamps) is
-        // never seen on later syncs. Nor past a part that could not be read, a night that never reached
-        // DossierMD or readings held for the family's keys: the cursor would put them out of reach for good. Nights count: a phone that shares only sleep has no readings.
-        if (found > 0 || !sessions.isEmpty) && readComplete && unsent == 0 && heldForKeys == 0 {
+        // An empty sync must NOT count as one, or the next would say "up to date" where the health store
+        // holds nothing. Nor does the cursor pass a part that could not be read, a night that never reached
+        // DossierMD or readings held for the family's keys. Nights count: a phone that shares only sleep has no readings.
+        if (found > 0 || !sessions.isEmpty) && complete {
             // Nights alone post no readings, and only the batch records the sync on the source. The
             // nights are stored already, so a failure here only leaves "last synced" behind.
             if found == 0 {
                 try tokens.withLogin(login)
                 do {
-                    _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))
+                    _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: run.sourceId, measurements: []))
                 } catch {
                     if Self.isCancellation(error) { throw error }
                 }
@@ -3426,12 +3438,278 @@ final class DossierMDRepository: @unchecked Sendable {
                 tokens.setLastSync(Self.isoInstant.string(from: until))
             }
         }
+        // The rest needs the keys, so the app sends it, never a background run. A phone that could not be
+        // read just now, or holds no keys, would fail there too.
+        var moreToSend = false
+        if !reimport, !ApiService.backgroundWrite {
+            moreToSend = true
+            if readComplete, run.heldForKeys == 0 {
+                do {
+                    moreToSend = try await !catchUpHealth(run, session, windowSince: since)
+                } catch {
+                    if Self.isCancellation(error) { throw error }
+                    // The last days are sent, and what is left is kept for the next sync.
+                    run.failure = error
+                }
+                // All that the health store holds may be older than the window.
+                if complete, tokens.lastSync() == nil, tokens.healthCatchUp()?.anchors.isEmpty == false {
+                    try tokens.withLogin(login) { tokens.setLastSync(Self.isoInstant.string(from: until)) }
+                }
+            }
+        }
         return HealthSyncResult(
-            count: accepted, incremental: incremental,
-            sleepImported: sleepImported, sleepFailed: sleepFailed, sleepFound: !sessions.isEmpty,
-            skippedCloud: skippedCloud, skippedStored: skippedStored, heldForKeys: heldForKeys,
-            complete: readComplete && unsent == 0 && heldForKeys == 0
+            count: run.accepted, incremental: incremental,
+            sleepImported: run.sleepImported, sleepFailed: run.sleepFailed, sleepFound: run.sleepFound,
+            skippedCloud: run.skippedCloud, skippedStored: run.skippedStored, heldForKeys: run.heldForKeys,
+            refused: run.refused, complete: complete, moreToSend: moreToSend, failure: run.failure
         )
+    }
+
+    /// Send what was written to the health store since the last look at it, a year back at most, whatever
+    /// time it carries: at first the whole year, later what an app wrote late. Each type has its own place
+    /// (`HealthCatchUp.anchors`), kept once everything before it is sent, so a sync that is cut short or
+    /// cancelled goes on from there. Nothing stored is replaced but a day's total: the person may have
+    /// corrected it. Only the new samples go up, not the rest of their day, which the person may have deleted.
+    /// False when something is left to send. TWIN: Android `PendingHealthDays` (by days, from the changes feed).
+    private func catchUpHealth(_ run: HealthRun, _ session: Session, windowSince: Date) async throws -> Bool {
+        var state = tokens.healthCatchUp()
+            ?? HealthCatchUp(familyId: run.familyId, floor: run.until.addingTimeInterval(-365 * 86_400))
+        if state.familyId != run.familyId {
+            // It goes on when that unit is open again, unless the person has left it.
+            if session.me.units.contains(where: { $0.id == state.familyId }) { return state.done }
+            state = HealthCatchUp(familyId: run.familyId, floor: run.until.addingTimeInterval(-365 * 86_400))
+        }
+        state.done = false
+        var kept = state
+        func save() throws {
+            try tokens.withLogin(run.login) { tokens.setHealthCatchUp(state) }
+            kept = state
+        }
+        try save()
+        /// One type that fails must not keep the others away. False when [work] failed. Throws when the rest would fail too.
+        func attempt(_ work: () async throws -> Void) async throws -> Bool {
+            do {
+                try await work()
+                return true
+            } catch {
+                if Self.isCancellation(error) || Self.healthFailureStops(error) { throw error }
+                run.failure = run.failure ?? error
+                return false
+            }
+        }
+        /// Reads on from the type's place until nothing is left or [take] says stop. A type that never gave
+        /// anything keeps no place: the person may allow it later, and then its whole year is new.
+        func read(_ kind: String, limit: Int, _ take: (HealthPage) async throws -> Bool) async throws {
+            while true {
+                try Task.checkCancellation()
+                let page = try await health.readAdded(kind, after: state.anchors[kind], since: state.floor, limit: limit)
+                guard let anchor = page.anchor else { return }
+                state.anchors[kind] = anchor
+                guard try await take(page) else { return }
+            }
+        }
+
+        // Totals and nights are read whole again, so their samples only name the days.
+        for kind in health.totalKinds {
+            _ = try await attempt {
+                try await read(kind, limit: 20_000) { state.days.formUnion($0.days); try save(); return true }
+            }
+        }
+        _ = try await attempt {
+            try await read(HEALTH_SLEEP_KIND, limit: 20_000) { state.nights.formUnion($0.days); try save(); return true }
+            guard let first = state.nights.min().flatMap(healthDayStart),
+                  let last = state.nights.max().flatMap(healthDayStart) else { return }
+            let sessions = try await health.readSleepSessions(
+                since: first.addingTimeInterval(-86_400), until: min(last.addingTimeInterval(2 * 86_400), run.until))
+            let named = state.nights
+            try await sendHealthNights(run, sessions.filter { named.contains(isoDate($0.end, in: .current)) })
+            state.nights.formIntersection(run.unsentNights)
+            try save()
+        }
+
+        let totals = "totals"
+        var totalDays: Set<String> = []
+        var waiting: [String: [HcSample]] = [:]
+        var stuck: Set<String> = []
+        var keysMissing = false
+        func upload(_ samples: [HcSample]) async throws {
+            // The window has just sent and counted its own days. They go up again because an app may have
+            // written to them meanwhile, but they are no news.
+            let windowDay = isoDate(windowSince, in: .current)
+            func inWindow(_ sample: HcSample) -> Bool {
+                sample.totalDay.map { $0 >= windowDay } ?? (sample.measuredAt >= windowSince)
+            }
+            for counted in [true, false] {
+                let part = samples.filter { inWindow($0) != counted }.sorted { $0.measuredAt < $1.measuredAt }
+                var rows = Self.buildHealthDrafts(samples: part, memberId: run.memberId, overwrite: false)
+                while !rows.isEmpty, !keysMissing {
+                    let cut = healthUploadCut(rows, max: Self.HEALTH_BATCH)
+                    keysMissing = try await !uploadHealthRows(
+                        run, Array(rows.prefix(cut)), keyed: true, keepStored: true, counted: counted)
+                    rows.removeFirst(cut)
+                }
+            }
+        }
+        /// Send what waits, all types together, and keep the places read so far. If that fails, each type goes
+        /// alone, and the one that fails again keeps its old place.
+        func send() async throws {
+            var rest = waiting
+            waiting = [:]
+            if rest.count > 1, try await attempt({ try await upload(rest.values.flatMap { $0 }) }) { rest = [:] }
+            for (kind, samples) in rest where !keysMissing {
+                if try await attempt({ try await upload(samples) }) { continue }
+                stuck.insert(kind)
+                state.anchors[kind] = kept.anchors[kind]
+                if kind == totals { state.days = totalDays }
+            }
+            if !keysMissing { try save() }
+        }
+        _ = try await attempt {
+            guard let first = state.days.min().flatMap(healthDayStart),
+                  let last = state.days.max().flatMap(healthDayStart) else { return }
+            let named = state.days
+            waiting[totals] = try await health.readDayTotals(since: first, until: min(last.addingTimeInterval(2 * 86_400), run.until))
+                .filter { $0.totalDay.map(named.contains) == true }
+            // Crossed off once they are sent.
+            totalDays = named
+            state.days = []
+        }
+        for kind in health.readingKinds where !keysMissing {
+            _ = try await attempt {
+                try await read(kind, limit: Self.HEALTH_BATCH) {
+                    waiting[kind, default: []] += $0.samples
+                    if waiting.values.reduce(0, { $0 + $1.count }) >= Self.HEALTH_BATCH { try await send() }
+                    return !keysMissing && !stuck.contains(kind)
+                }
+            }
+        }
+        if !keysMissing { try await send() }
+        if keysMissing || run.failure != nil || !state.nights.isEmpty { return false }
+        state.done = true
+        try save()
+        return true
+    }
+
+    /// The server cannot be reached or takes nothing now, so every other upload would fail too. Twin: Android `HealthRun.failed`.
+    private static func healthFailureStops(_ error: Error) -> Bool {
+        OfflinePolicy.isTransportFailure(error)
+            || [401, 403, 404, 408, 428, 429, 502, 503, 504].contains((error as? ApiError)?.status ?? 0)
+    }
+
+    /// Upload one batch. False when it waits for the family's keys. An upload that is not [counted] only
+    /// repeats what the window sent.
+    private func uploadHealthRows(
+        _ run: HealthRun, _ rows: [MeasurementCreate], keyed: Bool, keepStored: Bool = false, counted: Bool = true
+    ) async throws -> Bool {
+        try tokens.withLogin(run.login)
+        do {
+            let receipt = try await api.batchDevice(
+                run.familyId,
+                MeasurementBatch(source_id: run.sourceId, keep_stored: keepStored, measurements: rows),
+                reportRejections: true, keyless: !keyed)
+            guard counted else { return true }
+            run.accepted += receipt.measurements.count
+            run.skippedCloud += receipt.skipped_cloud
+            run.skippedStored += receipt.skipped_stored
+            run.refused += receipt.rejected.compactMap { refusal in
+                rows.indices.contains(refusal.index) ? refusedHealthItem(rows[refusal.index], refusal.detail) : nil
+            }
+            return true
+        } catch {
+            if keyed, (error as? ApiError)?.status == 428 || error is VaultKeysChangedError {
+                if counted { run.heldForKeys += rows.count }
+                return false
+            }
+            // Defence in depth: the server no longer 404s a batch over a deleted source
+            // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
+            // foreign source as "no source"), but if this id is ever reported gone, forget
+            // it so the NEXT sync recreates one instead of reusing a dead id forever.
+            if (error as? ApiError)?.status == 404 { try? tokens.withLogin(run.login) { tokens.clearHealthSourceId() } }
+            throw error
+        }
+    }
+
+    /// Sleep sessions go up one POST per night, and each can fail on its own.
+    private func sendHealthNights(_ run: HealthRun, _ found: [HcSleepSession]) async throws {
+        // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
+        // night_of so re-syncs don't create duplicate health_app entries.
+        func asleepMinutes(_ s: HcSleepSession) -> Double? {
+            deviceStageMinutes(SleepEntryOut(
+                id: "", member_id: run.memberId, night_of: "",
+                sleep_start: Self.isoInstant.string(from: s.start), sleep_end: Self.isoInstant.string(from: s.end),
+                stages: s.stages.map {
+                    SleepStage(stage: $0.stage, start: Self.isoInstant.string(from: $0.start), end: Self.isoInstant.string(from: $0.end))
+                }
+            ))
+        }
+        let tried = run.triedNights
+        // The server keeps one entry per night, so of several sessions ending on one day the most
+        // sleep is offered first. A session without stages counts for half its length: a similar one
+        // with stages wins over it, a nap with stages does not.
+        let sessions = found
+            .filter { !tried.contains(isoDate($0.end, in: .current)) }
+            .map { (session: $0, rank: asleepMinutes($0) ?? $0.end.timeIntervalSince($0.start) / 120) }
+            .sorted { $0.rank > $1.rank }
+            .map(\.session)
+        if sessions.isEmpty { return }
+        run.sleepFound = true
+        let nights = Set(sessions.map { isoDate($0.end, in: .current) })
+        run.triedNights.formUnion(nights)
+        // The only duplicate check a night has on this side, so a lookup that failed is not "none
+        // on the server yet": send none this time and leave them for the next sync.
+        try tokens.withLogin(run.login)
+        let listed: [SleepEntryOut]
+        do {
+            listed = try await api.sleepEntries(run.familyId, memberId: run.memberId)
+        } catch {
+            if Self.isCancellation(error) { throw error }
+            run.sleepFailed += nights.count
+            run.unsentNights.formUnion(nights)
+            return
+        }
+        var existingNights = Set(listed.filter { $0.source == "health_app" }.map { $0.night_of })
+        for s in sessions {
+            let night = isoDate(s.end, in: .current)
+            if existingNights.contains(night) { continue }
+            // One key per night, minted before its write: any re-send of THIS request (the
+            // auth refresh resend) replays its receipt. A later sync is a new attempt and
+            // skips the night by the night_of read above. TWIN: Android importHealthWindow.
+            let idempotencyKey = UUID().uuidString
+            let stages = s.stages.isEmpty ? nil : s.stages.map {
+                SleepStage(stage: $0.stage, start: Self.isoInstant.string(from: $0.start), end: Self.isoInstant.string(from: $0.end))
+            }
+            let asleep = asleepMinutes(s)
+            try tokens.withLogin(run.login)
+            let upload = try await uploadHealthItem {
+                _ = try await api.createSleep(
+                    run.familyId,
+                    idempotencyKey: idempotencyKey,
+                    SleepEntryCreate(
+                        member_id: run.memberId,
+                        night_of: night,
+                        sleep_start: Self.isoInstant.string(from: s.start),
+                        sleep_end: Self.isoInstant.string(from: s.end),
+                        duration_min: asleep,
+                        stages: stages,
+                        source: "health_app",
+                        source_app: s.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
+                        duration_basis: asleep == nil ? "unknown" : "device"
+                    )
+                )
+            }
+            switch upload {
+            case .stored:
+                existingNights.insert(night)
+                run.sleepImported += 1
+            case .alreadyStored: existingNights.insert(night)
+            case .skippedCloud: run.skippedCloud += 1
+            case let .refused(error):
+                run.sleepFailed += 1
+                run.refused.append(RefusedHealthItem(what: "Sleep", day: night, reason: friendlyWriteError(error, "no reason given")))
+            // The next sync sends it. Another session of that night must not take its place now.
+            case .unsent: existingNights.insert(night); run.sleepFailed += 1; run.unsentNights.insert(night)
+            }
+        }
     }
 
     /// How one health-store sleep session's POST ended. Twin: Android `HealthItemUpload`.
@@ -3448,7 +3726,7 @@ final class DossierMDRepository: @unchecked Sendable {
         /// DossierMD refused THIS item — a 4xx about its content (a night over 24 h). The same body
         /// gets the same answer on every retry, so it is reported but cannot hold the cursor: that
         /// would re-read an ever-growing window on every sync, for good.
-        case refused
+        case refused(Error)
         /// It never got there — a transport failure, a 5xx, an appliance's or an expired session's
         /// 401/403, a timeout, a rate limit, or a 428 (this device holds no family keys right now).
         /// A later sync could still send it.
@@ -3469,7 +3747,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 let detail = (json as? [String: Any])?["detail"] as? [String: Any]
                 return (detail?["code"] as? String) == "cloud_precedence" ? .skippedCloud : .alreadyStored
             case 401, 403, 408, 428, 429: return .unsent
-            case 400 ..< 500: return .refused
+            case 400 ..< 500: return .refused(error)
             default: return .unsent
             }
         }
