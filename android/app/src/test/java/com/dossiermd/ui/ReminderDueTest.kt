@@ -65,6 +65,7 @@ class ReminderDueTest {
         assertEquals(fixture.getAsJsonObject("notes").entrySet().associate { it.key to it.value.asString }, notes)
         val adopt = fixture.getAsJsonObject("adopt_zone")
         assertEquals(adopt.get("label").asString, adoptZoneLabel(adopt.get("zone").asString))
+        assertEquals(adopt.get("hint").asString, adoptZoneHint(adopt.get("zone").asString))
     }
 
     @Test fun tellsRemindersFromAppointments() {

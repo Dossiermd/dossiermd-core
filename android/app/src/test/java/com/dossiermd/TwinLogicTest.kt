@@ -402,6 +402,7 @@ import com.dossiermd.ui.scheduleZone
 import com.dossiermd.ui.scheduleZoneLine
 import com.dossiermd.ui.setPattern
 import com.dossiermd.ui.setRemind
+import com.dossiermd.ui.setZone
 import com.dossiermd.ui.setSlotLabel
 import com.dossiermd.ui.ScheduleTimingRefusal
 import com.dossiermd.ui.TIMING_KEEP_LABEL_TIME
@@ -6570,6 +6571,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Times are in Australia/Sydney", scheduleZoneLine(sydney, own = "Europe/London"))
         assertEquals("Uses your time zone: Australia/Sydney", scheduleZoneLine(sydney, own = "Australia/Sydney"))
         assertEquals("Uses your time zone: Europe/London", scheduleZoneLine(sydney.copy(tz = null), own = "Europe/London"))
+        // Moving it is the person's own tap: only the zone changes, and saving keeps it.
+        val moved = setZone(sydney, "Europe/London")
+        assertEquals(sydney.copy(tz = "Europe/London"), moved)
+        assertEquals(moved, normalizeForSave(moved, scheduleZone(moved, own = "Asia/Tokyo")))
     }
 
     // --- widget Meds slices (port twin: ios/DossierMD/Data/WidgetRefresh.swift medsSlices) ---

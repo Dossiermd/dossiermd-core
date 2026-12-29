@@ -41,6 +41,11 @@ const SPECIFIC_DAYS: DoseSchedule = {
 /** Mon/Wed/Fri, two times (one labelled), reminders on. */
 export const SpecificDays: Story = { args: { value: SPECIFIC_DAYS } };
 
+/** Times kept in another zone after a move, with the button that brings them to the viewer's. */
+export const OtherTimeZone: Story = {
+  args: { value: { ...SPECIFIC_DAYS, tz: "Australia/Sydney" } },
+};
+
 /** 21 days on, 7 off — e.g. a contraceptive pill pack. */
 export const Cycle: Story = {
   args: {

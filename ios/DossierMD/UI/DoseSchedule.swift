@@ -562,6 +562,14 @@ private func nextFreeHour(_ fromHour: Int, _ used: Set<String>) -> String? {
     (0..<24).map { doseClock(floorMod(fromHour + $0, 24) * 60) }.first { !used.contains($0) }
 }
 
+/// Move the clock times to zone `tz`, the times themselves unchanged (18:00 stays 18:00): what
+/// "Use Zurich time" does after a move. Only ever on the person's own tap.
+func setZone(_ s: DoseScheduleDto, _ tz: String) -> DoseScheduleDto {
+    var next = s
+    next.tz = tz
+    return next
+}
+
 /// Turn reminders on or off. On fills every untimed slot — with its label's default time, else the
 /// next free whole hour from 08:00 — so there is something to remind at. A label default is never
 /// shifted: two doses at one label's time stay visible as the duplicate error, never a

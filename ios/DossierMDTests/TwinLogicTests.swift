@@ -5002,6 +5002,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Times are in Australia/Sydney", scheduleZoneLine(sydney, own: "Europe/London"))
         XCTAssertEqual("Uses your time zone: Australia/Sydney", scheduleZoneLine(sydney, own: "Australia/Sydney"))
         XCTAssertEqual("Uses your time zone: Europe/London", scheduleZoneLine(zoneless, own: "Europe/London"))
+        // Moving it is the person's own tap: only the zone changes, and saving keeps it.
+        let moved = setZone(sydney, "Europe/London")
+        var expected = sydney
+        expected.tz = "Europe/London"
+        XCTAssertEqual(expected, moved)
+        XCTAssertEqual(moved, normalizeForSave(moved, scheduleZone(moved, own: "Asia/Tokyo")))
     }
 
     // --- widget Meds slices (port twin: android widget/WidgetRefresh.kt medsSlices) ----------
