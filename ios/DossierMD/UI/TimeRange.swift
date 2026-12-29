@@ -400,9 +400,9 @@ struct RangeMenu: View {
                     options: TIME_RANGE_PRESETS.map { ($0.key, rangeMenuLabel($0.key)) } + [("custom", "Custom…")],
                     selected: value.preset
                 ) { key in
-                    let today = isoDate()
+                    let day = today()
                     onChange(key == "custom"
-                        ? TimeRangeSel(preset: "custom", start: minusDays(today, 14), end: today)
+                        ? TimeRangeSel(preset: "custom", start: minusDays(day, 14), end: day)
                         : TimeRangeSel(preset: key))
                 }
             }
