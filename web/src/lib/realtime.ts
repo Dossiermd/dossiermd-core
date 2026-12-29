@@ -119,9 +119,9 @@ export function realtimeQueryKeys(resource: string, familyId: string): QueryKey[
 /** Cancel THEN invalidate: TanStack's invalidate only cancels an in-flight fetch of a query that
  *  already has data, so without the cancel a response requested before a revoke could land
  *  afterwards and be cached as fresh. */
-export async function refreshQuery(qc: QueryClient, queryKey: QueryKey, exact = false): Promise<void> {
-  await qc.cancelQueries({ queryKey, exact });
-  await qc.invalidateQueries({ queryKey, exact });
+export async function refreshQuery(qc: QueryClient, queryKey: QueryKey): Promise<void> {
+  await qc.cancelQueries({ queryKey });
+  await qc.invalidateQueries({ queryKey });
 }
 
 /** Refresh every view of these resources for one family (the SSE bridge and local mutations). */
@@ -149,14 +149,16 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
   } else if (!NEVER_AUTO_REFRESH.includes(resource)) {
     // Never a side-effecting GET, whatever name the server publishes.
     const queryKey = [resource, familyId];
-    // An invalidate joins a first load still under way, which may answer from before the change.
-    // Only an own write replaces it: a phone syncing batch after batch would restart it for ever.
+    // An invalidate only joins a first load under way, which may answer from before an own write:
+    // read that view once more when it lands. Not for events: `own` writes are few, syncs are not.
     const firstLoads = own
       ? qc.getQueryCache().findAll({ queryKey, fetchStatus: "fetching", predicate: (q) => q.state.data === undefined })
       : [];
-    // At once for the rest: `awaitOwnRefresh` waits for these reads.
-    void qc.invalidateQueries({ queryKey, predicate: (q) => !firstLoads.includes(q) });
-    for (const q of firstLoads) void refreshQuery(qc, q.queryKey, true);
+    void qc.invalidateQueries({ queryKey });
+    for (const q of firstLoads) {
+      const again = () => qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+      q.promise?.then(again, () => {});
+    }
   }
   if (isExplanationSourceResource(resource)) {
     void qc.invalidateQueries({ queryKey: ["record-explanation-source", familyId] });
@@ -177,9 +179,9 @@ export function applyFamilyEvent(qc: QueryClient, familyId: string, resource: st
 /** How long after this tab's own write its not-yet-seen SSE echo is still expected. */
 export const OWN_ECHO_WINDOW_MS = 3_000;
 
-// Own-write echo bookkeeping per (family, resource). Only events the server marked as this
-// tab's own count; which of the tab's writes caused one is not known: `inFlight` writes running, `unseen` of them started on a live stream whose echo
-// hasn't arrived, `deferred` = an event was absorbed during flight, `owed` = expiry instants of
+// Own-write echo bookkeeping per (family, resource). Only events the server marked as
+// this tab's own count; which of the tab's writes caused one is not known: `inFlight` writes
+// running, `unseen` of them started on a live stream whose echo hasn't arrived, `deferred` = an event was absorbed during flight, `owed` = expiry instants of
 // echoes still expected after a write finished.
 type EchoSlot = { inFlight: number; unseen: number; deferred: boolean; owed: number[] };
 const slots = new Map<string, EchoSlot>();
@@ -202,8 +204,9 @@ export function setRealtimeStreamLive(live: boolean): void {
   }
 }
 
-/** The SSE entry point for a family event. Someone else's change is always applied. This tab's own is absorbed while its write is in flight (the write's refresh
- *  comes after it), or as the one echo a finished write still owes; otherwise applied. */
+/** The SSE entry point for a family event. Someone else's change is always applied. This tab's
+ *  own is absorbed while its write is in flight (the write's refresh comes after it), or as the
+ *  one echo a finished write still owes; otherwise applied. */
 export function handleFamilyEvent(
   qc: QueryClient,
   familyId: string,

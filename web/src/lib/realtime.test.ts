@@ -302,17 +302,24 @@ describe("own-write echo coalescing", () => {
     expect(view).toHaveBeenCalledTimes(3);
   });
 
-  it("a write replaces a first load that was still under way", async () => {
+  it("a view still on its first load is waited for, then read once more", async () => {
     const answers: ((rows: string[]) => void)[] = [];
     const read = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
-    unsubscribes.push(new QueryObserver(qc, { queryKey: ["nutrition", "f1"], queryFn: read }).subscribe(() => {}));
+    const key = ["nutrition", "f1"];
+    unsubscribes.push(new QueryObserver(qc, { queryKey: key, queryFn: read }).subscribe(() => {}));
     await ownWrite(qc, "f1", "nutrition", async () => "ok");
+    let landed = false;
+    const wait = awaitOwnRefresh(qc, key).then(() => (landed = true));
+    await flush();
+    expect(landed).toBe(false);
+    answers[0]([]); // read before the write
+    await wait;
     await flush();
     expect(read).toHaveBeenCalledTimes(2);
     answers[1](["new entry"]);
-    answers[0]([]); // read before the write
     await flush();
-    expect(qc.getQueryData(["nutrition", "f1"])).toEqual(["new entry"]);
+    expect(qc.getQueryData(key)).toEqual(["new entry"]);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("awaitOwnRefresh waits for a loaded list while another view is still loading", async () => {
@@ -330,7 +337,7 @@ describe("own-write echo coalescing", () => {
     answers[1](["new"]);
     expect(await fresh).toEqual(["new"]);
     expect(list).toHaveBeenCalledTimes(2);
-    expect(slow).toHaveBeenCalledTimes(2);
+    expect(slow).toHaveBeenCalledTimes(1);
   });
 
   it("someone else's changes never restart a first load, however many arrive", async () => {
