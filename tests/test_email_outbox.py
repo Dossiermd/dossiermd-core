@@ -14,9 +14,12 @@ from sqlalchemy import delete, select, update
 from app import db
 from app.models.account_rescue import AccountRescueLink
 from app.models.email_outbox import QueuedEmail
+from app.models.erasure import ErasureRequest
 from app.models.user import User
 from app.services import email_outbox as outbox
+from app.services import password_reset_hold as holds
 from app.services.email import MailTransportError
+from app.services.erasure.login import execute_login
 from app.services.security_mail import FIXED, RESCUE
 from app.services.share_link import hash_token
 from tests.account_takeover_support import RESCUE_LINK
@@ -195,21 +198,88 @@ async def test_a_spent_mail_budget_holds_back_only_the_warnings_that_must_arrive
     assert row.next_attempt_at.replace(tzinfo=UTC) > datetime.now(UTC) + timedelta(minutes=19)
 
 
-async def test_an_old_email_is_dropped_only_once_tried(user, mail):
+async def test_an_old_email_is_dropped_only_once_tried(user, mail, monkeypatch):
     await _queue(user)
     await _queue(user, "passkey_removed")
     async with db.SessionLocal() as session:
+        old = datetime.now(UTC) - outbox.EMAIL_LIFE
+        await session.execute(update(QueuedEmail).values(created_at=old))
         await session.execute(
-            update(QueuedEmail).values(created_at=datetime.now(UTC) - outbox.EMAIL_LIFE)
-        )
-        await session.execute(
-            update(QueuedEmail).where(QueuedEmail.kind == "passkey_added").values(attempts=1)
+            update(QueuedEmail)
+            .where(QueuedEmail.kind == "passkey_added")
+            .values(first_tried_at=old)
         )
         await session.commit()
-    await outbox.send_due_emails()  # the worker was down for a day: the untried one still goes
+
+    class Down:
+        async def send(self, **_):
+            raise ConnectionRefusedError
+
+    # The worker was down for a day: the untried one still goes, and one failure doesn't end it.
+    with monkeypatch.context() as patch:
+        patch.setattr("app.services.email.get_email_sender", lambda: Down())
+        await outbox.send_due_emails()
+    await _due_now()
+    await outbox.send_due_emails()
     assert await _rows() == [] and [m["subject"] for m in mail.sent] == [
         FIXED["passkey_removed"][0]
     ]
+
+
+async def test_the_hours_of_a_link_start_when_its_email_leaves(user, mail):
+    await _queue_rescue(user, "email_changed", "email_change")
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(AccountRescueLink).values(expires_at=datetime.now(UTC) + timedelta(hours=2))
+        )
+        await session.commit()
+    await outbox.send_due_emails()
+    assert "within 72 hours" in mail.sent[0]["text"]
+    async with db.SessionLocal() as session:
+        expires = await session.scalar(select(AccountRescueLink.expires_at))
+    assert expires.replace(tzinfo=UTC) > datetime.now(UTC) + timedelta(hours=71)
+
+
+async def test_a_cancelled_or_replaced_reset_is_not_announced(user, mail):
+    async with db.SessionLocal() as session:
+        owner = await session.get(User, user.id)
+        for _ in range(2):
+            await holds.place_hold_locked(session, owner, password_hash="x", now=datetime.now(UTC))
+        await session.commit()
+        assert [row.kind for row in await _rows()] == ["reset_hold"]
+        await holds.cancel_hold(session, user.id, reason=holds.CANCELLED_BY_OWNER)
+        await session.commit()
+    await outbox.send_due_emails()
+    assert mail.sent == []
+
+
+async def test_erasing_the_login_first_sends_what_waits(user, mail):
+    await _queue_rescue(user, "email_changed", "email_change")
+    other = User(email="other@example.com", password_hash="synthetic", display_name="Other")
+    async with db.SessionLocal() as session:
+        session.add(other)
+        await session.commit()
+        await _queue(other)
+        request = ErasureRequest(
+            scope="login",
+            target_user_id=user.id,
+            requested_via="closure",
+            status="running",
+            next_attempt_at=datetime.now(UTC),
+            accepted_at=datetime.now(UTC),
+        )
+        session.add(request)
+        await session.commit()
+
+        async def checkpoint(_):
+            await session.commit()
+
+        assert await execute_login(session, request, checkpoint=checkpoint)
+        await session.commit()
+    assert [(m["to"], m["subject"]) for m in mail.sent] == [
+        (EMAIL, "Your DossierMD email was changed")
+    ]
+    assert [row.user_id for row in await _rows()] == [other.id]
 
 
 async def test_a_spent_link_gets_no_email(user, mail):

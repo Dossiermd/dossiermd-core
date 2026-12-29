@@ -7,7 +7,6 @@ Create Date: 2026-12-29
 
 from __future__ import annotations
 
-import sqlalchemy as sa
 from alembic import op
 
 revision = "0039_email_outbox"
@@ -17,23 +16,28 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.create_table(
-        "email_outbox",
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("kind", sa.String(40), nullable=False),
-        sa.Column("recipient", sa.String(320), nullable=False),
-        sa.Column("dedupe_id", sa.String(200), nullable=False),
-        sa.Column("params", sa.JSON(), nullable=False),
-        sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS email_outbox (
+            id UUID NOT NULL PRIMARY KEY,
+            user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            kind VARCHAR(40) NOT NULL,
+            recipient VARCHAR(320) NOT NULL,
+            dedupe_id VARCHAR(200) NOT NULL,
+            params JSON NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            first_tried_at TIMESTAMP WITH TIME ZONE,
+            created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+            next_attempt_at TIMESTAMP WITH TIME ZONE NOT NULL
+        )
+        """
     )
-    op.create_index("ix_email_outbox_user_id", "email_outbox", ["user_id"])
-    op.create_index("ix_email_outbox_next_attempt_at", "email_outbox", ["next_attempt_at"])
+    op.execute("CREATE INDEX IF NOT EXISTS ix_email_outbox_user_id ON email_outbox (user_id)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_email_outbox_next_attempt_at"
+        " ON email_outbox (next_attempt_at)"
+    )
 
 
 def downgrade() -> None:
-    op.drop_table("email_outbox")
+    op.execute("DROP TABLE IF EXISTS email_outbox")

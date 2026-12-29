@@ -116,16 +116,17 @@ async def issue_rescue_link(
 
 async def renew_rescue_token(session: AsyncSession, link_id: UUID) -> str | None:
     """A new raw token for a live link, for the one mail about to leave; the token before it
-    stops working. None when the link was spent or has expired. Caller commits."""
-    token = secrets.token_urlsafe(32)
+    stops working. The link's hours start again, because the mail names them. None when the link
+    was spent or has expired. Caller commits."""
+    token, now = secrets.token_urlsafe(32), datetime.now(UTC)
     result = await session.execute(
         update(AccountRescueLink)
         .where(
             AccountRescueLink.id == link_id,
             AccountRescueLink.consumed_at.is_(None),
-            AccountRescueLink.expires_at > datetime.now(UTC),
+            AccountRescueLink.expires_at > now,
         )
-        .values(token_hash=hash_token(token))
+        .values(token_hash=hash_token(token), expires_at=now + timedelta(hours=RESCUE_TTL_HOURS))
     )
     return token if result.rowcount else None  # type: ignore[attr-defined]
 

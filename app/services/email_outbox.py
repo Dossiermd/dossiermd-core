@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.db as _db
@@ -40,8 +40,8 @@ from app.services.security_mail import EXPORT_ORDERED, FIXED, RESCUE
 
 logger = logging.getLogger("dossiermd.email_outbox")
 
-# Once tried, a row lives shorter than its mail event, so no attempt can outlive the record of the
-# one before it. A row that no worker has taken yet waits as long as a "this wasn't me" link works.
+# From its first try a row lives shorter than its mail event, so no attempt can outlive the record
+# of the one before it. A row not tried yet waits as long as a "this wasn't me" link works.
 EMAIL_LIFE = timedelta(seconds=EVENT_TTL_SECONDS) - timedelta(hours=1)
 UNTRIED_LIFE = timedelta(hours=RESCUE_TTL_HOURS)
 # Longer than one send may take: another worker takes the row only once this one is gone.
@@ -50,7 +50,15 @@ MAX_PAUSE = 3600
 RUN_BUDGET_S = 45  # a run starts no send after this; the next one takes what is left
 # Over the mail budget these wait for the next allowance. Any other kind is dropped, so a burst of
 # small alerts can't use up the allowance of the hours to come and hold back one of these.
-_MUST_ARRIVE = frozenset({"email_changed", "reset_hold"})
+_MUST_ARRIVE = frozenset(
+    {
+        "email_changed",
+        "password_reset_by_phrase",
+        "password_reset_by_recovery",
+        "password_reset_released",
+        "reset_hold",
+    }
+)
 _LINK = "link"
 
 
@@ -108,8 +116,11 @@ async def _drop_expired(now: datetime) -> None:
         result = await session.execute(
             delete(QueuedEmail).where(
                 or_(
-                    QueuedEmail.created_at <= now - UNTRIED_LIFE,
-                    and_(QueuedEmail.created_at <= now - EMAIL_LIFE, QueuedEmail.attempts > 0),
+                    QueuedEmail.first_tried_at <= now - EMAIL_LIFE,
+                    and_(
+                        QueuedEmail.first_tried_at.is_(None),
+                        QueuedEmail.created_at <= now - UNTRIED_LIFE,
+                    ),
                 )
             )
         )
@@ -118,12 +129,15 @@ async def _drop_expired(now: datetime) -> None:
         logger.warning("queued mail expired unsent count=%d", result.rowcount)  # type: ignore[attr-defined]
 
 
-async def _claim(now: datetime) -> QueuedEmail | None:
-    """The next due row, leased, counted as tried and detached."""
+async def _claim(now: datetime, user_id: uuid.UUID | None) -> QueuedEmail | None:
+    """The next due row (of one login), leased, counted as tried and detached."""
     async with _db.SessionLocal() as session:
         row = await session.scalar(
             select(QueuedEmail)
-            .where(QueuedEmail.next_attempt_at <= now)
+            .where(
+                QueuedEmail.next_attempt_at <= now,
+                QueuedEmail.user_id == user_id if user_id is not None else true(),
+            )
             .order_by(QueuedEmail.next_attempt_at)
             .limit(1)
             .with_for_update(skip_locked=True)
@@ -131,6 +145,7 @@ async def _claim(now: datetime) -> QueuedEmail | None:
         if row is not None:
             row.next_attempt_at = now + CLAIM
             row.attempts += 1
+            row.first_tried_at = row.first_tried_at or now
         await session.commit()
         return row
 
@@ -179,14 +194,14 @@ async def _attempt(row: QueuedEmail) -> tuple[bool, int]:
     return result != "failed" or reservation.refused, 0
 
 
-async def send_due_emails(*, limit: int = 50) -> int:
-    """Take each due row once; return how many got their final answer."""
+async def send_due_emails(*, limit: int = 50, user_id: uuid.UUID | None = None) -> int:
+    """Take each due row (of one login) once; return how many got their final answer."""
     await _drop_expired(datetime.now(UTC))
     done, started = 0, time.monotonic()
     for _ in range(limit):
         if time.monotonic() - started > RUN_BUDGET_S:
             break
-        row = await _claim(datetime.now(UTC))
+        row = await _claim(datetime.now(UTC), user_id)
         if row is None:
             break
         try:
@@ -199,13 +214,15 @@ async def send_due_emails(*, limit: int = 50) -> int:
                 await session.execute(delete(QueuedEmail).where(QueuedEmail.id == row.id))
                 done += 1
             else:
-                pause = wait or min(MAX_PAUSE, 60 * 2 ** (row.attempts - 1))
+                # A wait for the mail budget or for Redis is not a try.
+                attempts = row.attempts - 1 if wait else row.attempts
+                pause = wait or min(MAX_PAUSE, 60 * 2 ** (attempts - 1))
                 await session.execute(
                     update(QueuedEmail)
                     .where(QueuedEmail.id == row.id)
                     .values(
-                        # A wait for the mail budget or for Redis is not a try.
-                        attempts=row.attempts - 1 if wait else row.attempts,
+                        attempts=attempts,
+                        first_tried_at=row.first_tried_at if attempts else None,
                         next_attempt_at=datetime.now(UTC) + timedelta(seconds=pause),
                     )
                 )

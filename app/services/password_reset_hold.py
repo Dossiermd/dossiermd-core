@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction
+from app.models.email_outbox import QueuedEmail
 from app.models.family import Membership
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.passkey import WebauthnCredential
@@ -192,6 +193,7 @@ async def place_hold_locked(
         action=AuditAction.password_reset_held,
     )
     release_at = _utc(hold.release_at)
+    await _drop_hold_mail(session, user.id)
     # The owner's mail with the cancel link commits with the hold. For a recovery-escrow hold it
     # names the time the RECOVERY SERVICE releases.
     await queue_rescue_email(
@@ -518,6 +520,14 @@ async def reset_family_ids(
     return ids
 
 
+async def _drop_hold_mail(session: AsyncSession, user_id: UUID) -> None:
+    """A mail still waiting about a hold that is gone or replaced would announce a password
+    change that won't happen."""
+    await session.execute(
+        delete(QueuedEmail).where(QueuedEmail.user_id == user_id, QueuedEmail.kind == "reset_hold")
+    )
+
+
 async def cancel_hold(session: AsyncSession, user_id: UUID, *, reason: str) -> bool:
     """The account is locked. Delete the hold, discard ANY staged credential (a reset waiting
     on the hold, or the grant a released recovery escrow left), and audit why; False when
@@ -537,6 +547,7 @@ async def cancel_hold(session: AsyncSession, user_id: UUID, *, reason: str) -> b
         user.staged_credential = None
     if hold is not None:
         await session.delete(hold)
+        await _drop_hold_mail(session, user_id)
     await record_audit(
         session,
         actor_type=ActorType.worker if reason == CANCELLED_AT_RELEASE else ActorType.user,

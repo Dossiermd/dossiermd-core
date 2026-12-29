@@ -154,14 +154,19 @@ async def clear_recovery_holder(
             )
         )
     ).all()
-    # One mail for an owner of several of these families: the text names none.
-    waiting = set(
-        await session.scalars(
-            select(QueuedEmail.user_id).where(QueuedEmail.kind == "recovery_phrase_replace")
+    # One mail for an owner of several of these families: the text names none. A row for another
+    # address, or one the mail server already failed on, does not stand in for this one.
+    waiting = {
+        (row.user_id, row.recipient)
+        for row in await session.execute(
+            select(QueuedEmail.user_id, QueuedEmail.recipient).where(
+                QueuedEmail.kind == "recovery_phrase_replace",
+                QueuedEmail.first_tried_at.is_(None),
+            )
         )
-    )
+    }
     for owner_id, email in owners:
-        if owner_id in waiting:
+        if (owner_id, email) in waiting:
             continue
         await queue_email(session, "recovery_phrase_replace", user_id=owner_id, to=email)
 
