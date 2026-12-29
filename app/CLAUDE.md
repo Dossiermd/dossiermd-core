@@ -128,7 +128,8 @@ sealed to the worker. The KMS master key wraps the server's own secrets and neve
 - **`app/security/boundary.py`** — **the only sanctioned path to plaintext.**
   `open_family_cipher(...)` is an async context manager that takes the family keys
   the request brought (or a job's ticket), writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
-  unit of work, then drops the key. New code that needs to read/write encrypted
+  unit of work, then drops the key. The row outlives a rollback: `request_session` saves it for a
+  request, `RestoreGuardedSession.close` for a job. New code that needs to read/write encrypted
   data MUST go through this — never open a key bundle directly.
   Write scopes take the family advisory transaction lock (exclusive) before a refreshed key
   read; `for_write=False` takes it SHARED and cannot encrypt. Pure-read paths (GET handlers,

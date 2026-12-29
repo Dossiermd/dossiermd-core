@@ -653,7 +653,6 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             let first = site.wire()
             try await self.activate("Cancel", in: window)
-            try await self.activate("Leave form", in: window)
             try await self.waitFor { AlertActions.presentedAlert() == nil && !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             try await self.activate("Add lab panel", in: window)
             try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }

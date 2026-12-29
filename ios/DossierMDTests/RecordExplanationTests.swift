@@ -800,7 +800,7 @@ final class RecordExplanationTests: XCTestCase {
         ExplanationURLProtocol.respond = { try server.respond($0) }
         let tokens = TokenStore()
         let repo = DossierMDRepository(api: ApiService(tokens: tokens, session: urlSession, baseURL: { URL(string: "https://fixture.invalid/")! }), tokens: tokens, vault: vault)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"test@example.com","display_name":"Person"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"test@example.com","display_name":"Person","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: server.source.family_id, selfMemberId: nil, featureFlags: ["record_explanations": true, "documents": true, "labs": true], role: "owner", flagResolution: .resolved)
         let host = UIHostingController(rootView: AnyView(RecordExplanation(repo: repo, session: session, source: server.source.source)
             .environment(\.currentFeatureSession, { session }).environment(\.scenePhase, .active)))

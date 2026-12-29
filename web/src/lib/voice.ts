@@ -66,6 +66,19 @@ export const LOGGABLE_KINDS: Exclude<VoiceKind, "unknown">[] = [
   "exercise",
 ];
 
+/** The realtime resource each saved kind changes ↔ server `_APPLY_RESOURCE` (`app/api/voice.py`). */
+export const VOICE_RESOURCE: Record<Exclude<VoiceKind, "unknown">, string> = {
+  supplement: "supplements",
+  measurement: "measurements",
+  water: "measurements",
+  sleep: "sleep",
+  dose: "doses",
+  journal: "journal",
+  symptom: "episodes",
+  food: "nutrition",
+  exercise: "workouts",
+};
+
 /** What the card says when an `unknown` action carries no summary of its own. */
 export const UNKNOWN_FALLBACK =
   "I didn't catch a loggable action — try rephrasing, e.g. “I took my vitamin D”, “weight is 82 kilos”, or “slept 7 hours”.";

@@ -17,6 +17,7 @@ import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 /** Membership identity ignores names, counts and ordering, as in web SettingsPage.closeMembership. */
 private fun closeMembership(preview: ClosePreviewOut): Any =
@@ -206,7 +207,7 @@ internal fun CloseAccountDialog(repo: DossierMDRepository, onDismiss: () -> Unit
                         }
                     }
                 }
-                (reviewError ?: write.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                (reviewError ?: write.error)?.let { WriteError(it) }
             }
         },
     )

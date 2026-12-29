@@ -8107,6 +8107,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8562,6 +8565,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -8999,7 +9005,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "email_restored" | "account_secured" | "reset_cancelled";
+            outcome: "email_restored" | "account_secured" | "reset_cancelled" | "keys_released";
             shares_ended?: components["schemas"]["RescueSharesEndedOut"] | null;
         };
         /** AccountRescueRequest */
@@ -17019,6 +17025,13 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Locked By Kind
+             * @default {}
+             */
+            locked_by_kind: {
+                [key: string]: number;
+            };
+            /**
              * Total
              * @default 0
              */
@@ -17183,6 +17196,21 @@ export interface components {
             user_id: string;
             /** Wrapped Vk */
             wrapped_vk: string;
+        };
+        /** KeysReleasedOut */
+        KeysReleasedOut: {
+            /** Can Change */
+            can_change: boolean;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Released At
+             * Format: date-time
+             */
+            released_at: string;
         };
         /** LabPanelCreate */
         LabPanelCreate: {
@@ -17736,6 +17764,11 @@ export interface components {
              * @default false
              */
             is_superuser: boolean;
+            /**
+             * Keys Released
+             * @default []
+             */
+            keys_released: components["schemas"]["KeysReleasedOut"][];
             /** Location Cell */
             location_cell?: string | null;
             /**
@@ -19783,10 +19816,14 @@ export interface components {
         };
         /** OpaqueChangePasswordStartIn */
         OpaqueChangePasswordStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element: string;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueChangePasswordStartOut */
         OpaqueChangePasswordStartOut: {
@@ -19908,10 +19945,14 @@ export interface components {
         };
         /** OpaqueProofStartIn */
         OpaqueProofStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element?: string | null;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueProofStartOut */
         OpaqueProofStartOut: {
@@ -22762,6 +22803,15 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Sole Key Holder */
             sole_key_holder: boolean;
+        };
+        /**
+         * ResetHoldCancelOut
+         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
+         *     this cancel stopped only the reset they were for.
+         */
+        ResetHoldCancelOut: {
+            /** Keys Released */
+            keys_released: boolean;
         };
         /**
          * ResetHoldCancelRequest
@@ -25770,6 +25820,10 @@ export interface components {
             reminder_event_id?: string | null;
             /** Reminder Times */
             reminder_times?: string[];
+            /** Reminder Times By Day */
+            reminder_times_by_day?: {
+                [key: string]: string[];
+            };
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
@@ -35341,12 +35395,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No password reset is waiting. */
-            204: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ResetHoldCancelOut"];
+                };
             };
             /** @description The credential or ceremony could not be verified. */
             400: {
@@ -37306,6 +37362,8 @@ export interface operations {
             query?: {
                 /** @description One-use 43-character base64url ticket from POST /events/ticket. */
                 ticket?: string | null;
+                /** @description This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`. */
+                origin?: string | null;
             };
             header?: never;
             path?: never;

@@ -15,7 +15,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +46,8 @@ import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -525,10 +526,9 @@ private fun DoctorSharingFlowBody(
                         }
                     }
                 }
-                shareError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                shareError?.let { WriteError(it) }
                 if (mintUnconfirmed && memberId != null) {
-                    Text(DoctorSharingCopy.MINT_UNCONFIRMED, color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    WriteError(DoctorSharingCopy.MINT_UNCONFIRMED)
                     TextButton(
                         enabled = !refreshingLinks,
                         onClick = {

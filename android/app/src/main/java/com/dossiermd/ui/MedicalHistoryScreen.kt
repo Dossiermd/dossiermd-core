@@ -63,6 +63,7 @@ import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint
@@ -547,7 +548,7 @@ private fun MedicalHistoryContent(
                     }
                     (recordsState.data == null && recordsState.loading) ||
                         (episodesState.data == null && episodesState.loading) -> {
-                        item { CenteredLoader() }
+                        item { SectionLoading() }
                     }
                     summary.isNotEmpty() -> {
                         item(key = "history-summary") { RecordListBody(summary) }

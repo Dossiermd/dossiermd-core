@@ -14,7 +14,7 @@ enum FlagResolution: Equatable { case pending, error, resolved }
 struct Session {
     let me: Me
     let activeFamilyId: String
-    let selfMemberId: String?
+    var selfMemberId: String?
     var featureFlags: [String: Bool] = [:]
     var role: String = "member"
     // Unit seat usage for the solo declutter (UI/Capabilities.swift). Nullable + defaulted:
@@ -26,6 +26,12 @@ struct Session {
     // data; new writes wait for success. The epoch is the accepted login generation.
     var featureFlagsError = false
     var sessionEpoch = 0
+    /// The server can't name the family's people without its key, so `selfMemberId` is only what the
+    /// saved copy says. The shell reads the session again once the key is here.
+    var selfLocked = false
+    /// Which person this login is was never read: nobody may be picked in their place. A login that
+    /// has no person of its own is not this: that was read.
+    var selfUnknown = false
 
     /// A feature shows iff the operator flag resolves on AND the user hasn't
     /// personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
@@ -827,6 +833,21 @@ final class DossierMDRepository: @unchecked Sendable {
         return held >= copy.key_epoch
     }
 
+    /// Whether this login can open `familyId`'s records here, asked of the server: one it still has to
+    /// be given is noted for the page (`VaultUnlockPrompt.blockOf`), and a sealed copy newer than what
+    /// is held asks for the password. `asked` = the person pressed the button, so it asks again even
+    /// for a copy that did not open before. TWIN: Android `checkFamilyKeys`.
+    func checkFamilyKeys(_ familyId: String, asked: Bool = false) async throws {
+        let generation = tokens.displayGeneration()
+        let keys = try await rawApi.vaultKeys()
+        try tokens.withSessionGeneration(generation) {
+            VaultUnlockPrompt.shared.note(keys)
+            guard let copy = keys.family_keys?.first(where: { $0.family_id.lowercased() == familyId.lowercased() }),
+                  (VaultCustody.heldKeyEpoch(familyId) ?? 0) < copy.key_epoch else { return }
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: copy.key_epoch, asked: asked, quietly: !asked)
+        }
+    }
+
     /// New family keys are in memory: put them behind the app lock too, and let what waited go on.
     /// A failed seal costs one more password prompt after the next app unlock, nothing else.
     private func keepNewVaultKeys() async {
@@ -860,7 +881,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
             try tokens.withSessionGeneration(generation) {
-                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
+                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch, asked: true, quietly: true)
             }
             throw FamilyKeyChange.OldKeysError()
         }
@@ -1140,8 +1161,23 @@ final class DossierMDRepository: @unchecked Sendable {
             ?? me.units.first(where: { $0.is_personal }) ?? me.units.first else {
             throw RepositoryError("account has no family")
         }
-        let selfMember = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
-            .first(where: { $0.is_self })
+        // A family whose key this phone doesn't hold opens too: its pages say why (`VaultUnlockPrompt`),
+        // and Settings, Help and Support stay in reach. TWIN: Android `loadSession`.
+        let members: [MemberDto]?
+        do {
+            members = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
+        } catch {
+            guard !background, lacksFamilyKey(error) else { throw error }
+            members = nil
+        }
+        // Until the key is here the saved copy says which person this login is, so going offline
+        // doesn't show someone else's records first.
+        let own: SelfPerson?
+        if let members {
+            own = SelfPerson(id: members.first(where: { $0.is_self })?.id)
+        } else {
+            own = vault.flatMap { savedSelf($0, me.id, unit.id) }
+        }
         try requireCurrent()
         let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
         try requireCurrent()
@@ -1171,11 +1207,12 @@ final class DossierMDRepository: @unchecked Sendable {
         let session = Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: selfMember?.id,
+            selfMemberId: own?.id,
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
-            flagResolution: .resolved, sessionEpoch: tokens.formEpoch()
+            flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil,
+            selfUnknown: members == nil && own?.id == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1231,6 +1268,15 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
+    /// The saved account's dates and zone, for a tap that starts this process before any screen has
+    /// applied them; what is applied now when nothing is saved. Twin: Android storedDisplayContext.
+    func storedDisplayContext() -> FormatContext {
+        guard let v = vault, let scope = v.activeScope(),
+              let me: Me = readVault(v, scope.user, scope.family, VaultDatasets.ME), me.id == scope.user
+        else { return DateFormatPrefs.context }
+        return resolveFormatContext(accountFormatPreferences(me), deviceDisplayRuntime())
+    }
+
     /// Build a session from the encrypted vault ALONE — no network, no waiting (nil when nothing
     /// has ever been synced on this install).
     ///
@@ -1256,10 +1302,7 @@ final class DossierMDRepository: @unchecked Sendable {
               let me = try? offlineDecoder.decode(Me.self, from: Data(stored.json.utf8)),
               let unit = me.units.first(where: { $0.id == scope.family })
         else { return nil }
-        let saved: [MemberDto] = readVault(v, scope.user, scope.family, VaultDatasets.MEMBERS) ?? []
-        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
-        let refused = try? v.refusedPeople.of(scope.user, scope.family)
-        let members = saved.filter { refused != nil && refused?[$0.id] == nil }
+        let own = savedSelf(v, scope.user, scope.family)
         let flags: [String: Bool]?
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         if v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS) {
@@ -1278,13 +1321,27 @@ final class DossierMDRepository: @unchecked Sendable {
         return Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: members.first(where: { $0.is_self })?.id,
+            selfMemberId: own?.id,
             featureFlags: flags ?? [:],
             role: unit.role ?? "member",
             usage: nil,
             featureFlagsLive: false,
-            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch()
+            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch(),
+            selfUnknown: own == nil
         )
+    }
+
+    /// The login's own person, or that it has none.
+    private struct SelfPerson { let id: String? }
+
+    /// What the saved copy says about the login's own person; one the server has refused since is
+    /// none. Nil when no people can be read there. The copy may be from before the login got its
+    /// person, so a start online without the family's key waits for the server on "none" too.
+    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SelfPerson? {
+        guard let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) else { return nil }
+        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
+        guard let refused = try? v.refusedPeople.of(userId, familyId) else { return nil }
+        return SelfPerson(id: saved.first(where: { $0.is_self && refused[$0.id] == nil })?.id)
     }
 
     private func readVault<T: Decodable>(
@@ -1504,7 +1561,8 @@ final class DossierMDRepository: @unchecked Sendable {
             return try await OpaqueAccount.emailChange(
                 email: email, newEmail: newEmail, password: body.current_password, secretKey: nil, vaultKeys: vaultKeys
             ) { ke1, blinded in
-                try await api.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, blinded_element: blinded))
+                try await api.opaqueReauthStart(OpaqueProofStartIn(
+                    ke1: ke1, blinded_element: blinded, preauth_nonce: body.preauth_nonce, attempt_grant: body.attempt_grant))
             }
         }
         var sent = body
@@ -1513,6 +1571,9 @@ final class DossierMDRepository: @unchecked Sendable {
         sent.opaque_ceremony_id = proof.ceremonyId
         sent.opaque_ke3 = proof.ke3
         sent.opaque_rebind = rebind
+        // Spent on the start of the proof.
+        sent.preauth_nonce = nil
+        sent.attempt_grant = nil
         return try await api.changeEmail(sent)
     }
 
@@ -2488,7 +2549,7 @@ final class DossierMDRepository: @unchecked Sendable {
             return try await client.supplementIntakesCovered(familyId, supplementId: supplementId, memberId: memberId,
                                                              start: start, end: end, dayTimezone: dayTimezone)
         }
-        let day = LocalDate.now(in: .current)
+        let day = LocalDate.now()
         let fetchStart = start ?? day.minusDays(366).description
         let fetchEnd = end ?? day.description
         return IntakeHistoryRead(

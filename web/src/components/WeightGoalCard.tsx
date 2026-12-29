@@ -11,6 +11,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
+import { ownWrite } from "@/lib/realtime";
 import { measurementForComputation } from "@/lib/units";
 import { normaliseKg } from "@/lib/schedule";
 import type { Measurement, Member, WeightGoal } from "@/lib/types";
@@ -254,20 +255,21 @@ function GoalDialog({
         active: true,
       });
       // One target concept: the chart's reference line is MetricRange.target.
-      await api.setMetricRange(familyId, {
-        member_id: memberId,
-        metric_type: "weight",
-        custom_metric: null,
-        unit,
-        low: null,
-        high: null,
-        target: targetValue!,
-      });
+      await ownWrite(qc, familyId, "metric-ranges", () =>
+        api.setMetricRange(familyId, {
+          member_id: memberId,
+          metric_type: "weight",
+          custom_metric: null,
+          unit,
+          low: null,
+          high: null,
+          target: targetValue!,
+        }),
+      );
       return goal;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["weight-goal", familyId, memberId] });
-      void qc.invalidateQueries({ queryKey: ["metric-ranges", familyId] });
       onOpenChange(false);
     },
     onError: (err) =>

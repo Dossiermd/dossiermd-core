@@ -1,6 +1,9 @@
 import type { Schemas } from "./schema";
 
 export type OwnerProof = Pick<Schemas["OpaqueLoginStartIn"], "preauth_nonce" | "attempt_grant">;
+/** Hands over the held grant, once. Passed to the step that waits (the start of a password proof),
+ * so the grant is spent there and not when a prompt before it is cancelled. */
+export type TakeOwnerProof = () => OwnerProof | undefined;
 type Exchange = { nonce: string };
 /** Process memory only. Twins: Android ui/SigninCodeState.kt ↔ iOS UI/SigninLinkState.swift.
  * Taking a grant spends it locally even if the reply is lost. The signed challenge carries TOTP. */

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
@@ -34,6 +35,8 @@ from parser_runner.contract import (
 
 if TYPE_CHECKING:
     from app.config import Settings
+
+logger = logging.getLogger(__name__)
 
 
 class PinnedBackend:
@@ -100,7 +103,7 @@ class ParserClient:
             follow_redirects=False,
             timeout=httpx.Timeout(245, connect=5),
         ) as http:
-            reservation = None
+            # Only the set-up is a parser problem: an error from the caller's body is its own.
             try:
                 async with http.stream(
                     "POST",
@@ -118,18 +121,18 @@ class ParserClient:
                     reservation = ClientReservation(
                         http, UUID(value["job_id"]), header, staging_observer=self.staging_observer
                     )
-                record("parser.admission", "parser:reserved")
-                yield reservation
             except (ParserProtocolFailure, httpx.HTTPError, ValueError, KeyError, TypeError):
                 raise ParserFailure(ParserCode.parser_unavailable) from None
+            try:
+                record("parser.admission", "parser:reserved")
+                yield reservation
             finally:
-                if reservation is not None:
-                    cleanup = asyncio.create_task(reservation.close())
-                    try:
-                        await asyncio.shield(cleanup)
-                    except asyncio.CancelledError:
-                        await cleanup
-                        raise
+                cleanup = asyncio.create_task(reservation.close())
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
+                    raise
 
 
 async def check_response(response: httpx.Response, *, expected: int) -> None:
@@ -205,15 +208,24 @@ class ClientReservation:
                     if self.header.operation == Operation.voice_parse:
                         record("parser.voice", "parser:voice-validated")
                     return result
-        except (ParserProtocolFailure, httpx.HTTPError, TimeoutError):
+        except (
+            ParserProtocolFailure,
+            httpx.HTTPError,
+            TimeoutError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ):
             raise ParserFailure(ParserCode.parser_unavailable) from None
 
     async def close(self) -> None:
+        """Give the slot back early. Best effort: the runner frees it by itself after a job or
+        an unused reservation, so a failed clean-up never replaces the job's result."""
         try:
             response = await self.http.delete(f"/parser/v1/jobs/{self.job_id}")
             await check_response(response, expected=204)
-        except httpx.HTTPError:
-            raise ParserFailure(ParserCode.parser_unavailable) from None
+        except (httpx.HTTPError, ParserFailure) as exc:
+            logger.warning("parser reservation not released (%s)", type(exc).__name__)
 
 
 def get_parser_client() -> ParserClient:

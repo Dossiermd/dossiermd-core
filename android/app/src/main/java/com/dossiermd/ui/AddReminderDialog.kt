@@ -22,6 +22,7 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 /** The reminders that are events, with the type each one opens the event form on. */
 internal enum class ReminderKind(val eventType: String) {
@@ -99,7 +100,7 @@ internal fun AddReminderDialog(
                         when {
                             result == null -> MutedText("Loading medications…")
                             medications == null -> {
-                                Text("Couldn’t load medications.", color = MaterialTheme.colorScheme.error)
+                                WriteError("Couldn’t load medications.")
                                 TextButton(onClick = { retry++ }) { Text("Try again") }
                             }
                             medications.isEmpty() -> MutedText("No medications yet.")

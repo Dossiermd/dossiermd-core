@@ -69,14 +69,8 @@ func conditionGroups(_ keys: [ConditionKey]) -> [Int] {
     return first
 }
 
-/// The local calendar day as ISO, for the "ending in the future is still active" rule.
-func localIsoDay(_ now: Date = Date()) -> String {
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: now)
-    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-}
-
 /// Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`.
-func isActiveCondition(_ endedOn: String?, today: String = localIsoDay()) -> Bool {
+func isActiveCondition(_ endedOn: String?, today: String = today()) -> Bool {
     (endedOn ?? "").isEmpty || endedOn! > today
 }
 
@@ -87,7 +81,7 @@ func isActiveCondition(_ endedOn: String?, today: String = localIsoDay()) -> Boo
 /// one the hub list keeps. TWIN: web `activeConditionMatch`.
 func activeConditionMatch(
     _ records: [RecordOut], title: String, codeSystem: String?, code: String?,
-    newEndedOn: String? = nil, today: String = localIsoDay()
+    newEndedOn: String? = nil, today: String = today()
 ) -> RecordOut? {
     guard isActiveCondition(newEndedOn, today: today) else { return nil }
     let key = conditionKey(title, codeSystem: codeSystem, code: code)

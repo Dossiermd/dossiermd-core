@@ -81,10 +81,12 @@ from app.schemas import (
     CloseAccountValidationErrorOut,
     CountryAvailabilityCheckOut,
     CountryCode,
+    OwnerAdmissionRequest,
     OwnerProofRequest,
     RecoveryCodesReplacedError,
     RefreshRequest,
     RequestResetRequest,
+    ResetHoldCancelOut,
     ResetHoldCancelRequest,
     SigninLinkExchangeRequest,
     SigninLinkRequest,
@@ -706,13 +708,14 @@ async def admit_authenticated(
     purpose: AuthPurpose,
     *,
     enrollment: bool = False,
-    owner_proof: OwnerProofRequest | None = None,
+    owner_proof: OwnerAdmissionRequest | None = None,
     charged_at_start: bool = False,
 ) -> AuthReservation:
     """``charged_at_start``: the request carries the KE3 of an OPAQUE proof. Its start waited
     out the account's delay and charged one attempt, so this step does not wait again. Pass it
     only where no authenticator code is checked before that KE3 is spent and valid, and count
-    no failure for a request whose KE3 is not valid."""
+    no failure for a request whose KE3 is not valid. The end of a passkey registration passes it
+    too: its stored begin was admitted and proven, and it checks no password or code."""
     async with auth_store_transaction():
         if owner_proof is not None and owner_proof.attempt_grant is not None:
             await admission._admit_global(redis)
@@ -939,7 +942,7 @@ async def prepare_reauth(
         raise HTTPException(400, PASSKEY_REQUIRED)
     if passkey is not None:
         verified_passkey = await _verify_reauth_passkey(
-            session, redis, current, request, reservation, passkey
+            session, redis, current, reservation, passkey
         )
     if (
         not reservation.protected  # protection needs the password proof
@@ -996,9 +999,7 @@ async def check_second_factor(
             if not await auth_finish(redis, reservation, outcome="cancelled"):
                 raise security_store_unavailable()
             raise HTTPException(400, PASSKEY_REQUIRED)
-        verified = await _verify_reauth_passkey(
-            session, redis, current, request, reservation, passkey
-        )
+        verified = await _verify_reauth_passkey(session, redis, current, reservation, passkey)
         return replace(proof, passkey=verified)
     if not totp_code:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
@@ -1024,7 +1025,6 @@ async def _verify_reauth_passkey(
     session: AsyncSession,
     redis: Any,
     current: CurrentUser,
-    request: Request,
     reservation: AuthReservation,
     passkey: ReauthPasskey,
 ) -> VerifiedStepUpPasskey:
@@ -1037,7 +1037,6 @@ async def _verify_reauth_passkey(
             session,
             redis,
             current,
-            request,
             None,
             "reauth",
             passkey.handle,
@@ -1115,7 +1114,7 @@ async def prepare_mutation_reauthentication(
         raise HTTPException(400, PASSKEY_REQUIRED)
     if passkey is not None:
         verified_passkey = await _verify_reauth_passkey(
-            session, redis, current, request, reservation, passkey
+            session, redis, current, reservation, passkey
         )
     verified = await verify_reauth(
         redis,
@@ -3023,11 +3022,7 @@ RESET_HOLD_PASSKEY_TOO_NEW = {
 }
 
 
-@router.delete(
-    "/reset-hold",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses={204: {"description": "No password reset is waiting."}},
-)
+@router.delete("/reset-hold", response_model=ResetHoldCancelOut)
 async def cancel_reset_hold(
     request: Request,
     req: Annotated[ResetHoldCancelRequest | None, Body()] = None,
@@ -3035,7 +3030,7 @@ async def cancel_reset_hold(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> None:
+) -> ResetHoldCancelOut:
     """Cancel a waiting password reset. The password hasn't changed, and nothing else does.
 
     A session alone is not enough, or a passkey an attacker added
@@ -3085,6 +3080,7 @@ async def cancel_reset_hold(
     # ``cancel_hold`` queues, in this transaction, the durable end of each recovery-service
     # hold it lets go of. Commit the cancel FIRST: a recovery-service outage must never roll
     # it back, or the requester could still release at hour 72 (the rescue link does the same).
+    keys_released = reset_hold.recovery_released(user)
     cancelled = await reset_hold.cancel_hold(
         session, current.user_id, reason=reset_hold.CANCELLED_BY_OWNER
     )
@@ -3102,6 +3098,7 @@ async def cancel_reset_hold(
     if cancelled:
         with contextlib.suppress(Exception):  # realtime is best-effort
             await publish_user_change(redis, current.user_id, "profile")
+    return ResetHoldCancelOut(keys_released=keys_released)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -3569,7 +3566,7 @@ async def step_up_passkey_begin(
     if not await auth_finish(redis, reservation, outcome="passed"):
         raise security_store_unavailable()
     handle, options = await passkeys.begin_step_up(
-        session, redis, current, request, req.family_id, req.purpose
+        session, redis, current, req.family_id, req.purpose
     )
     return JSONResponse(
         StepUpPasskeyBeginOut(handle=handle, options=options).model_dump(mode="json"),
@@ -3630,7 +3627,6 @@ async def step_up(
                     session,
                     redis,
                     current,
-                    request,
                     req.family_id,
                     req.purpose,
                     cast(str, req.passkey_handle),

@@ -24,6 +24,7 @@ import com.dossiermd.data.MoveOutRequest
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.launch
 
 // ↔ web MoveOutDialog.tsx / iOS Screens/MoveOutDialog.swift.
@@ -155,7 +156,7 @@ internal fun MoveOutDialog(
                 ReauthPasskeyNote(reauth)
                 SigninCodeEntry(repo, owner, enabled = !busy, showFactor = false)
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         },

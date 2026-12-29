@@ -12,6 +12,7 @@ import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
+import com.dossiermd.data.offline.lacksFamilyKey
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.health.ScreenTimeManager
 import java.io.IOException
@@ -60,6 +61,12 @@ data class Session(
     // but never admits a new write. sessionEpoch is the accepted login generation.
     val featureFlagsError: Boolean = false,
     val sessionEpoch: Long = 0,
+    /** The server can't name the family's people without its key, so [selfMemberId] is only what the
+     *  saved copy says. The shell reads the session again once the key is here. */
+    val selfLocked: Boolean = false,
+    /** Which person this login is was never read: nobody may be picked in their place. A login that
+     *  has no person of its own is not this: that was read. */
+    val selfUnknown: Boolean = false,
 ) {
     // A feature shows iff the operator flag resolves on AND the user hasn't
     // personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
@@ -733,6 +740,23 @@ class DossierMDRepository(
             copy != null && held != null && held >= copy.key_epoch
         }
 
+    /**
+     * Whether this login can open [familyId]'s records here, asked of the server: one it still has to
+     * be given is noted for the page ([VaultUnlockPrompt.blockOf]), and a sealed copy newer than what
+     * is held asks for the password. [asked] = the person pressed the button, so the dialog opens,
+     * even for a copy that did not open before; the page's own check raises the banner only. TWIN: iOS `checkFamilyKeys`.
+     */
+    suspend fun checkFamilyKeys(familyId: String, asked: Boolean = false) {
+        val generation = tokens.sessionOwnerGeneration()
+        val vk = rawApi.vaultKeys()
+        tokens.withSessionGeneration(generation) {
+            VaultUnlockPrompt.note(vk)
+            val copy = vk.family_keys.orEmpty().firstOrNull { it.family_id.equals(familyId, ignoreCase = true) }
+            val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0
+            if (copy != null && held < copy.key_epoch) VaultUnlockPrompt.raise(familyId, copy.key_epoch, asked, quietly = !asked)
+        }
+    }
+
     /** New family keys are in memory: put them behind the app lock too, and let what waited go on.
      *  A failed seal costs one more password prompt after the next app unlock, nothing else. */
     private suspend fun keepNewVaultKeys() {
@@ -775,7 +799,7 @@ class DossierMDRepository(
             throw com.dossiermd.security.OpaqueAccount.Refusal("This account also needs its Secret Key to confirm your password.")
         }
         if ((com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0) < family.key_epoch) {
-            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch) }
+            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch, asked = true) }
             throw FamilyKeyChange.OldKeysException()
         }
         // A family without a 72-hour copy does not gain one here.
@@ -1325,7 +1349,7 @@ class DossierMDRepository(
             if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
             withContext(Dispatchers.Default) {
                 com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
-                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded, body.preauth_nonce, body.attempt_grant)) }
                 }
             }
         }
@@ -1336,6 +1360,9 @@ class DossierMDRepository(
                 opaque_ceremony_id = change.proof.ceremonyId,
                 opaque_ke3 = change.proof.ke3,
                 opaque_rebind = change.rebind,
+                // Spent on the start of the proof.
+                preauth_nonce = null,
+                attempt_grant = null,
             ),
         )
     }
@@ -1542,7 +1569,18 @@ class DossierMDRepository(
         }
         val unit = me.units.firstOrNull { it.id == preferredFamilyId }
             ?: me.units.firstOrNull { it.is_personal } ?: me.units.first()
-        val self = bounded("members") { rawApi.members(unit.id) }.firstOrNull { it.is_self }
+        // A family whose key this phone doesn't hold opens too: its pages say why ([VaultUnlockPrompt]),
+        // and Settings, Help and Support stay in reach. TWIN: iOS `loadSession`.
+        val members = try {
+            bounded("members") { rawApi.members(unit.id) }
+        } catch (refused: retrofit2.HttpException) {
+            if (background || !lacksFamilyKey(refused)) throw refused
+            null
+        }
+        // Until the key is here the saved copy says which person this login is, so going offline
+        // doesn't show someone else's records first.
+        val self = if (members != null) SelfPerson(members.firstOrNull { it.is_self }?.id)
+            else vault?.let { v -> withContext(Dispatchers.IO) { savedSelf(v, me.id, unit.id) } }
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
         requireCurrent()
@@ -1568,7 +1606,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self?.id == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
@@ -1700,8 +1738,7 @@ class DossierMDRepository(
         val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
             ?: return@withContext null
         val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
-        val refused = runCatching { v.refusedPeople.of(uid, fid) }.getOrNull()
-        val members = readVault<List<MemberDto>>(v, uid, fid, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
+        val self = savedSelf(v, uid, fid)
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
             readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)
@@ -1719,13 +1756,14 @@ class DossierMDRepository(
         Session(
             me,
             unit.id,
-            members.firstOrNull { it.is_self }?.id,
+            self?.id,
             flags ?: emptyMap(),
             unit.role ?: "member",
             null,
             featureFlagsLive = false,
             flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
             sessionEpoch = tokens.formEpoch.value,
+            selfUnknown = self == null,
         )
     }
 
@@ -1740,6 +1778,18 @@ class DossierMDRepository(
                 key to flag.asBoolean
             }
         }.getOrNull()
+    }
+
+    /** The login's own person, or that it has none. */
+    private class SelfPerson(val id: String?)
+
+    /** What the saved copy says about the login's own person; one the server has refused since is
+     *  none. Null when no people can be read there. The copy may be from before the login got its
+     *  person, so a start online without the family's key waits for the server on "none" too. */
+    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): SelfPerson? {
+        val people = readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS) ?: return null
+        val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull() ?: return null
+        return SelfPerson(people.firstOrNull { it.is_self }?.id?.takeIf { it !in refused })
     }
 
     private inline fun <reified T> readVault(
@@ -2186,7 +2236,7 @@ class DossierMDRepository(
             client.supplementIntakesCovered(familyId, supplementId = supplementId, memberId = memberId,
                 start = start, end = end, dayTimezone = dayTimezone)
         } else {
-            val today = java.time.LocalDate.now()
+            val today = com.dossiermd.ui.todayDate()
             val fetchStart = start ?: today.minusDays(366).toString()
             val fetchEnd = end ?: today.toString()
             com.dossiermd.data.offline.IntakeHistoryRead(

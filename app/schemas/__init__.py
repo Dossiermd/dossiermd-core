@@ -360,6 +360,21 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
         return self
 
 
+class KeysReleasedOut(BaseModel):
+    family_id: uuid.UUID
+    released_at: datetime.datetime
+    # This login can open all of the family's keys, as the key change needs. One that came back
+    # through a 72-hour recovery has no private keys.
+    can_change: bool
+
+
+class ResetHoldCancelOut(BaseModel):
+    """``keys_released``: a 72-hour recovery had already given its device the family keys, so
+    this cancel stopped only the reset they were for."""
+
+    keys_released: bool
+
+
 class ResetHoldCancelRequest(OwnerProofRequest):
     """Cancelling a held reset needs a proof older than the hold: the
     current password, or a passkey added before the reset was requested."""
@@ -573,8 +588,9 @@ class RescueSharesEndedOut(BaseModel):
 
 
 class AccountRescueOut(BaseModel):
-    outcome: Literal["email_restored", "account_secured", "reset_cancelled"]
-    # Absent for ``reset_cancelled``: that link only cancels a waiting reset.
+    outcome: Literal["email_restored", "account_secured", "reset_cancelled", "keys_released"]
+    # ``keys_released``: a reset was cancelled, but its recovery had already released the keys.
+    # Absent for these two: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
 
 
@@ -1020,6 +1036,9 @@ class MeResponse(BaseModel):
     # Families the caller owns whose recovery phrase nobody holds: until an owner makes a new one
     # (``POST /units/{id}/recovery-phrase``) no phrase can reset a forgotten password there.
     recovery_phrase_needed: list[uuid.UUID] = []
+    # Families the caller owns whose current keys a 72-hour recovery gave to a device: until an
+    # owner changes the keys (``POST /families/{id}/key-change``) that device can keep a copy.
+    keys_released: list[KeysReleasedOut] = []
     # Whether this instance really sends email (SMTP configured) rather than printing it to the
     # console. Lets a client say "we'll email" only where that is true, instead of hedging.
     email_configured: bool = True
@@ -6453,6 +6472,10 @@ class SupplementOut(SupplementOutBase):
     schedule_from: datetime.date | None = None
     # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
     answered_times: list[str] = Field(default_factory=list)
+    # From yesterday to six days ahead, the days whose reminders are not at ``reminder_times``: a
+    # day without any, or a cycle's on-day whose reminder was moved. Other days use
+    # ``reminder_times``.
+    reminder_times_by_day: dict[datetime.date, list[str]] = Field(default_factory=dict)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6509,7 +6532,7 @@ class SupplementCatalogItemOut(BaseModel):
 class SupplementCatalogCreate(BaseModel):
     kind: str = Field(default="supplement", max_length=20)
     name: str = Field(min_length=1, max_length=160)
-    default_dose: float | None = Field(default=None, ge=0)
+    default_dose: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     default_unit: str | None = Field(default=None, max_length=20)
     form: str | None = Field(default=None, max_length=30)
     category: str | None = Field(default=None, max_length=30)

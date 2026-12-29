@@ -483,6 +483,9 @@
     }
   },
   "E10: Numeric display, boolean ranking or civil date/time calculation.": {
+    "web/src/components/CalendarWidget.tsx": {
+      "CalendarWidgetContent": ["Number ( todayIso . slice ( 0 , 4 ) )", "Number ( todayIso . slice ( 5 , 7 ) )"]
+    },
     "web/src/components/FamilyTreeGraph.tsx": {
       "FamilyTreeGraph": ["+ ( z + 0.1 ) . toFixed ( 2 )", "+ ( z - 0.1 ) . toFixed ( 2 )"]
     },
@@ -532,17 +535,20 @@
       "instant": ["+ ( match [ 4 ] ?? 0 )", "+ match [ 2 ]", "+ match [ 3 ]", "match [ 5 ] . slice ( 1 ) . split ( \":\" ) . map ( Number )"],
       "tzOffsetMs.get": ["Number ( parts . find ( ( p ) => p . type == = t ) ?. value ?? 0 )"]
     },
-    "web/src/pages/DataQualityPage.tsx": {
-      "daysSince": ["iso . split ( \"-\" ) . map ( Number )"]
-    },
     "web/src/pages/DocumentsPage.tsx": {
       "DocumentsPage.documents": ["Number ( year )"]
+    },
+    "web/src/pages/ExercisePage.tsx": {
+      "HrZonesCard.maxHr": ["Number ( todayIso ( ) . slice ( 0 , 4 ) )"]
+    },
+    "web/src/pages/HomePage.tsx": {
+      "greeting.h": ["Number ( zonedHhmm ( new Date ( ) . toISOString ( ) ) . slice ( 0 , 2 ) )"]
     },
     "web/src/pages/HubPage.tsx": {
       "ConditionHubRedirect.first": ["Number ( a . hidden )", "Number ( b . hidden )"]
     },
     "web/src/pages/InsurancePage.tsx": {
-      "daysUntil": ["iso . split ( \"-\" ) . map ( Number )"]
+      "OverviewTab.year": ["Number ( today ( ) . slice ( 0 , 4 ) )"]
     },
     "web/src/pages/LabsPage.tsx": {
       "LabsPage.abnormalNow.crit": ["Number ( isCritical ( a . current . flag ) )", "Number ( isCritical ( b . current . flag ) )"]
@@ -1036,7 +1042,6 @@
       "regionFill.span": ["Double ( lm . map { max ( 1 , $0 . 1 - $0 . 0 ) } ?? 1 )"]
     },
     "ios/DossierMD/Screens/NewbornScreen.swift": {
-      "newbornDayKey": ["Double ( measuredMillis ( iso ) )"],
       "newbornDaySummary.ended.mins": ["Double ( measuredMillis ( ended ) - measuredMillis ( e . started_at ) )"],
       "newbornEntryLine.ended.mins": ["Double ( measuredMillis ( ended ) - measuredMillis ( e . started_at ) )"]
     },
@@ -1154,6 +1159,7 @@
       "todayAt": ["Double ( nowMs )"]
     },
     "ios/DossierMD/UI/DayTotals.swift": {
+      "accountDay": ["Double ( measuredMillis ( iso ) )"],
       "measuredDay": ["Double ( measuredMillis ( m . measured_at ) )"]
     },
     "ios/DossierMD/UI/DoseSchedule.swift": {
@@ -1225,6 +1231,7 @@
       "regimenInspectionTime.parts": ["Double ( millis )"]
     },
     "ios/DossierMD/UI/RegimenOverlay.swift": {
+      "eachDay": ["Double ( t )"],
       "isoDay": ["Double ( ms )"]
     },
     "ios/DossierMD/UI/Theme.swift": {

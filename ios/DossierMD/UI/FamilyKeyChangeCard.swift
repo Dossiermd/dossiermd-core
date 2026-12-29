@@ -93,7 +93,8 @@ struct FamilyKeyBanners: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if prompt.familyId != nil {
+            // A family that waits, or whose copy didn't open, has its own page (FamilyKeyGate.swift).
+            if let family = prompt.familyId, prompt.blockOf(family) == nil {
                 KeyBanner(text: KeyChangeCopy.PROMPT_BANNER, action: KeyChangeCopy.PROMPT_BANNER_ACTION,
                           id: "keys.prompt.banner") { presentAgain { $0 ? prompt.show() : prompt.later() } }
             }
@@ -175,7 +176,13 @@ struct VaultUnlockSheet: View {
             do {
                 let opened = try await repo.unlockVaultInPlace(
                     familyId: familyId, email: email, password: password, secretKey: typedSecretKey)
-                if !opened { error = KeyChangeCopy.PROMPT_NO_COPY }
+                if !opened {
+                    switch prompt.blockOf(familyId) {
+                    case .unreadable: error = FamilyKeyGateCopy.UNREADABLE_TITLE
+                    case .waiting: error = FamilyKeyGateCopy.WAITING_STILL
+                    case nil: error = KeyChangeCopy.PROMPT_NO_COPY
+                    }
+                }
             } catch is CancellationError {
             } catch {
                 self.error = vaultUnlockFailure(error)
@@ -435,7 +442,6 @@ private struct FamilyKeyChangeSheet: View {
                 onClose()
             } catch is CancellationError {
             } catch is FamilyKeyChange.OldKeysError {
-                VaultUnlockPrompt.shared.later()
                 opensPrompt = true
                 onClose()
             } catch {

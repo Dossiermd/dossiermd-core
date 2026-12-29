@@ -217,7 +217,7 @@ struct NewHubDialog: View {
             .navigationTitle(HubCopy.NEW_HUB)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(HubCopy.CANCEL) { if submit.snapshot != nil { leaving = true } else { onDismiss() } }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { Button(HubCopy.CANCEL) { if submit.unconfirmed { leaving = true } else { onDismiss() } }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { if let request { create(request) } }
                         .fontWeight(.semibold)
@@ -228,7 +228,7 @@ struct NewHubDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.

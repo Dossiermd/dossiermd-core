@@ -278,7 +278,8 @@
             "enum": [
               "email_restored",
               "account_secured",
-              "reset_cancelled"
+              "reset_cancelled",
+              "keys_released"
             ],
             "title": "Outcome",
             "type": "string"
@@ -21375,6 +21376,14 @@
             "title": "Failed By Name",
             "type": "object"
           },
+          "locked_by_kind": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Locked By Kind",
+            "type": "object"
+          },
           "total": {
             "default": 0,
             "title": "Total",
@@ -21734,6 +21743,31 @@
           "signature"
         ],
         "title": "KeyChangeMemberCopy",
+        "type": "object"
+      },
+      "KeysReleasedOut": {
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "released_at": {
+            "format": "date-time",
+            "title": "Released At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "released_at",
+          "can_change"
+        ],
+        "title": "KeysReleasedOut",
         "type": "object"
       },
       "LabPanelCreate": {
@@ -23318,6 +23352,14 @@
             "default": false,
             "title": "Is Superuser",
             "type": "boolean"
+          },
+          "keys_released": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeysReleasedOut"
+            },
+            "title": "Keys Released",
+            "type": "array"
           },
           "location_cell": {
             "anyOf": [
@@ -28475,6 +28517,19 @@
       "OpaqueChangePasswordStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "blinded_element": {
             "maxLength": 128,
             "title": "Blinded Element",
@@ -28484,6 +28539,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -28810,6 +28878,19 @@
       "OpaqueProofStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "blinded_element": {
             "anyOf": [
               {
@@ -28826,6 +28907,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -36326,6 +36420,20 @@
           "sole_key_holder"
         ],
         "title": "ResetFamilyOut",
+        "type": "object"
+      },
+      "ResetHoldCancelOut": {
+        "description": "``keys_released``: a 72-hour recovery had already given its device the family keys, so\nthis cancel stopped only the reset they were for.",
+        "properties": {
+          "keys_released": {
+            "title": "Keys Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys_released"
+        ],
+        "title": "ResetHoldCancelOut",
         "type": "object"
       },
       "ResetHoldCancelRequest": {
@@ -44718,6 +44826,19 @@
             },
             "title": "Reminder Times",
             "type": "array"
+          },
+          "reminder_times_by_day": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Reminder Times By Day",
+            "type": "object"
           },
           "route": {
             "anyOf": [
@@ -62981,8 +63102,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No password reset is waiting."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetHoldCancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
           "400": {
             "description": "The credential or ceremony could not be verified."
@@ -65758,6 +65886,24 @@
               ],
               "description": "One-use 43-character base64url ticket from POST /events/ticket.",
               "title": "Ticket"
+            }
+          },
+          {
+            "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This tab's random id (32 hex characters), the one it sends as X-Event-Origin on its writes. Hints its own writes cause then carry `own: true`.",
+              "title": "Origin"
             }
           }
         ],
@@ -93808,7 +93954,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_health_ready_get",
         "responses": {
           "200": {
@@ -95589,7 +95735,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.\n\n``build`` is the commit the image was built from, or ``unknown``: an operator compares it\nwith the code they pulled.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

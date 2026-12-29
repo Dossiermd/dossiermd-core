@@ -170,7 +170,7 @@ interface ApiService {
 
     // The body proves it's you (password, or a passkey older than the reset).
     @HTTP(method = "DELETE", path = "auth/reset-hold", hasBody = true)
-    suspend fun cancelResetHold(@Body body: ResetHoldCancelRequest)
+    suspend fun cancelResetHold(@Body body: ResetHoldCancelRequest): ResetHoldCancelOut
 
     @GET("me/security-activity")
     suspend fun securityActivity(
