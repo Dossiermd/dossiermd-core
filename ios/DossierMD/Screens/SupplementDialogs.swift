@@ -882,13 +882,14 @@ enum RegimenSubmitIntent: Equatable {
         }
     }
 
-    /// The edit sheet's Save whose answer was lost, held for as long as this state — the open
-    /// sheet's — lives. An edit can carry a supply count, and a resend under a fresh key after a dose
-    /// was logged would record it again and cancel that dose.
-    private(set) var editAttempt: EditAttempt?
-    /// The duplicate review that attempt confirmed. The attempt is named by the form's own body, so
-    /// an unchanged Save after a lost confirmation sends the confirmation again under its key.
-    private var confirmedReview: RegimenDuplicateReviewDetail?
+    /// The edit sheet's Save on the wire, or whose answer was lost: its key and exact change. An edit
+    /// can carry a supply count, which a second write would record again, cancelling a dose logged
+    /// since. So the sheet stays as sent until Retry replays it, or the person leaves.
+    @Published private(set) var sentEdit: (key: String, update: SupplementUpdate)?
+    /// The Save whose answer was lost, once nothing is on the wire.
+    var lostEdit: SupplementUpdate? { busy ? nil : sentEdit?.update }
+    /// The server refused to replay it (the item is gone, or access changed): Retry can't help.
+    @Published private(set) var editSpent = false
     /// More days on a finished course start it again, beside an active entry of the same name: the
     /// review waiting for the person's answer, with the edit it stopped.
     @Published private(set) var editReview: RegimenDuplicateReviewDetail?
@@ -899,36 +900,35 @@ enum RegimenSubmitIntent: Equatable {
         error = nil
     }
 
-    /// The full edit sheet's Save: `submit` with an `Idempotency-Key` naming this exact body
-    /// (`editAttemptKey`). A landed edit or DossierMD's own refusal (`outcomeUnknown` false) retires
-    /// the attempt; a lost answer keeps it, so an unchanged Save replays it under the same key while
-    /// any change mints a new one. The body is identified by its sorted-keys JSON: the API client's
-    /// plain encoder writes `nutrients`, a dictionary, in no fixed order. TWIN: Android
-    /// ui/SupplementsScreen.kt edit dialog `editAttempt` / web AddSupplementDialog edit.
+    /// The full edit sheet's Save, under its own `Idempotency-Key`. A landed edit or DossierMD's own
+    /// refusal retires the attempt; after a lost answer it is what goes out again, whatever `update`
+    /// says. TWIN: Android ui/SupplementsScreen.kt RegimenEditor / web AddSupplementDialog edit.
     /// `review` is the duplicate review the person confirmed; `item` is the entry being edited, whose
     /// person and kind a review must answer for.
     func submitEdit(_ update: SupplementUpdate, item: SupplementOut? = nil, review: RegimenDuplicateReviewDetail? = nil,
                     write: (_ body: SupplementUpdate, _ idempotencyKey: String) async throws -> Void,
                     onSaved: () -> Void) async {
         await submit(.edit(update), write: {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .sortedKeys
-            let attempt = editAttemptKey(editAttempt, String(decoding: try encoder.encode(update), as: UTF8.self))
-            let confirmed = review ?? (attempt.key == editAttempt?.key ? confirmedReview : nil)
-            editAttempt = attempt
-            confirmedReview = confirmed
+            let lost = sentEdit != nil
+            let sent = sentEdit ?? (key: UUID().uuidString, update: confirmingDuplicate(update, review))
+            sentEdit = sent
             let mine = generation
             do {
-                try await sendRegimen(confirmingDuplicate(update, confirmed), unconfirmed: { update }) { body in
-                    try await write(body, attempt.key)
+                try await sendRegimen(sent.update, unconfirmed: { confirmingDuplicate(sent.update, nil) }) { body in
+                    try await write(body, sent.key)
                 }
-                editReview = nil
+                if mine == generation { editReview = nil; sentEdit = nil }
             } catch {
-                if !outcomeUnknown(error) { editAttempt = nil }
-                if mine == generation { editReview = item.flatMap { duplicateReview(error, memberId: $0.member_id, kind: $0.kind) } }
+                if mine == generation {
+                    editReview = item.flatMap { duplicateReview(error, memberId: $0.member_id, kind: $0.kind) }
+                    // DossierMD's own refusal stored nothing, but says nothing about an earlier send whose
+                    // answer was lost. The review and a 422 do: the server reads its receipt first.
+                    if isDuplicateRefusal(error) || OfflinePolicy.isApiRejection(error, statusCodes: [422])
+                        || (!lost && !keyedOutcomeUnknown(error)) { sentEdit = nil }
+                    editSpent = sentEdit != nil && OfflinePolicy.isApiRejection(error, statusCodes: [404, 409])
+                }
                 throw error
             }
-            editAttempt = nil
         }, onSaved: onSaved)
     }
 
@@ -956,6 +956,7 @@ enum RegimenSubmitIntent: Equatable {
         generation += 1
         busy = false
         editReview = nil
+        sentEdit = nil
         resolveRefusal()
     }
 }
@@ -1050,7 +1051,7 @@ struct EditSupplementDialog: View {
     /// Awaits the real write; throws its failure (a refusal keeps the form open). The key is this
     /// Save's `Idempotency-Key` (`RegimenSubmitState.submitEdit`): send it with the PATCH.
     let onSave: (SupplementUpdate, _ idempotencyKey: String) async throws -> Void
-    /// Only the confirmed-success branch calls this; `onDismiss` stays explicit cancellation.
+    /// The edit is saved, or was left without an answer and may be; `onDismiss` stays explicit cancellation.
     let onSaved: () -> Void
     let onDeactivate: () -> Void
     let onDelete: () -> Void
@@ -1129,7 +1130,7 @@ struct EditSupplementDialog: View {
             (!fields.isCourse || parseCourseDays(fields.courseDays) != nil) &&
             fields.nutrientEdits.values.allSatisfy { amountError($0) == nil } &&
             (scheduleUntouched || scheduleProblem(fields.schedule) == nil) &&
-            pendingRefusal(submitState.timingRefusal, fields.schedule) == nil && !submitState.busy && !supplyBlocked
+            pendingRefusal(submitState.timingRefusal, fields.schedule) == nil && !submitState.busy && submitState.lostEdit == nil && !supplyBlocked
     }
 
     /// The PATCH this form stands for.
@@ -1144,18 +1145,28 @@ struct EditSupplementDialog: View {
         Task { await submitState.submitEdit(update, item: supplement, review: review, write: onSave, onSaved: onSaved) }
     }
 
+    /// Sends the edit whose answer was lost again, exactly as it was.
+    private func retry(_ lost: SupplementUpdate) {
+        Task { await submitState.submitEdit(lost, item: supplement, write: onSave, onSaved: onSaved) }
+    }
+
     var body: some View {
+        let lost = submitState.lostEdit
         DialogSheet(
             title: supplement.kind == "medication" ? "Edit medication" : "Edit supplement",
             valid: valid,
             busy: submitState.busy,
             // A typed timing refusal also targets its slot below.
-            error: submitState.error,
+            error: lost == nil ? submitState.error : submitState.editSpent ? REGIMEN_EDIT_SPENT : KEYED_WRITE_UNKNOWN,
+            editsLocked: submitState.sentEdit != nil,
+            unresolved: lost != nil,
+            onRetry: (submitState.editSpent ? nil : lost).map { edit -> () -> Void in { retry(edit) } },
             failureRevision: submitState.failureRevision,
             onDismiss: {
                 guard !submitState.busy else { return }
                 submitState.retire()
-                onDismiss()
+                // Left without an answer: the edit may be saved, so the host reads the list again.
+                if lost == nil { onDismiss() } else { onSaved() }
             },
             onSave: {
                 guard valid else { return }

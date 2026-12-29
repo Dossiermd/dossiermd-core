@@ -7595,7 +7595,8 @@ export interface paths {
         /**
          * Record Supply Stock
          * @description A refill (adds to what is on hand) or a count (what is on hand now); 409
-         *     ``supply_not_tracked`` while tracking is off.
+         *     ``supply_not_tracked`` while tracking is off, ``supply_unit_changed`` when the item is no
+         *     longer counted in ``expected_unit``.
          */
         post: operations["record_supply_stock_families__family_id__supplements__supplement_id__stock_post"];
         delete?: never;
@@ -25519,6 +25520,8 @@ export interface components {
         };
         /** StockEventIn */
         StockEventIn: {
+            /** Expected Unit */
+            expected_unit?: ("tablet" | "capsule" | "softgel" | "gummy" | "ml" | "drop" | "puff" | "patch" | "injection" | "sachet" | "scoop" | "dose") | null;
             /**
              * Kind
              * @enum {string}
@@ -26067,17 +26070,19 @@ export interface components {
         };
         /**
          * SupplyErrorDetail
-         * @description A stock write refused for the item's state: tracking is off, or the entry can't
-         *     be removed. ``message`` is the fixed sentence the clients show.
+         * @description A stock write refused for the item's state: tracking is off, the unit has changed, or
+         *     the entry can't be removed. ``message`` is the fixed sentence the clients show.
          */
         SupplyErrorDetail: {
             /**
              * Code
              * @enum {string}
              */
-            code: "supply_not_tracked" | "supply_event_locked";
+            code: "supply_not_tracked" | "supply_event_locked" | "supply_unit_changed";
             /** Message */
             message: string;
+            /** Unit */
+            unit?: ("tablet" | "capsule" | "softgel" | "gummy" | "ml" | "drop" | "puff" | "patch" | "injection" | "sachet" | "scoop" | "dose") | null;
         };
         /**
          * SupplyIn
@@ -50801,7 +50806,7 @@ export interface operations {
                     "application/json": components["schemas"]["SupplementOut"];
                 };
             };
-            /** @description Supply tracking is off, or the key was used for another item */
+            /** @description Supply tracking is off, the unit has changed, or the key was used for another item */
             409: {
                 headers: {
                     [name: string]: unknown;

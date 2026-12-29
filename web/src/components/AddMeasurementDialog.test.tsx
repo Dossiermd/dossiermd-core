@@ -672,7 +672,7 @@ describe("registry entry refusals", () => {
     expect(state.createMeasurement).not.toHaveBeenCalled();
   });
   it("a server unit refusal retains the full draft and retry key without success effects", async () => {
-    state.createMeasurement.mockRejectedValueOnce(new ApiError(422, "refused", { code: "measurement_unit_unsupported", metric_type: "blood_glucose", field: "unit", entered_unit: "mmol/L", allowed_units: ["mmol/L", "mg/dL"] }));
+    state.createMeasurement.mockRejectedValueOnce(new ApiError(422, "refused", { code: "measurement_unit_unsupported", metric_type: "blood_glucose", field: "unit", entered_unit: "mmol/L", allowed_units: ["mmol/L", "mg/dL"] }, true));
     const qc = open(); fill();
     qc.setQueryData(["measurements", "fam1", "probe"], []);
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-09-01" } });
@@ -969,7 +969,7 @@ describe("keep-open single reading", () => {
 
   it("a 422 does not advance, and the correction keeps the key", async () => {
     const { ApiError: Err } = await import("@/lib/api");
-    state.createMeasurement.mockRejectedValueOnce(new Err(422, "bad", { code: "x" })).mockResolvedValueOnce({ id: "r1" });
+    state.createMeasurement.mockRejectedValueOnce(new Err(422, "bad", { code: "x" }, true)).mockResolvedValueOnce({ id: "r1" });
     open({ defaultMetric: "heart_rate" });
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
@@ -1247,7 +1247,7 @@ describe("day sheet", () => {
 
 it("day sheet: a 422 row is corrected under its key and the cursor resumes", async () => {
   const { ApiError: Err } = await import("@/lib/api");
-  state.createMeasurement.mockResolvedValueOnce({ id: "a" }).mockRejectedValueOnce(new Err(422, "bad", { code: "x" }))
+  state.createMeasurement.mockResolvedValueOnce({ id: "a" }).mockRejectedValueOnce(new Err(422, "bad", { code: "x" }, true))
     .mockResolvedValue({ id: "b" });
   open({ initialMode: "day", defaultMetric: "heart_rate" });
   fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });

@@ -78,6 +78,18 @@ internal fun isDefiniteUploadRefusal(e: Throwable?): Boolean =
 
 private val PARSER_REFUSAL_CODES = setOf("parser_busy", "parser_unavailable")
 
+/** Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a
+ *  refusal that isn't DossierMD's own JSON (a proxy's page says nothing about the write). Except a
+ *  413, which refuses the body unread, and a 428, which is asked before anything is stored.
+ *  TWIN: web lib/idempotency.ts `createOutcomeUnknown` / iOS UI/WriteSubmit.swift `keyedOutcomeUnknown`. */
+internal fun keyedOutcomeUnknown(failure: Throwable): Boolean {
+    if (failure is com.dossiermd.data.offline.CaptureStorageException || failure is com.dossiermd.data.offline.KnownOfflineException ||
+        failure is LocalWriteRefusal || failure is PartialWriteRefusal) return false
+    val http = failure as? retrofit2.HttpException ?: return true
+    return OfflinePolicy.isUnreachable(failure) ||
+        (http.code() != 413 && http.code() != 428 && !OfflinePolicy.isApiRejection(failure, setOf(http.code())))
+}
+
 /** Android saved-instance counterpart of Swift CreateSubmit held with the editor's @State.
  * Only values are saved: the new composition binds its own scope, callbacks and owner check. */
 private data class SavedWriteAttempt(
@@ -363,18 +375,16 @@ internal class FormWriteState(
                 val quota = quotaRefusalOf(failure) != null
                 // A possible duplicate medication: the server reads its receipt for this key first,
                 // so reaching the review proves that no attempt under the key stored anything, a
-                // lost one included. TWIN: web useFormWrite ↔ iOS CreateSubmit.end.
-                val duplicate = isDuplicateRefusal(failure)
+                // lost one included. So does a stock amount refused for its unit.
+                // TWIN: web useFormWrite ↔ iOS CreateSubmit.end.
+                val unsaved = isDuplicateRefusal(failure) || supplyUnitNow(failure) != null
                 // The server reads its receipt before it checks the date, so a moved event also
                 // proves that nothing was stored under this key.
                 val moved = isEventMoved(failure)
-                if (duplicate || moved) uncertain = false
-                val spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, setOf(404, 409))
-                val gatewayAnswer = http != null && http.code() in listOf(404, 409) && !spent && !quota && !duplicate
-                val unknown = !local && !knownOffline && !refused && !partial &&
-                    (http == null || gatewayAnswer || OfflinePolicy.isUnreachable(failure))
-                uncertain = uncertain || unknown
-                correctable = !uncertain && (local || knownOffline || refused || quota || duplicate || http?.code() == 422)
+                if (unsaved || moved) uncertain = false
+                val spent = !quota && !unsaved && OfflinePolicy.isApiRejection(failure, setOf(404, 409))
+                uncertain = uncertain || keyedOutcomeUnknown(failure)
+                correctable = !uncertain && (local || knownOffline || refused || quota || unsaved || http?.code() == 422)
                 phase = when {
                     spent -> WritePhase.PARKED
                     uncertain -> WritePhase.UNKNOWN
@@ -494,19 +504,6 @@ internal fun FormWriteState.snapshotFor(
         AppGson.toJson(body), prior?.key ?: newCreateKey(),
         prior?.capturedAtEpochMs ?: RetryClock.SYSTEM.wallMs())
 }
-
-/** One edit Save as sent: its `Idempotency-Key` and the exact JSON body it carried. */
-internal data class EditAttempt(val key: String, val body: String)
-
-/** The key for an edit dialog's Save. Edit dialogs do not freeze a failed attempt (the person
- *  may keep editing after an error), so a key names ONE exact body: [pending], the attempt whose
- *  answer was lost, is reused only when [body] is identical to what it sent; any other body gets a
- *  fresh key. The caller holds the result while the dialog is open, clears it on success or on
- *  DossierMD's own refusal ([outcomeUnknown] false), and keeps it after an unknown outcome so an
- *  unchanged Save replays it instead of recording a supply count twice.
- *  TWIN: web/src/lib/idempotency.ts editAttemptKey ↔ iOS UI/WriteSubmit.swift editAttemptKey. */
-internal fun editAttemptKey(pending: EditAttempt?, body: String, mint: () -> String = ::newCreateKey): EditAttempt =
-    if (pending != null && pending.body == body) pending else EditAttempt(mint(), body)
 
 /** The frozen body as its typed DTO, for wrappers that take one; the queue still sends [bodyJson]. */
 internal inline fun <reified T> WriteSnapshot.decoded(): T = AppGson.fromJson(bodyJson, T::class.java)

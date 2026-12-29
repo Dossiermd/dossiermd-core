@@ -248,7 +248,7 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   it("aPasswordRefusalIsCorrectedUnderTheSameKey", async () => {
     // A definite 422 stored nothing: the password field unlocks and the corrected upload carries
     // the original key with the same file.
-    state.uploadDocument.mockRejectedValueOnce(new ApiError(422, "password_required")).mockResolvedValue([]);
+    state.uploadDocument.mockRejectedValueOnce(new ApiError(422, "password_required", undefined, true)).mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
     const dialog = openDocument();

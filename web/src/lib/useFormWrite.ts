@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { createOutcomeUnknown, dropsCreateKey, useCreateKey } from "@/lib/idempotency";
 import { quotaRefusalOf } from "@/lib/quotaMessages";
-import { isDuplicateRefusal } from "@/lib/regimenCreation";
+import { isDuplicateRefusal, supplyUnitNow } from "@/lib/regimenCreation";
 
 export type WriteOwner = { epoch: number; userId: string; familyId: string; subjectId: string; endpoint: string };
 export type CapabilityWriteOwner = { realm: "capability"; epoch: number; scopeId: string; endpoint: string };
@@ -192,6 +192,8 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   /** Which definite refusals leave the input editable under the same key. Default: a 422 or a
    * `LocalWriteRefusal`; an upload passes `isDefiniteRefusal` (nothing was stored). */
   correctable?: (failure: unknown) => boolean;
+  /** Which refusals prove that nothing is stored under this key, a lost attempt included. */
+  provesUnsaved?: (failure: unknown) => boolean;
   onAcknowledged?: (ack: WriteAck<R>, snapshot: WriteSnapshot<B, O>) => void | Promise<void>;
   /** Opt-in (default off: the attempt ends with the mount). The unresolved attempt shown at
    * unmount parks — exactly as at a person switch, a send still on the wire as unknown — in an
@@ -342,13 +344,13 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const quota = failure instanceof ApiError && failure.isApiResponse && !!quotaRefusalOf(failure);
       // A possible duplicate medication: the server reads its receipt for this key first, so
       // reaching the review proves that no attempt under the key stored anything, a lost one
-      // included. TWIN: Android FormWriteState / iOS CreateSubmit.end.
-      const duplicate = isDuplicateRefusal(failure);
+      // included. So does a stock amount refused for its unit. TWIN: Android FormWriteState / iOS CreateSubmit.end.
+      const unsaved = isDuplicateRefusal(failure) || supplyUnitNow(failure) !== null;
       // The server reads its receipt before it checks the date, so a moved event also proves that
       // nothing was stored under this key.
       const moved = isEventMoved(failure);
-      if (duplicate || moved) s.uncertain = false;
-      const correctable = status === 422 || proofNeeded || quota || duplicate || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
+      if (unsaved || moved || latest.current.provesUnsaved?.(failure)) s.uncertain = false;
+      const correctable = status === 422 || proofNeeded || quota || unsaved || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
         ? "Check the highlighted details and try again." : status === 429
@@ -358,7 +360,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
         : failure instanceof LocalWriteRefusal || failure instanceof PartialWriteRefusal ? failure.message
           : latest.current.failureMessage?.(failure);
       const error = moved ? EVENT_MOVED : proofNeeded && !s.uncertain ? (failure as Error).message
-        : (quota || duplicate) && !s.uncertain ? explanation ?? (failure as Error).message
+        : (quota || unsaved) && !s.uncertain ? explanation ?? (failure as Error).message
           // What the form itself names as correctable needs no "please retry" after it.
           : explanation && status === 409 && correctable ? explanation
             : explanation ? `${explanation} ${guidance}` : guidance;
@@ -403,7 +405,12 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       if (data.current.snapshot && data.current.phase !== "editing" && !s.correctable) return;
       if (captured && !sameOwner(s.owner, captured.owner)) return;
       const clock = latest.current.clock ?? realClock;
-      const previous = data.current.snapshot;
+      let previous = data.current.snapshot;
+      // Nothing is stored under a refused attempt's key, so one too old to resend gets a new key.
+      if (previous && !s.uncertain && !s.partlyStored && !ageSafe(previous)) {
+        previous = s.lastWall = null;
+        key.reset();
+      }
       const snapshot: WriteSnapshot<B, O> = previous
         ? freeze({ ...previous, body: copyBody(body) })
         : captured

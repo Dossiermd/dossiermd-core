@@ -428,30 +428,20 @@ final class WriteSubmitTests: XCTestCase {
         XCTAssertEqual(result, UNCONFIRMED_WRITE_MESSAGE)
     }
 
-    // MARK: - editAttemptKey (twin of Android TwinLogicTest editAttemptKey* / web idempotency.test.ts)
-
-    private let editBody = #"{"name":"Fictional medicine","supply":{"on_hand":30}}"#
-
-    func testEditAttemptKeyMintsAFreshKeyWithNothingPending() {
-        XCTAssertEqual(editAttemptKey(nil, editBody, mint: { "minted-1" }), EditAttempt(key: "minted-1", body: editBody))
-        // The default mint is inside the server's key grammar (an invalid key is silently ignored).
-        let key = editAttemptKey(nil, editBody).key
-        XCTAssertNotNil(key.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression))
-    }
-
-    func testEditAttemptKeyReusesThePendingKeyForAnIdenticalBody() {
-        let pending = EditAttempt(key: "pending-1", body: editBody)
-        XCTAssertEqual(editAttemptKey(pending, String(editBody), mint: { "minted-1" }), pending)
-    }
-
-    func testEditAttemptKeyMintsAFreshKeyForADifferentBody() {
-        let pending = EditAttempt(key: "pending-1", body: editBody)
-        let changed = editBody.replacingOccurrences(of: "30", with: "29")
-        XCTAssertEqual(editAttemptKey(pending, changed, mint: { "minted-1" }), EditAttempt(key: "minted-1", body: changed))
-        XCTAssertNotEqual(editAttemptKey(pending, changed).key, pending.key)
-        // Canonically equivalent text is still a different body (byte comparison, as on web/Android).
-        let composed = EditAttempt(key: "pending-1", body: #"{"notes":"caf\#u{E9}"}"#)
-        XCTAssertNotEqual(editAttemptKey(composed, #"{"notes":"cafe\#u{301}"}"#, mint: { "minted-1" }).key, "pending-1")
+    /// A proxy's page with a refusal's status says nothing about the write; DossierMD's own JSON does.
+    /// TWIN: Android TwinLogicTest / web idempotency.test.ts.
+    func testARefusalPageThatIsNotDossierMDsLeavesTheOutcomeUnknown() {
+        for status in [400, 403, 404, 408, 409, 422, 429] {
+            XCTAssertTrue(keyedOutcomeUnknown(ApiError.http(status: status, body: "<html></html>", contentType: "text/html")))
+            XCTAssertFalse(keyedOutcomeUnknown(ApiError.http(status: status, body: #"{"detail":"No"}"#, contentType: "application/json")))
+        }
+        for status in [413, 428] {
+            XCTAssertFalse(keyedOutcomeUnknown(ApiError.http(status: status, body: "<html></html>", contentType: "text/html")))
+        }
+        XCTAssertTrue(keyedOutcomeUnknown(URLError(.timedOut)))
+        XCTAssertTrue(keyedOutcomeUnknown(ApiError.http(status: 504, body: "", contentType: "text/html")))
+        XCTAssertFalse(keyedOutcomeUnknown(KnownOfflineError()))
+        XCTAssertFalse(keyedOutcomeUnknown(VaultKeysChangedError()))
     }
 
     func testKeepPrivateAfterSeed() {

@@ -4099,6 +4099,8 @@ data class SupplyIn(
 data class StockEventIn(
     val kind: String, // refill | count
     val quantity: Double,
+    /** The unit the dialog showed: 409 `supply_unit_changed` when the item is counted in another one by now. */
+    val expected_unit: String? = null,
 )
 
 /**

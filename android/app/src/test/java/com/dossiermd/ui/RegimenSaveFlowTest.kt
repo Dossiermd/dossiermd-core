@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
@@ -277,14 +278,15 @@ class RegimenSaveFlowTest {
         assertEquals(owner, repo.tokens.refreshOwner())
     }
 
-    // ---- The edit Save carries an Idempotency-Key naming its exact body ----
-    // An edit can carry a supply count; resent after a lost answer under a FRESH key, a dose logged
-    // in between was cancelled by the second count. TWIN: iOS RegimenSaveFlowTests (testEdit…Key…)
-    // / web AddSupplementDialog.test.tsx.
+    // ---- After a lost answer the edit form stays as sent, and Retry replays it ----
+    // An edit can carry a supply count; a second write would cancel a dose logged in between.
+    // TWIN: iOS RegimenSaveFlowTests / web AddSupplementDialog.test.tsx.
 
     private val editSave = inDialog("Save changes") and hasClickAction() and isEnabled()
     private fun editKeys() = api.requestIdempotencyKeys.filter { it.first == itemPath }.map { it.second }
     private fun rawEdits() = api.requestBodies.filter { it.first == "PATCH" && it.second == itemPath }.map { it.third }
+
+    private fun listReads() = api.requestBodies.count { it.first == "GET" && it.second == "$base/supplements" }
 
     private fun openEdit() {
         compose.onNode(hasText("All regimens", substring = false) and hasClickAction()).performClick()
@@ -296,6 +298,14 @@ class RegimenSaveFlowTest {
     private fun saveEdit(count: Int) {
         compose.waitUntil(10_000) { compose.onAllNodes(editSave).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(editSave).performClick()
+        compose.waitUntil(10_000) { writes("PATCH", itemPath).size == count }
+    }
+
+    private fun retryEdit(count: Int) {
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNode(hasText("Name", substring = false) and hasText("Test medicine") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        compose.onNode(inDialog("Save changes") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(inDialog("Retry") and hasClickAction()).performClick()
         compose.waitUntil(10_000) { writes("PATCH", itemPath).size == count }
     }
 
@@ -319,7 +329,7 @@ class RegimenSaveFlowTest {
         compose.awaitText("Start taking again?")
         compose.onNode(inDialog("Start taking again") and hasClickAction() and isEnabled()).performClick()
         compose.waitUntil(10_000) { writes("PATCH", itemPath).size == 2 }
-        saveEdit(3)
+        retryEdit(3)
         awaitEditClosed()
         assertEquals("v1", writes("PATCH", itemPath)[2]["review_version"].asString)
         assertEquals(rawEdits()[1], rawEdits()[2])
@@ -331,13 +341,13 @@ class RegimenSaveFlowTest {
         render()
         openEdit()
         saveEdit(1)
-        // The answer was lost (a gateway 504): the dialog stays open, and an unchanged Save resends
-        // the same body under the same key, so the server replays it rather than applying it twice.
-        saveEdit(2)
+        // The answer was lost (a gateway 504): Retry resends the same body under the same key, so
+        // the server replays it rather than applying it twice.
+        retryEdit(2)
         awaitEditClosed()
         val keys = editKeys()
         assertEquals("every edit Save is keyed: $keys", 2, keys.size)
-        assertEquals("an unchanged Save after a lost answer reuses its key", keys[0], keys[1])
+        assertEquals("Retry after a lost answer reuses its key", keys[0], keys[1])
         assertEquals(rawEdits()[0], rawEdits()[1])
         // A confirmed Save retired the attempt: the next edit is a new one.
         compose.onNode(hasText("Edit", substring = false) and hasClickAction()).performClick()
@@ -347,21 +357,56 @@ class RegimenSaveFlowTest {
         assertTrue("a new edit after a confirmed one gets a fresh key", editKeys()[2] != keys[0])
     }
 
-    @Test fun aChangedEditAfterALostAnswerGetsAFreshKey() {
-        api.loseResponses(itemPath, "PATCH", times = 1).onMethod(itemPath, "PATCH", EXISTING, statusCode = 200)
+    @Test fun aRefusedRetryKeepsTheLostEditAndLeavingAsksFirst() {
+        var n = 0
+        api.onMethodResponse(itemPath, "PATCH") {
+            if (n++ == 0) MockResponse().setResponseCode(409).setHeader("Content-Type", "text/html").setBody("<html>Conflict</html>")
+            else MockResponse().setResponseCode(429).setHeader("Content-Type", "application/json").setBody("""{"detail":"No"}""")
+        }
         render()
         openEdit()
         saveEdit(1)
-        // The fields stay locked until the lost answer lands.
-        compose.waitUntil(10_000) { compose.onAllNodes(editSave).fetchSemanticsNodes().isNotEmpty() }
-        click("More details (optional)")
-        compose.onNode(field("Notes")).performTextInput(" again")
-        saveEdit(2)
+        retryEdit(2)
+        // A later refusal says nothing about the first send.
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNode(hasText("Name", substring = false) and hasText("Test medicine") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        assertEquals(editKeys()[0], editKeys()[1])
+        androidx.test.espresso.Espresso.pressBack()
+        compose.awaitText("This save hasn't been confirmed. Leave this form?")
+        val reads = listReads()
+        compose.onNode(hasText("Leave form") and hasClickAction()).performClick()
         awaitEditClosed()
-        val keys = editKeys()
-        assertEquals(2, keys.size)
-        assertTrue("a different body never replays the lost one's key: $keys", keys[0] != keys[1])
-        assertTrue(rawEdits()[0] != rawEdits()[1])
+        // The edit may be saved, so the list is read again.
+        compose.waitUntil(10_000) { listReads() > reads }
+    }
+
+    /** The first Save's answer is lost; Retry gets DossierMD's own refusal. */
+    private fun loseThenRefuse(status: Int, body: String) {
+        var n = 0
+        api.onMethodResponse(itemPath, "PATCH") {
+            if (n++ == 0) MockResponse().setResponseCode(504).setHeader("Content-Type", "text/html").setBody("<html>Gateway Timeout</html>")
+            else MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+        }
+        render()
+        openEdit()
+        saveEdit(1)
+        retryEdit(2)
+    }
+
+    private fun nameField() = compose.onNode(hasText("Name", substring = false) and hasText("Test medicine") and hasAnyAncestor(isDialog()))
+
+    @Test fun aRetryRefusedForTheEditItselfSaysWhyAndUnlocksTheForm() {
+        loseThenRefuse(422, """{"detail":{"code":"something_else","message":"Something else"}}""")
+        compose.awaitText("Something else")
+        nameField().assertIsEnabled()
+        assertEquals(0, compose.countOf("Retry"))
+    }
+
+    @Test fun aRetryThatCanNotBeReplayedSaysHowToSeeWhatWasSaved() {
+        loseThenRefuse(409, """{"detail":"Your family access changed. Please try again."}""")
+        compose.awaitText(REGIMEN_EDIT_SPENT)
+        nameField().assertIsNotEnabled()
+        assertEquals(0, compose.countOf("Retry"))
     }
 
     @Test fun aRefusedEditStoredNothingSoItsResendIsANewAttempt() {

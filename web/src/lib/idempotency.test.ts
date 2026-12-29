@@ -3,7 +3,7 @@
 // second row.
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { dropsCreateKey, editAttemptKey, newIdempotencyKey, useCreateKey, useCreateKeys } from "@/lib/idempotency";
+import { createOutcomeUnknown, dropsCreateKey, newIdempotencyKey, useCreateKey, useCreateKeys } from "@/lib/idempotency";
 
 // The server's grammar (app/services/idempotency.py `_KEY_RE`). A key outside it is ignored —
 // the create then fails OPEN, silently un-keyed.
@@ -32,29 +32,14 @@ describe("newIdempotencyKey", () => {
   });
 });
 
-// One key per exact edit body. The SAME three vectors pin the twins: Android
-// ui/FormWriteState.kt `editAttemptKey` ↔ iOS UI/WriteSubmit.swift `editAttemptKey`.
-describe("editAttemptKey", () => {
-  const BODY = '{"name":"Metformin","supply":{"on_hand":20}}';
-
-  it("(1) no pending attempt: a fresh key", () => {
-    const sent = editAttemptKey(null, BODY);
-    expect(sent.key).toMatch(SERVER_KEY_RE);
-    expect(sent.body).toBe(BODY);
+// TWIN: Android TwinLogicTest / iOS WriteSubmitTests.
+describe("createOutcomeUnknown", () => {
+  it.each([400, 403, 404, 408, 409, 422, 429])("a %s page that is not DossierMD's own leaves the outcome unknown", (status) => {
+    expect(createOutcomeUnknown({ status })).toBe(true);
+    expect(createOutcomeUnknown({ status, isApiResponse: true })).toBe(false);
   });
-
-  it("(2) a pending attempt with the identical body: the same key", () => {
-    const pending = { key: "pendingkey0001", body: BODY };
-    expect(editAttemptKey(pending, BODY)).toEqual({ key: "pendingkey0001", body: BODY });
-  });
-
-  it("(3) a pending attempt with a different body: a fresh key, never the pending one", () => {
-    const pending = { key: "pendingkey0001", body: BODY };
-    const changed = '{"name":"Metformin","supply":{"on_hand":21}}';
-    const sent = editAttemptKey(pending, changed);
-    expect(sent.key).toMatch(SERVER_KEY_RE);
-    expect(sent.key).not.toBe(pending.key);
-    expect(sent.body).toBe(changed);
+  it.each([413, 428])("a %s stored nothing, whoever answered it", (status) => {
+    expect(createOutcomeUnknown({ status })).toBe(false);
   });
 });
 

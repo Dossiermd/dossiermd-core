@@ -62,7 +62,7 @@ it("associates one persistent alert with the form and supports keyboard Retry wh
 });
 
 it("keeps field-error associations and announces each failure transition once", async () => {
-  const send = vi.fn().mockRejectedValue({ status: 422, detail: [{ loc: ["body", "value"], msg: "Check value" }] });
+  const send = vi.fn().mockRejectedValue({ status: 422, isApiResponse: true, detail: [{ loc: ["body", "value"], msg: "Check value" }] });
   function Form() {
     const write = useFormWrite({ owner: { epoch: 1, userId: "u", familyId: "f", subjectId: "m", endpoint: "measurements" }, send });
     return <form aria-describedby="write-error">
@@ -86,7 +86,7 @@ it("keeps field-error associations and announces each failure transition once", 
 });
 
 it("never offers to resend the old body once a refusal unlocked the fields", async () => {
-  const send = vi.fn().mockRejectedValueOnce({ status: 422 }).mockResolvedValue({ outcome: "confirmed", result: null });
+  const send = vi.fn().mockRejectedValueOnce({ status: 422, isApiResponse: true }).mockResolvedValue({ outcome: "confirmed", result: null });
   function Form() {
     const [value, setValue] = useState("first");
     const write = useFormWrite({ owner: { epoch: 1, userId: "u", familyId: "f", subjectId: "m", endpoint: "measurements" }, send });

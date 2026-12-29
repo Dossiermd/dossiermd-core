@@ -404,7 +404,7 @@ describe("EventDetailBody reschedule links", () => {
 
   it("shows the server's closed-questionnaire refusal and keeps the detail open", async () => {
     const message = "This questionnaire isn't available for new assessments.";
-    state.createEvent.mockRejectedValue(new ApiError(422, message));
+    state.createEvent.mockRejectedValue(new ApiError(422, message, undefined, true));
     const onDone = vi.fn();
     renderBody(event({ event_type: "assessment", questionnaire_key: "ad8" }), onDone);
     fireEvent.click(screen.getByRole("button", { name: /^reschedule$/i }));

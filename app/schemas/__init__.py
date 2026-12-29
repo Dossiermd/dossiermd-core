@@ -6320,6 +6320,9 @@ class SupplyOut(BaseModel):
 class StockEventIn(BaseModel):
     kind: Literal["refill", "count"]
     quantity: RequestNumber = Field(ge=0, le=100000, allow_inf_nan=False)
+    # The unit the person was shown while typing; 409 ``supply_unit_changed`` when the item is
+    # counted in another one by now. Left out, the quantity is taken in the item's current unit.
+    expected_unit: SupplyUnit | None = None
 
     @model_validator(mode="after")
     def _refill_adds_something(self) -> StockEventIn:
@@ -6342,11 +6345,13 @@ class StockEventOut(BaseModel):
 
 
 class SupplyErrorDetail(BaseModel):
-    """A stock write refused for the item's state: tracking is off, or the entry can't
-    be removed. ``message`` is the fixed sentence the clients show."""
+    """A stock write refused for the item's state: tracking is off, the unit has changed, or
+    the entry can't be removed. ``message`` is the fixed sentence the clients show."""
 
-    code: Literal["supply_not_tracked", "supply_event_locked"]
+    code: Literal["supply_not_tracked", "supply_event_locked", "supply_unit_changed"]
     message: str
+    # With ``supply_unit_changed``: the unit the item is counted in now.
+    unit: SupplyUnit | None = None
 
 
 class SupplyConflictResponse(BaseModel):

@@ -134,18 +134,16 @@ struct CreateSubmit {
         let quota = quotaRefusalOf(failure) != nil
         // A possible duplicate medication: the server reads its receipt for this key first, so
         // reaching the review proves that no attempt under the key stored anything, a lost one
-        // included. TWIN: web useFormWrite ↔ Android FormWriteState.
-        let duplicate = isDuplicateRefusal(failure)
+        // included. So does a stock amount refused for its unit.
+        // TWIN: web useFormWrite ↔ Android FormWriteState.
+        let unsaved = isDuplicateRefusal(failure) || supplyUnitNow(failure) != nil
         // The server reads its receipt before it checks the date, so a moved event also proves that
         // nothing was stored under this key.
         let moved = isEventMoved(failure)
-        if duplicate || moved { uncertain = false }
-        let spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
-        let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota && !duplicate
-        let unknown = !local && !knownOffline && refused == nil && partial == nil
-            && (api == nil || gatewayAnswer || OfflinePolicy.isUnreachable(failure))
-        uncertain = uncertain || unknown
-        correctable = !uncertain && (local || knownOffline || refused != nil || quota || duplicate || api?.status == 422)
+        if unsaved || moved { uncertain = false }
+        let spent = !quota && !unsaved && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
+        uncertain = uncertain || keyedOutcomeUnknown(failure)
+        correctable = !uncertain && (local || knownOffline || refused != nil || quota || unsaved || api?.status == 422)
         if spent {
             phase = .PARKED; error = moved ? EVENT_MOVED : savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
         } else if uncertain {

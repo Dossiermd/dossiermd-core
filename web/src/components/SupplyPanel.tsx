@@ -1,7 +1,7 @@
 import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { DecimalInput } from "@/components/DecimalInput";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -13,6 +13,7 @@ import { LoadError, Spinner } from "@/components/ui/feedback";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { sectionReadError } from "@/lib/readState";
+import { supplyUnitNow } from "@/lib/regimenCreation";
 import type { Schemas } from "@/lib/schema";
 import {
   removeStockEventLabel,
@@ -137,6 +138,7 @@ function StockDialog({
   const fieldId = useId();
   const errorId = useId();
   const [raw, setRaw] = useState("");
+  const [openedUnit, setOpenedUnit] = useState(supply.unit);
   const write = useFormWrite<{ payload: Schemas["StockEventIn"]; target: string }, Supplement>({
     // One owner per item: two items of one person must never share (or restore) an attempt.
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: `supplements/${supplement.id}/stock` },
@@ -156,10 +158,19 @@ function StockDialog({
   if (wasOpen !== open) {
     setWasOpen(open);
     if (open) {
-      setRaw(write.snapshot ? formatDecimalInput(write.snapshot.body.payload.quantity)
+      setOpenedUnit(supply.unit);
+      setRaw(write.snapshot && write.unconfirmed ? formatDecimalInput(write.snapshot.body.payload.quantity)
         : kind === "refill" && supply.pack_size !== null ? formatDecimalInput(supply.pack_size) : "");
     }
   }
+  // A refusal stored nothing. One left with its page, and so never closed, must not come back.
+  useEffect(() => {
+    if (open && write.snapshot && !write.unconfirmed) write.clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  // The amount is typed in the unit shown, so a unit changed elsewhere never replaces it unasked: the
+  // server refuses it and names the new one, which is shown from then on.
+  const unit = supplyUnitNow(write.failure) ?? write.snapshot?.body.payload.expected_unit ?? openedUnit;
   const shown: StockKind = write.snapshot?.body.payload.kind ?? kind ?? "refill";
   const copy = shown === "refill"
     ? { title: SUPPLY_COPY.refill_title, field: SUPPLY_COPY.refill_field, button: SUPPLY_COPY.refill_button }
@@ -168,17 +179,22 @@ function StockDialog({
   const submit = () => {
     const quantity = parseNumber(raw);
     if (problem || quantity === null || write.editsLocked) return;
-    const body = { payload: { kind: shown, quantity }, target: supplement.id };
+    const body = { payload: { kind: shown, quantity, expected_unit: unit as Schemas["StockEventIn"]["expected_unit"] }, target: supplement.id };
     write.correct(body);
     void write.submit(body);
   };
   return (
-    <GuardedDialog open={open} onOpenChange={(o) => { if (!o) onClose(); }} writes={[write]}>
+    <GuardedDialog open={open} writes={[write]} onOpenChange={(o) => {
+      if (o) return;
+      // A refusal stored nothing: the next opening starts afresh.
+      if (!write.unconfirmed) write.clear();
+      onClose();
+    }}>
       <DialogContent>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <DialogHeader>
             <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>{stockDialogDescription(supplement.name, supply.unit)}</DialogDescription>
+            <DialogDescription>{stockDialogDescription(supplement.name, unit)}</DialogDescription>
           </DialogHeader>
           <fieldset disabled={write.editsLocked} aria-describedby={errorId} className="mt-4 space-y-4">
             <DecimalInput id={fieldId} label={copy.field} value={raw} onChange={setRaw}
@@ -188,7 +204,9 @@ function StockDialog({
               {copy.button}
             </Button>
           </fieldset>
-          <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+          {write.error && <div className="mt-3">
+            <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+          </div>}
         </form>
       </DialogContent>
     </GuardedDialog>
