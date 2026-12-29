@@ -91,6 +91,11 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
     section iff `(flags[key] ?? true) AND key not in hidden_features`, with a control to reveal the
     rest. `None` (CLI, operator, move-out transport) means **show everything**, with the
     provenance said in the UI. Data is never dropped from the archive on account of it.
+  - **Readings are staged on disk.** `_stage_readings` decrypts rows and packed days a batch at a
+    time into `StagedReadings` (`app/export/staged_readings.py`), a private temporary SQLite
+    database that also drops duplicates. `data["measurements"]` is that object, not a list: it
+    can be read again and again, always by series and then by time. Never turn it into a list.
+    The images set `SQLITE_TMPDIR` so that it lands on the `/tmp` scratch volume.
   - **DICOM previews.** Nothing offline can decode a scan, so `_collect` rasterises each
     exported slice to `viewer/previews/<doc-id>.png` in a **spawned child process holding
     no keys** (`app/export/dicom_preview.py`), recording `{path,w,h}` or the reason there
