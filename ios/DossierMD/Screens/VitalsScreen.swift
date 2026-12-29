@@ -107,6 +107,10 @@ struct HealthKitSyncCard: View {
         }
         if available {
             Button {
+                if vm.syncing {
+                    vm.cancelHealthSync()
+                    return
+                }
                 vm.startSync(session: session) {
                     // Ask HealthKit for read access, then sync with whatever was granted —
                     // readSamples skips types we lack access to (the permission-launcher
@@ -124,15 +128,17 @@ struct HealthKitSyncCard: View {
                 }
             } label: {
                 if vm.syncing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                        Text("Cancel sync")
+                    }
+                    .frame(maxWidth: .infinity)
                 } else {
                     Text("Sync now").frame(maxWidth: .infinity)
                 }
             }
             .buttonStyle(.brandProminent)
-            .disabled(vm.syncing || session.selfMemberId == nil)
+            .disabled(session.selfMemberId == nil)
             Button {
                 vm.resyncHealth(session: session)
             } label: {

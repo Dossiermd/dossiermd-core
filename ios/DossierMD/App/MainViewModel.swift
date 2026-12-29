@@ -3045,9 +3045,11 @@ final class MainViewModel: ObservableObject {
                 let r = try await repo.syncHealth(session)
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
-                    syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
+                    syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health." + healthMoreNote(r) + healthRefusedNote(r)
+                } else if let failure = r.failure {
+                    syncMessage = friendlyWriteError(failure, "Sync failed.")
                 } else if let nothingNew = healthSyncNothingNew(r) {
-                    syncMessage = nothingNew
+                    syncMessage = nothingNew + healthMoreNote(r)
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
                         "In the Health app, check that your devices and apps are writing data, " +
@@ -3058,6 +3060,12 @@ final class MainViewModel: ObservableObject {
                 syncMessage = friendlyWriteError(error, "Sync failed.")
             }
         }
+    }
+
+    /// Stop the running Apple Health sync or re-import. What it has sent stays.
+    func cancelHealthSync() {
+        healthSyncTask?.cancel()
+        syncMessage = "Sync cancelled. Everything sent so far is saved."
     }
 
     /// Send the last year from HealthKit again, each reading in place of the stored one.
@@ -3102,7 +3110,7 @@ final class MainViewModel: ObservableObject {
             healthSyncTask = Task {
                 defer { syncing = false }
                 if let r = try? await repo.syncHealth(session, login: login), healthSyncHasFigure(r), !Task.isCancelled {
-                    syncMessage = "Synced \(healthSyncFigure(r))."
+                    syncMessage = "Synced \(healthSyncFigure(r))." + healthMoreNote(r) + healthRefusedNote(r)
                 }
             }
         }
@@ -3190,7 +3198,24 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
 
 /// What a "Re-import" says. No later sync finishes one that missed something. Twin: Android `healthReimportMessage`.
 func healthReimportMessage(_ result: HealthSyncResult) -> String {
-    "Re-imported \(healthSyncFigure(result))." + (result.complete ? "" : " Re-import again to get the rest.")
+    "Re-imported \(healthSyncFigure(result))." + (result.complete ? "" : " Re-import again to get the rest.") + healthRefusedNote(result)
+}
+
+/// Names what DossierMD refused, with its reason, or is empty. It would be refused again, so no sync waits for it.
+/// Twin: Android `healthRefusedNote`.
+func healthRefusedNote(_ result: HealthSyncResult) -> String {
+    if result.refused.isEmpty { return "" }
+    let named = result.refused.prefix(3).map { item in
+        let reason = item.reason.hasSuffix(".") ? String(item.reason.dropLast()) : item.reason
+        return "\(item.what) on \(fmtDate(item.day)): \(reason)"
+    }.joined(separator: "; ")
+    let more = result.refused.count > 3 ? "; and \(result.refused.count - 3) more" : ""
+    return " Not accepted: \(named)\(more)."
+}
+
+/// Says that the import has not come to its end, or is empty. Twin: Android `healthMoreNote`.
+func healthMoreNote(_ result: HealthSyncResult) -> String {
+    result.moreToSend ? " Older data is still to come with the next sync." : ""
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading
@@ -3199,7 +3224,7 @@ func healthReimportMessage(_ result: HealthSyncResult) -> String {
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
     result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0 ||
-        result.heldForKeys > 0
+        result.heldForKeys > 0 || !result.refused.isEmpty
 }
 
 /// What a sync with no figure says, or nil when it found no data at all. Rows already in the record
