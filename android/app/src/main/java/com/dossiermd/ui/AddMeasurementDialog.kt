@@ -670,7 +670,8 @@ private fun ManualReadingPage(
                             ManualBpValue("Diastolic", value2, !editsLocked, onValue2Change, Modifier.fillMaxWidth(), fieldError = fieldError?.takeIf { it.field == "value2" }?.message ?: error)
                             ManualBpStepper("Diastolic", value2, !editsLocked, onValue2Change, Modifier.fillMaxWidth())
                             if (unit.isNotBlank()) {
-                                Text(unit, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(unit, Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     } else {

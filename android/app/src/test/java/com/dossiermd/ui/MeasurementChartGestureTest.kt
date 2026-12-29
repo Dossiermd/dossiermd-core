@@ -115,15 +115,16 @@ class MeasurementChartGestureTest {
         }
     }
 
-    @Test fun clearingTheStandaloneGlucosePickerDoesNotComposeAnInvalidWindow() {
+    @Test fun theStandaloneGlucosePickerCannotBeCleared() {
         val repo = api.repository()
         compose.renderScreen { PersonGlucoseAnalytics(repo, FAMILY_ID, "mem-1", "mmol/L", 0) }
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNodeWithContentDescription("From picker").performClick()
         compose.onNodeWithContentDescription("Switch to text input mode").performClick()
         compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextClearance()
-        compose.onNodeWithText("OK", substring = false).performClick()
-        compose.onNodeWithText("Choose valid measurement dates.").assertExists()
+        compose.onNodeWithText("OK", substring = false).assertIsNotEnabled()
+        compose.onNodeWithText("Cancel", substring = false).performClick()
+        compose.onNodeWithText("Choose valid measurement dates.").assertDoesNotExist()
         compose.onNodeWithContentDescription("From picker").assertExists()
     }
 
