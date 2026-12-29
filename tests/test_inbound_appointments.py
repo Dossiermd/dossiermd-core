@@ -416,9 +416,19 @@ async def _event(client, token, fid, member_id, day, title, location=None, time=
     return uuid.UUID(resp.json()["id"])
 
 
-def _p(kind, day, *, title=None, location=None, clinician=None, uid_hash=None) -> Proposal:
+def _p(
+    kind,
+    day,
+    *,
+    title=None,
+    location=None,
+    clinician=None,
+    uid_hash=None,
+    visit_on=None,
+    pid="txt:0",
+) -> Proposal:
     return Proposal(
-        proposal_id="txt:0",
+        proposal_id=pid,
         kind=kind,
         date=dt.date.fromisoformat(day),
         time="10:40",
@@ -430,6 +440,7 @@ def _p(kind, day, *, title=None, location=None, clinician=None, uid_hash=None) -
         confidence=0.9,
         source="text",
         uid_hash=uid_hash,
+        visit_on=dt.date.fromisoformat(visit_on) if visit_on else None,
     )
 
 
@@ -446,6 +457,7 @@ async def _match(fid: str, member_id: str | None, proposals: list[Proposal]) -> 
                 family_id=uuid.UUID(fid),
                 member_id=uuid.UUID(member_id) if member_id else None,
                 proposals=proposals,
+                today=dt.datetime.now(dt.UTC).date(),
             )
 
 
@@ -864,3 +876,135 @@ async def test_a_private_appointment_is_never_matched(client, monkeypatch):
     assert by_uid.match_event_id is None
     assert by_day.match_event_id is None
     assert decrypted == []
+
+
+async def _series(client, token, fid, eid, uid_hash, *, repeats=True) -> None:
+    import app.db as _db
+    from app.models.schedule import CalendarEvent
+
+    if repeats:
+        repeating = await client.patch(
+            f"/families/{fid}/events/{eid}",
+            json={"recurrence_interval": 4, "recurrence_unit": "week"},
+            headers=_auth(token),
+        )
+        assert repeating.status_code == 200, repeating.text
+    async with _db.SessionLocal() as session:
+        (await session.get(CalendarEvent, eid)).external_uid_hash = uid_hash
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_series_matches_its_open_visit_on_any_date(client):
+    token, fid, self_id = await _ctx(client, "whole-series@example.com")
+    today = dt.datetime.now(dt.UTC).date()
+    soon, later, past = (str(today + dt.timedelta(days=n)) for n in (100, 130, -7))
+    series, singles, single, gone = (c * 64 for c in "abcd")
+
+    async def add(day, uid_hash, *, repeats=False, title="Physio"):
+        eid = await _event(client, token, fid, self_id, day, title, time="09:15")
+        await _series(client, token, fid, eid, uid_hash, repeats=repeats)
+        return eid
+
+    async def match(day="2024-01-03", uid_hash=None, title=None):
+        [found] = await _match(
+            fid, self_id, [_p("cancel_series", day, uid_hash=uid_hash, title=title)]
+        )
+        return found.kind, str(found.date), found.match_event_id
+
+    # The rule starts at the first visit, long ago. A rebooked visit does not end the series.
+    await add(soon, series)
+    repeating = await add(later, series, repeats=True)
+    assert await match(uid_hash=series) == ("cancel_series", later, repeating)
+    # Visits added one by one.
+    first = await add(soon, singles)
+    await add(later, singles)
+    assert await match(uid_hash=singles) == ("cancel_series", soon, first)
+    only = await add(later, single)
+    await add(past, single)
+    assert await match(uid_hash=single) == ("cancel", later, only)
+    # One that took place, if nobody marked it, is not cancelled afterwards.
+    await add(past, gone)
+    assert await match(uid_hash=gone) == ("cancel_series", "2024-01-03", None)
+    assert await match(past, gone) == ("cancel_series", past, None)
+    # Typed in by hand: the visit on the email's date, if a word agrees as well.
+    by_hand = await add("2024-01-03", None, repeats=True)
+    assert await match(title="Physio") == ("cancel_series", "2024-01-03", by_hand)
+    assert await match(title="Dentist") == ("cancel_series", "2024-01-03", None)
+    short = await add("2024-01-17", None, repeats=True, title="MRI")
+    assert await match("2024-01-17", title="MRI") == ("cancel_series", "2024-01-17", short)
+    # Another email's series is never ended by a look-alike.
+    await add("2024-02-07", "e" * 64, repeats=True)
+    assert await match("2024-02-07", "f" * 64, "Physio") == ("cancel_series", "2024-02-07", None)
+    # The email names the open visit and the series: one choice.
+    both = [
+        _p("cancel", later, uid_hash=series),
+        _p("cancel_series", "2024-01-03", uid_hash=series, pid="ics:2:0"),
+    ]
+    assert [(p.kind, p.match_event_id) for p in await _match(fid, self_id, both)] == [
+        ("cancel_series", repeating)
+    ]
+    # A kept visit is added beside the series that ends.
+    both[0] = _p("new", soon, uid_hash=series, visit_on=later)
+    assert [(p.kind, p.match_event_id) for p in await _match(fid, self_id, both)] == [
+        ("new", None),
+        ("cancel_series", repeating),
+    ]
+    both = [
+        _p("new", soon, uid_hash=single, visit_on=later),
+        _p("cancel_series", "2024-01-03", uid_hash=single, pid="ics:2:0"),
+    ]
+    assert [(p.kind, p.match_event_id) for p in await _match(fid, self_id, both)] == [
+        ("new", None),
+        ("cancel", only),
+    ]
+    # An old cancellation read again does not reach the visit that was booked instead.
+    [old] = await _match(fid, self_id, [_p("cancel", past, uid_hash=single)])
+    assert old.match_event_id != only
+    # A past one-off visit on the first day of the series is not offered.
+    await add("2024-03-06", None)
+    assert await match("2024-03-06", title="Physio") == ("cancel_series", "2024-03-06", None)
+
+
+@pytest.mark.asyncio
+async def test_a_rebooked_visit_is_added_and_the_next_visit_stays(client):
+    token, fid, self_id = await _ctx(client, "rebooked@example.com")
+    uid_hash = "c" * 64
+    eid = await _event(client, token, fid, self_id, "2026-10-14", "Physio", "Clinic")
+    await _series(client, token, fid, eid, uid_hash)
+
+    async def match(day: str, visit_on=None, kind="new") -> tuple[str, uuid.UUID | None]:
+        proposal = _p(kind, day, uid_hash=uid_hash, visit_on=visit_on)
+        [found] = await _match(fid, self_id, [proposal])
+        return found.kind, found.match_event_id
+
+    async def resolve(event_id, day, status) -> uuid.UUID:
+        done = await client.post(
+            f"/families/{fid}/events/{event_id}/resolve",
+            json={"status": status, "scheduled_for": day},
+            headers=_auth(token),
+        )
+        assert done.status_code == 200, done.text
+        return uuid.UUID(done.json()["id"])
+
+    october, november = "2026-10-14", "2026-11-11"
+    assert await match("2026-10-16", october) == ("reschedule", eid)  # its visit is still open
+    upcoming = await resolve(eid, october, "cancelled")
+    assert await match("2026-10-16", october) == ("new", upcoming)  # added, or that one moved
+    assert await match("2026-10-16", november) == ("reschedule", upcoming)
+    assert await match("2026-10-16") == ("reschedule", upcoming)  # names no visit
+    rebooked = await _event(client, token, fid, self_id, "2026-10-16", "Physio", "Clinic")
+    await _series(client, token, fid, rebooked, uid_hash, repeats=False)
+    # Another one-off visit is not moved away by default.
+    assert await match("2026-10-17", october) == ("new", rebooked)
+    assert await match("2026-10-17") == ("reschedule", rebooked)
+    # The visit nearest the new date, not the one added last.
+    assert await match("2026-11-12") == ("reschedule", upcoming)
+    # Cancelling a later visit does not reach the rebooked one.
+    assert await match("2026-12-09", kind="cancel") == ("cancel", None)
+    assert await match("2026-10-16", october, kind="cancel") == ("cancel", rebooked)
+    # Moved by an email that was never filed, then cancelled.
+    assert await match("2026-11-13", november, kind="cancel") == ("cancel", upcoming)
+    # An attended visit was not cancelled, so a new date is about the open one.
+    third = await resolve(upcoming, "2026-11-11", "completed")
+    assert await match("2026-12-10") == ("reschedule", third)

@@ -50,7 +50,7 @@ export async function normalizeWriteBody(body: BodyInit | null | undefined): Pro
 
 /** Network boundary only: the real API adapter serializes, owns auth and classifies the loss. */
 export function committedCreateServer(path: string, reads: Record<string, unknown> = {}, fullReplay = false,
-  options: { method?: string; responses?: Record<string, unknown>; result?: (body: unknown) => unknown; replayResult?: (saved: unknown) => unknown; status?: number; replayStatus?: number } = {}) {
+  options: { readBody?: (body: string) => Promise<string>; method?: string; responses?: Record<string, unknown>; result?: (body: unknown) => unknown; replayResult?: (saved: unknown) => unknown; status?: number; replayStatus?: number } = {}) {
   const wire: ReturnType<CreateRetryCase["wire"]> = [];
   const rows = new Map<string, unknown>();
   const auxiliaryWrites: Record<string, number> = {};
@@ -74,7 +74,8 @@ export function committedCreateServer(path: string, reads: Record<string, unknow
         const url = fetchUrl(input);
         if (init?.method === (options.method ?? "POST") && url.pathname === path) {
           const key = new Headers(init.headers).get("Idempotency-Key") ?? "";
-          const body = await normalizeWriteBody(init.body);
+          const sent = await normalizeWriteBody(init.body);
+          const body = await options.readBody?.(sent) ?? sent;
           wire.push({ key, path: url.pathname, body });
           if (refusal !== null) {
             const status = refusal; refusal = null;
@@ -159,6 +160,8 @@ export function createRenderedCase(spec: {
   route?: string; routePath?: string;
   draft?: () => unknown;
   beforeMount?: () => void;
+  /** What to compare for a body that is sealed afresh on every send. */
+  readBody?: (body: string) => Promise<string>;
   /** Extra resolved operator flags a case's real host gates on (e.g. food_estimate_photo). */
   flags?: Record<string, boolean>;
 }): CreateRetryCase {

@@ -391,7 +391,7 @@ function MarkDoseDialog({
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createImmunization(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
     onAcknowledged: () => { onSaved(); toast.success("Dose recorded"); onClose(); },
   });
-  const close = () => { if (write.busy) return; if (write.snapshot) setConfirmLeave(true); else onClose(); };
+  const close = () => { if (write.busy) return; if (write.unconfirmed) setConfirmLeave(true); else onClose(); };
   // An unconfirmed save is shown as it was sent, whichever button reopened the dialog.
   const noDate = write.snapshot ? !write.snapshot.body.given_on : undated;
   return (
@@ -495,7 +495,7 @@ function ScheduleDoseDialog({
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => { if (!next) { if (save.snapshot) setConfirmLeave(true); else onClose(); } }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) { if (save.unconfirmed) setConfirmLeave(true); else onClose(); } }}>
       <DialogContent>
         <form aria-describedby={save.error ? errorId : undefined}
           onSubmit={(e) => {

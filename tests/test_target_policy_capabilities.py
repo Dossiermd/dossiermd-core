@@ -26,6 +26,7 @@ from tests.capability_client import (
     report_meta,
 )
 from tests.capability_helpers import link_token
+from tests.connection_code_support import current_for
 from tests.edition import requires_hosted
 from tests.policy_assertions import no_policy_effects
 from tests.recovery_service import hsm, patient_hsm  # noqa: F401
@@ -502,7 +503,7 @@ async def test_delayed_breakglass_release_rechecks_stored_grant_creator(
         req = await session.get(BreakGlassRequest, uuid.UUID(request_id))
         with no_policy_effects(monkeypatch) as effects:
             resolved = await breakglass.resolve_request(
-                session, req=req, actor_user_id=req.requested_by_user_id
+                session, req=req, current=await current_for(session, req.requested_by_user_id)
             )
             assert resolved.status == "cancelled"
             effects.assert_zero()

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   defaultSchedule,
   describeSchedule,
@@ -215,6 +215,26 @@ describe("DoseScheduleEditor", () => {
       // A zoneless (legacy) schedule is saved in the viewer's zone, so it says that.
       view.rerender(at(null));
       expect(screen.getByText("Uses your time zone: Europe/London")).toBeTruthy();
+    } finally {
+      setUserTimeZone(null);
+    }
+  });
+
+  it("offers the viewer's time zone only when the schedule has another one", async () => {
+    const onChange = vi.fn();
+    const sydney = { ...defaultSchedule("Australia/Sydney"), remind: true };
+    const at = (value: DoseSchedule) => (
+      <DoseScheduleEditor value={value} onChange={onChange} idPrefix="t" kind="medication" />
+    );
+    try {
+      setUserTimeZone("Europe/London");
+      const view = render(at(sydney));
+      await userEvent.setup().click(screen.getByRole("button", { name: "Use London time" }));
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...sydney, tz: "Europe/London" });
+      for (const tz of ["Europe/London", null]) {
+        view.rerender(at({ ...sydney, tz }));
+        expect(screen.queryByRole("button", { name: "Use London time" })).toBeNull();
+      }
     } finally {
       setUserTimeZone(null);
     }

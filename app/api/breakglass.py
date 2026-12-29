@@ -31,6 +31,7 @@ from app.deps import (
     CurrentUser,
     get_current_user,
     get_redis,
+    refresh_current_user,
     require_family_access,
     require_family_admin,
     require_family_member,
@@ -516,13 +517,18 @@ async def create_grant(
     if existing is not None:
         # Recheck the subject-only rule against the row as it stands under the cut's lock
         # order: the covered person may have switched private data off since the first read.
-        existing, _ = await lock_grant(session, existing.id)
-        if existing is None:
+        existing, locked_conn = await lock_grant(session, existing.id)
+        if (
+            existing is None
+            or locked_conn is None
+            or locked_conn.status != ConnectionStatus.accepted
+        ):
             raise HTTPException(status.HTTP_409_CONFLICT, "This changed meanwhile. Try again.")
         if req.emergency_keys is not None and existing.created_by_user_id != current.user_id:
             # The same creator-only rule as PATCH: this route re-uses the row,
             # so another admin's keys would replace the creator's epoch and approval.
             raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_KEYS_CREATOR_ONLY)
+    await require_family_admin(family_id, await refresh_current_user(session, current), session)
     if (
         req.include_private
         and not (existing is not None and existing.include_private)
@@ -625,6 +631,7 @@ async def update_grant(
     grant, conn = await lock_grant(session, grant_id)
     if grant is None or conn is None or grant.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "grant not found")
+    await require_family_admin(family_id, await refresh_current_user(session, current), session)
     if not sharing_proved and _changes_more_than_switch_off(grant, changes):
         raise recent_auth_required("sharing")  # changed since the unlocked look
     if (
@@ -941,7 +948,7 @@ async def request_break_glass(
         session,
         connection=conn,
         grant=grant,
-        requested_by_user_id=current.user.id,
+        current=current,
         reason=req.reason,
     )
     await session.commit()
@@ -995,7 +1002,7 @@ async def list_outgoing_requests(
     # is a pure read: nothing resolves or commits, and a due request stays vetoable.
     if await user_is_admin(session, current.user.id, family_id):
         for req in rows:
-            await resolve_request(session, req=req, actor_user_id=current.user_id, released=sealed)
+            await resolve_request(session, req=req, current=current, released=sealed)
         await session.commit()
         if sealed:
             await publish_change(redis, owner_family, "break-glass")
@@ -1071,7 +1078,7 @@ async def reissue_break_glass_link(
         raise emergency_unavailable()
     await require_sharing_auth(request, current, session, redis, family_id)
     emergency = await reissue_sealed_release(
-        session, req=req, grant=grant, old_link=link, actor_user_id=current.user_id
+        session, req=req, grant=grant, old_link=link, current=current
     )
     await session.commit()
     for fid in (owner_family, family_id):

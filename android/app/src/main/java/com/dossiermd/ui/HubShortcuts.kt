@@ -219,6 +219,10 @@ internal fun HubShortcutSync(repo: DossierMDRepository, session: Session?) {
     }
 }
 
+/** Why the star didn't work, and how to try again where only a retry helps. */
+internal data class ShortcutProblem(val message: String, val retry: (() -> Unit)? = null)
+
+/** [onProblem] takes the message out of the button, for a page whose header has no room for a sentence. */
 @Composable
 internal fun FavoriteHubButton(
     repo: DossierMDRepository,
@@ -227,6 +231,7 @@ internal fun FavoriteHubButton(
     legacyRecordId: String? = null,
     memberId: String? = null,
     onProfileUpdated: (Me) -> Unit = LocalHubProfileUpdated.current,
+    onProblem: ((ShortcutProblem?) -> Unit)? = null,
 ) {
     val ids = HubShortcutFavorites.favorites(session)
     LaunchedEffect(session.me.id, session.activeFamilyId, session.me.favorite_hubs) { HubShortcutFavorites.sync(session) }
@@ -259,11 +264,16 @@ internal fun FavoriteHubButton(
     var told by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableStateOf<String?>(null) }
     val label = if (failed) "Try again to load shortcuts" else if (needsKey) HUB_STAR_NEEDS_KEY else if (favorite) "Remove from shortcuts" else "Add to shortcuts"
     val write = rememberFormWrite(listOf(repo, session.me.id, session.activeFamilyId, recordId))
+    if (onProblem != null) LaunchedEffect(write.error, failed) {
+        onProblem(write.error?.let { ShortcutProblem(it) }
+            ?: if (failed) ShortcutProblem(HUB_STAR_NOT_LOADED) { retry++ } else null)
+    }
     Column {
         IconToggleButton(checked = favorite, enabled = !write.busy && !HubShortcutFavorites.busy && !OfflineState.offline && (!waiting || failed),
             onCheckedChange = {
                 if (OfflineState.offline || waiting) {
-                    if (failed) told = HUB_STAR_NOT_LOADED
+                    if (failed && onProblem != null) retry++ // The page already says so.
+                    else if (failed) told = HUB_STAR_NOT_LOADED
                     return@IconToggleButton
                 }
                 if (needsKey) {
@@ -283,7 +293,7 @@ internal fun FavoriteHubButton(
         ) {
             Icon(if (favorite) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = null)
         }
-        write.error?.let { MutedText(it) }
+        if (onProblem == null) write.error?.let { MutedText(it) }
         // A dialog: in a hub's row there is no room beside the title.
         told?.let { message ->
             AlertDialog(onDismissRequest = { told = null },

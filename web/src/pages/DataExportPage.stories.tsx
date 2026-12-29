@@ -44,7 +44,7 @@ export const Interactive: Story = {
   },
 };
 
-// Archive import is off by default at launch (DM_ARCHIVE_IMPORT_ENABLED) — the "Bring data in"
+// Archive import is off by default at launch (DM_ARCHIVE_IMPORT_ENABLED) — the "Import an archive"
 // card only renders once the instance's usage says it's on.
 const importEnabledUsage: UnitUsage = {
   billing_enabled: false,

@@ -192,6 +192,7 @@ fun ScreeningScreen(
                         EventCreate(
                             member_id = memberId,
                             event_type = "screening",
+                            screening_key = def.key,
                             title = def.label,
                             scheduled_for = date,
                             reminder_days_before = 30,
@@ -258,7 +259,7 @@ internal fun ScheduleScreeningDialog(def: ScreeningDef, onDismiss: () -> Unit, b
     val locked = busy || write?.editsLocked == true
     var date by remember(def) { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!busy) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!busy) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) FormDialog(
         onDismissRequest = dismiss,

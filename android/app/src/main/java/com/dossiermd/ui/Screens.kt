@@ -498,7 +498,7 @@ internal fun EventDetailDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!busy && write?.busy != true) {
-            if (write?.snapshot != null && write.error != EVENT_MOVED) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = {
@@ -865,6 +865,8 @@ fun SecurityScreen(
     var changeEmailOpen by remember { mutableStateOf(false) }
     var pendingEmailCode by remember { mutableStateOf<String?>(null) }
     var verifyEmailOpen by remember { mutableStateOf(false) }
+    // The new address, once the open verify dialog asks for the code of a change instead.
+    var verifyBecameChange by remember { mutableStateOf<String?>(null) }
     var emailBusy by remember { mutableStateOf(false) }
     var emailError by remember { mutableStateOf<String?>(null) }
     var emailCodeSent by remember { mutableStateOf(false) }
@@ -922,6 +924,7 @@ fun SecurityScreen(
                                 repo.api.startEmailVerify()
                                 retries.clear("verify-email")
                                 refreshEmail()
+                                verifyBecameChange = null
                                 verifyEmailOpen = true
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -1074,20 +1077,26 @@ fun SecurityScreen(
         familyId = session.activeFamilyId,
         me = session.me,
     ) { changePwOpen = false }
-    if (changeEmailOpen) {
+    // The code being entered is now for a change started on another device; without one, the
+    // dialog asks for the verify code again. TWIN: iOS SecurityScreen.swift.
+    LaunchedEffect(session.me.pending_email) {
+        if (verifyEmailOpen) verifyBecameChange = session.me.pending_email
+    }
+    val verifyChange = verifyBecameChange.takeIf { verifyEmailOpen }
+    if (changeEmailOpen || verifyChange != null) {
+        val close = { changeEmailOpen = false; verifyEmailOpen = false }
         ChangeEmailDialog(
             repo,
             // Changing the email bumps token_version — every session is invalidated, so sign out.
-            onChanged = { changeEmailOpen = false; vm.logout() },
-            onDismiss = { changeEmailOpen = false; refreshEmail() },
-            pendingEmail = pendingEmailCode,
+            onChanged = { close(); vm.logout() },
+            onDismiss = { close(); refreshEmail() },
+            pendingEmail = verifyChange ?: pendingEmailCode,
             enabled = emailEditable,
             onIssued = { refreshEmail() },
             familyId = session.activeFamilyId,
             me = session.me,
         )
-    }
-    if (verifyEmailOpen) {
+    } else if (verifyEmailOpen) {
         VerifyEmailDialog(
             repo,
             session.me.email,
@@ -1425,7 +1434,7 @@ private val IMPORT_NOT_ITEMS = setOf(
     "duplicate_reminders_off",
     "record_document_links_dropped",
     "meal_photos_dropped_malware",
-    "record_explanations_skipped_no_file",
+    "workout_values_dropped",
 )
 
 /** A finished background import in one line: how many items it added, then what it left out.
@@ -2234,7 +2243,7 @@ internal fun EmailCodeField(
     val scope = rememberCoroutineScope()
     var code by rememberUntilLock(email) { "" }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(email) { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     val writable = enabled && !OfflineState.offline
@@ -2362,6 +2371,16 @@ fun ChangeEmailDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(pendingEmail) }
+    // Another device can replace or end the change while this is open: follow the newest /me.
+    // TWIN: iOS ChangeEmailDialog; web EmailCard's step.
+    val waiting = me?.pending_email
+    var followed by remember { mutableStateOf(waiting) }
+    LaunchedEffect(waiting) {
+        if (waiting != followed) {
+            followed = waiting
+            if (pending != null) pending = waiting
+        }
+    }
     val valid = enabled && !OfflineState.offline && email.isNotBlank() && current.isNotBlank()
     val queue = remember(repo) { runCatching { repo.offlineQueue() }.getOrNull() }
     val queued = rememberQueuedWriteCount(queue)

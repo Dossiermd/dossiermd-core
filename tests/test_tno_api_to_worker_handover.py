@@ -236,7 +236,8 @@ async def test_a_background_archive_holds_the_readings_that_waited_for_keys(clie
     built = {}
 
     async def keep(_session, _job, data):
-        built["archive"] = data
+        data.seek(0)
+        built["archive"] = data.read()
 
     monkeypatch.setattr(export_jobs, "require_export_execution", ordered)
     monkeypatch.setattr(export_jobs, "store_artifact", keep)

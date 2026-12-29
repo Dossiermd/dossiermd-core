@@ -446,7 +446,7 @@ async def current_report_link(
             or request is None
             or request.status != "released"
             or request.released_link_id != link.id
-            or not await _grant_allowed(session, grant, connection, request.requested_by_user_id)
+            or not await _grant_allowed(session, grant, connection, request.received_by_user_id)
         ):
             return None
     # Source rows precede capability rows: raw privacy triggers update capabilities.
@@ -561,7 +561,7 @@ async def assemble_egress_report(
     if scope.hub_ref:
         from app.services.hubs.share import hub_share_block
 
-        await lock_source_egress_families(session, family_id=family_id, sources=())
+        await lock_source_egress_families(session, family_id=family_id, sources=(), shared=True)
         await require_report_subject(session, family_id=family_id, member_id=member_id)
         member = await session.get(FamilyMember, member_id, populate_existing=True)
         if member is None or member.family_id != family_id:
@@ -643,7 +643,8 @@ async def assemble_report(
     reviewed mint reassembles at its receipt's issued instant, so crossing midnight does not
     move a window while an edited or backdated row inside it still changes the report."""
     as_of = as_of or _now()
-    await lock_source_egress_families(session, family_id=family_id, sources=())
+    # A caller that writes after this (a mint) holds the exclusive freeze already.
+    await lock_source_egress_families(session, family_id=family_id, sources=(), shared=True)
     # Outside every per-section catch: a denial can never become an empty report.
     await require_report_subject(session, family_id=family_id, member_id=member_id)
     await require_public_sources(
@@ -946,7 +947,9 @@ async def assemble_report(
     )
 
     if needs_cipher:
-        async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:
+        async with open_family_cipher(
+            session, family_id, principal, reason=reason, for_write=False
+        ) as cipher:
             hydrate_member_names_with_cipher(cipher, member)
             if "documents" in want and drows:
                 hydrated_docs: list[Document] = []
@@ -2003,6 +2006,6 @@ async def collect_treatments(
     if principal is None:
         raise ValueError("collect_treatments needs either an open cipher or a principal")
     async with open_family_cipher(
-        session, family_id, principal, reason="read treatments for report"
+        session, family_id, principal, reason="read treatments for report", for_write=False
     ) as opened:
         return _build(opened)

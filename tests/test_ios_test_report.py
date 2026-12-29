@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -190,6 +191,54 @@ def test_only_one_or_two_timed_out_tests_run_again() -> None:
     assert stalled(3) == []
 
 
+RESTART = "Restarting after unexpected exit, crash, or test timeout; summary will include totals."
+
+
+def _log(*lines: str) -> str:
+    """Xcode's log: a test by name, or a restart of the app."""
+    return "\n".join(
+        line
+        if line == RESTART
+        else "Test Case '-[DossierMDTests.{} {}]' started.".format(
+            *line.removesuffix("()").split("/")
+        )
+        for line in lines
+    )
+
+
+def test_an_app_that_stopped_without_a_time_limit_is_named() -> None:
+    slow, fine, after = "A/testSlow()", "B/testFine()", "C/testNext()"
+    results = {slow: "Failed", fine: "Passed", after: "Passed"}
+    tree = _with_messages(results, {slow: [TIME_LIMIT]})
+
+    stops = ios_test_report.unexplained_stops
+    assert stops(tree, [], _log(fine, slow, RESTART, after)) == []
+    assert stops(tree, [], _log(slow, RESTART, fine, RESTART, after)) == [
+        "The app stopped in or after `B/testFine()`."
+    ]
+    # The time limit explains one restart, not a crash right after it.
+    assert stops(tree, [], _log(slow, RESTART, RESTART, after)) == [
+        "The app stopped before any test."
+    ]
+    assert stops(tree, [], "a log in another format") == ["The log doesn't show `A/testSlow()`."]
+
+
+def test_a_class_cut_off_midway_is_a_stop() -> None:
+    # The app that stopped may leave no trace in the log: no test ran after it.
+    results = {"A/testSlow()": "Failed", "B/testFine()": "Passed"}
+    tree = _with_messages(results, {"A/testSlow()": [TIME_LIMIT]})
+    log = _log("A/testSlow()", RESTART, "B/testFine()")
+    ran = [f"DossierMDTests/{name}" for name in results]
+
+    def stops(*lost: str) -> list[str]:
+        bundle = [*ran, *(f"DossierMDTests/{name}" for name in lost)]
+        return ios_test_report.unexplained_stops(tree, bundle, log)
+
+    assert stops("B/testLost()", "B/testLater()") == ["The app stopped partway through `B`."]
+    # The rest of the timed-out class, and classes Xcode never started, are the time limit's doing.
+    assert stops("A/testAfter()", "C/testNeverStarted()") == []
+
+
 def test_a_test_without_a_verdict_never_ran() -> None:
     text, ok = _run({"B/testFine()": "Passed", "A/testLost()": "unknown"}, [])
     assert not ok
@@ -236,19 +285,22 @@ def test_the_ios_lane_reports_through_the_script_and_the_list_exists() -> None:
 
 
 @pytest.mark.parametrize(
-    ("first_run", "recovered", "report", "passes"),
+    ("first_run", "recovered", "crashed", "report", "passes"),
     [
-        (0, False, 0, True),
+        (0, False, False, 0, True),
         # One stalled test that passed on its second run: the report clears it, so the job is green.
-        (65, True, 0, True),
-        (65, True, 1, False),
-        (65, False, 1, False),
+        (65, True, False, 0, True),
+        (65, True, False, 1, False),
+        (65, False, False, 1, False),
         # A crash whose cut-off tests passed in the second run, or a failure no test result shows.
-        (65, False, 0, False),
+        (65, False, True, 0, False),
+        (65, False, False, 0, False),
+        # The same crash beside a stalled test.
+        (65, True, True, 0, False),
     ],
 )
 def test_the_summary_step_decides_the_ios_lane(
-    tmp_path, first_run, recovered, report, passes
+    tmp_path, first_run, recovered, crashed, report, passes
 ) -> None:
     import yaml
 
@@ -257,9 +309,13 @@ def test_the_summary_step_decides_the_ios_lane(
     tools = tmp_path / "bin"
     tools.mkdir()
     for name, body in {
-        "xcodebuild": f"exit {first_run}",
-        "xcrun": "echo '{}'",
-        "python3": f"cat {tmp_path}/report.md; exit {report}",
+        "xcodebuild": f"cat {tmp_path}/run.log; exit {first_run}",
+        "xcrun": f"cat {tmp_path}/tree.json",
+        # The report's own verdict is stubbed; the look at the log is the real one.
+        "python3": f"""case "$3" in
+          --unexplained-stops) exec {sys.executable} -I {ROOT}/scripts/ios_test_report.py "$3" "$4" "$5" "$6" ;;
+        esac
+        cat {tmp_path}/report.md; exit {report}""",
         "pgrep": "exit 1",
     }.items():
         (tools / name).write_text(f"#!/bin/sh\n{body}\n")
@@ -267,9 +323,20 @@ def test_the_summary_step_decides_the_ios_lane(
     (tmp_path / "UnitTests.xcresult").mkdir()
     first = {"A/testStalled()": "Failed", "B/testFine()": "Passed"}
     again = {"A/testStalled()": "Passed"}
+    tree = _with_messages(first, {"A/testStalled()": [TIME_LIMIT if recovered else "crashed"]})
+    (tmp_path / "tree.json").write_text(json.dumps(tree))
+    (tmp_path / "run.log").write_text(
+        _log(
+            "A/testStalled()",
+            RESTART,
+            "B/testFine()",
+            *([RESTART] if crashed else []),
+            "B/testLast()",
+        )
+    )
     lines, _ = ios_test_report.report(
         _summary(first),
-        _with_messages(first, {"A/testStalled()": [TIME_LIMIT if recovered else "crashed"]}),
+        tree,
         [],
         [f"DossierMDTests/{name}" for name in first],
         (_summary(again), _tree(again)),

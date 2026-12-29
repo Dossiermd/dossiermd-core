@@ -216,12 +216,22 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
     }
 }
 
+/// Why the star didn't work, and whether trying the read again can help.
+struct ShortcutProblem: Equatable {
+    let message: String
+    var retry: (() -> Void)? = nil
+    static func == (a: ShortcutProblem, b: ShortcutProblem) -> Bool { a.message == b.message }
+}
+
 struct FavoriteHubButton: View {
     let repo: DossierMDRepository
     let session: Session
     let recordId: String
     var legacyRecordId: String? = nil
     var memberId: String? = nil
+    /// Takes the message out of the button, for a page whose header has no room for a sentence.
+    /// TWIN: Android `onProblem`.
+    var onProblem: ((ShortcutProblem?) -> Void)? = nil
     @EnvironmentObject private var vm: MainViewModel
     @ObservedObject private var shortcuts = HubShortcutFavorites.shared
     @ObservedObject private var connection = OfflineState.shared
@@ -239,16 +249,26 @@ struct FavoriteHubButton: View {
             .filter { $0 != recordId && mappings[$0] == nil && !needKey.contains($0) }
     }
 
+    // A star that was asked for and is still unresolved was removed: it holds nothing back.
+    private var waiting: Bool { !Set(unresolved).isSubset(of: aliasRead.value ?? []) }
+    private var failed: Bool { waiting && aliasRead.error != nil }
+
+    private var problem: ShortcutProblem? {
+        if let error = shortcuts.error { return ShortcutProblem(message: error) }
+        return failed ? ShortcutProblem(message: HUB_STAR_NOT_LOADED, retry: { retry += 1 }) : nil
+    }
+
     var body: some View {
         let favorite = !Set(shortcuts.favorites(session)).isDisjoint(with: Set([recordId] + aliases))
         // Unstarring removes only the ids known to be this hub, so it never needs the key.
         let needsKey = !favorite && !starsOfCondition(shortcuts.needKey(session), legacyRecordId).isEmpty
-        // A star that was asked for and is still unresolved was removed: it holds nothing back.
-        let waiting = !Set(unresolved).isSubset(of: aliasRead.value ?? [])
-        let failed = waiting && aliasRead.error != nil
         VStack {
             Button {
-                if failed { told = HUB_STAR_NOT_LOADED; return }
+                if failed {
+                    // With `onProblem` the page already says so.
+                    if onProblem == nil { told = HUB_STAR_NOT_LOADED } else { retry += 1 }
+                    return
+                }
                 if needsKey {
                     told = HUB_STAR_NEEDS_KEY
                     retry += 1
@@ -268,8 +288,9 @@ struct FavoriteHubButton: View {
                 Button("Close", role: .cancel) {}
             }
             .accessibilityAddTraits(favorite ? .isSelected : [])
-            if let error = shortcuts.error { MutedText(error) }
+            if onProblem == nil, let error = shortcuts.error { MutedText(error) }
         }
+        .onChange(of: problem, initial: true) { _, now in onProblem?(now) }
         .loadTask(id: "\(session.me.id)|\(session.activeFamilyId)|\(legacyRecordId ?? "")|\(memberId ?? "")|\(shortcuts.favorites(session))|\(unresolved)|\(retry)|\(connection.offline)|hub-pin-alias", into: $aliasRead) {
             // A tap asks again for the stars that needed the key: it may have arrived since.
             let pins = retry == 0 ? unresolved : unresolved + starsOfCondition(shortcuts.needKey(session), legacyRecordId)

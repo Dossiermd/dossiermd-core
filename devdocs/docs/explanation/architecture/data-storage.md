@@ -162,6 +162,12 @@ they reach it. Each row records its own `storage_backend` and `storage_ref`, so 
 under an older backend keep working after a change. With `DM_BLOB_COMPRESSION` on (the default),
 large blobs are compressed before encryption, because ciphertext does not compress.
 
+An export prepared in the background and an archive waiting to be imported are kept there too,
+until they are deleted. With `fs` or `s3` they are encrypted, stored and read a few MiB at a
+time, up to 2 GiB each. In the database each one is a single value, limited to 512 MiB less
+1 MiB and held in memory whole while it is stored or read. A family with many scans is better
+served by `fs` or `s3`.
+
 Deleting or replacing a document, a photo, a route or a forwarded email also queues its file in
 the `blob_deletes` table, in the same transaction
 ([`blob_mutation.py`](gh:app/services/blob_mutation.py)). The worker deletes queued files every

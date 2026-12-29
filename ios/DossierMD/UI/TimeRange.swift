@@ -185,7 +185,7 @@ func measurementBucketBounds(_ win: MeasurementWindow) -> (start: String, end: S
 // -- Range model (Android/web twins) --
 
 /// Resolve a selection to `(start, end)` ISO dates; `start == nil` means all-time.
-func rangeBounds(_ sel: TimeRangeSel, today: String = isoDate()) -> (start: String?, end: String) {
+func rangeBounds(_ sel: TimeRangeSel, today: String = today()) -> (start: String?, end: String) {
     if sel.preset == "custom", let start = sel.start, let end = sel.end,
        civilDate(start) != nil, civilDate(end) != nil {
         return start <= end ? (start, end) : (end, start)
@@ -198,7 +198,7 @@ func rangeBounds(_ sel: TimeRangeSel, today: String = isoDate()) -> (start: Stri
 }
 
 /// Is a calendar date (ISO "YYYY-MM-DD") within the selected range?
-func inRange(_ date: String, _ sel: TimeRangeSel, today: String = isoDate()) -> Bool {
+func inRange(_ date: String, _ sel: TimeRangeSel, today: String = today()) -> Bool {
     let (start, end) = rangeBounds(sel, today: today)
     return (start == nil || date >= start!) && date <= end
 }
@@ -262,7 +262,7 @@ func windowPhrase(_ sel: TimeRangeSel) -> String {
 /// "All" has no start, so nothing predates it. The floor is UTC midnight — where the naive
 /// "…T00:00:00" fetch bound starts. Twin: android `ui/TimeRange.kt` newestPredatesWindow; web
 /// MeasurementsPage computes the same test inline (`emptyWindow`).
-func newestPredatesWindow(_ newestMs: Int64?, _ sel: TimeRangeSel, today: String = isoDate()) -> Bool {
+func newestPredatesWindow(_ newestMs: Int64?, _ sel: TimeRangeSel, today: String = today()) -> Bool {
     guard let newestMs, let start = rangeBounds(sel, today: today).start else { return false }
     return newestMs < dateStartMillis(start)
 }
@@ -348,11 +348,11 @@ struct TimeRangeChips: View {
                     selected: value.preset
                 ) { key in
                     if key == "custom" {
-                        let today = isoDate()
+                        let day = today()
                         onChange(TimeRangeSel(
                             preset: "custom",
-                            start: value.start ?? minusDays(today, 14),
-                            end: value.end ?? today
+                            start: value.start ?? minusDays(day, 14),
+                            end: value.end ?? day
                         ))
                     } else {
                         onChange(TimeRangeSel(preset: key))
@@ -362,6 +362,52 @@ struct TimeRangeChips: View {
         }
         .animation(.default, value: value.preset == "custom")
         .onChange(of: value.preset) { _, preset in
+            if preset != "custom" { lastPreset = preset }
+        }
+    }
+}
+
+/// The words a [RangeMenu] shows: "90 days", never "90D". TWIN: Android `rangeMenuLabel`,
+/// web `RangeMenu.tsx`.
+func rangeMenuLabel(_ preset: String) -> String {
+    switch preset {
+    case "7d": return "7 days"
+    case "14d": return "14 days"
+    case "30d": return "30 days"
+    case "90d": return "90 days"
+    case "1y": return "1 year"
+    case "all": return "All time"
+    default: return preset
+    }
+}
+
+/// The time range as one pill that opens a list, where a full row of `TimeRangeChips` would push
+/// the health data down. Custom shows the same From/To row. TWIN: Android `RangeMenu`, web `RangeMenu.tsx`.
+struct RangeMenu: View {
+    let value: TimeRangeSel
+    let onChange: (TimeRangeSel) -> Void
+    // The close button on the custom row goes back to the preset it came from.
+    @State private var lastPreset = "30d"
+
+    var body: some View {
+        Group {
+            if value.preset == "custom" {
+                TimeRangeChips(value: value) { onChange($0.preset == "custom" ? $0 : TimeRangeSel(preset: lastPreset)) }
+            } else {
+                MenuPicker(
+                    label: "Time range",
+                    showLabel: false,
+                    options: TIME_RANGE_PRESETS.map { ($0.key, rangeMenuLabel($0.key)) } + [("custom", "Custom…")],
+                    selected: value.preset
+                ) { key in
+                    let day = today()
+                    onChange(key == "custom"
+                        ? TimeRangeSel(preset: "custom", start: minusDays(day, 14), end: day)
+                        : TimeRangeSel(preset: key))
+                }
+            }
+        }
+        .onChange(of: value.preset, initial: true) { _, preset in
             if preset != "custom" { lastPreset = preset }
         }
     }

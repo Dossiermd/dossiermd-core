@@ -15,7 +15,7 @@ import datetime
 import json
 import uuid
 from collections.abc import AsyncIterator, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -55,6 +55,7 @@ from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.account_acceptance import is_underage
 from app.services.dose_schedule import due_at, local_today
+from app.services.hubs.screening import SCREENINGS
 from app.services.read_budgets import REMINDER_BATCH_SIZE
 
 # Existing EventCreate/EventUpdate count bound and living-reminder walk guard.
@@ -172,7 +173,7 @@ def next_occurrence_date(event: CalendarEvent | Row[Any]) -> datetime.date | Non
     return nxt
 
 
-def recurs_from(event: CalendarEvent, day: datetime.date) -> bool:
+def recurs_from(event: CalendarEvent | Row[Any], day: datetime.date) -> bool:
     """Whether ``day`` is an earlier date of the recurrence that has reached the event's
     ``scheduled_for``. Any count or end date is ignored: the row has already got there."""
     interval, unit = event.recurrence_interval, event.recurrence_unit
@@ -515,6 +516,9 @@ class EventContent:
     title: str
     notes: str | None
     location: str | None
+    # For event_type=screening: which screening (hubs/screening.py), chosen by the person. It names
+    # what is being checked, so it is sealed with the title and never a column.
+    screening_key: str | None = None
 
 
 async def canonical_event_content(
@@ -537,9 +541,7 @@ async def canonical_event_content(
         if supp.exclude_from_processing
         else decrypt_payload(cipher, supp).get("name", "Supplement")
     )
-    return EventContent(
-        title=reminder_title(supp, name), notes=content.notes, location=content.location
-    )
+    return replace(content, title=reminder_title(supp, name))
 
 
 async def validate_record_link(
@@ -681,9 +683,17 @@ def _encrypt_into(
         raw_custom_metric = event.custom_metric
     if raw_questionnaire_key is None and not is_blinded(event.questionnaire_key):
         raw_questionnaire_key = event.questionnaire_key
-    if cipher.strict_versioned and (raw_custom_metric or raw_questionnaire_key):
+    # Only a screening event is one: a change of type drops the choice.
+    is_screening = event.event_type == EventType.screening and content.screening_key in SCREENINGS
+    screening_key = content.screening_key if is_screening else None
+    if screening_key or (cipher.strict_versioned and (raw_custom_metric or raw_questionnaire_key)):
         title_payload = TNO_EVENT_META_PREFIX + json.dumps(
-            {"t": content.title, "cm": raw_custom_metric, "qk": raw_questionnaire_key}
+            {
+                "t": content.title,
+                "cm": raw_custom_metric,
+                "qk": raw_questionnaire_key,
+                "sk": screening_key,
+            }
         )
     event.title_ciphertext = cipher.encrypt_str(
         title_payload, context=event.aad_context("title_ciphertext"), private=private
@@ -799,9 +809,11 @@ def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
     raw_title = cipher.decrypt_str(
         event.title_ciphertext, context=event.aad_context("title_ciphertext")
     )
+    screening_key = None
     if raw_title.startswith(TNO_EVENT_META_PREFIX):
         meta = json.loads(raw_title[len(TNO_EVENT_META_PREFIX) :])
         title = str(meta.get("t", ""))
+        screening_key = meta.get("sk")
         if meta.get("cm") is not None:
             set_committed_value(event, "custom_metric", str(meta["cm"]))
         if meta.get("qk") is not None:
@@ -829,6 +841,7 @@ def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
         )
         if event.location_ciphertext
         else None,
+        screening_key=screening_key,
     )
 
 
@@ -993,11 +1006,13 @@ async def resolve_event(
     status: EventStatus,
     today: datetime.date,
     cipher: FamilyCipher | None = None,
+    ends_series: bool = False,
 ) -> CalendarEvent | None:
     """Resolve a scheduled event (attended/completed, cancelled, or missed). If it
     recurs, the next occurrence is created and returned regardless of outcome — a
     cancelled or missed occurrence still rolls the series forward. ``cipher`` is the
-    caller's open family cipher, reused for the next occurrence."""
+    caller's open family cipher, reused for the next occurrence. ``ends_series``: this was
+    the last one."""
     await acquire_family_crypto_lock(session, event.family_id, blocking=True)
     # Lock the row so concurrent resolves (a double-tap, or offline-replay + a manual tap)
     # serialize, and record whether THIS call is the first resolution. The next occurrence is
@@ -1018,7 +1033,7 @@ async def resolve_event(
     next_event: CalendarEvent | None = None
     # The series rolls forward unless an end condition is hit: count exhausted
     # (this was the last) or the next date would fall past recurrence_until.
-    next_date = next_occurrence_date(event) if first_resolution else None
+    next_date = next_occurrence_date(event) if first_resolution and not ends_series else None
     if next_date is not None:
         next_event = _next_occurrence(event, next_date)
     if next_event is not None and event.treatment_cycle_id is not None:

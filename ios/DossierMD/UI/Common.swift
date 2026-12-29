@@ -70,13 +70,16 @@ struct ScreenColumn<Content: View>: View {
     let title: String
     var eyebrow: String? = nil
     var focusTitle = false
+    /// Actions beside the title (Android ScreenColumn `trailing`).
+    var trailing: AnyView? = nil
     @ViewBuilder let content: Content
     @Environment(\.onCover) private var onCover
 
-    init(_ title: String, eyebrow: String? = nil, focusTitle: Bool = false, @ViewBuilder content: () -> Content) {
+    init(_ title: String, eyebrow: String? = nil, focusTitle: Bool = false, trailing: AnyView? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.eyebrow = eyebrow
         self.focusTitle = focusTitle
+        self.trailing = trailing
         self.content = content()
     }
 
@@ -84,7 +87,7 @@ struct ScreenColumn<Content: View>: View {
         ScrollView {
             ContentColumn {
                 VStack(alignment: .leading, spacing: 12) {
-                    ScreenHeader(title: title, eyebrow: eyebrow, focusTitle: focusTitle)
+                    ScreenHeader(title: title, eyebrow: eyebrow, focusTitle: focusTitle, trailing: trailing)
                     content
                 }
                 .padding(16)
@@ -127,18 +130,25 @@ private struct ScreenHeader: View {
     let title: String
     let eyebrow: String?
     var focusTitle = false
+    var trailing: AnyView? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let eyebrow { SectionLabel(eyebrow, tone: .TEAL) }
-            // The route heading (twin of Android ScreenHeader's routeFocusFallback): a
-            // navigation lands here, and a final close whose launcher is gone falls back to it.
-            // `focusTitle` keeps the existing focus-on-appear, keyed on the title as before.
-            Text(title)
-                .font(.system(.title2, design: .serif))
-                .fontWeight(.semibold)
-                .routeFocusFallback(autoFocusKey: focusTitle ? title : nil)
-                .accessibilityIdentifier("route-heading")
+        // One heading whether or not `trailing` is there yet: actions that arrive with the page's
+        // data must not rebuild it, or VoiceOver loses its place.
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let eyebrow { SectionLabel(eyebrow, tone: .TEAL) }
+                // The route heading (twin of Android ScreenHeader's routeFocusFallback): a
+                // navigation lands here, and a final close whose launcher is gone falls back to it.
+                // `focusTitle` keeps the existing focus-on-appear, keyed on the title as before.
+                Text(title)
+                    .font(.system(.title2, design: .serif))
+                    .fontWeight(.semibold)
+                    .routeFocusFallback(autoFocusKey: focusTitle ? title : nil)
+                    .accessibilityIdentifier("route-heading")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let trailing { trailing }
         }
     }
 }
@@ -879,6 +889,8 @@ struct MultiChipRow: View {
 /// current selection.
 struct MenuPicker: View {
     var label: String? = nil
+    /// False keeps `label` for VoiceOver only, for a filter row whose choices speak for themselves.
+    var showLabel = true
     let options: [(String, String)]
     let selected: String
     let onSelect: (String) -> Void
@@ -886,7 +898,7 @@ struct MenuPicker: View {
     var body: some View {
         let current = options.first { $0.0 == selected }?.1 ?? selected
         VStack(alignment: .leading, spacing: 4) {
-            if let label {
+            if let label, showLabel {
                 Text(label)
                     .font(.caption)
                     .foregroundStyle(Color.brandMutedFg)
@@ -992,7 +1004,7 @@ struct WriteErrorText: View {
 /// TWIN: Android `ui/DateFormat.kt today()` (it moved there from `WriteDialogs.kt`, which is
 /// where this comment used to point) and web `today()` in `web/src/lib/utils.ts`.
 ///
-/// It used to be `isoDate()`, whose default zone is `.current` — the DEVICE's. Every rendered
+/// It used to be `isoDate()`, whose default zone was `.current` — the DEVICE's. Every rendered
 /// date already went through `displayZone()`, so two screens could disagree about what day it
 /// is, and several sites write this into a medical record as a calendar day.
 func today() -> String { todayAt(Int64(Date().timeIntervalSince1970 * 1000), context: DateFormatPrefs.context) }

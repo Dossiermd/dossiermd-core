@@ -63,6 +63,19 @@ for (const site of createRetryCases) it(`${site.group}/${site.id} recovers the c
   expect(site.savedCount()).toBe(1);
 });
 
+for (const site of createRetryCases.filter((s) => s.failNext)) it(`${site.group}/${site.id} asks nothing after a refusal`, async () => {
+  await site.mount();
+  await site.fill();
+  site.failNext!(403);
+  await site.submit();
+  await screen.findAllByRole("alert");
+  const form = screen.queryAllByRole("dialog").pop();
+  if (!form) return;
+  fireEvent.keyDown(form, { key: "Escape" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole("button", { name: "Leave form" })).toBeNull();
+});
+
 it("covers every adopted source-site ID without missing or extra cases", () => {
   const ids = createRetryCases.map((site) => site.id);
   expect(new Set(ids).size).toBe(ids.length);

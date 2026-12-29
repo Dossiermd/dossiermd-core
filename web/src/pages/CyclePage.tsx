@@ -80,7 +80,7 @@ import {
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
-import { parseNumber, formatDecimalInput, cn, formatDate, tempUnitLabel } from "@/lib/utils";
+import { civilNoonIso, parseNumber, formatDecimalInput, cn, effectiveTimeZone, formatDate, isoDateInZone, tempUnitLabel } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 const MARK_STYLE: Record<Exclude<DayMark, null>, { dot: string; tint: string; label: string }> = {
@@ -158,7 +158,7 @@ export function IntimacyPage() {
 
 export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const routeHeading = useRouteHeading();
-  useFormatPreferences();
+  const formatContext = useFormatPreferences();
   const intimacyOnly = intimacy;
   const { activeUnit } = useUnit();
   const { user } = useAuth();
@@ -203,7 +203,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         metric_type: "other" as const,
         custom_metric: "BBT",
         unit: tempUnitLabel(),
-        measured_at: `${p.date}T12:00:00Z`,
+        measured_at: civilNoonIso(p.date),
         // Stored in °C; chart in the user's preferred unit.
         value: metricValueOrNull("temperature",p.value,"°C",tempUnitLabel())!,
         value2: null,
@@ -212,7 +212,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         source_id: null,
         source_label: null,
       })),
-    [logs, activeMember],
+    [logs, activeMember, formatContext],
   );
 
   // First-run state: no logged days yet → show a blurred dummy preview + a prompt to log.
@@ -246,11 +246,12 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // nothing but the follicular baseline. Two cycles always show at least one completed shift.
   // "This cycle" and "All" remain as explicit choices.
   const [bbtSel, setBbtSel] = useState<TimeRangeSel>({ preset: "recent" });
+  const bbtDay = (p: Measurement) => isoDateInZone(p.measured_at, effectiveTimeZone()) ?? "";
   const chartedBbt = useMemo(() => {
     if (!hasData) return displayBbt;
     if (bbtSel.preset === "custom") {
       return displayBbt.filter((p) => {
-        const d = p.measured_at.slice(0, 10);
+        const d = bbtDay(p);
         return (!bbtSel.start || d >= bbtSel.start) && (!bbtSel.end || d <= bbtSel.end);
       });
     }
@@ -259,11 +260,11 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
       // Back to the start of the previous cycle (or the whole series if we don't have one).
       const startOfPrev =
         stats.periodStarts[stats.periodStarts.length - 2] ?? stats.lastPeriodStart;
-      const recent = displayBbt.filter((p) => p.measured_at.slice(0, 10) >= startOfPrev);
+      const recent = displayBbt.filter((p) => bbtDay(p) >= startOfPrev);
       return recent.length >= 2 ? recent : displayBbt;
     }
     const start = stats.lastPeriodStart;
-    const cycle = displayBbt.filter((p) => p.measured_at.slice(0, 10) >= start);
+    const cycle = displayBbt.filter((p) => bbtDay(p) >= start);
     return cycle.length >= 2 ? cycle : displayBbt;
   }, [hasData, bbtSel, stats.lastPeriodStart, stats.periodStarts, displayBbt]);
 
@@ -1213,7 +1214,7 @@ function CycleSettingsCard({ familyId, memberId }: { familyId: string; memberId:
             type="number"
             min={15}
             max={90}
-            placeholder="28"
+            placeholder="e.g. 28"
             value={cycle}
             onChange={(e) => setCycle(e.target.value)}
             className="w-28"
@@ -1225,7 +1226,7 @@ function CycleSettingsCard({ familyId, memberId }: { familyId: string; memberId:
             type="number"
             min={1}
             max={15}
-            placeholder="5"
+            placeholder="e.g. 5"
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
             className="w-28"

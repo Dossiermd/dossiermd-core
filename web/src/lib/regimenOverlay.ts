@@ -14,7 +14,7 @@
  * file by SOURCE (viewer/vite.config.ts aliases @ → ../web/src) and its build HARD-FAILS on
  * a forbidden import (viewer/build/plugins.ts). Keep I/O in lib/useRegimenOverlay.ts.
  *
- * Days are keyed as UTC dates anchored at noon (`dayCell`), the same anchor `bucketToPoint`
+ * Days are anchored at noon in the display zone (`dayCell`), the same anchor `bucketToPoint`
  * uses for day buckets in lib/rollup.ts, so a lane cell lines up with a day-grain point.
  * Adherence levels come from `adherenceDayLevel`, which compares ISO date STRINGS and is
  * therefore timezone-free.
@@ -24,6 +24,7 @@
  */
 import { type DoseSchedule, scheduleOf } from "@/lib/doseSchedule";
 import { adherenceDayLevel, doseTarget, underEarlierSchedule } from "@/lib/supplements";
+import { civilNoonIso, effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 
 /** Render cap, not a fetch cap — the caller fetches once per member and clips here. */
 export const DEFAULT_LANE_CAP = 5;
@@ -112,13 +113,30 @@ export type BuildOptions = {
   cap?: number;
 };
 
-/** The UTC day an ISO date belongs to, anchored at noon. */
+/** Noon of an ISO date in the display zone. */
 export function dayCell(iso: string): number {
-  return Date.parse(`${iso.slice(0, 10)}T12:00:00Z`);
+  return Date.parse(civilNoonIso(iso.slice(0, 10)));
 }
 
+/** The day an instant falls on in the display zone. */
 export function isoDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
+  return isoDateInZone(ms, effectiveTimeZone()) ?? "";
+}
+
+/** Lanes for a chart showing [startMs, endMs]: what stands at noon of the first or last shown day is
+ *  moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
+ *  draws that day. A logged dose or a change keeps its real time. */
+export function lanesInView(lanes: RegimenLane[], startMs: number, endMs: number): RegimenLane[] {
+  const first = isoDay(startMs);
+  const last = isoDay(endMs);
+  const at = (ms: number) =>
+    ms > endMs && isoDay(ms) === last ? endMs : ms < startMs && isoDay(ms) === first ? startMs : ms;
+  return lanes.map((lane) => ({
+    ...lane,
+    spans: lane.spans.map((s) => ({ start: at(s.start), end: s.end == null ? null : at(s.end) })),
+    marks: lane.marks.map((m) => (m.type === "start" || m.type === "stop" ? { ...m, at: at(m.at) } : m)),
+    days: lane.days && lane.days.map((d) => ({ ...d, day: at(d.day) })),
+  }));
 }
 
 export function laneDetailFor(spanDays: number): LaneDetail {
@@ -178,9 +196,12 @@ function spansOf(
 }
 
 function overlaps(spans: LaneSpan[], win: RegimenWindow, nowMs: number): boolean {
+  // By whole days: a span stands at noon, which a window ending now has not reached every morning.
+  const first = isoDay(win.startMs);
+  const last = isoDay(win.endMs);
   return spans.some((sp) => {
     const end = sp.end ?? Math.max(nowMs, win.startMs);
-    return end >= win.startMs && sp.start <= win.endMs;
+    return isoDay(end) >= first && isoDay(sp.start) <= last;
   });
 }
 

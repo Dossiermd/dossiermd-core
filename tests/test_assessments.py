@@ -627,6 +627,11 @@ def test_resolve_stored_is_the_one_reader():
     assert sev == "high"  # recomputed, not "empty because safe"
     assert [f["question_id"] for f in flags] == ["q9"]
 
+    # An imported row brings the raised severity without the flags that raised it. A server that
+    # doesn't know the questionnaire can't work them out, and still never shows it as calm.
+    imported = {"answers": answers, "severity": "high", "band_severity": "none"}
+    assert assessment_service.resolve_stored("gone", imported) == ("high", "none", [])
+
     # An unknown questionnaire (a catalog entry retired after the row was written) degrades
     # to the stored values rather than raising.
     sev, band, flags = assessment_service.resolve_stored("gone", legacy)
@@ -1498,6 +1503,85 @@ async def test_same_day_takes_keep_their_order_through_an_archive(client):
         return [{k: v for k, v in a.items() if k != "created_at"} for a in reversed(rows)]
 
     assert await imported_scores("assess-archive-untimed@example.com", untimed) == [27, 9, 0]
+
+
+async def test_an_archive_carries_the_warnings_of_a_take(client):
+    """The offline viewer has no catalogue to work them out from."""
+    token, unit, me = await _ctx(client, "assess-archive-flags@example.com")
+    answers = {q.id: 0 for q in qcatalog.get("phq9").questions}
+    flag = qcatalog.get("phq9").item_flags[0]
+    r = await client.post(
+        f"/families/{unit}/assessments",
+        json={
+            "member_id": me,
+            "questionnaire_key": "phq9",
+            "taken_on": "2026-06-01",
+            "answers": answers | {flag.question_id: 3},
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    archive = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        (row,) = json.loads(z.read("data/assessments.json"))
+    assert {k: row.get(k) for k in ("severity", "band_severity", "flags")} == {
+        k: r.json()[k] for k in ("severity", "band_severity", "flags")
+    }
+
+    target_token, target, _ = await _ctx(client, "assess-archive-flags-target@example.com")
+    imported = await client.post(
+        f"/families/{target}/archive/import",
+        files={"file": ("archive.zip", archive.content, "application/zip")},
+        headers=_auth(target_token),
+    )
+    assert imported.status_code == 200, imported.text
+    listed = await client.get(f"/families/{target}/assessments", headers=_auth(target_token))
+    (copy,) = listed.json()
+    assert {k: copy[k] for k in ("severity", "band_severity", "flags")} == {
+        k: r.json()[k] for k in ("severity", "band_severity", "flags")
+    }
+
+
+async def test_an_archive_with_an_unreadable_result_is_refused(client):
+    """Every later read works from the answers and severities, so it must never be stored."""
+    token, unit, me = await _ctx(client, "assess-archive-answers@example.com")
+    r = await client.post(
+        f"/families/{unit}/assessments",
+        json={
+            "member_id": me,
+            "questionnaire_key": "phq9",
+            "taken_on": "2026-06-01",
+            "answers": {q.id: 0 for q in qcatalog.get("phq9").questions},
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    archive = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    for bad in (
+        {"answers": {"q1": None}},
+        {"answers": {"q1": "often"}},
+        {"answers": ["q1"]},
+        {"band_severity": 3},
+        {"severity": "calm"},
+    ):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(archive.content)) as z, zipfile.ZipFile(out, "w") as copy:
+            for name in z.namelist():
+                body = z.read(name)
+                if name == "data/assessments.json":
+                    (row,) = json.loads(body)
+                    body = json.dumps([row | bad]).encode()
+                copy.writestr(name, body)
+        r = await client.post(
+            f"/families/{unit}/archive/import",
+            files={"file": ("archive.zip", out.getvalue(), "application/zip")},
+            headers=_auth(token),
+        )
+        assert r.status_code == 422, r.text
 
 
 @pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "0001-01-01T00:00+00:00", "yesterday"])

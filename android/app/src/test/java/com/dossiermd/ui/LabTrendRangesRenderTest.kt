@@ -26,7 +26,6 @@ class LabTrendRangesRenderTest {
     private lateinit var api: FakeApi
     private val gson = Gson()
 
-    // Both results inside the chart's own default window (14D), whatever today is.
     private val earlier = java.time.LocalDate.now().minusDays(9).toString()
     private val later = java.time.LocalDate.now().minusDays(2).toString()
 
@@ -88,5 +87,13 @@ class LabTrendRangesRenderTest {
         } finally {
             DateFormatPrefs.timeZone = previous
         }
+    }
+
+    // Lab tests are often months apart, so a short window would open on an empty chart.
+    @Test fun theTrendOpensOnAllTimeSoOldResultsShow() {
+        val old = java.time.LocalDate.now().minusYears(3).toString()
+        render(listOf(result("r1", old, 6.9, 3.5, 5.1), result("r2", later, 5.8, 3.5, 5.1)))
+        assertTrue(chartDescription().contains("Date axis ${fmtShortDate(old)} – ${fmtShortDate(later)}."))
+        compose.onNodeWithContentDescription("Time range, All time. Change").assertExists()
     }
 }

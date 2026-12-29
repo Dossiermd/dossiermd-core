@@ -97,7 +97,7 @@ struct InboxPartOut: Codable, Hashable, Identifiable {
 
 struct InboxProposalOut: Codable, Hashable, Identifiable {
     var proposal_id: String
-    var kind: String // new | reschedule | cancel
+    var kind: String // new | reschedule | cancel | cancel_series
     var date: String // YYYY-MM-DD
     var time: String? // HH:MM
     var end_time: String?
@@ -151,8 +151,8 @@ struct InboxFilePart: Codable, Hashable {
     var password: String?
 }
 
-/// `action` is "add" | "update" | "cancel" | "skip". The optional fields are the user's edits
-/// from the event form. Omitted fields inherit the proposal; keys in `clear` encode explicit
+/// `action` is "add" | "update" | "cancel" | "cancel_series" | "skip". The optional fields are
+/// the user's edits from the event form. Omitted fields inherit the proposal; keys in `clear` encode explicit
 /// null instead. Twin: Android filing builder; web buildFileRequest in lib/inbox.ts.
 struct InboxFileAppointment: Codable, Hashable {
     var proposal_id: String

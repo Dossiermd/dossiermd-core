@@ -251,8 +251,9 @@ Its design starts from the fact that a security tool is itself a store of sensit
   link, with no account, network or token identifier, so an attacker who later gains database
   access cannot unsend them.
 
-Securing an account revokes its sessions, tokens and passkeys, makes the password unusable, and ends
-links, invitations and grants the account created. The person is told by email and recovers through
+Securing an account revokes its sessions, tokens and passkeys, makes the password unusable, ends
+links, invitations and grants the account created, and cancels the emergency reports it asked for.
+The person is told by email and recovers through
 a password reset.
 
 ## Limits

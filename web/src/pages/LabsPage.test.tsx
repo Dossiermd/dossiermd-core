@@ -1,7 +1,7 @@
 import { sessionEpoch } from "@/lib/api";
 import { FeatureFlagProvider } from "@/lib/featureFlags";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoLabPanels, demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
@@ -84,6 +84,27 @@ describe("LabsPage deep link to one panel", () => {
       { ...older, id: "previous", results: [{ ...result, value: 62 / 10.929 + 2.15 }] },
     ]);
     expect(await screen.findByText(/ · was 7\.8 %/)).toBeTruthy();
+  });
+
+  // The chart sits below every panel, so without the scroll a click on the strip seems to do nothing.
+  it("brings the trend chart on screen when an out-of-range result is chosen", async () => {
+    const result = { ...demoLabPanels[0].results[0], analyte: "potassium", value: 6.9, flag: "high" as const };
+    renderLabs("/labs?member=mem_self", [{ ...older, results: [result] }]);
+    let answerTrend!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => new Promise<Response>((resolve) => {
+      if (String(input instanceof Request ? input.url : input).includes("/lab-results")) answerTrend = resolve;
+    }));
+    const strip = await screen.findByRole("button", { name: /Potassium/ });
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    fireEvent.click(strip);
+    const target = scroll.mock.contexts[0] as HTMLElement;
+    const panel = screen.getByRole("region", { name: /^Results for Full blood count/ });
+    expect(panel.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByText("In chart")).toBeTruthy();
+    // The waiting line is far shorter than the chart, so the page scrolls once more when it is drawn.
+    const waiting = scroll.mock.calls.length;
+    await act(async () => { answerTrend(Response.json([])); });
+    await waitFor(() => expect(scroll.mock.calls.length).toBe(waiting + 1));
   });
 
   it("marks nothing without a panel in the link", async () => {

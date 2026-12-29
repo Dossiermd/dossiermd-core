@@ -273,7 +273,7 @@ for (const variant of VARIANTS) {
     expect(hub, "the E10 condition's hub").toBeDefined();
     await page.goto(`/hubs/${encodeURIComponent(hub.id)}`);
     const hubData = page.waitForResponse(r => isPath(r, "/hub-data") && r.request().postDataJSON()?.window?.preset === "14d");
-    await page.getByRole("tab", { name: "14D" }).click();
+    await page.getByLabel("Time range").selectOption("14d");
     const tiles: { glucose_summary?: Summary | null }[] = (await (await hubData).json()).tiles;
     const glucose = tiles.filter(t => t.glucose_summary);
     expect(glucose.length).toBeGreaterThan(0);
