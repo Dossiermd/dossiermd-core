@@ -1252,6 +1252,9 @@ async def test_changes_to_other_admins_emergency_access_stay_and_are_listed(
     client, memory_redis, state
 ):
     user_id, headers, url, grant_id = await _grant_of_another_admin(client, f"listed-{state}")
+    admin_id = await _user_id(f"grantee-listed-{state}@example.com")
+    await _register(client, "viewer@example.com", DEVICE)
+    viewer_id = await _user_id("viewer@example.com")
     if state == "deleted":
         reply = await client.delete(url, headers=headers)
     else:
@@ -1267,11 +1270,44 @@ async def test_changes_to_other_admins_emergency_access_stay_and_are_listed(
     async with db.SessionLocal() as session:
         grant = await session.get(BreakGlassGrant, grant_id)
         assert (grant.active if grant else None) == {"on": True, "off": False}.get(state)
-    # The whole family is told, once, and nothing in the notice points at the account.
-    [bell] = await _bells()
-    assert (bell.family_id, bell.user_id, bell.source_record_id) == (change.family_id, None, None)
+    # Each admin is told once, never a viewer, and nothing in the notice points at the account.
+    [first] = await _bells()
+    assert (first.family_id, first.user_id) == (change.family_id, user_id)
+    assert first.source_record_id == change.family_id
+    async with db.SessionLocal() as session:
+        # A later time replaces an unread notice, which the bell hides once it is a month old.
+        (await session.get(Notification, first.id)).due_on -= timedelta(days=40)
+        session.add_all(
+            Membership(user_id=other, family_id=change.family_id, role=role)
+            for other, role in ((admin_id, Role.admin), (viewer_id, Role.viewer))
+        )
+        await session.commit()
     await after_secure(memory_redis, await _secure(user_id))
-    assert len(await _bells()) == 1
+    bells = await _bells()
+    assert {bell.user_id for bell in bells} == {user_id, admin_id}
+    assert {bell.due_on for bell in bells} == {datetime.now(UTC).date()}
+
+
+@pytest.mark.usefixtures("patient_hsm")
+@pytest.mark.parametrize("person_first", [True, False])
+async def test_a_change_is_found_whichever_id_the_log_holds_first(
+    client, memory_redis, person_first
+):
+    """The log keeps the person's and the grant's ids sorted, so either can come first."""
+    user_id, headers, url, grant_id = await _grant_of_another_admin(client, "sorted")
+    await client.patch(url, json={"link_expires_days": 3}, headers=headers)
+    async with db.SessionLocal() as session:
+        [row] = await session.scalars(
+            select(AuditLog).where(AuditLog.action == AuditAction.break_glass_grant)
+        )
+        assert set(row.evidence_ids) == {row.resource, str(grant_id)}
+        ids = [row.resource, str(grant_id)]
+        row.evidence_ids = ids if person_first else ids[::-1]
+        await session.commit()
+
+    ended = await after_secure(memory_redis, await _secure(user_id))
+
+    assert [change.grant_id for change in ended.emergency_changes] == [grant_id]
 
 
 @pytest.mark.usefixtures("patient_hsm")
@@ -1317,7 +1353,7 @@ async def test_a_list_that_cannot_be_read_is_reported_and_claims_no_notice(
 ):
     user_id, headers, url, _ = await _grant_of_another_admin(client, "unread")
     await client.patch(url, json={"link_expires_days": 3}, headers=headers)
-    monkeypatch.setattr(response, "_notify_families", AsyncMock(side_effect=OSError("db")))
+    monkeypatch.setattr(response, "_notify_admins", AsyncMock(side_effect=OSError("db")))
 
     ended = await after_secure(memory_redis, await _secure(user_id))
 

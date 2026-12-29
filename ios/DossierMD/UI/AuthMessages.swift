@@ -58,7 +58,7 @@ let EXPORT_ORDERED_TITLE = "A copy of your family's data was requested"
 let EXPORT_ORDERED_NOTICE = "If you didn't expect this, change your password and review your devices in Settings → Security."
 // Someone's account was secured, and it had changed emergency access another admin set up. Fixed copy, no names. Twin: web authMessages.ts ↔ Android ui/AuthMessages.kt.
 let EMERGENCY_CHANGED_TITLE = "Check your emergency access"
-let EMERGENCY_CHANGED_NOTICE = "Some of it may have been changed without your family knowing. Look through it in Connections and undo anything you didn't want."
+let EMERGENCY_CHANGED_NOTICE = "It may have been changed without your family knowing. Look through it in Connections."
 // Recovery-code step (UI/TwoFactorRecovery.swift); twin of web authMessages.ts.
 let RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe."
 let RECOVERY_FINISH = "Finish"

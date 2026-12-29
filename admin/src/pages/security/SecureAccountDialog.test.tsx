@@ -129,7 +129,7 @@ it("lists changes to other admins' break-glass grants by id and state", async ()
   expect(screen.getByText(/^Family fam-1, grant grant-2: deleted, last changed /)).toBeInTheDocument();
 });
 
-it("says that no family was told when the changes can't be listed", async () => {
+it("says that nobody was told when the changes can't be listed", async () => {
   await secureWith({ emergency_changes: null });
   expect(screen.getByText(CHANGES_UNKNOWN)).toBeInTheDocument();
   expect(screen.queryByText(CHANGES_INTRO)).not.toBeInTheDocument();

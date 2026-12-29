@@ -357,13 +357,13 @@ internal const val PLANTED_FAILED =
 
 internal const val CHANGES_STAY =
     "Break-glass grants that other admins set up stay as this account left them. " +
-        "You'll see a list, and each family gets a notice to check them."
+        "You'll see a list, and the admins of each family get a notice to check them."
 internal const val CHANGES_INTRO =
     "This account also changed break-glass grants that other admins set up. They stay as it left them. " +
-        "Each family got a notice to check them:"
+        "The admins of each family got a notice to check them:"
 internal const val CHANGES_UNKNOWN =
-    "We couldn't list the break-glass grants of other admins that this account changed, so no family got a notice. " +
-        "Look for this account in the audit log."
+    "We couldn't list the break-glass grants of other admins that this account changed, so nobody got a notice. " +
+        "Secure the account again to get the list."
 private val CHANGE_STATE = mapOf("on" to "switched on", "off" to "switched off", "deleted" to "deleted")
 
 internal fun changeLine(change: SecopsEmergencyChangeOut) =

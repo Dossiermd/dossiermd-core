@@ -15,7 +15,7 @@ the account's invitations (it may be a real relative's, so removing it is the ow
 notice names where to look), unit connections and records already shared to another family (the
 other side holds them, and ending them is the owner's call), emergency access another admin set up
 and this account changed (ending it could cut access a family counts on, so the operator sees a list
-and the family gets a notice to check it), device and app connections (they only
+and the family's admins get a notice to check it), device and app connections (they only
 bring readings in), the email-in address (it only takes mail in), and a reissued recovery phrase.
 `tests/test_secops_response.py` lists every such table with its reason.
 """
@@ -48,7 +48,7 @@ from app.models.claim_grant import ClaimGrant
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.connection_code import ConnectionCode
 from app.models.document import DocumentShareLink
-from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership
+from app.models.family import Invitation, InvitationStatus, Membership, Role
 from app.models.intake import IntakeLink
 from app.models.passkey import WebauthnCredential
 from app.models.report import ProfileShareLink, ReportSchedule
@@ -79,6 +79,7 @@ from app.services.passkeys import revoke_all_passkeys
 from app.services.recovery_hsm_client import get_recovery_hsm_client
 from app.services.secops.actors import Actor
 from app.services.secops.mutes import as_utc
+from app.services.security_alerts import replace_family_notice
 from app.services.units import ACCESS_PAUSED_STATUS
 
 logger = logging.getLogger(__name__)
@@ -164,7 +165,7 @@ class PlantedEnded:
     emergency_grants: int = 0
     emergency_requests: int = 0
     failed: bool = False
-    # What stays as the account left it. None: it could not be read, and no family was told.
+    # What stays as the account left it. None: it could not be read, and nobody was told.
     emergency_changes: tuple[EmergencyChange, ...] | None = ()
 
 
@@ -470,7 +471,7 @@ async def after_secure(redis: Any, secured: SecuredAccount) -> PlantedEnded:
 
 async def _report_emergency_changes(user_id: UUID) -> tuple[EmergencyChange, ...] | None:
     """The emergency access other admins set up and this login changed, as far back as the
-    activity log goes, with a notice to each family. Never raises, like `end_planted`."""
+    activity log goes, with a notice to the admins of each family. Never raises."""
     try:
         async with db.SessionLocal() as session:
             touched: dict[UUID, tuple[UUID, datetime]] = {}
@@ -485,12 +486,14 @@ async def _report_emergency_changes(user_id: UUID) -> tuple[EmergencyChange, ...
                 )
                 .order_by(AuditLog.created_at)
             ):
-                # A deletion has evidence only when someone else had set the access up.
-                if not row.evidence_ids or row.family_id is None or row.resource is None:
+                # Beside its resource, a change names the grant. A deletion names the person, and
+                # only when someone else had set the access up.
+                named = [value for value in row.evidence_ids if value != row.resource]
+                if not named or row.family_id is None or row.resource is None:
                     continue
                 at = as_utc(row.created_at)
                 if row.action == AuditAction.break_glass_grant:
-                    touched[UUID(row.evidence_ids[0])] = (row.family_id, at)
+                    touched[UUID(named[0])] = (row.family_id, at)
                 else:
                     grant_id = UUID(row.resource)
                     changes[grant_id] = EmergencyChange(row.family_id, grant_id, "deleted", at)
@@ -507,8 +510,9 @@ async def _report_emergency_changes(user_id: UUID) -> tuple[EmergencyChange, ...
                 family_id, at = touched[grant.id]
                 state: Literal["on", "off"] = "on" if grant.active else "off"
                 changes[grant.id] = EmergencyChange(family_id, grant.id, state, at)
+            for family_id in {change.family_id for change in changes.values()}:
+                await _notify_admins(session, family_id)
             if changes:
-                await _notify_families(session, {change.family_id for change in changes.values()})
                 await session.commit()
             return tuple(sorted(changes.values(), key=lambda c: c.changed_at, reverse=True))
     except Exception as exc:  # noqa: BLE001 - reported like a failed notice
@@ -516,33 +520,20 @@ async def _report_emergency_changes(user_id: UUID) -> tuple[EmergencyChange, ...
         return None
 
 
-async def _notify_families(session: AsyncSession, families: set[UUID]) -> None:
-    """One unread notice for the whole family. It says nothing of the secured account."""
-    for family_id in families:
-        told = await session.scalar(
-            select(Notification.id)
-            .where(
-                Notification.family_id == family_id,
-                Notification.kind == "emergency_changed",
-                Notification.read_at.is_(None),
-            )
-            .limit(1)
+async def _notify_admins(session: AsyncSession, family_id: UUID) -> None:
+    """A notice for each login that can change the family's emergency access. It says nothing of
+    the secured account."""
+    admins = await session.scalars(
+        select(User.id)
+        .join(Membership, Membership.user_id == User.id)
+        .where(
+            Membership.family_id == family_id,
+            Membership.role.in_((Role.owner, Role.admin)),
+            User.is_active.is_(True),
+            User.is_demo.is_(False),
         )
-        member_id = await session.scalar(
-            select(FamilyMember.id)
-            .where(FamilyMember.family_id == family_id)
-            .order_by(FamilyMember.is_self.desc(), FamilyMember.id)
-            .limit(1)
-        )
-        if told is None and member_id is not None:
-            session.add(
-                Notification(
-                    family_id=family_id,
-                    member_id=member_id,
-                    kind="emergency_changed",
-                    due_on=datetime.now(UTC).date(),
-                )
-            )
+    )
+    await replace_family_notice(session, family_id, "emergency_changed", list(admins))
 
 
 async def end_planted(

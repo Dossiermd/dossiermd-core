@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
@@ -17,7 +17,7 @@ from app.api import breakglass as breakglass_api
 from app.config import get_settings
 from app.models import AuthSession, RefreshCredential, UserDevice
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
-from app.models.family import Invitation, Membership, Role
+from app.models.family import FamilyMember, Invitation, Membership, Role
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
@@ -493,8 +493,9 @@ async def test_emergency_access_changed_while_the_account_is_secured_is_listed(
 
 
 @pytest.mark.usefixtures("patient_hsm")
-async def test_an_ended_session_deletes_no_emergency_access(pg_client, monkeypatch):
-    """The delete waited for the family's locks while the account was secured."""
+@pytest.mark.parametrize("lost", ["session", "role"])
+async def test_a_waiting_delete_checks_the_session_and_the_role_again(pg_client, lost):
+    """The delete waited for the family's locks while the account was secured or demoted."""
     tag = f"delete-race-{uuid4().hex}"
     owner_tok, owner_fid, member_id, _, _, conn_id = await _setup(pg_client, tag)
     grant_id = UUID(await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id))
@@ -509,10 +510,24 @@ async def test_an_ended_session_deletes_no_emergency_access(pg_client, monkeypat
         try:
             async with asyncio.timeout(30):
                 await _until_blocked(deleting)
-            await _secure(owner)
+            if lost == "session":
+                await _secure(owner)
+            else:
+                async with db.SessionLocal() as session:
+                    await session.execute(
+                        update(Membership)
+                        .where(Membership.user_id == owner)
+                        .values(role=Role.viewer)
+                    )
+                    await session.execute(
+                        update(FamilyMember)
+                        .where(FamilyMember.id == UUID(member_id))
+                        .values(user_id=None)
+                    )
+                    await session.commit()
         finally:
             await holder.rollback()
     async with asyncio.timeout(30):
-        assert (await deleting).status_code == 401
+        assert (await deleting).status_code == (401 if lost == "session" else 404)
     async with db.SessionLocal() as session:
         assert await session.get(BreakGlassGrant, grant_id) is not None

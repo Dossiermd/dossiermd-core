@@ -761,6 +761,8 @@ async def delete_grant(
     if grant is None or conn is None or grant.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "grant not found")
     await refresh_current_user(session, current)
+    if not await _admin_or_subject(session, family_id, grant.member_id, current.user_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "grant not found")
     # The person, only where someone else set the grant up: securing this login lists it then.
     others = (grant.member_id,) if grant.created_by_user_id != current.user_id else ()
     # Revoke any already-released emergency link BEFORE the request rows cascade away with the

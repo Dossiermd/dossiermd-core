@@ -19,7 +19,7 @@ export const REISSUED_PHRASE_NOTE =
   "Securing does not end a reissued recovery phrase. An owner of the family should change its keys in the app, under Security.";
 
 export const CHANGES_STAY =
-  "Break-glass grants that other admins set up stay as this account left them. You'll see a list, and each family gets a notice to check them.";
+  "Break-glass grants that other admins set up stay as this account left them. You'll see a list, and the admins of each family get a notice to check them.";
 
 export interface SecureAccountDialogProps {
   open: boolean;
@@ -51,10 +51,10 @@ export const PLANTED_FAILED =
 /** Ids only: an operator never learns whom a grant covers. */
 export const CHANGES_INTRO =
   "This account also changed break-glass grants that other admins set up. They stay as it left them. " +
-  "Each family got a notice to check them:";
+  "The admins of each family got a notice to check them:";
 export const CHANGES_UNKNOWN =
-  "We couldn't list the break-glass grants of other admins that this account changed, so no family got a notice. " +
-  "Look for this account in the audit log.";
+  "We couldn't list the break-glass grants of other admins that this account changed, so nobody got a notice. " +
+  "Secure the account again to get the list.";
 const CHANGE_STATE = { on: "switched on", off: "switched off", deleted: "deleted" };
 
 function EmergencyChanges({ changes }: { changes: SecopsPlantedEndedOut["emergency_changes"] }) {

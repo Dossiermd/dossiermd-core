@@ -54,7 +54,7 @@ export function resetHoldNotice(kind: string | null | undefined, banner: string 
 // TWIN: Android ui/AuthMessages.kt ↔ iOS UI/AuthMessages.swift.
 export const EMERGENCY_CHANGED_TITLE = "Check your emergency access";
 export const EMERGENCY_CHANGED_NOTICE =
-  "Some of it may have been changed without your family knowing. Look through it in Connections and undo anything you didn't want.";
+  "It may have been changed without your family knowing. Look through it in Connections.";
 
 /** Fixed title/body for a projected account-security bell kind; null for any other kind. */
 export function securityNoticeCopy(kind: string): { title: string; body: string } | null {

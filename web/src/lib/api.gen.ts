@@ -23760,7 +23760,7 @@ export interface components {
         /**
          * SecopsEmergencyChangeOut
          * @description Emergency access another admin set up and the secured account changed. It stays as the
-         *     account left it, and its family gets a notice to check it.
+         *     account left it, and the family's admins get a notice to check it.
          */
         SecopsEmergencyChangeOut: {
             /**

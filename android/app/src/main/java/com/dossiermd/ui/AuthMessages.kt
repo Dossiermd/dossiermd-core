@@ -76,7 +76,7 @@ const val EXPORT_ORDERED_TITLE = "A copy of your family's data was requested"
 const val EXPORT_ORDERED_NOTICE = "If you didn't expect this, change your password and review your devices in Settings → Security."
 // Someone's account was secured, and it had changed emergency access another admin set up. Fixed copy, no names. Twin: web authMessages.ts ↔ iOS UI/AuthMessages.swift.
 const val EMERGENCY_CHANGED_TITLE = "Check your emergency access"
-const val EMERGENCY_CHANGED_NOTICE = "Some of it may have been changed without your family knowing. Look through it in Connections and undo anything you didn't want."
+const val EMERGENCY_CHANGED_NOTICE = "It may have been changed without your family knowing. Look through it in Connections."
 
 const val RECOVERY_HOLD_TITLE = "An account recovery is waiting"
 
