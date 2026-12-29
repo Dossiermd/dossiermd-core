@@ -143,6 +143,9 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     # Not a foreign key: a schedule edit replaces its reminder rows, and the dose must stay.
     reminder_event_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     reminder_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
+    # That reminder's clock time, "HH:MM". It outlives the row, so reminders turned off and on
+    # again find their dose.
+    reminder_time: Mapped[str | None] = mapped_column(String(5), default=None)
 
     def aad_context(self, column: str) -> bytes:
         return field_aad("supplement_intake", self.id, column)
