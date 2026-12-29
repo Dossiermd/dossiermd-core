@@ -693,7 +693,17 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   keys the server would miss readings from an archive and store them twice. It deletes nothing. If it is
   cut short, the person asks again: a later sync that finished it would undo corrections.
   The first sync after a sign-in sends the whole year with keys too, but with `keep_stored`, so that the server
-  leaves out what it has and the person's corrections stay. Only day totals replace there.
+  leaves out what it has and the person's corrections stay. Only day totals replace there. It goes back from
+  today in slices of 14 local days (`importHealthWindow`), and each finished slice is kept. What is left is
+  `TokenStore.healthPending` (`PendingHealthDays`): the rest of the year, a slice with something the server or
+  Health Connect failed on (tried again last, so it never holds back older days), and late days. A sync that is
+  cut short or cancelled goes on from there.
+- **Records written late.** Health Connect's changes feed names the local days that were touched, whatever time
+  the records carry (`changesSince`). Of those days `syncHealth` sends only records written since the last look
+  (`lastModifiedTime`), and the totals of types that changed: the rest was sent before, and the person may have
+  corrected or deleted it. It goes up like the first import, so nothing stored is replaced but a day's total.
+  The feed's token and the pending days are saved in one edit. An expired or missing token leaves the three-day
+  window. A deletion in Health Connect deletes nothing here.
 - **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
   one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the
