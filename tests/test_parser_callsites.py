@@ -1483,9 +1483,8 @@ async def test_stored_suggestions_stay_when_the_text_is_one_long_line(configured
     from app.services.parser_algorithms import review_candidates_isolated
     from parser_runner.algorithms import candidate_json
 
-    payload = candidate_json(
-        {"measurements": [{"metric_type": "weight", "value": 70, "unit": "kg"}], "labs": []}
-    )
+    weight = {"metric_type": "weight", "value": 70, "value2": None, "unit": "kg", "label": "70 kg"}
+    payload = candidate_json({"measurements": [{**weight, "source": "llm", "confidence": 0.5}]})
     found = await review_candidates_isolated("word " * 14_000, payload, family_id=UUID(int=1))
     assert [c.value for c in found.measurements] == [70]
 
