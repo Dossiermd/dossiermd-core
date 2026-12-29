@@ -614,7 +614,9 @@ async def test_the_link_is_hashed_at_rest(
     link = (await _links())[0]
     assert link.token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert token not in link.token_hash
-    assert link.expires_at - link.created_at == timedelta(hours=rescue.RESCUE_TTL_HOURS)
+    # The hours start when the email leaves, a moment after the change.
+    lives = link.expires_at - link.created_at - timedelta(hours=rescue.RESCUE_TTL_HOURS)
+    assert timedelta() <= lives < timedelta(minutes=5)
 
 
 async def test_the_url_keeps_the_token_out_of_the_query():

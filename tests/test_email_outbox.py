@@ -18,7 +18,7 @@ from app.models.erasure import ErasureRequest
 from app.models.user import User
 from app.services import email_outbox as outbox
 from app.services import password_reset_hold as holds
-from app.services.email import MailTransportError
+from app.services.email import MailTransportError, drain_spawned_emails
 from app.services.erasure.login import execute_login
 from app.services.security_mail import FIXED, RESCUE
 from app.services.share_link import hash_token
@@ -253,7 +253,22 @@ async def test_a_cancelled_or_replaced_reset_is_not_announced(user, mail):
     assert mail.sent == []
 
 
-async def test_erasing_the_login_first_sends_what_waits(user, mail):
+async def test_a_reset_warning_leaves_without_a_worker(user, mail, monkeypatch):
+    monkeypatch.setattr(holds, "send_due_emails", outbox.send_due_emails)
+    async with db.SessionLocal() as session:
+        owner = await session.get(User, user.id)
+        await holds.place_hold_locked(session, owner, password_hash="x", now=datetime.now(UTC))
+        await session.commit()
+        await holds.notify_hold_placed(session, None, user_id=user.id)
+    await drain_spawned_emails(timeout=60)
+    assert len(mail.sent) == 1 and await _rows() == []
+
+
+@pytest.mark.parametrize("backend", ["smtp", "console"])
+async def test_erasing_the_login_first_sends_what_waits(user, mail, monkeypatch, backend):
+    monkeypatch.setattr(
+        "app.services.erasure.login.email_delivery_configured", lambda: backend == "smtp"
+    )
     await _queue_rescue(user, "email_changed", "email_change")
     other = User(email="other@example.com", password_hash="synthetic", display_name="Other")
     async with db.SessionLocal() as session:
@@ -276,9 +291,9 @@ async def test_erasing_the_login_first_sends_what_waits(user, mail):
 
         assert await execute_login(session, request, checkpoint=checkpoint)
         await session.commit()
-    assert [(m["to"], m["subject"]) for m in mail.sent] == [
-        (EMAIL, "Your DossierMD email was changed")
-    ]
+    # Console mail stays off: it would mix with the JSON that the erase command prints.
+    expected = [(EMAIL, "Your DossierMD email was changed")] if backend == "smtp" else []
+    assert [(m["to"], m["subject"]) for m in mail.sent] == expected
     assert [row.user_id for row in await _rows()] == [other.id]
 
 

@@ -48,7 +48,8 @@ from app.services import auth_links, security_alerts
 from app.services import email_verification as ev
 from app.services import sessions as core
 from app.services.api_key import revoke_all_for_user
-from app.services.email_outbox import queue_email, queue_rescue_email
+from app.services.email import spawn_email
+from app.services.email_outbox import queue_email, queue_rescue_email, send_due_emails
 from app.services.passkeys import revoke_all_passkeys
 from app.services.recovery_hold_cancels import queue_hold_end
 from app.services.secops import SignalKind, emit
@@ -594,8 +595,9 @@ async def notify_hold_placed(
     *,
     user_id: UUID,
 ) -> None:
-    """Post-commit, outside every lock: the bell row, best effort. The owner's mail with the
-    cancel link was queued with the hold (``place_hold_locked``)."""
+    """Post-commit, outside every lock: the bell row, best effort. Then the owner's queued mail
+    with the cancel link leaves at once, because the hold's hours run even while no worker does;
+    the worker repeats a failed try."""
     user = await session.get(User, user_id, populate_existing=True)
     if user is None:
         return
@@ -612,6 +614,7 @@ async def notify_hold_placed(
             await publish_change(redis, family_id, "notifications")
     with contextlib.suppress(Exception):  # realtime is best-effort
         await publish_user_change(redis, user_id, "profile")
+    spawn_email(send_due_emails(user_id=user_id), label="reset-hold")
 
 
 def _still_bound(user: User, hold: PasswordResetHold) -> bool:

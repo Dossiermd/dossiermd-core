@@ -598,6 +598,13 @@ async def _sqlite_client(monkeypatch=None, *, db_file=None) -> AsyncIterator[Asy
         # Nested overrides must unwind before this one; manual restoration lets
         # monkeypatch teardown resurrect the disposed in-memory database.
         monkeypatch.setattr(_appdb, "SessionLocal", sessionmaker)
+
+        # A send behind the response would share this database's one connection with the next
+        # request. ``mail.flush()`` sends what waits.
+        async def send_later(**_):
+            return 0
+
+        monkeypatch.setattr("app.services.password_reset_hold.send_due_emails", send_later)
         transport = _client_transport()
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c

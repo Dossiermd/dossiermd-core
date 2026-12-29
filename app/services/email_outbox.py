@@ -1,9 +1,10 @@
 """Security emails that outlive a restart: queued with the change, sent by the worker.
 
 ``queue_email`` runs inside the transaction of the change it reports, so the email exists
-exactly when the change does. ``send_due_emails`` (a worker cron, four times a minute) takes one
-row at a time under a short lease, sends with no transaction open, and deletes the row once the
-answer is final. An email that may have left is never sent again.
+exactly when the change does. ``send_due_emails`` takes one row at a time under a short lease,
+sends with no transaction open, and deletes the row once the answer is final. A worker cron runs
+it four times a minute; the API runs it for a held password reset, and so does a login's erasure.
+An email that may have left is never sent again.
 
 Nothing secret waits in the table. A "this wasn't me" link is stored as the id of its row: the
 token is made after the mail event is won, so the link in an email that may have left is never
