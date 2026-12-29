@@ -62,7 +62,9 @@ def encrypt_payload(cipher: FamilyCipher, hub: Hub, payload: HubPayload) -> None
     if cipher.family_id != str(hub.family_id):
         raise PermissionError("cipher belongs to another family")
     hub.payload_ciphertext = cipher.encrypt_str(
-        payload.model_dump_json(), context=hub.aad_context("payload_ciphertext")
+        payload.model_dump_json(),
+        context=hub.aad_context("payload_ciphertext"),
+        private=hub.inherited_private,
     )
 
 
@@ -357,6 +359,9 @@ async def list_views(
         except PRIVATE_UNREADABLE:
             hidden.add(r.record_id)
     views = _sole_shadows(views)
+    for view in views:
+        if view.record_id in hidden:
+            view.restorable_id = view.shadowed_id = None
     dupes = collapsed_virtual_ids(records, views)
     shadowed = {
         (v.record_id, v.payload.template_key)
@@ -458,10 +463,14 @@ async def get_view(
         if record is not None and record.record_type == RecordType.condition:
             try:
                 rec = _condition(cipher, record)
+            except PRIVATE_UNREADABLE:
+                return row_view(cipher, row, locked=True)  # the hub itself may still open
+            try:
                 views = await _record_views(session, cipher, family_id, rec)
             except PRIVATE_UNREADABLE:
-                # The condition, or another hub of it. This one may still open.
-                return row_view(cipher, row, locked=True)
+                # Another hub of the condition, which may be its template's. This one can be
+                # deleted, not reverted.
+                return row_view(cipher, row)
             return next(v for v in views if v.id == str(row.id))
         return row_view(cipher, row)
     # A pre-hub favourite: a bare condition record id → that record's first virtual hub.

@@ -456,12 +456,14 @@ class TnoCryptoTest {
             assertFalse(VaultCustody.hasJournalKey(uid))
         }
         VaultCustody.confirmServerKeyPin(unlockOrigin, unlockIssuer, null)
-        try {
-            VaultCustody.unlockFromVaultKeys(badVkOut, muk.copyOf())
-            fail("Expected tampered FamilyMemberKey signature to throw")
-        } catch (_: IllegalArgumentException) {
-            // expected
-        }
+        VaultCustody.clearAll()
+        com.dossiermd.data.VaultUnlockPrompt.clear()
+        assertEquals(
+            0,
+            VaultCustody.unlockFromVaultKeys(badVkOut, muk.copyOf()),
+        )
+        assertFalse(VaultCustody.hasBundle(fid))
+        assertEquals(com.dossiermd.data.FamilyKeyBlock.UNREADABLE, com.dossiermd.data.VaultUnlockPrompt.blockOf(fid))
 
         val goodVkOut = badVkOut.copy(
             family_keys = listOf(
@@ -481,15 +483,17 @@ class TnoCryptoTest {
         assertTrue(VaultCustody.hasJournalKey(uid))
 
         // Missing signature on FamilyMemberKeyOut must be rejected
-        try {
+        VaultCustody.clearAll()
+        com.dossiermd.data.VaultUnlockPrompt.clear()
+        assertEquals(
+            0,
             VaultCustody.unlockFromVaultKeys(
                 goodVkOut.copy(family_keys = listOf(goodVkOut.family_keys!!.single().copy(signature = null))),
                 muk.copyOf(),
-            )
-            fail("Expected missing FamilyMemberKey signature to throw")
-        } catch (_: IllegalArgumentException) {
-            // expected
-        }
+            ),
+        )
+        assertFalse(VaultCustody.hasBundle(fid))
+        assertEquals(com.dossiermd.data.FamilyKeyBlock.UNREADABLE, com.dossiermd.data.VaultUnlockPrompt.blockOf(fid))
 
         // Spoofed self-signed signer_pub_user_sign must be rejected (pinned strictly to ownEdPub)
         val rogueEdSeed = ByteArray(32) { (it + 99).toByte() }
@@ -498,7 +502,10 @@ class TnoCryptoTest {
             rogueEdSeed,
             TnoCrypto.concat("dm-fmk-sig-v3|".toByteArray(Charsets.US_ASCII), aad, "|".toByteArray(Charsets.US_ASCII), wrappedVk),
         )
-        try {
+        VaultCustody.clearAll()
+        com.dossiermd.data.VaultUnlockPrompt.clear()
+        assertEquals(
+            0,
             VaultCustody.unlockFromVaultKeys(
                 goodVkOut.copy(
                     family_keys = listOf(
@@ -510,11 +517,10 @@ class TnoCryptoTest {
                     ),
                 ),
                 muk.copyOf(),
-            )
-            fail("Expected spoofed self-signed signer_pub_user_sign to throw")
-        } catch (_: IllegalArgumentException) {
-            // expected
-        }
+            ),
+        )
+        assertFalse(VaultCustody.hasBundle(fid))
+        assertEquals(com.dossiermd.data.FamilyKeyBlock.UNREADABLE, com.dossiermd.data.VaultUnlockPrompt.blockOf(fid))
 
         // Mismatched vaultKeys.pub_user_sign must be rejected
         try {
@@ -529,7 +535,10 @@ class TnoCryptoTest {
 
         // Mismatched fk.pub_vault must be rejected
         val wrongPvPub = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x5a.toByte() }).publicKey
-        try {
+        VaultCustody.clearAll()
+        com.dossiermd.data.VaultUnlockPrompt.clear()
+        assertEquals(
+            0,
             VaultCustody.unlockFromVaultKeys(
                 goodVkOut.copy(
                     family_keys = listOf(
@@ -537,11 +546,12 @@ class TnoCryptoTest {
                     ),
                 ),
                 muk.copyOf(),
-            )
-            fail("Expected mismatched fk.pub_vault to throw")
-        } catch (_: IllegalArgumentException) {
-            // expected
-        }
+            ),
+        )
+        assertFalse(VaultCustody.hasBundle(fid))
+        assertEquals(com.dossiermd.data.FamilyKeyBlock.UNREADABLE, com.dossiermd.data.VaultUnlockPrompt.blockOf(fid))
+
+        com.dossiermd.data.VaultUnlockPrompt.clear()
 
         // Empty family_keys with MUK still unlocks VK_Journal, and Mode B export/lock/restore round-trips
         VaultCustody.clearAll()

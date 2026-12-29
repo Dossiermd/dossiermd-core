@@ -163,7 +163,16 @@ async def _load(
                         expected_kind="document",
                     )
                     try:
-                        pt = decrypt_with_file_dek(
+                        await record_audit(
+                            session,
+                            actor_type=SCAN_PRINCIPAL.actor_type,
+                            actor_id=SCAN_PRINCIPAL.actor_id,
+                            action=AuditAction.key_unwrap,
+                            family_id=doc.family_id,
+                            resource=str(doc.id),
+                            reason="malware scan (file-dek ticket)",
+                        )
+                        return decrypt_with_file_dek(
                             bytes(opened.file_dek),
                             blob,
                             family_id=str(doc.family_id),
@@ -171,16 +180,6 @@ async def _load(
                         )
                     finally:
                         opened.zeroize()
-                    await record_audit(
-                        session,
-                        actor_type=SCAN_PRINCIPAL.actor_type,
-                        actor_id=SCAN_PRINCIPAL.actor_id,
-                        action=AuditAction.key_unwrap,
-                        family_id=doc.family_id,
-                        resource=str(doc.id),
-                        reason="malware scan (file-dek ticket)",
-                    )
-                    return pt
                 async with open_family_cipher(
                     session, doc.family_id, SCAN_PRINCIPAL, reason="malware scan", for_write=False
                 ) as cipher:
@@ -291,8 +290,9 @@ async def _count_interruption(redis: Any | None, kind: ScanKind, file_id: uuid.U
     return count
 
 
-async def _forget_interruptions(redis: Any | None, kind: ScanKind, file_id: uuid.UUID) -> None:
-    """A verdict ends the count (best-effort: the key expires on its own after 24 h)."""
+async def forget_interruptions(redis: Any | None, kind: ScanKind, file_id: uuid.UUID) -> None:
+    """A verdict ends the count, and so does replacing or removing a photo, whose key is the
+    person's id (best-effort: the key expires on its own after 24 h)."""
     if redis is None:
         return
     try:
@@ -430,7 +430,7 @@ async def apply_scan_verdict(
 
     await commit_and_run_followups(session)
     await publish_change(redis, snapshot.revision.family_id, _resource(snapshot.kind))
-    await _forget_interruptions(redis, snapshot.kind, snapshot.file_id)
+    await forget_interruptions(redis, snapshot.kind, snapshot.file_id)
     return "clean" if scan_status is ScanStatus.clean else "not_scanned"
 
 
@@ -540,7 +540,7 @@ async def _block(
         await commit_and_run_followups(session)
         await publish_change(redis, loaded.family_id, _resource(kind))
         await publish_change(redis, loaded.family_id, "notifications")
-    await _forget_interruptions(redis, kind, loaded.row.id)
+    await forget_interruptions(redis, kind, loaded.row.id)
     return "blocked"
 
 

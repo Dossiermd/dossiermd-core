@@ -42,7 +42,7 @@ import { readState } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
 import { diffSignals, shiftDate, signalCoverage } from "@/lib/signals";
 import { useSignalInput } from "@/lib/useSignals";
-import { formatDate, formatDateTime, today } from "@/lib/utils";
+import { formatDate, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -61,7 +61,7 @@ import { useUnit } from "@/providers/UnitProvider";
  */
 
 function greeting(): string {
-  const h = new Date().getHours();
+  const h = Number(zonedHhmm(new Date().toISOString()).slice(0, 2));
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 

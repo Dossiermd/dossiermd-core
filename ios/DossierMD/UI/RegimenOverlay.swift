@@ -9,7 +9,7 @@ import Foundation
 /// `TwinLogicTest.kt` — change one, change all three. Per-day targets come from the dose
 /// schedule (`expectedDoses(scheduleOf(s))`, the UI/DoseSchedule.swift twin).
 ///
-/// Days are keyed as UTC dates anchored at noon (`dayCell`), the same anchor the day-bucket
+/// Days are anchored at noon in the display zone (`dayCell`), the same anchor the day-bucket
 /// mapping uses, so a lane cell lines up with a day-grain chart point. Adherence levels
 /// compare ISO date STRINGS and are therefore timezone-free.
 ///
@@ -96,17 +96,36 @@ private func laneFormatter(_ format: String) -> DateFormatter {
     return f
 }
 
-/// The UTC day an ISO date belongs to, anchored at noon.
+/// Noon of an ISO date in the display zone.
 func dayCell(_ iso: String) -> Int64 {
-    let day = String(iso.prefix(10))
-    guard let date = laneFormatter("yyyy-MM-dd'T'HH:mm:ss'Z'").date(from: "\(day)T12:00:00Z") else {
-        return 0
-    }
-    return Int64(date.timeIntervalSince1970 * 1000)
+    isoMillis(civilNoonIso(String(iso.prefix(10)))) ?? 0
 }
 
+/// The day an instant falls on in the display zone.
 func isoDay(_ ms: Int64) -> String {
-    laneFormatter("yyyy-MM-dd").string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+    isoDate(Date(timeIntervalSince1970: Double(ms) / 1000), in: displayZone())
+}
+
+/// Lanes for a chart showing `startMs`...`endMs`: what stands at noon of the first or last shown day is
+/// moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
+/// draws that day. A logged dose or a change keeps its real time.
+func lanesInView(_ lanes: [RegimenLane], _ startMs: Int64, _ endMs: Int64) -> [RegimenLane] {
+    let first = isoDay(startMs)
+    let last = isoDay(endMs)
+    func at(_ ms: Int64) -> Int64 {
+        if ms > endMs && isoDay(ms) == last { return endMs }
+        if ms < startMs && isoDay(ms) == first { return startMs }
+        return ms
+    }
+    return lanes.map { lane in
+        RegimenLane(
+            id: lane.id, label: lane.label, kind: lane.kind,
+            spans: lane.spans.map { LaneSpan(start: at($0.start), end: $0.end.map(at)) },
+            marks: lane.marks.map { $0.type == .start || $0.type == .stop ? LaneMark(at: at($0.at), type: $0.type, label: $0.label) : $0 },
+            days: lane.days?.map { LaneDay(day: at($0.day), level: $0.level) },
+            isPrivate: lane.isPrivate, approximate: lane.approximate
+        )
+    }
 }
 
 func laneDetailFor(_ spanDays: Double) -> LaneDetail {
@@ -141,7 +160,7 @@ private func eachDay(_ fromIso: String, _ toIso: String) -> [String] {
     var t = Int64(startDate.timeIntervalSince1970 * 1000)
     let end = Int64(endDate.timeIntervalSince1970 * 1000)
     while t <= end && out.count < 4000 {
-        out.append(isoDay(t))
+        out.append(isoDate(Date(timeIntervalSince1970: Double(t) / 1000), in: laneUTC))
         t += LANE_DAY_MS
     }
     return out
@@ -187,9 +206,12 @@ private func spansOf(
 }
 
 private func overlaps(_ spans: [LaneSpan], _ win: RegimenWindow, _ nowMs: Int64) -> Bool {
-    spans.contains { sp in
+    // By whole days: a span stands at noon, which a window ending now has not reached every morning.
+    let first = isoDay(win.startMs)
+    let last = isoDay(win.endMs)
+    return spans.contains { sp in
         let end = sp.end ?? max(nowMs, win.startMs)
-        return end >= win.startMs && sp.start <= win.endMs
+        return isoDay(end) >= first && isoDay(sp.start) <= last
     }
 }
 

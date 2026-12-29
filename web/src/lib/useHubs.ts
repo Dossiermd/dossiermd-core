@@ -50,12 +50,20 @@ export function useHub(familyId: string, hubId: string) {
   });
 }
 
+/** The hub is private and this device has no private key (one that holds it has already sent it). */
+function needsPrivateKey(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 428 &&
+    (error.detail as { code?: unknown } | null | undefined)?.code === "vault_private_key_required";
+}
+
 /** the server resolves legacy records and shadowed virtual IDs to the current hub UUID.
  * Resolve every saved alias before a whole-list write; a refused read must not lose pins.
+ * A star that needs the private key stays saved as it is and stops only a hub of its own condition,
+ * which may be the one it stands for, or a hub that can't be read either.
  * Twin: Android/iOS HubShortcuts resolveHubFavorites. Family-scoped query keys discard redirects
  * when the active unit changes, and realtime invalidation refreshes them after Revert. */
-export function useHubFavoriteAliases(familyId: string, ids: readonly string[]) {
-  const distinct = [...new Set(ids)];
+export function useHubFavoriteAliases(familyId: string, favs: readonly string[], hubId: string) {
+  const distinct = [...new Set([...favs, hubId])];
   const reads = useQueries({
     queries: distinct.map((id) => ({
       queryKey: hubKeys.hub(familyId, id),
@@ -67,10 +75,15 @@ export function useHubFavoriteAliases(familyId: string, ids: readonly string[]) 
   });
   const aliases = new Map<string, string>();
   reads.forEach((read, i) => { if (read.data) aliases.set(distinct[i], read.data.id); });
+  const hub = reads[distinct.indexOf(hubId)].data;
+  const blocks = (error: unknown, id: string) => {
+    if (needsPrivateKey(error)) return !hub || (!!hub.record_id && (id === hub.record_id || id.startsWith(`r:${hub.record_id}:`)));
+    return !(error instanceof ApiError && error.status === 404);
+  };
   return {
     aliases,
     loading: !familyId || reads.some((read) => read.isPending),
-    failed: reads.some((read) => read.isError && !(read.error instanceof ApiError && read.error.status === 404)),
+    failed: reads.some((read, i) => read.isError && blocks(read.error, distinct[i])),
     retry: () => reads.forEach((read) => { if (read.isError) void read.refetch(); }),
   };
 }

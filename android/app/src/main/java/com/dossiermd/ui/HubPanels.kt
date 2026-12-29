@@ -15,7 +15,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +65,8 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.math.abs
@@ -122,7 +123,7 @@ internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String
     val read = entries?.getOrNull()
     val list = read?.rows.orEmpty()
     val waiting = foodWaiting(captures, fid, memberId, start.toString()..end.toString(), read)
-    if (entries == null) { CenteredLoader(); return }
+    if (entries == null) { SectionLoading(); return }
     if (entries?.isFailure == true) { MutedText("This tile couldn't be loaded."); return }
     if (list.isEmpty()) { MutedText(if (waiting) FOOD_WAITING else "Nothing logged in this window yet."); return }
     val byDay = sortedMapOf<String, Double>()
@@ -133,7 +134,7 @@ internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String
             member_id = memberId,
             metric_type = "other",
             unit = "g",
-            measured_at = "${day}T12:00:00",
+            measured_at = civilNoonIso(day),
             value = kotlin.math.round(carbs),
         )
     }
@@ -208,7 +209,7 @@ internal fun StandTestPanel(
             )
         }
         when {
-            summaryState == null -> CenteredLoader()
+            summaryState == null -> SectionLoading()
             summaryState?.isFailure == true -> MutedText("This tile couldn't be loaded.")
             s == null || s.count == 0 -> MutedText(
                 if (queued.isEmpty()) {
@@ -233,7 +234,7 @@ internal fun StandTestPanel(
                             metric_type = "other",
                             custom_metric = "Orthostatic ΔHR",
                             unit = "bpm",
-                            measured_at = "${t.date}T12:00:00",
+                            measured_at = civilNoonIso(t.date),
                             value = t.peak_delta,
                         )
                     }
@@ -592,7 +593,7 @@ internal fun TriggersPanel(
             )
         }
         when {
-            analysis == null -> CenteredLoader()
+            analysis == null -> SectionLoading()
             analysis?.isFailure == true -> MutedText("This tile couldn't be loaded.")
             a?.status == "locked" -> UnlockProgress(a.attacks_logged, a.attacks_needed)
             a?.status == "ready" -> {

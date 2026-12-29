@@ -34,6 +34,21 @@ func roleLabel(_ role: String) -> String {
     }
 }
 
+/// What a role may do, in one line. Twins: web/src/lib/roles.ts ↔ Android ui/Roles.kt.
+func membershipAccessSummary(_ role: String) -> String {
+    switch role {
+    case "owner": return "Full access; manages this family"
+    case "admin": return "Manages users and family records"
+    case "member": return "Adds and changes family records"
+    case "viewer": return "Reads family records"
+    default: return "Family access"
+    }
+}
+
+/// Shown before inviting anyone. Twins: web/src/lib/roles.ts ↔ Android ui/Roles.kt.
+let INVITE_ACCESS_NOTE =
+    "Everyone who joins can read all of this family's records, including ones marked private. A person's own journal stays private unless they share it."
+
 /// The friendly line shown wherever a viewer's read-only access needs explaining
 /// (and the 403 fallback in [friendlyWriteError]). Twin of the web copy.
 let VIEW_ONLY_MESSAGE = "You have view-only access to this family"

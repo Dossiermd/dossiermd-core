@@ -1,5 +1,7 @@
 """Real connector/import entry points honor current destination policy before effects."""
 
+import io
+
 import httpx
 import pytest
 from pydantic import SecretStr
@@ -165,7 +167,7 @@ async def test_queued_import_policy_denies_before_source_load_and_survives_resta
             family_id=case.denied_family_id,
             requested_by=case.user_id,
             kind="import",
-            source=b"source-must-not-load",
+            source=io.BytesIO(b"source-must-not-load"),
         )
         job_id = job.id
         await session.commit()
@@ -611,7 +613,7 @@ async def test_queued_import_rechecks_policy_after_source_load_before_zip_parse(
             family_id=case.denied_family_id,
             requested_by=case.user_id,
             kind="import",
-            source=b"not-to-be-parsed",
+            source=io.BytesIO(b"not-to-be-parsed"),
         )
         job_id = job.id
         await session.commit()

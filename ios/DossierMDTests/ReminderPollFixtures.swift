@@ -190,6 +190,9 @@ final class ReminderPollFixture {
     var regimen: DoseRegimen?
     /// Runs while the regimen is being read, after the server answered.
     var duringRegimen: (() async throws -> Void)?
+    /// The doses the server has for an earlier day; nil: that read fails.
+    var earlierDoses: Int? = 0
+    private(set) var askedDays: [String] = []
     var clock = Date() { didSet { let clock = clock; publication.clock = { clock } } }
     private(set) var feedFamilies: [String] = []
     private(set) var preferredFamilies: [String?] = []
@@ -253,7 +256,8 @@ final class ReminderPollFixture {
             session: { await self.readSession($0) },
             widgets: { _ in await self.pause(.widgets) },
             feed: { await self.readFeed($0) },
-            regimen: { _ in try await self.readRegimen() }
+            regimen: { _ in try await self.readRegimen() },
+            dosesOn: { _, _, day in try await self.readDoses(day) }
         )
     }
 
@@ -280,6 +284,12 @@ final class ReminderPollFixture {
         guard let regimen else { throw Unreadable() }
         try await duringRegimen?()
         return regimen
+    }
+
+    private func readDoses(_ day: String) async throws -> Int {
+        askedDays.append(day)
+        guard let earlierDoses else { throw Unreadable() }
+        return earlierDoses
     }
 
     func start() -> Task<Void, Never> {

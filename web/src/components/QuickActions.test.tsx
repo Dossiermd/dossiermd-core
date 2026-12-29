@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import type { Member } from "@/lib/types";
+import { notePendingFamilyKeys } from "@/lib/vaultCustody";
 import { QuickActionsProvider, useQuickActionLoading, useQuickActions, type QuickAction } from "./QuickActions";
 import { RouteFocusFallback, RouteFocusProvider } from "./RouteFocus";
 import { PageHeader } from "./PageHeader";
@@ -158,6 +159,23 @@ describe("QuickActionsProvider", () => {
     const picker = (await screen.findByLabelText("Person")) as HTMLSelectElement;
     expect(picker.value).toBe("m2");
     expect(picker.selectedOptions[0].textContent).toBe("Sam");
+  });
+
+  it("opens nothing new for a family whose key isn't here, and keeps what is open", async () => {
+    await mount();
+    const missing = (families: string[]) => act(() => notePendingFamilyKeys({
+      pending_family_keys: families.map((family_id) => ({ family_id, key_epoch: 1, code: "awaiting_family_key" })),
+    }));
+    try {
+      missing(["f1"]);
+      openAction("dose");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      missing([]);
+      openAction("dose");
+      expect(await screen.findByRole("heading", { name: "Log a dose" })).toBeTruthy();
+      missing(["f1"]);
+      expect(screen.getByRole("heading", { name: "Log a dose" })).toBeTruthy();
+    } finally { missing([]); }
   });
 
   it("logs a tracked dose for the header's active person", async () => {

@@ -38,11 +38,13 @@ async def create_assessment(
     answers: dict[str, int],
     principal: Principal,
     notes: str | None = None,
+    recorded_at: datetime.datetime | None = None,
 ) -> tuple[Assessment, dict]:
     """Validate the answers against the catalog, compute score/band, and store the
     encrypted payload. Raises ``ValueError`` for an unknown questionnaire or invalid
     answers (the endpoint maps those to 422). Returns the row plus the plaintext
-    payload so the caller can build the response without re-decrypting."""
+    payload so the caller can build the response without re-decrypting. ``recorded_at`` is the
+    original time of a deleted assessment that is put back."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     questionnaire = qcatalog.get(questionnaire_key)
     if questionnaire is None:
@@ -88,6 +90,8 @@ async def create_assessment(
         assessment.payload_ciphertext = c.encrypt_str(
             json.dumps(payload), context=assessment.aad_context("payload_ciphertext")
         )
+        if recorded_at is not None:
+            assessment.created_at = min(recorded_at, datetime.datetime.now(datetime.UTC))
         session.add(assessment)
         await session.flush()
         if c.strict_versioned:

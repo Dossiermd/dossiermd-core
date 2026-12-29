@@ -286,12 +286,20 @@ export function VoiceAssistantDialog({
       : null,
     // A dictated note for the signed-in person's own journal leaves sealed (api `sealVoiceJournalAction`).
     // Whose journal is the login's own comes from the people roster (ActiveMemberProvider's
-    // ["members", familyId] query). Until it has loaded that is unknown, and `undefined` makes the
-    // api seal every dictated note: an unresolved roster never sends one as plain text.
+    // ["members", familyId] query). A dictated note reads it again first, because a list from before this login
+    // was linked to its person would send the words unsealed.
     send: async (snapshot) => {
-      const roster = qc.getQueryData<typeof members>(["members", snapshot.owner.familyId]);
+      const fid = snapshot.owner.familyId;
+      let roster: typeof members | undefined;
+      if (snapshot.body.actions.some((a) => a.kind === "journal" && a.journal_text?.trim())) {
+        try {
+          roster = await qc.fetchQuery({ queryKey: ["members", fid], queryFn: () => api.listMembers(fid), staleTime: 0, networkMode: "always" });
+        } catch {
+          throw new LocalWriteRefusal("Couldn't load your people. Check your connection and try again.");
+        }
+      }
       try {
-        return { outcome: "confirmed", result: await api.applyVoiceBatch(snapshot.owner.familyId, snapshot.body, snapshot.key, {
+        return { outcome: "confirmed", result: await api.applyVoiceBatch(fid, snapshot.body, snapshot.key, {
           sealAuthorUserId: user?.id ?? null,
           sealMemberId: roster ? roster.find((m) => m.user_id === user?.id)?.id ?? null : undefined,
         }) };
@@ -546,7 +554,7 @@ export function VoiceAssistantDialog({
     // TWIN: Android/iOS VoiceAssistant — unresolved attempts retain their edits, while
     // only a request in flight blocks dismissal and its leave confirmation.
     if (!next && applyWrite.busy) return;
-    if (!next && applyWrite.snapshot) { setConfirmLeave(true); return; }
+    if (!next && applyWrite.unconfirmed) { setConfirmLeave(true); return; }
     if (!next) {
       cleanup();
       // Also on close, not only on unmount: AppShell keeps this dialog mounted for the whole

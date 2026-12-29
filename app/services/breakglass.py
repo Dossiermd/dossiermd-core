@@ -17,7 +17,7 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import AuditDetails, record_audit
@@ -177,13 +177,16 @@ async def create_request(
         if owner_user is None:
             raise emergency_unavailable()
         hsm = get_recovery_hsm_client()
-        if await session.scalar(
-            select(BreakGlassRequest.id)
-            .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "cancelled")
-            .limit(1)
+        # No request of this grant waits (the lookup above, under its lock), so a timer still open
+        # belongs to one that was cancelled or never saved, and would block this one. A decline the
+        # service missed is told again first: ending the hold would lose it.
+        for declined in await session.scalars(
+            select(BreakGlassRequest.id).where(
+                BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "vetoed"
+            )
         ):
-            # A timer that outlived its cancelled request (a key change) would block this one.
-            await hsm.veto_breakglass_grant(grant_id=grant.id)
+            await hsm.veto_breakglass_hold(request_id=declined)
+        await hsm.end_breakglass_grant(grant_id=grant.id)
         await hsm.start_breakglass_hold(
             request_id=req.id,
             grant_id=grant.id,
@@ -221,7 +224,16 @@ async def create_request(
 async def veto_request(
     session: AsyncSession, *, req: BreakGlassRequest, actor_user_id: uuid.UUID
 ) -> None:
-    if req.status != "pending":
+    # A release locks this row too, so a veto that loses the race reads "released" instead of
+    # overwriting it. Only this row: a family freeze is refused while any connected family
+    # changes its keys, and that must never refuse a veto.
+    locked = await session.scalar(
+        select(BreakGlassRequest)
+        .where(BreakGlassRequest.id == req.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or locked.status != "pending":
         return
     req.status = "vetoed"
     from app.services.recovery_hsm_client import get_recovery_hsm_client
@@ -235,6 +247,49 @@ async def veto_request(
         family_id=req.family_id,
         resource=str(req.id),
     )
+
+
+async def end_finished_holds(session: AsyncSession) -> int:
+    """Drop the key shares the recovery service still keeps for access that has ended, however it
+    ended. Needed are only those of a waiting request whose grant has its keys, and of a released
+    copy whose link can still be replaced (``reissue_sealed_release``); neither comes back once it
+    is over. A request that is gone counts as ended."""
+    from app.services.recovery_hsm_client import get_recovery_hsm_client
+
+    hsm = get_recovery_hsm_client()
+    kept = await hsm.breakglass_holds()
+    if not kept:
+        return 0
+    rows = await session.execute(
+        select(
+            BreakGlassRequest.id,
+            BreakGlassRequest.status,
+            BreakGlassGrant.wrapped_share_b.is_not(None),
+            and_(
+                BreakGlassRequest.status == "released",
+                BreakGlassRequest.release_epoch == BreakGlassGrant.key_epoch,
+                BreakGlassGrant.wrapped_share_a.is_not(None),
+                ProfileShareLink.blob_id.is_not(None),
+                ProfileShareLink.revoked_at.is_(None),
+                ProfileShareLink.expires_at > _now(),
+            ),
+        )
+        .join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id)
+        .outerjoin(ProfileShareLink, ProfileShareLink.id == BreakGlassRequest.released_link_id)
+        .where(BreakGlassRequest.id.in_(kept))
+    )
+    requests = {rid: (status, keyed, replaceable) for rid, status, keyed, replaceable in rows}
+    ended = 0
+    for rid in kept:
+        status, keyed, replaceable = requests.get(rid, (None, False, False))
+        if (status == "pending" and keyed) or replaceable:
+            continue
+        if status == "vetoed":  # the service never heard of it, or lost it: a decline is final
+            await hsm.veto_breakglass_hold(request_id=rid)
+        else:
+            await hsm.end_breakglass_hold(request_id=rid)
+        ended += 1
+    return ended
 
 
 async def _locked_grant(
@@ -585,6 +640,7 @@ async def sever_emergency_access(
     family_b: uuid.UUID,
     actor_user_id: uuid.UUID | None = None,
     principal: Principal | None = None,
+    veto: bool = True,
 ) -> int:
     """Disconnect ends emergency access between two families in BOTH directions: every grant
     on any connection between the pair (current and historical — a grant a pre-fix disconnect
@@ -592,7 +648,10 @@ async def sever_emergency_access(
     are cancelled and already-released (password-less, possibly Tier-2) report links are
     revoked. Grants are deactivated, not deleted, so the request history keeps its trail.
     Access-reducing only; never decrypts, never publishes. Returns the number of grants
-    changed."""
+    changed.
+
+    ``veto=False`` leaves the recovery service alone: a family's deletion removes the grants and
+    requests next, so no hold of theirs can ever be released."""
     if principal is None:
         if actor_user_id is None:
             raise ValueError("emergency revocation actor required")
@@ -627,7 +686,7 @@ async def sever_emergency_access(
             if req.status == "pending":
                 req.status = "cancelled"
                 cancelled += 1
-        if cancelled:
+        if cancelled and veto:
             await hsm.veto_breakglass_grant(grant_id=grant.id)
         if requests:
             # The owner's "review/veto" and the grantee's "ready" bell entries would otherwise

@@ -28,8 +28,10 @@ from sqlalchemy import select, update
 
 import app.db as appdb
 from app.config import get_settings
+from app.models.audit import AuditAction, AuditLog
 from app.models.family import Membership, Role
 from app.models.family_key import FamilyKey
+from app.models.family_key_change import FamilyKeyChange
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.security.opaque import (
@@ -54,7 +56,9 @@ from recovery_hsm.main import (
 )
 from tests.test_tno_account_reset import NEW_PASSWORD, PASSWORD, _reset, _reset_token
 from tests.test_tno_account_support import (
+    bearer,
     login,
+    reauth_proof,
     register,
     register_finish_body,
     register_start,
@@ -201,9 +205,34 @@ async def test_a_release_hands_only_sealed_data_and_repeats_until_the_reset(clie
     assert finished.status_code == 200, finished.text
     signed_in, _ = await login(client, email=account["email"], password=NEW_PASSWORD)
     assert signed_in.status_code == 200
+    # Whoever finished it, a device has the keys. This login has no private keys to change them with.
+    assert await _told(client, signed_in.json()) == [(str(account["family_id"]), False)]
     # Done: the recovery-service hold is deleted outright and the release answers no more.
     assert _hsm_hold(escrow.state, hold_id) is None
     assert (await escrow.release(account, hold_id)).status_code in (404, 409)
+
+
+async def test_a_signed_in_cancel_says_when_the_keys_were_already_released(client, escrow):
+    async def cancel(account: dict) -> bool:
+        reply = await client.request(
+            "DELETE",
+            "/auth/reset-hold",
+            headers=bearer(account["tokens"]),
+            json=await reauth_proof(client, account),
+        )
+        assert reply.status_code == 200, reply.text
+        return reply.json()["keys_released"]
+
+    waiting = await escrow.make_account("tno-early-cancel@example.com")
+    await escrow.start(waiting)
+    assert await cancel(waiting) is False
+
+    released = await escrow.make_account("tno-late-cancel@example.com")
+    _, hold_id = await escrow.start(released)
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(released, hold_id)).status_code == 200
+    # A page opened before the release still shows the wait: only this answer can tell it.
+    assert await cancel(released) is True
 
 
 async def test_a_grant_dies_when_the_owner_cancels_from_the_emailed_link(client, escrow):
@@ -618,3 +647,138 @@ async def test_escrow_holds_expire_with_the_grant_ttl(client, escrow):
     refused, _, _ = await _reset(client, account, {"recovery_grant": grant})
     assert refused.status_code == 400
     assert (await escrow.release(account, hold_id)).status_code == 404
+
+
+# ---------------------------------------------------------------- the lasting notice
+
+
+async def _told(client, tokens: dict) -> list[tuple[str, bool]]:
+    me = await client.get("/me", headers=bearer(tokens))
+    assert me.status_code == 200, me.text
+    return [(row["family_id"], row["can_change"]) for row in me.json()["keys_released"]]
+
+
+async def _stamp(family_id) -> datetime | None:
+    async with appdb.SessionLocal() as db:
+        return await db.scalar(
+            select(FamilyKey.recovery_released_at).where(FamilyKey.family_id == family_id)
+        )
+
+
+async def _set_role(account: dict, role: Role) -> None:
+    async with appdb.SessionLocal() as db:
+        await db.execute(
+            update(Membership)
+            .where(
+                Membership.user_id == account["user_id"],
+                Membership.family_id == account["family_id"],
+            )
+            .values(role=role)
+        )
+        await db.commit()
+
+
+async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escrow, monkeypatch):
+    told: list[tuple] = []
+
+    async def publish(_redis, user_id, resource):
+        told.append((user_id, resource))
+
+    monkeypatch.setattr("app.services.key_change.publish_user_change", publish)
+    account = await escrow.make_account("tno-told@example.com")
+    other = await escrow.make_account("tno-told-other@example.com")
+    _, hold_id = await escrow.start(account)
+    assert await _told(client, account["tokens"]) == []
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    first = await _stamp(account["family_id"])
+    assert first is not None
+    assert told == [(account["user_id"], "profile")]  # an open app reads /me again
+    async with appdb.SessionLocal() as db:
+        rows = await db.scalars(
+            select(AuditLog.family_id).where(AuditLog.action == AuditAction.recovery_keys_released)
+        )
+        assert list(rows) == [account["family_id"]]
+
+    # A repeated release (a lost answer) is the same release.
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    assert await _stamp(account["family_id"]) == first
+
+    for released in (True, False):  # the cancel ends the reset, not the copy
+        reply = await client.request(
+            "DELETE",
+            "/auth/reset-hold",
+            headers=bearer(account["tokens"]),
+            json=await reauth_proof(client, account),
+        )
+        assert reply.json() == {"keys_released": released}
+        assert await _told(client, account["tokens"]) == [(str(account["family_id"]), True)]
+    assert await _told(client, other["tokens"]) == []
+
+    await _set_role(account, Role.member)
+    assert await _told(client, account["tokens"]) == []
+
+
+async def test_keys_changed_during_the_release_are_not_reported(client, escrow, monkeypatch):
+    account = await escrow.make_account("tno-told-race@example.com")
+    _, hold_id = await escrow.start(account)
+    escrow.clock[0] += 73 * 3600
+    hsm = get_recovery_hsm_client()
+    real = hsm.release_hold
+
+    async def release(**kwargs):
+        out = await real(**kwargs)
+        async with appdb.SessionLocal() as db:
+            await db.execute(
+                update(FamilyKey)
+                .where(FamilyKey.family_id == account["family_id"])
+                .values(key_epoch=FamilyKey.key_epoch + 1)
+            )
+            await db.commit()
+        return out
+
+    monkeypatch.setattr(hsm, "release_hold", release)
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    assert await _stamp(account["family_id"]) is None
+
+
+async def test_a_repeated_release_returns_only_what_was_recorded(client, escrow):
+    account = await escrow.make_account("tno-told-repeat@example.com")
+    _, hold_id = await escrow.start(account)
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    async with appdb.SessionLocal() as db:  # as after a key change, or for a family added since
+        await db.execute(
+            update(FamilyKey)
+            .where(FamilyKey.family_id == account["family_id"])
+            .values(recovery_released_at=None)
+        )
+        await db.commit()
+    assert (await escrow.release(account, hold_id)).status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("status", "to_purge", "answer"), [("running", False, 503), ("done", True, 409)]
+)
+async def test_a_release_during_or_right_after_a_key_change_gives_nothing(
+    client, escrow, status, to_purge, answer
+):
+    account = await escrow.make_account(f"tno-told-{status}@example.com")
+    _, hold_id = await escrow.start(account)
+    escrow.clock[0] += 73 * 3600
+    async with appdb.SessionLocal() as db:
+        db.add(
+            FamilyKeyChange(
+                family_id=account["family_id"],
+                attempt_id=uuid.uuid4(),
+                requested_by=account["user_id"],
+                requested_token_version=0,
+                status=status,
+                holds_to_purge=to_purge,
+                status_at=datetime.now(UTC),
+                target_epoch=2,
+            )
+        )
+        await db.commit()
+    assert (await escrow.release(account, hold_id)).status_code == answer
+    assert _hsm_hold(escrow.state, hold_id)[1] is None  # nothing counts as released

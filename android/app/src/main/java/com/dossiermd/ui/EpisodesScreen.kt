@@ -19,7 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -50,6 +49,9 @@ import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.launch
 
 // Common kinds offered by the log dialog — suggestions, not a closed set (a custom
@@ -241,7 +243,7 @@ fun EpisodesScreen(
 
     if (memberId == null) {
         ScreenColumn("Episodes", eyebrow = "Track · Episodes") {
-            ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { CenteredLoader() }
+            ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { SectionLoading() }
         }
         return
     }
@@ -294,7 +296,7 @@ fun EpisodesScreen(
                 Text("Log episode")
             }
         }
-        mutationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        mutationError?.let { WriteError(it) }
         addReceipt?.text(captures)?.let { MutedText(it) }
         queuedEpisodes(captures.filter { it.failureStatus != null }, fid, memberId).forEach { q ->
             val refused = captures.first { it.idempotencyKey == q.idempotencyKey }

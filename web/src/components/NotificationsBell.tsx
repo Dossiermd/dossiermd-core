@@ -47,7 +47,7 @@ import { collapseNotifications } from "@/lib/notifications";
 import { eventTypeLabel, relativeDay } from "@/lib/schedule";
 import { supplyAlertTitle } from "@/lib/supply";
 import type { ReminderNotification } from "@/lib/types";
-import { cn, formatDateTime } from "@/lib/utils";
+import { cn, formatClock, formatDateTime } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -364,7 +364,7 @@ export function notificationMeta(n: ReminderNotification, held?: HeldNotice): No
         heading: n.title ?? "Reminder",
         subtitle: `${n.event_type ? eventTypeLabel(n.event_type) : "Reminder"} for ${n.member_name}${
           n.scheduled_for ? ` · ${relativeDay(n.scheduled_for)}` : ""
-        }`,
+        }${n.scheduled_time ? ` · ${formatClock(n.scheduled_time)}` : ""}`,
         // A "log a reading" reminder jumps straight to the pre-filled logging form; a
         // sleep reminder opens the Sleep page; a supplement reminder opens an in-place
         // log dialog (handled by the caller, target unused); other reminders open the
@@ -453,6 +453,7 @@ export function NotificationsBell() {
     memberId: string;
     notificationId: string;
     dueOn: string;
+    reminderTime?: string | null;
     memberName: string;
   } | null>(null);
 
@@ -467,7 +468,7 @@ export function NotificationsBell() {
 
   // Collapse same-day dupes (same supplement/metric/event for the same person on the
   // same day) at the render layer so the bell doesn't show "Take Propranolol · Maya"
-  // twice. The unread badge counts collapsed rows so it matches what's shown.
+  // twice; each dose time keeps its own row. The unread badge counts collapsed rows so it matches what's shown.
   const items = collapseNotifications(notifications.data ?? []);
   const unread = items.filter((n) => !n.read).length;
   const markAllRead = () => {
@@ -501,15 +502,15 @@ export function NotificationsBell() {
         <div className="flex items-center justify-between gap-2 px-2 py-1.5">
           <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
           {unread > 0 && (
-            <button
-              className="text-[12px] font-semibold text-primary hover:underline"
-              onClick={(e) => {
+            <DropdownMenuItem
+              className="h-auto px-2 py-1 text-[12px] font-semibold text-primary focus:text-primary"
+              onSelect={(e) => {
                 e.preventDefault();
                 markAllRead();
               }}
             >
               Mark all read
-            </button>
+            </DropdownMenuItem>
           )}
         </div>
         <DropdownMenuSeparator />
@@ -521,63 +522,69 @@ export function NotificationsBell() {
           items.slice(0, 12).map((n) => {
             const meta = notificationMeta(n, held);
             return (
-              <DropdownMenuItem
-                key={n.id}
-                className="items-start gap-2"
-                onSelect={() => {
-                  // Supplement reminders open an in-place dialog (mark read on action,
-                  // inside the dialog) rather than navigating. Defer to after the
-                  // dropdown closes so focus return doesn't fight the dialog.
-                  if (n.event_type === "supplement" && n.supplement_id) {
-                    const supplementId = n.supplement_id;
-                    const notificationId = n.id;
-                    const memberName = n.member_name ?? "";
-                    setTimeout(
-                      () => setSupplementReminder({ supplementId, notificationId, dueOn: n.due_on, memberName, memberId: n.member_id }),
-                      0,
-                    );
-                    return;
-                  }
-                  if (!n.read) markRead.mutate(n.id);
-                  navigate(meta.target);
-                }}
-              >
-                <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-muted-foreground [&_svg]:size-4">
-                  {meta.icon}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    {!n.read && <span className="size-2 shrink-0 rounded-full bg-primary" />}
-                    <span className={cn("truncate text-sm", !n.read && "font-medium")}>
-                      {meta.heading}
-                    </span>
-                    {n.count > 1 && (
-                      <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
-                        ×{n.count} today
-                      </Badge>
-                    )}
-                  </div>
-                  <span
-                    className={cn("text-xs text-muted-foreground", meta.wide && "whitespace-normal")}
-                  >
-                    {meta.subtitle}
+              <div key={n.id} className="flex items-start gap-1">
+                <DropdownMenuItem
+                  className="min-w-0 flex-1 items-start gap-2"
+                  onSelect={() => {
+                    // Supplement reminders open an in-place dialog (mark read on action,
+                    // inside the dialog) rather than navigating. Defer to after the
+                    // dropdown closes so focus return doesn't fight the dialog.
+                    if (n.event_type === "supplement" && n.supplement_id) {
+                      const supplementId = n.supplement_id;
+                      const notificationId = n.id;
+                      const memberName = n.member_name ?? "";
+                      setTimeout(
+                        () => setSupplementReminder({ supplementId, notificationId, dueOn: n.due_on, reminderTime: n.scheduled_time, memberName, memberId: n.member_id }),
+                        0,
+                      );
+                      return;
+                    }
+                    if (!n.read) markRead.mutate(n.id);
+                    navigate(meta.target);
+                  }}
+                >
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-muted-foreground [&_svg]:size-4" aria-hidden="true">
+                    {meta.icon}
                   </span>
-                </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      {!n.read && (
+                        <>
+                          <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                          <span className="sr-only">Unread: </span>
+                        </>
+                      )}
+                      <span id={`notif-heading-${n.id}`} className={cn("truncate text-sm", !n.read && "font-medium")}>
+                        {meta.heading}
+                      </span>
+                      {n.count > 1 && (
+                        <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                          ×{n.count} today
+                        </Badge>
+                      )}
+                    </div>
+                    <span
+                      className={cn("text-xs text-muted-foreground", meta.wide && "whitespace-normal")}
+                    >
+                      {meta.subtitle}
+                    </span>
+                  </div>
+                </DropdownMenuItem>
                 {n.kind === "reminder" && (
-                  <button
-                    title="Snooze 1 hour"
+                  <DropdownMenuItem
+                    title={`Snooze ${meta.heading} for 1 hour`}
                     aria-label="Snooze 1 hour"
-                    className="mt-0.5 shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
+                    aria-describedby={`notif-heading-${n.id}`}
+                    className="flex size-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-0 text-muted-foreground"
+                    onSelect={(e) => {
+                      e.preventDefault(); // Stay open, for the next reminder.
                       snooze.mutate({ id: n.id, minutes: 60 });
                     }}
                   >
-                    <Clock className="size-4" />
-                  </button>
+                    <Clock className="size-4" aria-hidden="true" />
+                  </DropdownMenuItem>
                 )}
-              </DropdownMenuItem>
+              </div>
             );
           })
         )}
@@ -600,6 +607,7 @@ export function NotificationsBell() {
         memberName={supplementReminder.memberName}
         notificationId={supplementReminder.notificationId}
         dueOn={supplementReminder.dueOn}
+        reminderTime={supplementReminder.reminderTime}
         open
         onOpenChange={(o) => !o && setSupplementReminder(null)}
       />

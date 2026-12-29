@@ -678,7 +678,6 @@ class TokenStore(
     // "_v2": the v1 cursor advanced even on empty syncs, pinning the window to "now"
     // and hiding backfilled history. Bumping the key resets that stale cursor once.
     private val lastSync = stringPreferencesKey("last_sync_v2")
-    private val healthFirstSyncStarted = booleanPreferencesKey("health_first_sync_started")
     private val healthGranted = stringPreferencesKey("health_access_granted")
     private val theme = stringPreferencesKey("theme_mode")
     private val accent = stringPreferencesKey("accent")
@@ -1749,19 +1748,6 @@ class TokenStore(
     suspend fun lastSync(): String? = context.dataStore.data.first()[lastSync]
     suspend fun setLastSync(iso: String) = editPrefs { it[lastSync] = iso }.let { }
 
-    /**
-     * Whether a FIRST Health Connect sync started sending and never reached its cursor advance.
-     *
-     * The first pull is a full year across 50+ chunks and has no cursor by definition, so it sent
-     * `overwrite = false` — the server's only dedup switched off for exactly the sync most likely
-     * to be interrupted. A 502 part-way left no watermark, and the automatic retry re-inserted
-     * every chunk that had already landed. This flag is set before the loop and cleared once the
-     * cursor lands, so only a RESUMED first sync pays for per-row dedup.
-     */
-    suspend fun healthFirstSyncStarted(): Boolean =
-        context.dataStore.data.first()[healthFirstSyncStarted] == true
-    suspend fun setHealthFirstSyncStarted(value: Boolean) =
-        editPrefs { it[healthFirstSyncStarted] = value }.let { }
     suspend fun clearLastSync() = editPrefs { it.remove(lastSync) }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we

@@ -185,7 +185,7 @@ struct StockDialog: View {
             saveLabel: refill ? SUPPLY_COPY.refill_button : SUPPLY_COPY.count_button,
             valid: problem == nil && !submit.editsLocked && !offline.offline,
             busy: submit.saving,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onDismiss: onDismiss,
             onSave: save
         ) {

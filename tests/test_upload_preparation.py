@@ -324,6 +324,64 @@ async def test_pat_last_used_sql_waits_for_final_authority_recheck(
         assert updates[0] > statements.index("authority rechecked"), statements
 
 
+@pytest.mark.parametrize(
+    "entry", ["session", "pat", "collection", "route", "health_legacy", "bad_format"]
+)
+async def test_upload_that_ends_early_keeps_its_key_use_entry(upload_harness, entry):
+    """Checking the person opens the family key. The release drops everything else the
+    request staged, but the log says that the key was used even when the file is refused."""
+    from sqlalchemy import select
+
+    from app.models.audit import AuditAction, AuditLog
+
+    async def key_uses():
+        async with upload_harness.sessions() as session:
+            return (
+                await session.execute(
+                    select(AuditLog.id, AuditLog.reason, AuditLog.actor_id).where(
+                        AuditLog.family_id == upload_harness.family_id,
+                        AuditLog.action == AuditAction.key_unwrap,
+                    )
+                )
+            ).all()
+
+    before = await key_uses()
+    if entry == "collection":
+        refused = await upload_harness.collection([archive_part(bad_crc_zip())])
+    elif entry == "bad_format":  # refused after the person check, before the release
+        refused = await upload_harness.client.post(
+            f"/families/{upload_harness.family_id}/measurements/import",
+            headers=upload_harness.headers(),
+            data={"member_id": str(upload_harness.member_id), "fmt": "unknown"},
+            files={"file": ("readings.csv", b"x", "text/csv")},
+        )
+    elif entry in {"route", "health_legacy"}:
+        refused = await upload_harness.upload(("empty.csv", b"", "text/csv"), entry=entry)
+    else:
+        refused = await upload_harness.upload(archive_part(bad_crc_zip()), entry=entry)
+    assert refused.status_code in {400, 422}, refused.text
+    kept = [row for row in await key_uses() if row not in before]
+    # An API token's use is named after its owner, as a session's is.
+    assert [(row.reason, row.actor_id) for row in kept] == [
+        ("1 key unwrap", str(upload_harness.user_id))
+    ]
+
+
+async def test_upload_without_keys_is_asked_for_them_before_its_file_is_read(
+    upload_harness, monkeypatch
+):
+    from app.api import documents as documents_api
+
+    async def file_read(*args, **kwargs):
+        pytest.fail("the file was read before the keys were checked")
+
+    monkeypatch.setattr(documents_api, "_read_capped", file_read)
+    headers = upload_harness.headers()
+    monkeypatch.setattr(upload_harness, "headers", lambda *_: {**headers, "X-Vault-Grant": ""})
+    response = await upload_harness.upload(("one.txt", b"one", "text/plain"))
+    assert response.status_code == 428, response.text
+
+
 async def authority_context(harness, entry):
     from app.deps import CurrentUser
     from app.models.device import UserDevice

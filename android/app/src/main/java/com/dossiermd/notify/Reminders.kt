@@ -649,8 +649,8 @@ private suspend fun readAndPost(
     return if (publication.isCurrent(lease)) FeedRun.Published(lease) else FeedRun.Superseded
 }
 
-/** The dose reminders among [notes] whose day is already covered once the doses waiting in the offline
- *  queue are sent. Coming back online starts this read and the queue's drain together, and a named
+/** The dose reminders among [notes] that the doses waiting in the offline queue will cover once they
+ *  are sent. Coming back online starts this read and the queue's drain together, and a named
  *  reminder with "✓ Taken" for a dose just logged invites a second one. Held back, not marked shown:
  *  the drain ends in a poll, which posts whatever is still due. [queued] is the queue as it stood
  *  before the feed was read, so a dose sent meanwhile is counted, at worst twice. Asks the server only
@@ -670,8 +670,6 @@ private suspend fun coveredDoseReminders(
         null
     }.orEmpty()
     val today = com.dossiermd.ui.feedDay(now.toString())
-    val counts = com.dossiermd.ui.regimenQueuedCounts(
-        queued, familyId, java.time.LocalDate.parse(today), items, now)
     return asked.filter { note ->
         val item = items.find { it.id == note.supplement_id } ?: return@filter false
         val day = com.dossiermd.ui.scheduleDayOf(item, today, now)
@@ -687,10 +685,13 @@ private suspend fun coveredDoseReminders(
             } catch (_: Exception) {
                 null
             } ?: return@filter false
-            val left = com.dossiermd.ui.scheduleOf(item, dueOn).slots.size - sent.size
-            return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued)
+            val left = maxOf(1, doseCover(item, dueOn, note.scheduled_time, sent.size))
+            return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued, note.scheduled_time)
         }
-        dueOn == day && item.doses_today + (counts[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
+        // The feed lists it, so the doses the server has don't cover it: at least one more must.
+        val left = maxOf(1, doseCover(item, day, note.scheduled_time, item.doses_today, item.answered_times))
+        val tz = item.schedule?.tz?.takeIf { it.isNotBlank() } ?: com.dossiermd.ui.displayZone().id
+        dueOn == day && coveredByQueue(DoseSlot(0, item.id, day, tz, left), queued, note.scheduled_time)
     }.toSet()
 }
 
@@ -943,6 +944,7 @@ internal fun buildReminderNotification(
             putExtra(SupplementActionReceiver.EXTRA_FAMILY_ID, familyId)
             putExtra(SupplementActionReceiver.EXTRA_SUPPLEMENT_ID, n.supplement_id)
             putExtra(SupplementActionReceiver.EXTRA_DUE_ON, n.due_on)
+            putExtra(SupplementActionReceiver.EXTRA_REMINDER_TIME, n.scheduled_time)
             putExtra(SupplementActionReceiver.EXTRA_NOTIF_ID, n.id.hashCode())
         }
         val takePending = PendingIntent.getBroadcast(

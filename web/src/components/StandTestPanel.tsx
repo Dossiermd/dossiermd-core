@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -8,7 +9,7 @@ import { toast } from "sonner";
 import { OrthostaticSummaryView } from "@/components/OrthostaticSummaryView";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
@@ -125,7 +126,7 @@ function StandTestDialog({
   const canSave = Number(supine) > 0 && STAND_MINUTES.some((m) => Number(hrs[m]) > 0);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[save]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Active-stand test</DialogTitle>
@@ -173,9 +174,9 @@ function StandTestDialog({
           </div>
         </fieldset>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
+          <DialogClose asChild>
+            <Button variant="ghost">Cancel</Button>
+          </DialogClose>
           <Button onClick={() => submitSave()} disabled={!canSave || save.editsLocked}>
             {save.busy ? <Spinner className="size-4" /> : <Check />} Save
           </Button>
@@ -183,6 +184,6 @@ function StandTestDialog({
       
 <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
 </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

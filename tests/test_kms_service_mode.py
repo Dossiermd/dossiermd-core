@@ -336,7 +336,9 @@ def test_readyz_is_ready_when_the_key_service_answers(monkeypatch, tmp_path):
         return b"wrapped"
 
     health, _ = _health(monkeypatch, tmp_path, backend="service", wrap=ok)
-    assert asyncio.run(health.readyz(redis=None))["status"] == "ready"
+    monkeypatch.setenv("DOSSIERMD_BUILD", "abc123")
+    body = asyncio.run(health.readyz(redis=None))
+    assert (body["status"], body["build"]) == ("ready", "abc123")
 
 
 def test_readyz_does_not_probe_a_local_kms(monkeypatch, tmp_path):

@@ -137,13 +137,13 @@ export function Sleep() {
                 label="Quality"
                 value={summary.quality != null ? `${summary.quality.toFixed(1)}/5` : "—"}
               />
-              <StatCard label="Latency" value={fmtDuration(summary.latency)} />
+              <StatCard label="Time to fall asleep" value={fmtDuration(summary.latency)} />
               <StatCard
                 label="Awakenings"
                 value={summary.awakenings != null ? summary.awakenings.toFixed(1) : "—"}
               />
               <StatCard
-                label="Nocturia"
+                label="Times up to pee"
                 value={summary.nocturia != null ? summary.nocturia.toFixed(1) : "—"}
               />
             </div>

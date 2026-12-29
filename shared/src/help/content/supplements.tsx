@@ -262,9 +262,9 @@ export const articles: HelpArticle[] = [
         </ul>
         <h2>Reminders and logging are decoupled</h2>
         <p>
-          A reminder is just a prompt — it doesn't record anything by itself. Once you've
-          <strong> logged the day's doses</strong>, that day's reminders are considered handled and
-          clear automatically. You can also mark a supplement reminder done straight from the
+          A reminder is just a prompt — it doesn't record anything by itself. Each
+          <strong> dose you log</strong> clears that day's earliest reminder, so a dose you've
+          already taken isn't reminded again. You can also mark a supplement reminder done straight from the
           calendar, which logs a dose for that day.
         </p>
         <Callout kind="note">

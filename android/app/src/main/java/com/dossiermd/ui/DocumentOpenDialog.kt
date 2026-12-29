@@ -14,6 +14,7 @@ import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.ResponseBody
@@ -43,7 +44,7 @@ internal fun DocumentOpenDialog(
                 if (hasDocumentPreview(doc)) {
                     DocumentPreview(repo, "", familyId, doc, onReadFailure = onReadFailure, autoLoad = true, load = load, inboundApproved = inboundApproved)
                 } else { Text(UNSUPPORTED_PREVIEW_COPY) }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { WriteError(it) }
                 TextButton(enabled = !busy && (inboundApproved || isFileServable(doc.scan_status, doc.file_available)), onClick = {
                     busy = true
                     scope.launch {

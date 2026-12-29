@@ -176,7 +176,8 @@ async def test_readyz_reports_whether_redis_answers(client, server, monkeypatch)
         async with asyncio.timeout(5):
             response = await client.get("/readyz")
         assert response.status_code == 200, "a Redis outage must not take the API out of rotation"
-        return response.json()
+        body = response.json()
+        return {"status": body["status"], "redis": body["redis"]}
 
     try:
         monkeypatch.setattr(main.app.state, "redis", pool, raising=False)

@@ -44,6 +44,16 @@ class ConnectionCodeStateTest {
         state.clear()
         assertFalse(state.isCurrent("owner", replacement))
     }
+    @Test fun theTimerOfAReplacedCodeLeavesTheNewCode() {
+        val state = ConnectionCodeState()
+        assertTrue(state.publish("owner", state.begin("owner"), issued))
+        val next = issued.copy(code = "DC1-1111-2222-3333-4444-5555")
+        assertTrue(state.publish("owner", state.begin("owner"), next))
+        state.expire(issued)
+        assertEquals(next, state.issued)
+        state.expire(next)
+        assertNull(state.issued)
+    }
     @Test fun expiryAndAccountDatePreferences() {
         val previousZone = DateFormatPrefs.timeZone
         val previousDateStyle = DateFormatPrefs.dateStyle

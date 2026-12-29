@@ -33,6 +33,7 @@ import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -316,7 +317,7 @@ private fun DevicesContent(
                     if (hasLiveApiKey) Text("This doesn't revoke your API keys — you can revoke them in Settings.")
                     if (assistantsAvailable) Text(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE)
                     SignOutQueueNote(queuedOnSignOut)
-                    signOutAllError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    signOutAllError?.let { WriteError(it) }
                 }
             },
             confirmButton = {

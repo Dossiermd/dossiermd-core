@@ -13,9 +13,10 @@ Guardrails (hosted / KMS-separated posture):
   families — beyond the caps a family is `truncated` and callers fall back to a bounded scan.
 - Build goes through `open_family_cipher` (audited `key_unwrap`). Cache hits do no decryption.
 
-Freshness: a mutation invalidates this worker's cached index via :func:`invalidate` (hooked into
-`realtime.publish_change`); cross-worker staleness is bounded by the TTL. A generation counter
-closes the race where a mutation lands while a build is in flight.
+Freshness: a mutation drops the family's cached index via :func:`invalidate`, in this process at
+once and in the others through the change event on Redis (`app/realtime.py`, which carries only the
+family id and what changed). While Redis is down, the TTL bounds how stale another process can be.
+A generation counter closes the race where a mutation lands while a build is in flight.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.config import get_settings
-from app.db import RestoreGuardedSession
+from app.db import side_session
 from app.models.care_provider import CareProvider
 from app.models.document import Document
 from app.models.exercise import WorkoutExercise, WorkoutSession
@@ -247,6 +248,12 @@ def invalidate(family_id: uuid.UUID | str) -> None:
         _gen.pop(key, None)
 
 
+def invalidate_all() -> None:
+    """Drop every cached index: this process may have missed changes made by others."""
+    for key in {*_cache, *_build_locks}:
+        invalidate(key)
+
+
 def clear_all() -> None:
     """Test hook — reset all cache state."""
     global _build_sem
@@ -304,11 +311,7 @@ async def get_family_index(
         gen = _gen.get(key, 0)
         async with _semaphore():  # global concurrency cap on cold builds
             # Admission waits carry no family lock; the build owns a short read transaction.
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as build_session:
+            async with side_session(session) as build_session:
                 await acquire_family_crypto_read_lock(build_session, family_id)
                 if authorize is not None:
                     await authorize(build_session)
@@ -329,7 +332,7 @@ SEARCH_SOURCES: dict[str, type[Any]] = {
     "event": CalendarEvent,
     "food": FoodEntry,
     "workout": WorkoutSession,
-    "lab": LabPanel,
+    "lab_panel": LabPanel,
 }
 
 
@@ -922,7 +925,7 @@ def _entries(
         title = pcontent.panel_name or lp.panel_type.replace("_", " ").title()
         if title:
             corpus.add(
-                "lab",
+                "lab_panel",
                 lp.id,
                 lp.member_id,
                 title,

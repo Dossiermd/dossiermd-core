@@ -108,7 +108,10 @@ function ConnectionsContent() {
     let timer: ReturnType<typeof setTimeout>;
     const expire = () => {
       const delay = new Date(issued.expires_at).getTime() - Date.now();
-      if (delay <= 0) { setIssued(null); setShowQr(false); }
+      if (delay <= 0) {
+        // A replacement that arrived meanwhile stays.
+        setIssued(shown => (shown === issued ? null : shown)); setShowQr(false);
+      }
       else timer = setTimeout(expire, Math.min(delay, 2_147_483_647));
     };
     expire();
@@ -496,10 +499,10 @@ export function IncomingBreakGlassCard({ familyId }: { familyId: string }) {
                     : `Releases ${formatDateTime(r.veto_deadline)} unless you decline.`}
                   {r.reason ? ` — "${r.reason}"` : ""}
                 </p>
-                {late && <p className="mt-1 text-xs text-destructive">{DECLINE_TOO_LATE_MESSAGE}</p>}
+                {late && <p role="alert" className="mt-1 text-xs text-destructive">{DECLINE_TOO_LATE_MESSAGE}</p>}
                 {unconfirmed && canDecline && (
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
-                    <p className="text-destructive">{DECLINE_FAILED_MESSAGE}</p>
+                    <p role="alert" className="text-destructive">{DECLINE_FAILED_MESSAGE}</p>
                     <button
                       type="button"
                       className="font-medium text-primary underline-offset-2 hover:underline"

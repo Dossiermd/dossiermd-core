@@ -11,6 +11,7 @@ import { JournalPage } from "@/pages/JournalPage";
 import { CyclePage } from "@/pages/CyclePage";
 import { SleepPage } from "@/pages/SleepPage";
 import { EpisodesPage } from "@/pages/EpisodesPage";
+import { openClientJournalText, storeJournalKey } from "@/lib/vaultCustody";
 import { createRenderedCase, click, input, familyPath, fictionalMember as person } from "./createRetrySupport";
 
 const cid = (file: string, scope: string, adapter: string) => `web:web/src/components/${file}.tsx:${scope}:${adapter}:1`;
@@ -66,8 +67,13 @@ export const createRetryTrackingCases = [
   }),
   createRenderedCase({ id: pid("JournalPage", "EntryEditor", "putJournalEntry"), group: "tracking", fullReplay: false, method: "PUT", path: `${familyPath}/journal-entries`,
     view: () => <JournalPage />, reads: journalReads,
-    fill: async () => { await screen.findByLabelText("Journal entry"); input("Journal entry", "Fictional café 🌱"); }, submit: () => click("Save entry"),
+    fill: async () => { await storeJournalKey(person.user_id!, new Uint8Array(32).fill(0x6b), { persistReload: false }); await screen.findByLabelText("Journal entry"); input("Journal entry", "Fictional café 🌱"); }, submit: () => click("Save entry"),
     draft: () => (screen.getByLabelText("Journal entry") as HTMLTextAreaElement).value,
+    readBody: async (sent) => {
+      const { text, encrypted_text, ...body } = JSON.parse(sent);
+      expect(text).toBe("");
+      return JSON.stringify({ ...body, words: (await openClientJournalText(person.user_id!, body.entry_date, encrypted_text))?.text });
+    },
   }),
   createRenderedCase({ id: pid("JournalPage", "JournalReminderCard", "createEvent"), group: "people", path: `${familyPath}/events`,
     view: () => <JournalPage />, reads: journalReads,

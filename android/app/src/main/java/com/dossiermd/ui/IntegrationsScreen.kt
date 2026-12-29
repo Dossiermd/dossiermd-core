@@ -17,7 +17,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,6 +61,8 @@ import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
@@ -618,12 +619,14 @@ private fun IntegrationsSliceSkeleton(
             cloudPrecedenceNote("oura", "active").orEmpty(),
             MaterialTheme.typography.bodyMedium,
         )
-        val errorHeight = if (sourceSlice) 0.dp else measuredHeight(
+        val errorHeight = if (sourceSlice) 0.dp else maxOf(18.dp, measuredHeight(
             // Four public, structural words reserve the same wrapping depth as a real
             // provider diagnostic without exposing or inventing any diagnostic copy.
+            // [WriteError]'s banner takes 52dp of width for its 18dp icon and 28dp of height for its edges.
             "Provider connection needs your attention",
             MaterialTheme.typography.bodySmall,
-        )
+            with(density) { (maxWidth - Space.cardPaddingH * 2 - 52.dp).roundToPx() }.coerceAtLeast(0),
+        )) + 28.dp
         val metadataHeight = if (sourceSlice) {
             // The skeleton stands in for exactly one row, and a single (= last) row never
             // draws a trailing divider — reserve no space for one. The chip line adds
@@ -731,7 +734,7 @@ private fun ScreenTimeCard(
             Text("On", style = MaterialTheme.typography.titleSmall)
             MutedText(buildString { on.lastSync?.let { append("Synced ${fmtDate(it)}") } })
             on.lastError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             var confirmTurnOff by remember { mutableStateOf(false) }
             var turningOff by remember { mutableStateOf(false) }
@@ -929,7 +932,7 @@ private fun CgmOnDeviceCard(
                 },
             )
             connected.lastError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                WriteError(it)
             }
             var confirmDisconnect by remember { mutableStateOf(false) }
             var disconnecting by remember { mutableStateOf(false) }
@@ -1084,13 +1087,13 @@ private fun IntegrationRow(
         )
         cloudPrecedenceNote(integration.provider, integration.status)?.let { MutedText(it) }
         cloudPrecedenceErrorNote(integration.provider, integration.status)?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            WriteError(it)
         }
         if (integration.provider == "polar") MutedText(POLAR_HISTORY_NOTE)
         integration.last_error?.let {
             if (policyDeniedMessage(it) != null) MutedText(POLICY_DENIED_MESSAGE)
             else if (integration.status == DISCONTINUED_STATUS) MutedText(it)
-            else Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            else WriteError(it)
         }
         var confirmRemove by remember(integration.id) { mutableStateOf(false) }
         var removing by remember(integration.id) { mutableStateOf(false) }
@@ -1404,7 +1407,7 @@ private fun ConnectLibreViewDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         },

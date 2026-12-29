@@ -170,7 +170,7 @@ interface ApiService {
 
     // The body proves it's you (password, or a passkey older than the reset).
     @HTTP(method = "DELETE", path = "auth/reset-hold", hasBody = true)
-    suspend fun cancelResetHold(@Body body: ResetHoldCancelRequest)
+    suspend fun cancelResetHold(@Body body: ResetHoldCancelRequest): ResetHoldCancelOut
 
     @GET("me/security-activity")
     suspend fun securityActivity(
@@ -1064,18 +1064,6 @@ interface ApiService {
         @Query("hist_bins") histBins: Int = 12,
         @Query("agp_slots") agpSlots: Int = 0,
     ): List<SeriesSummaryOut>
-
-    // Delete all of a member's readings from one source (e.g. "health_app") — for a clean
-    // re-import after the de-duplicated Health Connect sync fix.
-    @DELETE("families/{familyId}/measurements")
-    suspend fun deleteMeasurementsBySource(
-        @Path("familyId") familyId: String,
-        @Query("member_id") memberId: String,
-        @Query("source") source: String,
-        // Scope the wipe to ONE registered source (the Health Connect connection) so a re-import
-        // of synced data never also deletes FILE imports (which share source='health_app').
-        @Query("source_id") sourceId: String? = null,
-    )
 
     @GET("families/{familyId}/health-sources")
     suspend fun healthSources(

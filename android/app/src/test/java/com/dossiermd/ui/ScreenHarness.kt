@@ -24,6 +24,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,6 +47,7 @@ import com.dossiermd.data.UsageOut
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.ui.design.LocalScreenBelow
 import com.dossiermd.ui.design.LocalScreenTrailing
+import com.dossiermd.ui.design.READ_LOADING_TAG
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -319,6 +321,8 @@ class FakeApi {
                 return if (binary == null) response.setBody(body) else response.setBody(okio.Buffer().write(binary))
             }
         }
+        // The shell of a login without keys asks for them, whatever page the test is about.
+        on("auth/vault-keys", """{"user_id":"user-1","has_secret_key":false,"family_keys":[],"vault_epoch":{}}""")
     }
 
     val baseUrl: String get() = server.url("/").toString()
@@ -852,16 +856,17 @@ fun SemanticsNodeInteraction.scrollIntoViewWithFrames(compose: ComposeContentTes
  * Settle every in-flight `load(...)` spinner before a capture.
  *
  * [awaitText] proves the data a test interacts with has landed; it says nothing about a card
- * ELSEWHERE on the screen that is still loading and therefore still drawing a `CenteredLoader`.
- * Capturing then gives a golden that flips between a spinner and the settled card with no change
+ * ELSEWHERE on the screen that is still loading and therefore still drawing its skeleton.
+ * Capturing then gives a golden that flips between a skeleton and the settled card with no change
  * to the screen behind it — the one signal `android/CLAUDE.md` tells reviewers to trust, spent on
- * noise. Wait for the indeterminate indicators to clear before a whole-screen capture.
+ * noise. Wait for the skeletons and the indeterminate indicators to clear before a whole-screen capture.
  */
 fun ComposeContentTestRule.awaitNoLoader() {
     waitUntil(timeoutMillis = 20_000) {
         onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
             .fetchSemanticsNodes()
-            .isEmpty()
+            .isEmpty() &&
+            onAllNodes(hasTestTag(READ_LOADING_TAG)).fetchSemanticsNodes().isEmpty()
     }
 }
 

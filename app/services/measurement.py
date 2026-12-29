@@ -20,7 +20,7 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
@@ -426,17 +426,10 @@ async def _sealed_custom_metric_names(
     reminder already has. Once a series has readings, only their spelling counts. An open
     reminder that has another one takes it, or no typed reading could meet it. A private reminder
     is left out: an ordinary request doesn't carry the key that opens it."""
-    from app.models.schedule import CalendarEvent, EventStatus
     from app.security.boundary import require_ingest_seed
-    from app.security.envelope import SLOT_PRIVATE
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
-    from app.services.schedule import (
-        EventContent,
-        decrypt_event,
-        public_event_filters,
-        respell_reminder,
-    )
+    from app.services.schedule import open_series_reminders, respell_reminder
 
     if await lacks_keys_to_replace(session, family_id):
         return []
@@ -458,31 +451,7 @@ async def _sealed_custom_metric_names(
         names = set((await sealed_series_names(session, family_id, member_id, cipher)).values())
         if not reminders:
             return sorted(names)
-        events = list(
-            await session.scalars(
-                select(CalendarEvent).where(
-                    CalendarEvent.family_id == family_id,
-                    CalendarEvent.member_id == member_id,
-                    CalendarEvent.metric_type == MetricType.other,
-                    CalendarEvent.custom_metric.is_not(None),
-                    CalendarEvent.status == EventStatus.scheduled,
-                    *public_event_filters(),
-                    # One whose source is public again can still be sealed as private.
-                    func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
-                )
-            )
-        )
-
-        def _read_events() -> list[tuple[CalendarEvent, EventContent, str]]:
-            found = []
-            for event in events:
-                with contextlib.suppress(InvalidTag, ValueError, KeyError):
-                    content = decrypt_event(cipher, event)
-                    if event.custom_metric and not is_blinded(event.custom_metric):
-                        found.append((event, content, event.custom_metric))
-            return found
-
-        readable = await asyncio.to_thread(_read_events)
+        readable = await open_series_reminders(session, cipher, family_id, {member_id})
         with_readings = {_custom_key(name) for name in names}
         for event, content, name in readable:
             if _custom_key(name) in with_readings and name not in names:
@@ -491,6 +460,53 @@ async def _sealed_custom_metric_names(
         return sorted(names | {n for *_, n in readable if _custom_key(n) not in with_readings})
     finally:
         cipher.close()
+
+
+async def respell_reminders(
+    session: AsyncSession, cipher: FamilyCipher, written: list[Measurement]
+) -> None:
+    """Give open reminders the spelling of the newest reading of their series, of which
+    ``written`` are the ones just stored: the bell matches a reminder by its exact spelling.
+    Needs the family's crypto lock and rows whose names are readable."""
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    from app.security.tno_metadata import blind_if_strict
+    from app.services.schedule import open_series_reminders, respell_reminder
+
+    newest: dict[tuple[uuid.UUID, str], tuple[str, datetime.datetime]] = {}
+    for m in sorted(written, key=lambda m: _utc_us(m.measured_at)):
+        if m.metric_type == MetricType.other and (name := stored_custom_name(m)):
+            if not is_blinded(name):
+                newest[(m.member_id, _custom_key(name))] = (name, m.measured_at)
+    if not newest:
+        return
+    await session.flush()
+    stores: list[tuple[Any, Any]] = [(Measurement, Measurement.measured_at)]
+    if await chunks_available(session):
+        stores.append((MeasurementChunk, MeasurementChunk.end_at))
+    for event, content, name in await open_series_reminders(
+        session, cipher, written[0].family_id, {member_id for member_id, _ in newest}
+    ):
+        # Back to the index, which the request may still compare with readings, as the bell does.
+        token = blind_if_strict(cipher, "custom_metric", name)
+        set_committed_value(event, "custom_metric", token)
+        spelling, at = newest.get((event.member_id, _custom_key(name)), (name, None))
+        if at is None or spelling == name:
+            continue
+        own = [
+            await session.scalar(
+                select(func.max(last)).where(
+                    model.family_id == event.family_id,
+                    model.member_id == event.member_id,
+                    model.custom_metric == token,
+                )
+            )
+            for model, last in stores
+        ]
+        if all(last is None or _utc_us(last) < _utc_us(at) for last in own):
+            await respell_reminder(session, cipher, event, content, spelling)
+            token = blind_if_strict(cipher, "custom_metric", spelling)
+            set_committed_value(event, "custom_metric", token)
 
 
 async def create_measurement(
@@ -593,6 +609,7 @@ async def create_measurement(
                 keys={rollup_key(measurement)},
                 principal=principal,
             )
+            await respell_reminders(session, active, [measurement])
             raw_cm = getattr(measurement, "_raw_custom_metric", None)
             if raw_cm:
                 from sqlalchemy.orm.attributes import set_committed_value
@@ -922,6 +939,7 @@ async def create_measurements_bulk(
                 keys={rollup_key(m) for m in rows} | left_keys,
                 principal=principal,
             )
+            await respell_reminders(session, active, rows)
             await session.flush()
             from sqlalchemy.orm.attributes import set_committed_value
 
@@ -1339,88 +1357,216 @@ def _same_time_or_total(
     return or_(Measurement.total_day == total_day, and_(same_time, Measurement.total_day.is_(None)))
 
 
+@dataclass(frozen=True)
+class Overwrite:
+    """One ``overwrite=True`` reading, as ``find_overwrite_measurements`` looks it up.
+
+    ``typed_name`` is a typed name (``_folds_custom_name``) as sent, when ``custom_metric`` is the
+    spelling it resolved to. Without ``writer_source`` a reading of any writer matches."""
+
+    member_id: uuid.UUID
+    metric_type: MetricType
+    custom_metric: str | None
+    measured_at: datetime.datetime
+    writer_source: ObservationSource | None = None
+    source_app: str | None = None
+    typed_name: str | None = None
+    total_day: datetime.date | None = None
+
+    @property
+    def series(self) -> str | None:
+        return self.custom_metric if self.metric_type == MetricType.other else None
+
+    def at_its_time(self, row: Measurement) -> bool:
+        """``_same_time_or_total`` and the writer, for a row already read."""
+        if self.writer_source is not None and (
+            measurement_writer_source(row.source) != self.writer_source
+            or row.source_app != self.source_app
+        ):
+            return False
+        same_time = _utc_us(row.measured_at) == _utc_us(self.measured_at)
+        if self.total_day is None:
+            return same_time
+        return row.total_day == self.total_day or (same_time and row.total_day is None)
+
+
 async def find_overwrite_measurements(
     session: AsyncSession,
     *,
     family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    metric_type: MetricType,
-    custom_metric: str | None,
-    measured_at: datetime.datetime,
-    writer_source: ObservationSource | None = None,
-    source_app: str | None = None,
-    filter_source: bool = False,
-    typed_name: str | None = None,
+    overwrites: Sequence[Overwrite],
     principal: Principal | None = None,
-    total_day: datetime.date | None = None,
-) -> list[Measurement]:
-    """Locate existing raw ``Measurement`` rows matching an ``overwrite=True`` write,
-    resolving blinded ``tno_v3`` and ``h1:v3blind`` ``custom_metric`` rows safely.
+) -> list[list[Measurement]]:
+    """The existing raw ``Measurement`` rows each ``overwrite=True`` write replaces, in one query
+    per person and metric, resolving blinded ``tno_v3`` and ``h1:v3blind`` ``custom_metric`` rows
+    safely.
 
     A custom series on a ``tno_v3`` family is stored under a keyed blind index, so matching it
     needs the family's keys: without them this raises the 428 the boundary raises (it never
     answers "nothing to replace", which would file a duplicate beside the old reading).
 
-    ``typed_name`` is a typed name (``_folds_custom_name``) as sent, when ``custom_metric`` is the
-    spelling it resolved to. A reading under the exact name sent wins. Otherwise another spelling
+    A reading under the exact name sent (``typed_name``) wins. Otherwise another spelling
     matches too, but only a reading that was itself typed: folding a name must never delete a
     device's reading. A name that kept its own spelling matches only itself. The rows returned
-    all carry ONE spelling (``stored_custom_name``).
+    for one write all carry ONE spelling (``stored_custom_name``).
 
     On a ``tno_v3`` family the name is only in the ciphertext, so a row whose name can't be read
     may be another series: it is not returned, and the upload is stored beside it. Every other match
     is known from plain columns and is replaced whether or not its value can be read."""
-    from app.security.tno_metadata import (
-        is_blinded,
-        open_tno_grant_cipher,
-    )
+    from app.security.tno_metadata import is_blinded, open_tno_grant_cipher
 
-    eff_cm = custom_metric if metric_type == MetricType.other else None
-    stmt = select(Measurement).where(
-        Measurement.family_id == family_id,
-        Measurement.member_id == member_id,
-        Measurement.metric_type == metric_type,
-        _same_time_or_total(measured_at, total_day),
-    )
-    if filter_source and writer_source is not None:
-        stmt = stmt.where(
-            Measurement.source.in_((ObservationSource.device, ObservationSource.health_app))
-            if writer_source == ObservationSource.device
-            else Measurement.source == writer_source,
-            Measurement.source_app == source_app,
+    groups: dict[tuple[uuid.UUID, MetricType], list[Overwrite]] = {}
+    for o in overwrites:
+        groups.setdefault((o.member_id, o.metric_type), []).append(o)
+    stored: dict[tuple[uuid.UUID, MetricType, int | datetime.date], list[Measurement]] = {}
+    for (member_id, metric), group in groups.items():
+        rows = await session.scalars(
+            select(Measurement).where(
+                Measurement.family_id == family_id,
+                Measurement.member_id == member_id,
+                Measurement.metric_type == metric,
+                or_(
+                    Measurement.measured_at.in_({o.measured_at for o in group}),
+                    Measurement.total_day.in_({o.total_day for o in group} - {None}),
+                ),
+            )
         )
+        for row in rows:
+            stored.setdefault((member_id, metric, _utc_us(row.measured_at)), []).append(row)
+            if row.total_day is not None:
+                stored.setdefault((member_id, metric, row.total_day), []).append(row)
+
     tc: FamilyCipher | None = None
-    if eff_cm is not None and not is_blinded(eff_cm):
+    if any(o.series is not None and not is_blinded(o.series) for o in overwrites):
         # The writer's own principal names the key_unwrap audit row (the request's bearer is
         # not the actor of a write-only token or a worker).
         tc = await open_tno_grant_cipher(session, family_id, principal)
     try:
-        if eff_cm is None:
-            stmt = stmt.where(Measurement.custom_metric.is_(None))
-            return list(await session.scalars(stmt))
-        sent = typed_name.strip() if typed_name else eff_cm
-        if tc is None:
-            if sent == eff_cm:
-                stmt = stmt.where(Measurement.custom_metric == eff_cm)
-                return list(await session.scalars(stmt))
-            rows = list(await session.scalars(stmt.where(Measurement.custom_metric.is_not(None))))
-            return _one_spelling(rows, sent, eff_cm)
-        if sent == eff_cm:
-            tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
-            stmt = stmt.where(Measurement.custom_metric.in_(tokens))
-        else:
-            stmt = stmt.where(Measurement.custom_metric.is_not(None))
-        candidates = list(await session.scalars(stmt))
-        for cand in candidates:
-            # The name may have been read before the rest failed.
-            with contextlib.suppress(MeasurementDataUnreadable):
-                decrypt_measurement(tc, cand)
-        if sent == eff_cm:
-            return [m for m in candidates if stored_custom_name(m) == eff_cm]
-        return _one_spelling(candidates, sent, eff_cm)
+        read: set[uuid.UUID] = set()
+        found: list[list[Measurement]] = []
+        for o in overwrites:
+            near = stored.get((o.member_id, o.metric_type, _utc_us(o.measured_at)), [])
+            if o.total_day is not None:
+                near = near + stored.get((o.member_id, o.metric_type, o.total_day), [])
+            candidates = [m for m in dict.fromkeys(near) if o.at_its_time(m)]
+            if o.series is None:
+                found.append([m for m in candidates if m.custom_metric is None])
+                continue
+            candidates = [m for m in candidates if m.custom_metric is not None]
+            sent = o.typed_name.strip() if o.typed_name else o.series
+            cipher = tc if not is_blinded(o.series) else None
+            if cipher is not None:
+                if sent == o.series:
+                    tokens = _custom_metric_tokens(cipher, o.series, include_blind_placeholder=True)
+                    candidates = [m for m in candidates if m.custom_metric in tokens]
+                for m in candidates:
+                    if m.id not in read:
+                        read.add(m.id)
+                        # The name may have been read before the rest failed.
+                        with contextlib.suppress(MeasurementDataUnreadable):
+                            decrypt_measurement(cipher, m)
+            if sent != o.series:
+                found.append(_one_spelling(candidates, sent, o.series))
+            elif cipher is None:
+                found.append([m for m in candidates if m.custom_metric == o.series])
+            else:
+                found.append([m for m in candidates if stored_custom_name(m) == o.series])
+        return found
     finally:
         if tc is not None:
             tc.close()
+
+
+def _series_key(
+    r: MeasurementDraft | Measurement | MeasurementChunk, custom_metric: str | None
+) -> tuple[Any, ...]:
+    """One writer's series. ``custom_metric`` is the name itself, never its blind index."""
+    writer = measurement_writer_source(r.source)
+    return (r.member_id, r.metric_type, custom_metric, writer, r.source_app)
+
+
+async def stored_already(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    drafts: list[MeasurementDraft],
+    principal: Principal,
+) -> list[bool]:
+    """For each draft, whether its reading is stored: what an ``overwrite`` would replace, in raw
+    rows (copies from another unit too) and packed days. Needs the family's keys.
+
+    A stored row without a writer (it came from an archive) is stamped with this login, so that
+    its later uploads without keys find it (``find_keyless_duplicate``)."""
+
+    def matches(d: MeasurementDraft) -> set[tuple[Any, ...]]:
+        """The keys of the readings that are this one, as in ``_same_time_or_total``."""
+        series = _series_key(d, d.custom_metric if d.metric_type == MetricType.other else None)
+        at = _utc_us(d.measured_at)
+        if d.total_day is None:
+            return {(*series, at, False), (*series, at, True)}
+        return {(*series, at, False), (*series, d.total_day)}
+
+    # Held to the commit: a pack in between would move a reading out of sight.
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    login = _writer_user_id(principal, None)
+    known: set[tuple[Any, ...]] = set()
+    groups: dict[tuple[uuid.UUID, MetricType], list[MeasurementDraft]] = {}
+    for d in drafts:
+        groups.setdefault((d.member_id, d.metric_type), []).append(d)
+    async with open_family_cipher(
+        session, family_id, principal, reason="find stored measurements"
+    ) as cipher:
+        for (member_id, metric), group in groups.items():
+            wanted = {key for d in group for key in matches(d)}
+            rows = await session.scalars(
+                select(Measurement).where(
+                    Measurement.family_id == family_id,
+                    Measurement.member_id == member_id,
+                    Measurement.metric_type == metric,
+                    or_(
+                        Measurement.measured_at.in_({d.measured_at for d in group}),
+                        Measurement.total_day.in_({d.total_day for d in group} - {None}),
+                    ),
+                )
+            )
+            for row in rows:
+                if row.custom_metric is not None:
+                    # A row whose name can't be read may be another series: it matches nothing.
+                    with contextlib.suppress(MeasurementDataUnreadable):
+                        decrypt_measurement(cipher, row)
+                series = _series_key(row, stored_custom_name(row) or None)
+                keys = {(*series, _utc_us(row.measured_at), row.total_day is not None)}
+                if row.total_day is not None:
+                    keys.add((*series, row.total_day))
+                known |= keys
+                if row.written_by_user_id is None and not wanted.isdisjoint(keys):
+                    row.written_by_user_id = login
+        slots = {
+            (d.member_id, d.metric_type, _rollup_day(d.measured_at))
+            for d in drafts
+            if known.isdisjoint(matches(d))
+        }
+        if slots and await chunks_available(session):
+            chunks = list(
+                await session.scalars(
+                    select(MeasurementChunk)
+                    .where(
+                        MeasurementChunk.family_id == family_id,
+                        tuple_(
+                            MeasurementChunk.member_id,
+                            MeasurementChunk.metric_type,
+                            MeasurementChunk.day,
+                        ).in_(slots),
+                    )
+                    .options(undefer(MeasurementChunk.payload_ciphertext))
+                )
+            )
+            samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
+            for chunk in chunks:
+                for cr in samples.get(chunk.id, ()):
+                    series = _series_key(chunk, cr.custom_metric or chunk.custom_metric)
+                    known.add((*series, _utc_us(cr.measured_at), False))
+    return [not known.isdisjoint(matches(d)) for d in drafts]
 
 
 async def find_held_copies(

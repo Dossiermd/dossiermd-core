@@ -88,6 +88,12 @@ class ReadFailureTest {
         for (code in listOf(403, 502)) {
             assertEquals(ReadFailure(ReadFailureKind.CONNECTION), readFailure(failure(code, "text/html")))
         }
+        // Only the server's own key-epoch refusal says the keys changed, and reading it leaves the body.
+        server.enqueue(reply(428).setBody("""{"detail":{"code":"vault_key_epoch_mismatch"}}"""))
+        val keys = runCatching { raw.notifications("f") }.exceptionOrNull()
+        repeat(2) { assertEquals(ReadFailure(ReadFailureKind.KEYS_CHANGED, id), readFailure(keys)) }
+        assertEquals(com.dossiermd.data.VAULT_KEYS_CHANGED, readFailureMessage(readFailure(keys)))
+        assertEquals(ReadFailure(ReadFailureKind.UNAVAILABLE, id), readFailure(failure(428)))
         for (reference in listOf(null, "malformed", "$id,$id")) {
             assertEquals(ReadFailure(ReadFailureKind.SERVER), readFailure(failure(503, reference = reference)))
         }

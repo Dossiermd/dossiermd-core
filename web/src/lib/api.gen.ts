@@ -8107,6 +8107,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8562,6 +8565,9 @@ export interface paths {
          *
          *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
+         *
+         *     ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+         *     with the code they pulled.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -8999,7 +9005,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "email_restored" | "account_secured" | "reset_cancelled";
+            outcome: "email_restored" | "account_secured" | "reset_cancelled" | "keys_released";
             shares_ended?: components["schemas"]["RescueSharesEndedOut"] | null;
         };
         /** AccountRescueRequest */
@@ -9764,6 +9770,11 @@ export interface components {
             notes?: string | null;
             /** Questionnaire Key */
             questionnaire_key: string;
+            /**
+             * Recorded At
+             * @description Only when putting a deleted assessment back: its original `created_at`, so it keeps its place among the results of its day. Leave it out for a new one. A time in the future counts as now.
+             */
+            recorded_at?: string | null;
             /**
              * Taken On
              * Format: date
@@ -17014,6 +17025,13 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Locked By Kind
+             * @default {}
+             */
+            locked_by_kind: {
+                [key: string]: number;
+            };
+            /**
              * Total
              * @default 0
              */
@@ -17178,6 +17196,21 @@ export interface components {
             user_id: string;
             /** Wrapped Vk */
             wrapped_vk: string;
+        };
+        /** KeysReleasedOut */
+        KeysReleasedOut: {
+            /** Can Change */
+            can_change: boolean;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Released At
+             * Format: date-time
+             */
+            released_at: string;
         };
         /** LabPanelCreate */
         LabPanelCreate: {
@@ -17731,6 +17764,11 @@ export interface components {
              * @default false
              */
             is_superuser: boolean;
+            /**
+             * Keys Released
+             * @default []
+             */
+            keys_released: components["schemas"]["KeysReleasedOut"][];
             /** Location Cell */
             location_cell?: string | null;
             /**
@@ -17901,6 +17939,12 @@ export interface components {
          *     from device clock skew) must never block a whole device sync. See the batch endpoint.
          */
         MeasurementBatch: {
+            /**
+             * Keep Stored
+             * @description Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.
+             * @default false
+             */
+            keep_stored: boolean;
             /** Measurements */
             measurements: {
                 [key: string]: unknown;
@@ -17932,7 +17976,7 @@ export interface components {
             skipped_invalid: number;
             /**
              * Skipped Stored
-             * @description Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.
+             * @description Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.
              * @default 0
              */
             skipped_stored: number;
@@ -19772,10 +19816,14 @@ export interface components {
         };
         /** OpaqueChangePasswordStartIn */
         OpaqueChangePasswordStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element: string;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueChangePasswordStartOut */
         OpaqueChangePasswordStartOut: {
@@ -19897,10 +19945,14 @@ export interface components {
         };
         /** OpaqueProofStartIn */
         OpaqueProofStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element?: string | null;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueProofStartOut */
         OpaqueProofStartOut: {
@@ -22751,6 +22803,15 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Sole Key Holder */
             sole_key_holder: boolean;
+        };
+        /**
+         * ResetHoldCancelOut
+         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
+         *     this cancel stopped only the reset they were for.
+         */
+        ResetHoldCancelOut: {
+            /** Keys Released */
+            keys_released: boolean;
         };
         /**
          * ResetHoldCancelRequest
@@ -25632,6 +25693,10 @@ export interface components {
         SupplementIntakeCreate: {
             /** Dose */
             dose?: string | null;
+            /** Reminder On */
+            reminder_on?: string | null;
+            /** Reminder Time */
+            reminder_time?: string | null;
             /**
              * Source
              * @default manual
@@ -25681,6 +25746,8 @@ export interface components {
             /** Adherence 30D */
             adherence_30d?: number | null;
             adherence_availability?: components["schemas"]["AdherenceAvailabilityOut"] | null;
+            /** Answered Times */
+            answered_times?: string[];
             /** Brand */
             brand?: string | null;
             /** Code System */
@@ -25753,6 +25820,10 @@ export interface components {
             reminder_event_id?: string | null;
             /** Reminder Times */
             reminder_times?: string[];
+            /** Reminder Times By Day */
+            reminder_times_by_day?: {
+                [key: string]: string[];
+            };
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
@@ -27511,14 +27582,20 @@ export interface components {
              * @default strength_training
              */
             activity_type: string;
+            /** Calories */
+            calories?: number | null;
             /** Class Name */
             class_name?: string | null;
+            /** Distance M */
+            distance_m?: number | null;
             /** Duration Min */
             duration_min?: number | null;
             /** Ended At */
             ended_at?: string | null;
             /** Exercises */
             exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** External Id */
+            external_id?: string | null;
             /** Instructor */
             instructor?: string | null;
             /**
@@ -27632,6 +27709,56 @@ export interface components {
             total_distance_m?: number | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
+        };
+        /** WorkoutSessionUpdate */
+        WorkoutSessionUpdate: {
+            /**
+             * Activity Type
+             * @default strength_training
+             */
+            activity_type: string;
+            /** Class Name */
+            class_name?: string | null;
+            /** Duration Min */
+            duration_min?: number | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Exercises */
+            exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** Instructor */
+            instructor?: string | null;
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Performed On
+             * Format: date
+             */
+            performed_on: string;
+            /** Route */
+            route?: components["schemas"]["RoutePoint"][] | null;
+            /**
+             * Source
+             * @default manual
+             */
+            source: string;
+            /** Source App */
+            source_app?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @default completed
+             */
+            status: string;
+            /** Studio */
+            studio?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** WorkoutSetIn */
         WorkoutSetIn: {
@@ -35268,12 +35395,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No password reset is waiting. */
-            204: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ResetHoldCancelOut"];
+                };
             };
             /** @description The credential or ceremony could not be verified. */
             400: {
@@ -51643,7 +51772,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkoutSessionCreate"];
+                "application/json": components["schemas"]["WorkoutSessionUpdate"];
             };
         };
         responses: {

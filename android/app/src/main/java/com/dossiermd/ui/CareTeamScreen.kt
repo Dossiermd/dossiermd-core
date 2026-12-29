@@ -30,7 +30,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -72,6 +71,7 @@ import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space

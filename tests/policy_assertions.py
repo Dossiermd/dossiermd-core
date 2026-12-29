@@ -47,12 +47,32 @@ def row_of(context):
     return context
 
 
-def _aliases(patch, original, replacement):
+def _names_of(function):
     for name, module in tuple(sys.modules.items()):
         if name.startswith(MODULE_PREFIXES) and module is not None:
             for key, value in tuple(vars(module).items()):
-                if value is original:
-                    patch.setattr(module, key, replacement)
+                if value is function:
+                    yield module, key
+
+
+@contextmanager
+def _alias_patch(monkeypatch):
+    """Patch a function under every name it was imported as. A module first imported while the
+    patch is active takes the replacement as its own, so the end gives it the original back."""
+    replaced = []
+
+    def aliases(original, replacement):
+        for module, key in _names_of(original):
+            patch.setattr(module, key, replacement)
+        replaced.append((original, replacement))
+
+    try:
+        with monkeypatch.context() as patch:
+            yield patch, aliases
+    finally:
+        for original, replacement in reversed(replaced):
+            for module, key in _names_of(replacement):
+                setattr(module, key, original)
 
 
 @contextmanager
@@ -65,7 +85,7 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
     from app.services import documents, email, share_link
 
     counts = EffectCounts()
-    with monkeypatch.context() as patch:
+    with _alias_patch(monkeypatch) as (patch, aliases):
         original = boundary.open_family_cipher
 
         @asynccontextmanager
@@ -74,7 +94,7 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
             async with original(*args, **kwargs) as cipher:
                 yield cipher
 
-        _aliases(patch, original, opened)
+        aliases(original, opened)
         kms = get_kms()
         # Patch the INSTANCE the boundary calls: an earlier test's monkeypatch of
         # `kms.unwrap_async` leaves the bound method behind as an instance attribute, which would
@@ -111,7 +131,7 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
             return mailed
 
         for fn in (email.send_email, email.send_link_email):
-            _aliases(patch, fn, mail_wrapper(fn))
+            aliases(fn, mail_wrapper(fn))
         decrypt = FamilyCipher.decrypt
 
         def decrypted(self, *args, **kwargs):
@@ -134,7 +154,7 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
                 setattr(counts, field, getattr(counts, field) + 1)
                 return await fn(*args, **kwargs)
 
-            _aliases(patch, fn, observed)
+            aliases(fn, observed)
 
         def observe_sync(fn, field):
             @wraps(fn)
@@ -142,7 +162,7 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
                 setattr(counts, field, getattr(counts, field) + 1)
                 return fn(*args, **kwargs)
 
-            _aliases(patch, fn, observed)
+            aliases(fn, observed)
 
         observe_async(documents.load_document_blob, "blob_loads")
         observe_async(email.mark_email_body, "mail_bodies")
@@ -176,7 +196,7 @@ class PhotoEffects:
 def no_photo_policy_effects(monkeypatch):
     from app.services import food_estimate, meal_photo
 
-    with no_policy_effects(monkeypatch) as effects, monkeypatch.context() as patch:
+    with no_policy_effects(monkeypatch) as effects, _alias_patch(monkeypatch) as (_, aliases):
         counts = PhotoEffects(effects)
         read = meal_photo.read_meal_photo
         vision = food_estimate.vision_items
@@ -189,8 +209,8 @@ def no_photo_policy_effects(monkeypatch):
             counts.vision_calls += 1
             return await vision(*args, **kwargs)
 
-        _aliases(patch, read, photo_read)
-        _aliases(patch, vision, vision_called)
+        aliases(read, photo_read)
+        aliases(vision, vision_called)
         yield counts
 
 
@@ -210,7 +230,3 @@ async def key_unwrap_rows(session, *, family_id, actor_id):
             )
         ).all()
     )
-
-
-async def assert_no_new_key_unwrap(session, *, family_id, actor_id, baseline_rows):
-    assert await key_unwrap_rows(session, family_id=family_id, actor_id=actor_id) == baseline_rows

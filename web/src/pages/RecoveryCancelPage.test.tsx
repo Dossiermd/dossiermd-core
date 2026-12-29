@@ -38,7 +38,7 @@ describe("RecoveryCancelPage (C2 unauthenticated HSM cancel/veto)", () => {
 
   it("posts hold cancellation directly to /recovery-hsm/public/holds/cancel without login", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ cancelled: true }), {
+      new Response(JSON.stringify({ status: "cancelled" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -63,7 +63,7 @@ describe("RecoveryCancelPage (C2 unauthenticated HSM cancel/veto)", () => {
 
   it("posts break-glass veto directly to /recovery-hsm/public/breakglass/veto", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ vetoed: true }), {
+      new Response(JSON.stringify({ status: "vetoed" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -81,6 +81,32 @@ describe("RecoveryCancelPage (C2 unauthenticated HSM cancel/veto)", () => {
       request_id: "req-xyz",
       token: "secret-veto-tok",
     });
+  });
+
+  const hold = { path: "/recovery/cancel", hash: "#h=hold-abc&t=tok", button: "Cancel recovery request" };
+  const emergency = { path: "/recovery/cancel?kind=breakglass", hash: "#r=req-xyz&t=tok", button: "Veto emergency access" };
+  it.each([
+    [hold, 200, { status: "already_released" }, "This recovery already went through"],
+    [hold, 200, { status: "superseded" }, "This link is for an earlier request"],
+    [hold, 400, {}, "We couldn't use this link"],
+    [emergency, 200, { status: "already_released" }, "This emergency access was already released"],
+    [emergency, 400, {}, "We couldn't use this link"],
+  ])("never says a late link stopped the request (%o, %i, %o)", async (link, status, body, title) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
+    renderAt(link.path, link.hash);
+    await userEvent.click(screen.getByRole("button", { name: link.button }));
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.queryByText("Recovery request cancelled")).toBeNull();
+    expect(screen.queryByText("Emergency access vetoed")).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to sign in" })).toBeTruthy();
+  });
+
+  it("does not guess when the answer is unreadable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>", { status: 200 })));
+    renderAt(hold.path, hold.hash);
+    await userEvent.click(screen.getByRole("button", { name: hold.button }));
+    expect(await screen.findByText(/We couldn't confirm that this was cancelled/)).toBeTruthy();
+    expect(screen.queryByText("Recovery request cancelled")).toBeNull();
   });
 
   it("shows invalid-link state when fragment is missing", () => {

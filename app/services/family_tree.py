@@ -34,6 +34,7 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.relationship import MemberRelationship
+from app.services.erasure.guard import removed_completely
 from app.services.tree import DEFAULT_MAX_DEGREE, classify_relations, compute_tree
 
 DEFAULT_MAX_UNITS = 50
@@ -84,6 +85,9 @@ class AssembledTree:
     truncated: bool = False  # a reachable household was not loaded (max_units spent)
     # Every stored edge on logical ids, not deduped, with its half/biological flags.
     relationships: list[RelEdge] = field(default_factory=list)
+    # Other households' people whose deletion is waiting. They still hold the tree together,
+    # because a deletion may keep a person's place in it, but they are never SHOWN.
+    leaving: set[uuid.UUID] = field(default_factory=set)
 
 
 async def own_person(
@@ -109,9 +113,21 @@ async def assemble_connected_tree(
     max_units: int = DEFAULT_MAX_UNITS,
     load_first: uuid.UUID | None = None,
     without_connection: uuid.UUID | None = None,
+    after_deletions: bool = False,
 ) -> AssembledTree:
     """``load_first`` is the household the budget may never cut when it is reachable at the
-    level being read; ``without_connection`` walks as if that connection were already gone."""
+    level being read; ``without_connection`` walks as if that connection were already gone.
+    Another household that is being deleted is never entered. ``after_deletions`` leaves out
+    everyone whose waiting deletion removes them completely, as if it had already run."""
+    family_leaving = (
+        select(Family.id)
+        .where(
+            Family.id.in_((MemberLink.a_family_id, MemberLink.b_family_id)),
+            Family.id != root_family_id,
+            Family.erasure_requested_at.is_not(None),
+        )
+        .exists()
+    )
     units: dict[uuid.UUID, str] = {}
     members: dict[uuid.UUID, FamilyMember] = {}
     relationships: list[MemberRelationship] = []
@@ -146,6 +162,7 @@ async def assemble_connected_tree(
                         select(MemberLink).where(
                             MemberLink.status == LinkStatus.confirmed,
                             or_(MemberLink.a_family_id == fam, MemberLink.b_family_id == fam),
+                            ~family_leaving,
                         )
                     )
                 ).scalars()
@@ -191,13 +208,25 @@ async def assemble_connected_tree(
         if root_family_id in (link.a_family_id, link.b_family_id)
     }
 
-    # Collapse linked members into one logical person.
+    leaving = {
+        m.id
+        for m in members.values()
+        if m.family_id != root_family_id and m.erasure_requested_at is not None
+    }
+
+    if after_deletions:
+        for member_id in await removed_completely(session, members) - {root_member_id}:
+            del members[member_id]
+
+    # Collapse linked members into one logical person, whose id is that of someone who may be
+    # shown wherever there is one.
     uf = _UnionFind()
     for member_id in members:
         uf.add(member_id)
     for link in links.values():
         if link.b_member_id and link.a_member_id in members and link.b_member_id in members:
-            uf.union(link.a_member_id, link.b_member_id)
+            ends = (uf.find(link.a_member_id), uf.find(link.b_member_id))
+            uf.union(*sorted(ends, key=leaving.__contains__))
 
     logical_of = {member_id: uf.find(member_id) for member_id in members}
     logical_edges = [
@@ -229,14 +258,16 @@ async def assemble_connected_tree(
         direct_units=direct_units,
         truncated=truncated,
         relationships=logical_edges,
+        leaving=leaving,
     )
 
 
 def group_representations(tree: AssembledTree) -> dict[uuid.UUID, list[FamilyMember]]:
-    """logical id -> all the per-unit member rows that are that one person."""
+    """logical id -> all the per-unit member rows that are that one person and may be shown."""
     groups: dict[uuid.UUID, list[FamilyMember]] = defaultdict(list)
     for member_id, logical_id in tree.logical_of.items():
-        groups[logical_id].append(tree.members[member_id])
+        if member_id not in tree.leaving:
+            groups[logical_id].append(tree.members[member_id])
     return groups
 
 
@@ -251,9 +282,15 @@ def visible_logical_ids(tree: AssembledTree) -> set[uuid.UUID]:
     (``compute_tree`` walks a half-sibling move only through the shared parent).
 
     The blood-relative ceiling is ``DEFAULT_MAX_DEGREE`` whatever ``max_degree`` the
-    request asked for, so a client can't widen this boundary."""
-    shown = {lid for lid, d in tree.degrees.items() if d <= DEFAULT_MAX_DEGREE}
+    request asked for, so a client can't widen this boundary.
+
+    Someone another household is deleting is shown only where the root household or a directly
+    linked one keeps its own record of them, never through a farther household's."""
+    leaving = {tree.logical_of[mid] for mid in tree.leaving}
+    shown = {lid for lid, d in tree.degrees.items() if d <= DEFAULT_MAX_DEGREE} - leaving
     shown.update(
-        tree.logical_of[mid] for mid, m in tree.members.items() if m.family_id in tree.direct_units
+        tree.logical_of[mid]
+        for mid, m in tree.members.items()
+        if m.family_id in tree.direct_units and mid not in tree.leaving
     )
     return shown

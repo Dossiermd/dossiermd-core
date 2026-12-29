@@ -1076,7 +1076,7 @@ async def chat_stream(
     # keeps its existing in-stream event.
     failure: Exception | None = None
     prepared: tuple[list[RetrievedChunk], list[ChatMessage], dict[str, str | None]] | None = None
-    async with db.SessionLocal() as prep_session:
+    async with db.request_session() as prep_session:
         try:
             thread = await _resolve_chat_thread(prep_session, family_id, current, req)
             state["tid"] = thread.id
@@ -1104,7 +1104,7 @@ async def chat_stream(
             assert prepared is not None  # noqa: S101 - set whenever no failure was recorded
             chunks, history, config = prepared
             tid = state["tid"]
-            async with db.SessionLocal() as stream_session:
+            async with db.request_session() as stream_session:
                 try:
                     parts = []
                     async for delta in _stream_answer(

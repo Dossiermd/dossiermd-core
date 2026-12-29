@@ -58,7 +58,7 @@ import {
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import {
   DEFAULT_RANGE,
-  inRange,
+  dayInRange,
   rangeDays,
   rangeFetchBounds,
   type TimeRangeSel,
@@ -354,8 +354,8 @@ export function SleepPage() {
 
   // Filter to the selected range by each night's date (night_of), all clients consistent.
   const windowEntries = useMemo(
-    () => entries.filter((e) => inRange(new Date(`${e.night_of}T00:00:00`).getTime(), range)),
-    [entries, range],
+    () => entries.filter((e) => dayInRange(e.night_of, range)),
+    [entries, range, formatContext],
   );
   const summary = useMemo(() => summarise(windowEntries), [windowEntries]);
   const schedule = useMemo(() => sleepSchedule(windowEntries), [windowEntries]);
@@ -609,7 +609,7 @@ export function SleepPage() {
                 echo was the page's worst contrast (2.9:1 at 10.5px) as well as its only
                 three-line stat card. */}
             <Stat
-              label="Time to sleep"
+              label="Time to fall asleep"
               value={summary.latency != null ? `${Math.round(summary.latency)} min` : "—"}
             />
             <Stat
@@ -617,7 +617,7 @@ export function SleepPage() {
               value={summary.awakenings != null ? summary.awakenings.toFixed(1) : "—"}
             />
             <Stat
-              label="Avg nocturia"
+              label="Avg times up to pee"
               value={summary.nocturia != null ? summary.nocturia.toFixed(1) : "—"}
             />
             {/* Cumulative shortfall against an 8h night — the one figure that accumulates,
@@ -635,7 +635,7 @@ export function SleepPage() {
             <SectionCard>
               {/* The metric strip gets its OWN row. Sharing a flex row with the title made it
                   a flex item with the default min-width:auto, so it could not shrink, the
-                  overflow-x never engaged, and the fifth chip ("Latency") rendered ~50px
+                  overflow-x never engaged, and the last chip rendered ~50px
                   outside the card — invisible and unclickable, with no chip showing selected
                   while it was active. min-w-0 is what lets the scroller actually scroll. */}
               <div className="mb-3 flex flex-col gap-3">
@@ -843,16 +843,15 @@ const isoDate = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad
  * the recurring "log your sleep" reminder so it starts on a matching day.
  */
 function nextMatchingDate(days: Set<number>): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (days.size === 0) return isoDate(today);
+  const start = new Date(`${today()}T00:00:00`);
+  if (days.size === 0) return isoDate(start);
   for (let i = 0; i < 7; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
     const dow = (d.getDay() + 6) % 7; // Mon=0
     if (days.has(dow)) return isoDate(d);
   }
-  return isoDate(today);
+  return isoDate(start);
 }
 
 function reminderDaysLabel(csv: string | null): string {

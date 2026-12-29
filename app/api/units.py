@@ -136,6 +136,7 @@ from app.services.email import (
 from app.services.email_verification import email_status, trusted_email
 from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
 from app.services.erasure.preparation import prepare_erasure
+from app.services.family_live import KINSHIP, going_from, publish_each, publish_going
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
@@ -1329,6 +1330,7 @@ async def remove_membership(
     user_id: uuid.UUID,
     current: CurrentUser = Depends(require_locked_family_admin),
     session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
 ) -> None:
     """Revoke a co-member's login access. Their tracked person + history stay (it
     becomes managed again — `user_id` is cleared). Can't remove yourself (use
@@ -1348,6 +1350,9 @@ async def remove_membership(
         raise HTTPException(status.HTTP_409_CONFLICT, "the family must keep at least one owner")
     await detach_login(session, family_id, user_id, actor_id=str(current.user.id), reason="orphan")
     await session.commit()
+    await publish_change(redis, family_id, "memberships")
+    await publish_change(redis, family_id, "members")
+    await publish_user_change(redis, user_id, "profile")
 
 
 @router.post(
@@ -1492,13 +1497,16 @@ async def move_out(
                     due_on=datetime.now(UTC).date(),
                 )
             )
+            going = await going_from(session, family_id)
             await session.commit()
             await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
             await dispatch_move_out_scans(session, prepared, dispatcher)
             await wake_erasure_safely(dispatcher)
             for fid in (family_id, outcome.new_family_id):
-                for resource in ("members", "tree", "connections", "links", "notifications"):
+                for resource in ("connections", "notifications"):
                     await publish_change(redis, fid, resource)
+            await publish_going(redis, going)
+            await publish_each(redis, [outcome.new_family_id], "members", "links", *KINSHIP)
             return MoveOutResult(
                 new_family_id=outcome.new_family_id,
                 recovery_phrase=outcome.recovery_phrase,
@@ -2099,9 +2107,11 @@ async def finish_family_claim(
             )
     except MembershipChangedError:
         raise HTTPException(409, "Your family access changed. Please try again.") from None
+    going = await going_from(session, req.replace_family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
+    await publish_going(redis, going)
     await publish_change(redis, req.family_id, "memberships")
     await publish_user_change(redis, current.user.id, "profile")
     return FamilyClaimFinishOut(family_id=req.family_id)

@@ -2,6 +2,7 @@ import { familyAccessNote, friendlyClaimError, giveLoginIntro } from "@/lib/invi
 import { UserCog } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { InviteLinkResult } from "@/components/InviteLinkResult";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,6 +41,7 @@ export function GiveLoginAccessDialog({ familyId, member, open: controlledOpen, 
     onOpenChange?.(next);
     setUncontrolledOpen(next);
   };
+  const qc = useQueryClient();
   const { user } = useAuth();
   const epoch = sessionEpoch();
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -61,6 +63,7 @@ export function GiveLoginAccessDialog({ familyId, member, open: controlledOpen, 
     onAcknowledged: (ack) => {
       if (ack.outcome !== "confirmed") return;
       setCreated(ack.result);
+      void qc.invalidateQueries({ queryKey: ["invitations", familyId] });
     },
   });
 
@@ -97,9 +100,9 @@ export function GiveLoginAccessDialog({ familyId, member, open: controlledOpen, 
     return () => window.removeEventListener("beforeunload", warn);
   }, [write.snapshot]);
   const requestOpen = (next: boolean) => {
-    if (!next && write.snapshot) { setConfirmLeave(true); return; }
+    if (!next && write.unconfirmed) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next) reset();
+    if (!next && !write.snapshot) reset();
   };
 
   useEffect(() => {

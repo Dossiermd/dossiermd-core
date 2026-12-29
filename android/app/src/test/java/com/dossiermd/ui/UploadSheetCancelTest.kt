@@ -152,8 +152,8 @@ class UploadSheetCancelTest {
         }
         compose.onNodeWithText("Study name (e.g. Brain MRI 2024)").performTextInput("Brain MRI")
         compose.onNodeWithText("Choose files or a .zip").performClick()
-        compose.awaitText("1 file(s) selected")
-        compose.onNodeWithText("Upload 1 file(s)").performClick()
+        compose.awaitText("1 file selected")
+        compose.onNodeWithText("Upload 1 file").performClick()
         compose.waitUntil(5_000) { started.get() }
         compose.onNodeWithText("Uploading…").assertIsDisplayed()
 

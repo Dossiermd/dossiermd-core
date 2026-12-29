@@ -811,7 +811,7 @@ async def test_leave_publishes_changes_after_commit(client, *, mail):
     assert response.status_code == 202, response.text
     assert events == [
         (f"mm:events:{unit}", {"family_id": unit, "resource": resource})
-        for resource in ("members", "tree", "notifications")
+        for resource in ("notifications", "members", "links", "tree", "family-history")
     ]
 
 

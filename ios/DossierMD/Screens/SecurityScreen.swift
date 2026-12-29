@@ -55,6 +55,7 @@ struct SecurityScreen: View {
                 ResetHoldBanner(vm: vm, kind: session.me.reset_hold_kind, releaseAt: session.me.reset_hold_release_at,
                                 onCancelled: { holdToast = $0 })
             }
+            KeysReleasedNotice(session: session)
             SignInProtectionCard(repo: repo, offline: offline.offline, onOpen: onOpenProtection)
             SectionCard("Email address") {
                 MutedText(
