@@ -822,6 +822,27 @@
        "kind": "field",
        "callee": "verdicts",
        "ordinal": 1
+      },
+      {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage.latestDay",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
       }
      ]
     },
@@ -1647,6 +1668,20 @@
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
        "owner": "panelFigures",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent.latestReading",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
        "kind": "field",
        "callee": "daily_totals",
        "ordinal": 1

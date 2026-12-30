@@ -554,7 +554,7 @@ private fun MeasurementsContent(
     val hubTabs = LocalScreenBelow.current
     // A day's total is the server's own sum: the readings on the phone may be a sample of the day.
     // Twin: web MeasurementsPage `latestDay`.
-    val latestReading = if (cumulative) (policy as? SummaryState.Ready)?.summary?.let { summaryForDisplay(it, unit) }?.let { s ->
+    val latestReading = if (cumulative) (policy as? SummaryState.Ready)?.summary?.let { if (unit == null) it else summaryForDisplay(it, unit) }?.let { s ->
         val total = s.daily_totals?.last
         val at = s.latest?.measured_at
         if (total == null || at == null) null
