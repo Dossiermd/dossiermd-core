@@ -115,11 +115,11 @@ def test_a_name_that_is_missing_from_the_list_is_said_and_looked_for_elsewhere()
     allergies = _list("allergy", "Allergies & intolerances", "Peanuts")
     letter = _passage("Document: Letter", "Penicillin allergy, anaphylaxis", 0.9, "document")
     answer, cited = excerpt_answer("Am I allergic to penicillin?", [allergies, letter], GB)
-    assert 'I found no allergies on record that mention "penicillin".' in answer
+    assert 'None of the allergies I looked at mention "penicillin".' in answer
     assert cited == [letter, allergies]
     scan = _passage("Document: MRI knee", "No tear seen.", 0.9, "document")
     answer, cited = excerpt_answer("What were the results of my MRI?", [NEW_PANEL, scan], GB)
-    assert cited[0] == scan and 'that mention "MRI"' in answer
+    assert cited[0] == scan and 'I looked at mention "MRI"' in answer
 
 
 def test_short_and_common_words_are_understood():
@@ -151,11 +151,57 @@ def test_a_second_kind_is_not_lost_and_a_panel_is_found_by_name_and_month():
     for question in ("Show my lipid results", "What were my lab results from January?"):
         answer, cited = excerpt_answer(question, EVERYTHING, GB)
         assert cited == [OLD_PANEL], question
-        assert "I found no" not in answer
-    answer, _ = excerpt_answer("What were my lab results from March?", EVERYTHING, GB)
-    assert 'no lab results on record that mention "March"' in answer
+        assert "None of" not in answer
     for question in ("Compare my lab results", "Explain my results please"):
-        assert "I found no" not in excerpt_answer(question, EVERYTHING, GB)[0]
+        assert "None of" not in excerpt_answer(question, EVERYTHING, GB)[0]
+    answer, _ = excerpt_answer(
+        "Do my allergies or medications mention verapamil?",
+        [MEDS, _list("allergy", "Allergies", "Peanuts")],
+        GB,
+    )
+    assert 'None of the allergies I looked at mention "verapamil".' in answer
+    panels = [_list("lab_panel", f"P{m} (2026-0{m}-01)", "Iron 1 u") for m in range(1, 7)]
+    _, cited = excerpt_answer(
+        "Show my verapamil medication and my lab results", [MEDS, *panels], GB
+    )
+    assert len(cited) == 4
+
+
+def test_a_panel_is_not_shown_whole_for_a_shared_word():
+    vitamins = _list(
+        "lab_panel", "Vitamins (2026-01-05)", "Vitamin D 80 nmol/L", "Ferritin 40 ug/L"
+    )
+    thyroid = _list("lab_panel", "Thyroid panel (2026-02-05)", "TSH 2 mU/L")
+    lipid = _list("lab_panel", "Lipid panel (2026-03-05)", "LDL cholesterol 2 mmol/L")
+    loaded = [vitamins, thyroid, lipid, NEW_PANEL, CONDITIONS]
+    assert "Ferritin" not in excerpt_answer("What is my vitamin D?", loaded, GB)[0]
+    assert excerpt_answer("Show my lipid panel results", loaded, GB)[1] == [lipid]
+    assert excerpt_answer("Show my latest lab panel", loaded, GB)[1][0] == NEW_PANEL
+    assert excerpt_answer("Tell me about my diabetes", loaded, GB)[1] == [CONDITIONS]
+
+
+def test_a_month_or_year_narrows_and_never_widens():
+    may = _list("lab_panel", "Spring (2026-05-05)", "LDL cholesterol 3 mmol/L", "Iron 9 u")
+    old = _list("lab_panel", "Old (2025-01-05)", "LDL cholesterol 4 mmol/L")
+    loaded = [old, OLD_PANEL, may, NEW_PANEL, MEDS, READINGS, CONDITIONS]
+
+    def cited(question):
+        return excerpt_answer(question, loaded, GB)[1]
+
+    assert cited("What were my lab results from January 2026?") == [OLD_PANEL]
+    assert cited("What were my lab results from May?") == [may]
+    assert len(cited("May I see my lab results?")) == 3
+    answer, found = excerpt_answer("Show my LDL results from 2026", loaded, GB)
+    assert len(found) == 3 and "HbA1c" not in answer and "Iron" not in answer
+    answer, found = excerpt_answer("What was my weight in 2026?", loaded, GB)
+    assert [c.kind for c in found] == ["measurement"] and "110/80" not in answer
+    assert "None of this is from 2024." in excerpt_answer("My weight in 2024?", loaded, GB)[0]
+    answer, found = excerpt_answer("What medications was I taking in 2026?", loaded, GB)
+    assert found == [MEDS] and "None of" not in answer
+    answer, _ = excerpt_answer("What were my lab results from March?", loaded, GB)
+    assert "None of the lab results I looked at are from March." in answer
+    answer, _ = excerpt_answer("Were any of my January 2026 lab results abnormal?", loaded, GB)
+    assert "None of the 1 result in 1 panel is marked outside" in answer
 
 
 def test_ranges_are_checked_in_every_panel_loaded():

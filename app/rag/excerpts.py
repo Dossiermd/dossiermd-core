@@ -55,7 +55,7 @@ _TOPICS = (
     _topic(
         "lab results",
         "lab_panel",
-        r"labs?|results?|blood tests?|blood work|reference ranges?",
+        r"labs?|panels?|results?|blood tests?|blood work|reference ranges?",
         "lab result",
     ),
     _topic(
@@ -109,7 +109,8 @@ _OUT_OF_RANGE = re.compile(
 # would be left out of an answer that kept only the lines saying "morning".
 _COMMON = frozenset(
     """
-    about active after all also and any anything are ask average been compare details explain food
+    about active after all also and any anything are ask average been compare contain details explain food
+    mention mentions
     please quick read review understand been before being best between blood
     can could count current currently daily date day days did does done each entries entry ever
     every family file find for from get give good had has have health high how into know last
@@ -125,19 +126,14 @@ _COMMON = frozenset(
 )
 
 
-_YEAR = re.compile(r"(?:19|20)\d\d")
-_DATED = re.compile(r"\b\d{4}-(0[1-9]|1[0-2])-\d{2}\b")
-
-
 def _words(text: str) -> set[str]:
-    """Lower-case words without a plural "s"; short ones only with a digit in them ("d3"), and
-    of the bare numbers only years. A date also counts as the name of its month."""
+    """Lower-case words without a plural "s"; short ones only with a digit in them ("d3")."""
     found = re.findall(r"[^\W_]+", text.casefold())
     return {
         w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
         for w in found
-        if (_YEAR.fullmatch(w) if w.isdigit() else len(w) > 2 or any(c.isdigit() for c in w))
-    } | {calendar.month_name[int(m)].casefold() for m in _DATED.findall(text)}
+        if not w.isdigit() and (len(w) > 2 or any(c.isdigit() for c in w))
+    }
 
 
 _IGNORED = _COMMON | _words(" ".join(_COMMON))
@@ -154,6 +150,72 @@ def _subject(question: str) -> set[str]:
     return _words(question) - _IGNORED
 
 
+_MONTH = re.compile(rf"\b(?:{'|'.join(calendar.month_name[1:])})\b", re.IGNORECASE)
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+# "since March" is not "in March": such a question gets everything, with its dates.
+_OPEN_ENDED = re.compile(r"\b(?:since|before|after|until|till|between)\b", re.IGNORECASE)
+_DATE = re.compile(r"\b(\d{4})-(\d{2})-\d{2}\b|\((\d{4})\)")
+
+
+@dataclass(frozen=True)
+class _Period:
+    """The months and years a question names ("in January 2026")."""
+
+    months: tuple[str, ...] = ()
+    years: tuple[str, ...] = ()
+
+    def __str__(self) -> str:
+        return " ".join(" or ".join(part) for part in (self.months, self.years) if part)
+
+    def holds(self, text: str) -> bool | None:
+        """Whether a date in the text falls in it; None when the text has no date."""
+        dates = _DATE.findall(text)
+        if not dates:
+            return None
+        return any(
+            (not self.years or (year or only_year) in self.years)
+            and (not self.months or (month and calendar.month_name[int(month)] in self.months))
+            for year, month, only_year in dates
+        )
+
+
+def _period(question: str) -> tuple[_Period, str]:
+    """The period the question names, and the question without it."""
+
+    def is_month(m: re.Match[str]) -> bool:  # "May I see …" is not a month
+        before, after = question[: m.start()], question[m.end() :]
+        return (
+            m.group().lower() != "may"
+            or (m.group() == "May" and bool(before.strip()))
+            or bool(re.search(r"\b(?:in|from|during|of|for|last)\s+$", before, re.IGNORECASE))
+            or bool(re.match(r"\s+(?:19|20)\d\d\b", after))
+        )
+
+    months = [m.group().capitalize() for m in _MONTH.finditer(question) if is_month(m)]
+    rest = _YEAR.sub(" ", _MONTH.sub(lambda m: " " if is_month(m) else m.group(), question))
+    if _OPEN_ENDED.search(question):
+        return _Period(), rest
+    years = _YEAR.findall(question)
+    return _Period(tuple(dict.fromkeys(months)), tuple(dict.fromkeys(years))), rest
+
+
+def _in_period(chunks: list[RetrievedChunk], period: _Period) -> list[RetrievedChunk]:
+    """The chunks from the period, lists cut down to their lines from it. What carries no date
+    (current medications) stays."""
+    if not str(period):
+        return chunks
+    out = []
+    for chunk in chunks:
+        if _is_passage(chunk) or chunk.kind == "lab_panel":
+            if period.holds(chunk.source) is not False:
+                out.append(chunk)
+        elif all(period.holds(f.text) is None for f in chunk.facts):
+            out.append(chunk)
+        elif facts := tuple(f for f in chunk.facts if period.holds(f.text)):
+            out.append(replace(chunk, facts=facts))
+    return out
+
+
 def _is_passage(chunk: RetrievedChunk) -> bool:
     return chunk.kind in ("record", "document")
 
@@ -165,9 +227,14 @@ def _asked_words(question: str, subject: set[str]) -> str:
 
 
 def _matching(
-    chunks: list[RetrievedChunk], subject: set[str], *, every_word: bool = False
+    chunks: list[RetrievedChunk],
+    subject: set[str],
+    *,
+    every_word: bool = False,
+    panel_names: bool = False,
 ) -> list[RetrievedChunk]:
-    """The chunks that mention the subject, each cut down to the lines that do."""
+    """The chunks that mention the subject, each cut down to the lines that do.
+    ``panel_names``: a lab panel with no such line counts whole when its name mentions it."""
 
     def about(text: str) -> bool:
         found = subject & _words(text)
@@ -180,10 +247,10 @@ def _matching(
         if _is_passage(chunk):
             if about(f"{chunk.source} {chunk.text}"):
                 out.append(chunk)
-        elif chunk.kind == "lab_panel" and about(chunk.source):
-            out.append(chunk)  # asked for by the panel's own name or date
         elif facts := tuple(f for f in chunk.facts if about(f.text)):
             out.append(replace(chunk, facts=facts))
+        elif panel_names and chunk.kind == "lab_panel" and about(chunk.source):
+            out.append(chunk)
     return out
 
 
@@ -223,11 +290,13 @@ def _plural(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def _out_of_range(panels: list[RetrievedChunk]) -> tuple[str, list[RetrievedChunk]]:
+def _out_of_range(
+    panels: list[RetrievedChunk], *, latest: bool
+) -> tuple[str, list[RetrievedChunk]]:
     panels = [p for p in panels if p.facts] or panels
     facts: list[Fact] = [f for p in panels for f in p.facts]
     if not facts:
-        return "Your latest lab panels have no results to compare.", panels
+        return "These lab panels have no results to compare.", panels
     outside = [
         replace(p, facts=kept)
         for p in panels
@@ -235,7 +304,8 @@ def _out_of_range(panels: list[RetrievedChunk]) -> tuple[str, list[RetrievedChun
     ]
     n = sum(len(p.facts) for p in outside)
     unjudged = sum(f.in_range is None for f in facts)
-    scope = f"the {_plural(len(facts), 'result')} in your latest {_plural(len(panels), 'panel')}"
+    where = f"{'your latest ' if latest else ''}{_plural(len(panels), 'panel')}"
+    scope = f"the {_plural(len(facts), 'result')} in {where}"
     intro = (
         f"{n} of {scope} {'is' if n == 1 else 'are'} marked outside the reference range."
         if n
@@ -283,17 +353,20 @@ def excerpt_answer(
 
 def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[RetrievedChunk]]:
     question = _SHORT.sub(lambda m: f"{m.group()} {_SHORT_FOR[m.group().lower()]}", question)
-    subject = _subject(question)
+    period, undated = _period(question)
+    subject = _subject(undated)
     weak: set[str] = set()
-    unmatched = ""  # the kinds asked about that never mention the subject
     named = [t for t in _TOPICS if t.pattern.search(question)]
     if not named and _TAKING.pattern.search(question):
         named = [_TAKING]
 
+    missing: list[str] = []
+    notes: list[str] = []  # what was asked for and is not among what is shown
+    about: list[RetrievedChunk] = []  # the chunks that mention the subject
+    shown: list[RetrievedChunk] = []
+    others: list[RetrievedChunk] = []  # of another kind than asked for
+    narrowed = False  # the panels are the ones asked for, not simply the latest
     if named:
-        shown: list[RetrievedChunk] = []
-        about: list[RetrievedChunk] = []
-        missing: list[str] = []
         for topic in named:
             own = [
                 c
@@ -303,32 +376,44 @@ def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[Retr
             ]
             if not own:
                 missing.append(topic.name)
-            matched = _matching(own, subject)
+                continue
+            dated = _in_period(own, period)
+            if not dated:
+                notes.append(f"None of the {topic.name} I looked at are from {period}.")
+            matched = _matching(dated or own, subject, panel_names=True)
+            if subject and not matched:
+                words = _asked_words(undated, subject)
+                notes.append(f"None of the {topic.name} I looked at mention {words}.")
+            if "lab_panel" in topic.kinds:
+                narrowed = bool(matched or (dated and str(period)))
             about += matched
-            shown += [c for c in matched or own if c not in shown]
-        if shown and subject and not about:
-            unmatched = " or ".join(t.name for t in named if t.name not in missing)
+            shown += [c for c in matched or dated or own if c not in shown]
         if not about:
             # It can sit in a letter that nobody typed in, or be another kind of record.
-            others = [c for c in chunks if c not in shown]
-            found = _matching(others, subject)
+            rest = _in_period([c for c in chunks if c not in shown], period)
+            others = _matching(rest, subject)
             if not shown:
-                found += [
+                others += [
                     c
-                    for c in others
-                    if c.kind == "document" and c.distance < _NEAR and c not in found
+                    for c in rest
+                    if c.kind == "document" and c.distance < _NEAR and c not in others
                 ]
-            shown = found + shown
+            shown = others + shown
     else:
-        missing = []
         weak = _words(question) & _WEAK
-        about = shown = _matching(chunks, subject or weak, every_word=not subject)
-        shown += [c for c in chunks if _is_passage(c) and c.distance < _NEAR and c not in shown]
+        for pool in (_in_period(chunks, period), chunks):
+            shown = _matching(pool, subject or weak, every_word=not subject)
+            shown += [c for c in pool if _is_passage(c) and c.distance < _NEAR and c not in shown]
+            if shown:
+                if pool is chunks and str(period):
+                    notes.append(f"None of this is from {period}.")
+                break
+        narrowed = True
 
     # The snapshot lists panels oldest first, for a model to follow; a person wants the newest.
     panels = [c for c in shown if c.kind == "lab_panel"][::-1]
     ranges = bool(_OUT_OF_RANGE.search(question))
-    cut = not about and not ranges and len(panels) > _MAX_PANELS
+    cut = not narrowed and not ranges and len(panels) > _MAX_PANELS
     if cut:
         panels = panels[:_MAX_PANELS]
     older = cut or sum(c.kind == "lab_panel" for c in chunks) >= LAB_PANELS
@@ -347,19 +432,18 @@ def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[Retr
 
     intro = "Here's what I found on record:"
     if panels and ranges:
-        intro, panels = _out_of_range(panels)
+        intro, panels = _out_of_range(panels, latest=not narrowed)
         intro += " Your clinician can tell you what that means."
     elif _JUDGEMENT.search(question):
         intro = (
             "I can show what's on record but not judge it, so ask your clinician about that. "
             f"{intro}"
         )
-    if unmatched:
-        words = _asked_words(question, subject)
-        intro = f"I found no {unmatched} on record that mention {words}. {intro}"
+    if notes:
+        intro = f"{' '.join(notes)} {intro}"
     if missing:
         intro = f"I found no {' or '.join(missing)} on record. {intro}"
-    used = [*passages, *panels, *lists] if unmatched else [*panels, *lists, *passages]
+    used = [*passages, *panels, *lists] if others else [*panels, *lists, *passages]
     parts = [intro, *(_section(c, subject) for c in used)]
     if panels and older:
         parts.append("Older lab panels are under Lab results.")
