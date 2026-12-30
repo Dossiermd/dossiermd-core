@@ -141,11 +141,11 @@ class MeasurementDisplayFormatTest {
     }
 
     @Test fun reading_value_matches_javascript_to_fixed_on_the_exact_binary_value() {
-        assertEquals("8123.4", fmtReadingValue(8123.45)) // String.format would say 8123.5
+        assertEquals("8,123.4", fmtReadingValue(8123.45)) // String.format would say 8123.5
         assertEquals("1.3", fmtReadingValue(1.25)) // an exact tie rounds away from zero
         assertEquals("-2.3", fmtReadingValue(-2.25))
         assertEquals("100.0", fmtReadingValue(99.96))
         assertEquals("0", fmtReadingValue(-0.0))
-        assertEquals("120000", fmtReadingValue(120000.0))
+        assertEquals("120,000", fmtReadingValue(120000.0))
     }
 }

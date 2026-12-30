@@ -182,7 +182,7 @@ private fun GlucoseFigures(s: SeriesSummaryOut, unit: String) {
         StatTile("Max", fmt(s.max), Modifier.widthIn(min = 92.dp))
         estimates?.gmi_percent?.let { StatTile("GMI (est. A1c)", "${fmt(it)}%", Modifier.widthIn(min = 104.dp)) }
         estimates?.cv_population_percent?.let { StatTile("CV (aim <36%)", "${fmt(it)}%", Modifier.widthIn(min = 104.dp)) }
-        StatTile("Readings", s.n.toString(), Modifier.widthIn(min = 92.dp))
+        StatTile("Readings", groupThousands(s.n.toString()), Modifier.widthIn(min = 92.dp))
     }
     if (sparse) MutedText(SUMMARY_SPARSE)
     Spacer(Modifier.height(14.dp))

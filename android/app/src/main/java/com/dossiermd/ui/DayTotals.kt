@@ -37,3 +37,15 @@ internal fun <D> countedInDayTotal(readings: List<MeasurementOut>, dayOf: (Measu
     }
     return ranked.filter { (_, day, rank) -> rank == null || rank == best[day] }.map { it.first }
 }
+
+/** One synthetic reading per day of [zone]: the first counted reading, carrying the day's total. */
+internal fun dayTotals(readings: List<MeasurementOut>, zone: java.time.ZoneId): List<MeasurementOut> {
+    val dayOf = { m: MeasurementOut -> java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate() }
+    val byDay = LinkedHashMap<java.time.LocalDate, MeasurementOut>()
+    countedInDayTotal(readings, dayOf).forEach { m ->
+        val d = dayOf(m)
+        val ex = byDay[d]
+        byDay[d] = if (ex == null) m else ex.copy(value = ex.value + m.value)
+    }
+    return byDay.values.toList()
+}

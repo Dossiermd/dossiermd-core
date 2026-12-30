@@ -421,20 +421,30 @@ private fun MeasurementsContent(
         cached -> null
         rawRefused && wantGrain == Grain.RAW && chartGrain != Grain.RAW -> rawRefusedNote(chartGrain)
         bucketGrain == Grain.RAW || rollupPending -> null
-        dailyRollup?.isFailure == true ->
-            "Couldn't load the summarised history — showing individual readings from the last year."
+        dailyRollup?.isFailure == true || (coverage != null && !canRenderBuckets(coverage)) -> coverageFallbackNote(
+            rebuilding = coverage?.rebuilding == true,
+            clamped = rawWindow.startDate != requestedWindow.startDate,
+            sampled = chartRows.size >= RAW_PROMOTE_MAX_READINGS,
+        )
         coverage == null -> null
-        !canRenderBuckets(coverage) -> if (coverage.rebuilding) {
-            "Rebuilding history — showing individual readings from the last year until the " +
-                "summary is ready."
-        } else {
-            "History summary isn't ready yet — showing individual readings from the last year."
-        }
-        mixedUnits -> "This window mixes units, so it isn't summarised — showing individual " +
-            "readings from the last year."
-        coverage.truncated -> "The oldest summaries were dropped — this chart doesn't reach the " +
-            "very start of your history."
+        mixedUnits -> "This window mixes units, so this chart shows single readings from the last year."
+        coverage.truncated -> "This chart doesn't reach the very start of your history."
         else -> null
+    }
+    // Each read takes the server further, so ask until the history is ready, then read the page again.
+    LaunchedEffect(query, refresh, coverage?.rebuilding) {
+        if (coverage?.rebuilding != true || cached) return@LaunchedEffect
+        repeat(HISTORY_RETRIES) {
+            kotlinx.coroutines.delay(HISTORY_RETRY_MS)
+            val answer = measurementAttempt {
+                repo.rawApi.measurementsDaily(fid, memberId, activeMetric, activeCustom, bucketGrain.param,
+                    start = plan.start, end = plan.end).coverage
+            }.getOrNull() ?: return@LaunchedEffect
+            if (!answer.rebuilding) {
+                if (answer.complete) refresh++
+                return@LaunchedEffect
+            }
+        }
     }
     val series = when {
         promotedRows != null -> promotedRows.filter { inSelectedScale(it) }.mapNotNull { measurementForDisplay(it,computationUnit) }
@@ -538,7 +548,8 @@ private fun MeasurementsContent(
     var notesOpen by remember(memberId) { mutableStateOf(false) }
     val largeText = LocalDensity.current.fontScale > 1.3f
     val hubTabs = LocalScreenBelow.current
-    val latestReading = recentReadings.lastOrNull()?.let { measurementForDisplay(it,computationUnit) }
+    val latestReading = (if (cumulative) dayTotals(series, displayZone()).maxByOrNull { measuredMillis(it.measured_at) } else null)
+        ?: recentReadings.lastOrNull()?.let { measurementForDisplay(it,computationUnit) }
     // Readings captured offline, for this person and this series: Recent holds this metric only.
     val pending = rememberPendingWrites(repo, fid, session.me.id)
     val queuedRows = queuedMeasurements(pending, fid, memberId)
@@ -568,8 +579,8 @@ private fun MeasurementsContent(
     // The hero's line says the chart shades the band; the foot row has no chart beside it.
     val rangeText = shownBand?.let {
         it + (if (series.isNotEmpty() && !cumulative) " shaded" else "") + customMark
-    } ?: "No reference range"
-    val footRangeText = shownBand?.let { it + customMark } ?: "No reference range"
+    } ?: if (cumulative) null else "No reference range"
+    val footRangeText = shownBand?.let { it + customMark } ?: if (cumulative) "None set" else "No reference range"
     // Pinning puts this metric first in Trends. It needs an editor and a live read: an offline copy
     // carries no ranges, so it cannot say whether the metric is pinned. The icon follows the server
     // after the refresh, never the tap — a refused write leaves it as it was and says so above —
@@ -701,6 +712,7 @@ private fun MeasurementsContent(
                 if (largeText && status != null && status.first.isNotBlank()) {
                     StatusTag(measurementHeroStatus(activeMetric, status.first), measurementStatusTone(status.second))
                 }
+                if (cumulative) MutedText(dayTotalCaption(latest.measured_at, currentDay))
             }
             // The nudge: while the series' exact all-time total is under five, say so
             // and offer to log the next one. Wholly write-gated — "log another" isn't something a
@@ -773,13 +785,21 @@ private fun MeasurementsContent(
                 coverageNote?.let { MutedText(it) }
                 nudge?.let { SparseNudge(it, seriesLabel(activeKey), onLog = openReading) }
             }
-            if (!cached) MutedText(rangeText + (eff.target?.let { " · target ${fmtReadingValue(it)}" } ?: ""))
+            // A day's total has no normal range to miss.
+            if (!cached) listOfNotNull(rangeText, eff.target?.let { "target ${fmtReadingValue(it)}" })
+                .takeIf { it.isNotEmpty() }?.let { MutedText(it.joinToString(" · ").replaceFirstChar(Char::uppercase)) }
         }
 
-        if (editable && snapshot.historyEmpty?.getOrNull() != true) {
-            Button(onClick = openReading, modifier = Modifier.fillMaxWidth()) { Text(measurementLogLabel(label)) }
+        // Day totals mostly sync by themselves, so the figures come before the ways to type one in.
+        val entryBelowFigures = cumulative && series.isNotEmpty()
+        val entryActions: @Composable () -> Unit = {
+            if (editable && snapshot.historyEmpty?.getOrNull() != true) {
+                if (entryBelowFigures) OutlinedButton(onClick = openReading, modifier = Modifier.fillMaxWidth()) { Text(measurementLogLabel(label)) }
+                else Button(onClick = openReading, modifier = Modifier.fillMaxWidth()) { Text(measurementLogLabel(label)) }
+            }
+            if (editable) MeasurementBackEntryLinks(openDaySheet, importRoute, onNavigate)
         }
-        if (editable) MeasurementBackEntryLinks(openDaySheet, importRoute, onNavigate)
+        if (!entryBelowFigures) entryActions()
 
         // BMI + its body-shape alternatives, derived from latest readings — shown for the
         // body metrics (mirrors the web Measurements page BodyComposition block).
@@ -811,14 +831,16 @@ private fun MeasurementsContent(
                     minor = minorIfRead(activeMemberDto),
                     onRetry = retrySummary,
                 )
-                // Only beside figures: an unavailable summary has no categories to qualify.
-                if (analyticsPanelContent(policy, unit) is PanelContent.Figures) MedicalDisclaimer(
+                // Only beside figures: an unavailable summary has no categories to qualify, nor has a
+                // day's total.
+                if (!cumulative && analyticsPanelContent(policy, unit) is PanelContent.Figures) MedicalDisclaimer(
                     "Categories and reference ranges (e.g. blood-pressure or BMI classifications) " +
                         "are general guidance, not a diagnosis. Talk to a healthcare professional " +
                         "about any reading.",
                 )
             }
         }
+        if (entryBelowFigures) entryActions()
         if (series.isNotEmpty() && contextAvailable) {
             val since = currentDay.minusDays(90).toString()
             when {
@@ -1343,8 +1365,20 @@ internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domai
  *  A blank `source` is unknown and adds no label.
  *  Twin: iOS `recentReadingLine`. */
 internal fun recentReadingLine(m: MeasurementOut): String =
-    listOf(fmtInstant(measuredMillis(m.measured_at)), sourceLabel(m.source, m.source_label, m.source_app))
+    listOf(readingWhen(m), sourceLabel(m.source, m.source_label, m.source_app))
         .filter { it.isNotBlank() }.joinToString(" · ")
+
+/** When a reading was taken. A day's total from a device is stamped at noon, which is no time of day:
+ *  it names its day only. TWIN: web `readingWhen` (lib/schedule.ts) ↔ iOS `readingWhen`. */
+internal fun readingWhen(m: MeasurementOut): String = measuredMillis(m.measured_at).let {
+    if (isCumulativeMetric(m.metric_type, m.custom_metric) && !isUserEntered(m.source)) fmtDay(it) else fmtInstant(it)
+}
+
+/** The line under a day's total: "Today so far", or its day. TWIN: web/iOS `dayTotalCaption`. */
+internal fun dayTotalCaption(measuredAt: String, today: java.time.LocalDate): String {
+    val day = localDayOf(measuredAt, displayZone())
+    return if (day == today) "Today so far" else fmtDate(day.toString())
+}
 
 /** The documents [rows] were read from, each asked for once however many rows share it.
  *  Twin: iOS `ReadingDocumentRows`. */

@@ -36961,7 +36961,7 @@
         "type": "string"
       },
       "RollupCoverage": {
-        "description": "Whether the aggregate cache may be drawn at all.\n\nWithout this a client cannot tell \"this family has no readings\" from \"this family's\nrollups were never built\" \u2014 a restored, imported or newly-upgraded family would get\na confidently EMPTY chart over data that exists. When ``complete`` is false the\nclients must fall back to raw rows (or show a rebuilding state), never render.\n``truncated`` says the requested span exceeded the row cap and the OLDEST buckets\nwere dropped \u2014 silently truncating would understate a history.",
+        "description": "Whether the aggregate cache may be drawn at all.\n\nWithout this a client cannot tell \"this family has no readings\" from \"this family's\nrollups were never built\" \u2014 a restored, imported or newly-upgraded family would get\na confidently EMPTY chart over data that exists. When ``complete`` is false the\nclients must fall back to raw rows (or show a rebuilding state), never render.\n``truncated`` says the requested span exceeded the row cap and the OLDEST buckets\nwere dropped \u2014 silently truncating would understate a history.\n``rebuilding`` asks for another read: each one builds the cache further.",
         "properties": {
           "built_at": {
             "anyOf": [

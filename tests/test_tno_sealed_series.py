@@ -731,12 +731,35 @@ async def test_a_long_history_is_built_over_several_reads(fam, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("why", ["time ran out", "a write holds the family"])
+async def test_an_unfinished_rebuild_asks_for_another_read(fam, monkeypatch, why):
+    for day in (1, 2, 3):
+        await fam.log("Ketones", float(day), f"2026-06-0{day}T10:00:00Z")
+    await fam.stale()
+    with monkeypatch.context() as m:
+        if why == "time ran out":
+            m.setattr(svc, "_SEALED_REBUILD_SECONDS", 0.0)
+        else:
+
+            async def busy(*args, **options):
+                return False
+
+            m.setattr(svc, "acquire_family_crypto_lock", busy)
+        coverage = (await fam.daily())["coverage"]
+        assert coverage["complete"] is False and coverage["rebuilding"] is True
+    coverage = (await fam.daily())["coverage"]
+    assert coverage["complete"] is True and coverage["rebuilding"] is False
+
+
+@pytest.mark.asyncio
 async def test_only_a_login_that_may_write_rebuilds(fam):
     await fam.log("Ketones", 1.0)
     await fam.stale()
     vid, _ = await _add_login(fam.fid, "sealed-series-viewer@example.com", Role.viewer)
     viewer = await issue_access(vid)
-    assert (await fam.daily(token=viewer))["coverage"]["complete"] is False
+    coverage = (await fam.daily(token=viewer))["coverage"]
+    # Their next read gets no further, so nothing asks for it.
+    assert coverage["complete"] is False and coverage["rebuilding"] is False
     assert (await fam.state()).version == 0
     assert (await fam.daily())["coverage"]["complete"] is True
 

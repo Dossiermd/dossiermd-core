@@ -102,7 +102,7 @@ class AnalyticsPanelTest {
     }
 
     @Test fun theCountIsTheResponses() {
-        assertEquals("4032 readings", analyticsCountLine(series("heart_rate", n = 4032), false))
+        assertEquals("4,032 readings", analyticsCountLine(series("heart_rate", n = 4032), false))
         assertEquals("1 reading", analyticsCountLine(series("heart_rate", n = 1), false))
         assertEquals("5 days", analyticsCountLine(contractSummary("cumulative_uneven"), true))
         assertEquals("0 days", analyticsCountLine(series("steps", n = 3), true))
@@ -152,20 +152,28 @@ class AnalyticsPanelTest {
         assertTrue(tiles(rate, sparse = true).isEmpty())
         val inr = series("inr").copy(resolved_range = testDelivered(null, 2.0, 3.0), percentages = shares(80.0),
             latest = latest(2.55))
-        assertEquals(listOf("In range (2–3)" to "80%", "Latest INR" to "2.55"), tiles(inr))
-        assertEquals(listOf("Latest INR"), tiles(inr, sparse = true).map { it.first })
-        // Extremes stay: they are as true of three readings as of three hundred, and no fixed band is applied.
-        val heart = series("heart_rate").copy(min = 58.0, max = 110.0)
-        assertEquals(listOf("Lowest" to "58 bpm", "Peak" to "110 bpm"), tiles(heart, "bpm", sparse = true))
-        assertEquals(listOf("Net change" to "-1.1 kg", "Lowest" to "78.9 kg"),
-            tiles(series("weight").copy(first = 80.0, last = 78.9, min = 78.9), "kg"))
+        assertEquals(listOf("In range (2–3)" to "80%"), tiles(inr))
+        assertTrue(tiles(inr, sparse = true).isEmpty())
+    }
+
+    @Test fun aFigureStandsOnce() {
+        fun figures(s: SeriesSummaryOut, unit: String?, cumulative: Boolean = false) = panelFigures(s.metric_type, s, unit, cumulative, false, false)
+        val heart = series("heart_rate").copy(mean = 72.4, min = 58.0, max = 110.0, latest = latest(70.0))
+        assertEquals(("Average" to "72.4 bpm") to listOf("Latest" to "70 bpm", "Range" to "58–110 bpm"), figures(heart, "bpm"))
+        val weight = series("weight").copy(mean = 79.5, first = 80.0, last = 78.9, min = 78.9, max = 80.0, latest = latest(78.9))
+        assertEquals(("Average" to "79.5 kg") to listOf("Net change" to "-1.1 kg", "Latest" to "78.9 kg", "Range" to "78.9–80 kg"), figures(weight, "kg"))
+        val inr = series("inr").copy(mean = 2.5, min = 2.0, max = 3.0, latest = latest(2.55))
+        assertEquals("Latest" to "2.55", figures(inr, null).second.first())
+        val pressure = bp(119.5, 79.0).copy(min = 110.0, max = 130.0, latest = latest(118.0, 78.0))
+        assertEquals("Average BP" to "120/79 mmHg", figures(pressure, "mmHg").first)
+        assertEquals(listOf("Category", "Below 130/80", "Latest", "Range"), figures(pressure, "mmHg").second.map { it.first })
+        assertEquals("16 L", figures(contractSummary("cumulative_uneven"), "L", cumulative = true).first?.second)
     }
 
     @Test fun aChildsBmiHasNoAdultCategory() {
         val bmi = series("bmi").copy(latest = latest(16.0))
-        assertEquals(listOf("Latest BMI" to "16"), tiles(bmi, minor = true))
-        assertEquals("Latest BMI" to "16", tiles(bmi).first())
-        assertEquals("Category" to "Underweight", tiles(bmi).last())
+        assertTrue(tiles(bmi, minor = true).isEmpty())
+        assertEquals(listOf("Category" to "Underweight"), tiles(bmi))
     }
 
     @Test fun patternsWeightEachHourByItsReadings() {
@@ -197,7 +205,7 @@ class AnalyticsPanelTest {
         // The same count, average, GMI, CV and time in range the web card shows for this answer.
         val s = contractSummary("complete").copy(n = 25_920)
         compose.renderScreen { Column(Modifier.verticalScroll(rememberScrollState())) { GlucoseAnalyticsCard(SummaryState.Ready(s), "mmol/L") } }
-        for (text in listOf("25920", "7.6 mmol/L", "6.6%", "40.0%", "75.0%", "25.0%")) compose.onNodeWithText(text).assertExists()
+        for (text in listOf("25,920", "7.6 mmol/L", "6.6%", "40.0%", "75.0%", "25.0%")) compose.onNodeWithText(text).assertExists()
     }
 
     @Test fun aGlucoseCardWithoutASummaryHasNoFigures() {

@@ -253,11 +253,18 @@ class MeasurementsRedesignTest {
             compose.onAllNodesWithContentDescription("Time range, 1 year. Change").fetchSemanticsNodes().isNotEmpty()
         }
     }
-    @Test fun `incomplete rollup is labeled and raw recent stays visible`() {
-        api.on("families/$FAMILY_ID/measurements/daily", """{"coverage":{"complete":false,"rebuilding":true},"days":[]}""")
+    /** Raw readings hold this whole window, so nothing is missing and nothing is said. */
+    @Test fun `a history the server still prepares shows its readings and is read again until it is ready`() {
+        val preparing = """{"coverage":{"complete":false,"rebuilding":true},"days":[]}"""
+        api.on("families/$FAMILY_ID/measurements/daily", preparing)
         render(null, waitForBucket = false)
-        compose.awaitText("Rebuilding history")
         compose.shows("142/88 mmHg")
+        Assert.assertEquals(0, compose.countOf("Preparing your full history"))
+        api.on("families/$FAMILY_ID/measurements/daily", daily(scale = 300))
+        compose.mainClock.advanceTimeBy(HISTORY_RETRY_MS + 500)
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithContentDescription("Measurement chart, 3 hours", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun render(name: String?, theme: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f,

@@ -180,6 +180,9 @@ fun DossierScreen(
     }
 }
 
+/** The space above the header block: none under a line that holds Back. */
+internal val LocalHeaderTop = androidx.compose.runtime.compositionLocalOf { Space.headerTop }
+
 /**
  * The header block: eyebrow, serif title, optional intro, and whatever the screen hangs under them.
  *
@@ -244,7 +247,7 @@ fun ScreenHeader(
             Modifier.padding(
                 start = Space.gutter,
                 end = Space.gutter,
-                top = Space.headerTop,
+                top = LocalHeaderTop.current,
                 bottom = Space.headerBottom,
             ),
         ) {

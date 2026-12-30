@@ -2411,17 +2411,7 @@ fun MeasurementChart(
         if (!cumulative) {
             memberPoints
         } else {
-            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone(formatContext)
-            val dayOf = { m: MeasurementOut ->
-                java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
-            }
-            val byDay = LinkedHashMap<java.time.LocalDate, MeasurementOut>()
-            countedInDayTotal(memberPoints, dayOf).forEach { m ->
-                val d = dayOf(m)
-                val ex = byDay[d]
-                byDay[d] = if (ex == null) m else ex.copy(value = ex.value + m.value)
-            }
-            byDay.values.toList()
+            dayTotals(memberPoints, hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone(formatContext))
         }
     }
     val sorted = remember(prepared) { prepared.sortedBy { measuredMillis(it.measured_at) } }
@@ -2587,7 +2577,7 @@ fun MeasurementChart(
         return if (paired && v2 != null) "${format(p.value)}/${format(v2)}" else format(p.value)
     }
     fun pointWhen(p: MeasurementOut): String = measuredMillis(p.measured_at)
-        .let { if (dateOnly) fmtDay(it, formatContext) else fmtInstant(it, formatContext) }
+        .let { if (dateOnly || cumulative) fmtDay(it, formatContext) else fmtInstant(it, formatContext) }
     val chartDesc = withPointRangesSpoken(if (memberPoints.isEmpty()) {
         "Chart with no readings"
     } else {
@@ -3145,10 +3135,10 @@ fun MeasurementChart(
     if (showSummary) {
         pts.lastOrNull()?.let { last ->
             // The last point of a bucketed series is a bucket MEAN (or day total), never a reading.
-            val latestLabel = if (grain == Grain.RAW) {
-                "Latest"
-            } else if (cumulative) {
+            val latestLabel = if (cumulative) {
                 "Latest daily total"
+            } else if (grain == Grain.RAW) {
+                "Latest"
             } else {
                 "Latest ${grainAdjective(grain)} mean"
             }

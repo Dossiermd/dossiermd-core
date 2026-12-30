@@ -197,6 +197,24 @@ fun needsSeriesRawRead(indexRefused: Boolean, grain: Grain, bucketsUsable: Boole
 fun rawRefusedNote(grain: Grain): String =
     "Too many readings to chart individually — showing ${grainAdjective(grain)} summaries."
 
+/**
+ * The line under a chart whose buckets can't stand in, so it is drawn from raw readings — or null
+ * when those are every reading of the window ([clamped] to the last year = false, [sampled] = false):
+ * then nothing is missing and there is nothing to say. [rebuilding]: the server gets further with each
+ * read, so the screen asks again and the line goes by itself. Twin: iOS `coverageFallbackNote`; web
+ * `fallbackNote` (its fallback is 30 days, with a "Show anyway").
+ */
+fun coverageFallbackNote(rebuilding: Boolean, clamped: Boolean, sampled: Boolean): String? {
+    val shows = if (clamped) "the last year" else if (sampled) "a sample of your readings" else return null
+    return if (rebuilding) "Preparing your full history. Until it's ready, this chart shows $shows."
+    else "Your full history can't be shown right now. This chart shows $shows."
+}
+
+/** How long between two reads while the server prepares a history ([RollupCoverage.rebuilding]), and
+ *  how many before the screen stops asking. Twin: iOS `historyRetrySeconds`/`historyRetries`; web polls while open. */
+const val HISTORY_RETRY_MS = 3_000L
+const val HISTORY_RETRIES = 60
+
 /** Clamp a fetch window to at most [maxDays], keeping its END. Used for the server-bounded bucket
  *  fetch. Twin: web `clampWindow` (which returns the whole window; only the start can move). */
 fun clampWindowStart(start: LocalDate?, end: LocalDate, maxDays: Long): LocalDate {
