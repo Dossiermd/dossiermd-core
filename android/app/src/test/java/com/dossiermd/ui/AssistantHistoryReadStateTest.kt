@@ -512,13 +512,13 @@ class AssistantHistoryReadStateTest {
         compose.renderScreen(heightDp = 900) {
             AssistantScreen(repo, testSession(), initialMemberId = MEMBER_ID)
         }
-        compose.awaitText("When was my last tetanus shot?")
-        compose.onNodeWithText("When was my last tetanus shot?", substring = false)
+        compose.awaitText("Which vaccinations are on record?")
+        compose.onNodeWithText("Which vaccinations are on record?", substring = false)
             .performClick()
         compose.awaitText(AUTH_ERROR_TITLE)
 
         assertGone(
-            "When was my last tetanus shot?",
+            "Which vaccinations are on record?",
             "Something went wrong answering that. Please try again.",
             "Retry",
             "Searching your records…",

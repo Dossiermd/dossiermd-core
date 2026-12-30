@@ -36,8 +36,8 @@ class AssistantRateLimitUiTest {
     @Test fun `a 429 stream response shows the usage-cap copy with no Retry button`() {
         api.on(streamPath, """{"detail":"Too many attempts. Please wait a moment and try again."}""", statusCode = 429)
         compose.renderScreen { AssistantScreen(api.repository(), testSession(), initialMemberId = "mem-1") }
-        compose.awaitText("When was my last tetanus shot?")
-        compose.onNodeWithText("When was my last tetanus shot?", substring = false).performClick()
+        compose.awaitText("Which vaccinations are on record?")
+        compose.onNodeWithText("Which vaccinations are on record?", substring = false).performClick()
         compose.awaitText(ASSISTANT_RATE_LIMIT_MESSAGE)
         compose.onNodeWithText(ASSISTANT_RATE_LIMIT_MESSAGE, substring = false).performScrollTo()
         compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
@@ -52,8 +52,8 @@ class AssistantRateLimitUiTest {
         val repo = api.repository()
         api.stop()
         compose.renderScreen { AssistantScreen(repo, testSession(), initialMemberId = "mem-1") }
-        compose.awaitText("When was my last tetanus shot?")
-        compose.onNodeWithText("When was my last tetanus shot?", substring = false).performClick()
+        compose.awaitText("Which vaccinations are on record?")
+        compose.onNodeWithText("Which vaccinations are on record?", substring = false).performClick()
         compose.awaitText("You're offline — your question is still here.")
         compose.onNodeWithText("Retry", substring = false).performScrollTo()
     }

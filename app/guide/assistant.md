@@ -19,6 +19,16 @@ and all incomplete family history, including whole-family conversations. All chi
 evidence and messages cascade with explicit thread/family deletion. A keep-everything
 departure retains the conversation; dependencies and completeness have no age-based TTL.
 
+**Answers without a model** (`app/rag/excerpts.py`) are the normal way to run, not an error
+state. The API picks the kind of record the question names, narrows it to the words the
+question shares with it, and quotes the lines (`RetrievedChunk.facts`, built beside the
+model's `text` in `app/rag/structured.py`) in the account's units and date format. It never
+interprets: no kind on record is said plainly, out-of-range results are counted from their own
+stored ranges, and a question that asks for a judgement is told so. The sidecar answers 409
+when it has no model. `MODEL_DID_NOT_ANSWER` heads the answer only when a model is set up and
+failed. A citation covers only what the answer shows. The questions the clients suggest must be
+ones this path answers well (`ASSISTANT_QUESTIONS`, `shared/TWINS.md`).
+
 Threads, messages and both dependency tables are explicitly excluded from encrypted
 backups, JSON/FHIR exports, portable archives and the viewer; originals and authorized
 journals keep their existing export paths.

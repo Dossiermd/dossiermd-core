@@ -77,7 +77,7 @@ The recovery service from [`recovery_hsm/main.py`](gh:recovery_hsm/main.py). It 
 
 `ollama` hosts the local language model. Models persist in the `ollama_models` volume. `ollama` has no internet access, so models are downloaded by the `ollama-pull` job instead.
 
-`ai` is the model sidecar from [`ai/main.py`](gh:ai/main.py). Compose configures it to use `sentence-transformers/all-MiniLM-L6-v2` for embeddings, `llama3.2:3b` through `ollama` for chat, and `large-v3-turbo` for local speech-to-text. The embedding and speech models are downloaded when the image is built, and the image then runs with Hugging Face offline mode on. The API reaches it as `http://ai:8001`. If it is absent or unreachable, assistant questions fall back to stub query embeddings and extractive answers, and indexing jobs fail and retry later instead of storing stub vectors. See [Turn on the AI features](../how-to/self-hosting/enable-ai-features.md).
+`ai` is the model sidecar from [`ai/main.py`](gh:ai/main.py). Compose configures it to use `sentence-transformers/all-MiniLM-L6-v2` for embeddings, `llama3.2:3b` through `ollama` for chat, and `large-v3-turbo` for local speech-to-text. The embedding and speech models are downloaded when the image is built, and the image then runs with Hugging Face offline mode on. The API reaches it as `http://ai:8001`. If it is absent or unreachable, assistant questions fall back to stub query embeddings and to answers that quote the matching records, and indexing jobs fail and retry later instead of storing stub vectors. See [Turn on the AI features](../how-to/self-hosting/enable-ai-features.md).
 
 `ai` depends on `ollama` being healthy, so a plain `docker compose up` starts both.
 

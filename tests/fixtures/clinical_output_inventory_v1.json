@@ -4527,33 +4527,33 @@
      "reason": "Means over sleep nights, cycle gaps, OCR confidences, nutrition, trigger series and weather hours; none reads a measurement summary or policy.",
      "evidence": {
       "path": "app/rag/structured.py",
-      "symbol": "_sleep_text"
+      "symbol": "_sleep_lines"
      },
      "sites": [
       {
        "path": "app/rag/structured.py",
-       "owner": "_cycle_text",
+       "owner": "_cycle_lines",
        "kind": "mean",
        "callee": "sum/len",
        "ordinal": 1
       },
       {
        "path": "app/rag/structured.py",
-       "owner": "_sleep_text",
+       "owner": "_sleep_lines",
        "kind": "mean",
        "callee": "sum/len",
        "ordinal": 1
       },
       {
        "path": "app/rag/structured.py",
-       "owner": "_sleep_text",
+       "owner": "_sleep_lines",
        "kind": "mean",
        "callee": "sum/len",
        "ordinal": 2
       },
       {
        "path": "app/rag/structured.py",
-       "owner": "_nutrition_text",
+       "owner": "_nutrition_lines",
        "kind": "mean",
        "callee": "sum/len",
        "ordinal": 1

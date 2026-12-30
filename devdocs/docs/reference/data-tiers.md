@@ -151,7 +151,7 @@ Automated jobs and features that decrypt data inside the server.
 | --- | --- | --- | --- |
 | Search indexing for the assistant (RAG) | chunked, embedded, stored encrypted | never indexed | [`app/rag/indexer.py`](gh:app/rag/indexer.py) |
 | Assistant retrieval | decrypted and ranked in memory; a chunk older than its record is left out | filtered at query time, including stale chunks | [`app/rag/retrieval.py`](gh:app/rag/retrieval.py) |
-| Assistant structured context | current medications and supplements, treatment cycles, allergies and intolerances, immunizations, lab history, latest measurements, cycle, sleep, workouts, nutrition | excluded | [`app/rag/structured.py`](gh:app/rag/structured.py) |
+| Assistant structured context | current medications and supplements, treatment cycles, allergies and intolerances, conditions, immunizations, lab history, latest measurements, cycle, sleep, workouts, nutrition | excluded | [`app/rag/structured.py`](gh:app/rag/structured.py) |
 | Record explanations | selected evidence | excluded | [`app/services/record_explanations/sources.py`](gh:app/services/record_explanations/sources.py) |
 | Document parsing, OCR and lab extraction | parsed in the restricted runner | not parsed | [`app/services/documents.py`](gh:app/services/documents.py) |
 | Malware scanning | streamed to ClamAV | decrypted by the `malware-scan` worker and streamed to ClamAV; nothing extracted | [`app/services/file_scan.py`](gh:app/services/file_scan.py) |
