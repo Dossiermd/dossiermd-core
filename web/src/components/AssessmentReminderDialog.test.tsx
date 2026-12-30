@@ -151,3 +151,11 @@ it("changes an off reminder's schedule by turning that one on", async () => {
   await waitFor(() => expect(update).toHaveBeenCalledWith("fam_fixture", "event_fixture", expect.objectContaining({ remind: true })));
   expect(create).not.toHaveBeenCalled();
 });
+
+it("shows the reminder that is on, not another one that is off", async () => {
+  vi.spyOn(api, "getQuestionnaireCatalog").mockResolvedValue(catalog);
+  vi.spyOn(api, "listEvents").mockResolvedValue([{ ...event, remind: true }, { ...event, id: "event_off", remind: false }]);
+  mount();
+  const dialog = await screen.findByRole("dialog", { name: "Assessment reminders" });
+  expect(await within(dialog).findByText(/Reminder set/)).toBeTruthy();
+});

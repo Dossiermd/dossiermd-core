@@ -206,6 +206,7 @@ private fun ScopedAssessmentsScreen(
     // Read-safe: the reminder card shows its own error when events fail.
     val scheduledByKey = (eventsState?.getOrNull() ?: emptyList())
         .filter { it.event_type == "assessment" && it.questionnaire_key != null && it.status == "scheduled" }
+        .sortedBy { it.remind } // one that is on wins over one that is off
         .associateBy { it.questionnaire_key!! }
 
     var toDelete by remember(repo, fid, memberId) { mutableStateOf<AssessmentOut?>(null) }

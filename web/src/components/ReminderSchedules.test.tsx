@@ -4,6 +4,7 @@ import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SchedulePage } from "@/pages/SchedulePage";
+import { AuthContext } from "@/providers/AuthProvider";
 import type { CalendarEvent, Member, Supplement } from "@/lib/types";
 import { addDaysIso, today } from "@/lib/utils";
 
@@ -147,7 +148,15 @@ describe("ReminderSchedules", () => {
       if (rest.length > 0) throw new Error("down");
       return [dose(true)];
     });
-    show();
+    // Signed in, so the person's own rows are read too.
+    render(
+      <AuthContext.Provider value={{ user: { id: "user-1" }, loading: false } as never}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter><SchedulePage variant="reminders" /></MemoryRouter>
+        </QueryClientProvider>
+      </AuthContext.Provider>,
+    );
+    expect(await screen.findByText("Couldn't load private reminder details.")).toBeTruthy();
     await settles("Verapamil", true);
   });
 

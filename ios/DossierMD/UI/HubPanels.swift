@@ -446,7 +446,8 @@ struct TriggersPanel: View {
     var body: some View {
         // Is a daily "log your check-in" reminder already set for this person? (One per member —
         // the check-in is one shared row per day, so we don't stack a reminder per condition.)
-        let reminder = events.value?.first { $0.event_type == "checkin" }
+        let checkins = (events.value ?? []).filter { $0.event_type == "checkin" }
+        let reminder = checkins.first { $0.remind } ?? checkins.first
         let pack = catalog.value?.packs.first { $0.key == packKey }
         let a = analysis.value
 

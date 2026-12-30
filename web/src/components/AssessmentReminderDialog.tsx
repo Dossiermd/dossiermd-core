@@ -91,7 +91,9 @@ export function AssessmentReminderDialog({
   const eventsRead = currentRead(events);
   const scheduled = new Map<string, CalendarEvent>();
   for (const e of events.data ?? []) {
-    if (e.event_type === "assessment" && e.questionnaire_key && e.status === "scheduled") {
+    // One that is on wins over one that is off.
+    if (e.event_type === "assessment" && e.questionnaire_key && e.status === "scheduled"
+      && (e.remind !== false || !scheduled.has(e.questionnaire_key))) {
       scheduled.set(e.questionnaire_key, e);
     }
   }

@@ -652,7 +652,7 @@ private struct AssessmentReminderDialog: View {
                             let catalog = loadedCatalog.questionnaires
                             let scheduled = Dictionary(events
                                 .filter { $0.event_type == "assessment" && $0.questionnaire_key != nil && $0.status == "scheduled" }
-                                .map { ($0.questionnaire_key!, $0) }, uniquingKeysWith: { _, b in b })
+                                .map { ($0.questionnaire_key!, $0) }, uniquingKeysWith: { a, b in b.remind || !a.remind ? b : a })
                             if let def = catalog.first(where: { $0.key == picked?.key && canStartQuestionnaire($0) }) {
                                 let editing = scheduled[def.key]
                                 MutedText(

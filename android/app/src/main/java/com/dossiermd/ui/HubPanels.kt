@@ -482,7 +482,7 @@ internal fun TriggersPanel(
         // One that was turned off is turned on again, never set up twice.
         repo.api.events(fid, memberId, includeOff = true)
     }
-    val reminder = events?.getOrNull()?.firstOrNull { it.event_type == "checkin" }
+    val reminder = events?.getOrNull()?.filter { it.event_type == "checkin" }?.let { all -> all.firstOrNull { it.remind } ?: all.firstOrNull() }
     // The switch is a one-tap create keyed on its target — this person's check-in reminder — and
     // takes a fresh key once the reminder lands: switching it on again after a failed attempt
     // whose answer was lost replays that reminder instead of adding a second.

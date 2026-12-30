@@ -157,6 +157,13 @@ describe("TriggersPanel (hub daily check-in reminder)", () => {
     expect(api.listEvents).toHaveBeenCalledWith("f1", { member_id: "person-a", include_off: true });
   });
 
+  it("shows the check-in reminder that is on, not an older one that is off", async () => {
+    api.listEvents.mockResolvedValue([{ id: "e1", event_type: "checkin", remind: false }, { id: "e2", event_type: "checkin", remind: true }]);
+    renderWith(ui);
+    const sw = await screen.findByRole("switch", { name: /remind me to check in daily/i });
+    await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+  });
+
   it("triggersPanelRetryReusesTheKey", async () => {
     renderWith(ui);
     await expectRetryReusesTheKey(new NetworkError(), toggleOn);

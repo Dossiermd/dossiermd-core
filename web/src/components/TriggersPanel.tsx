@@ -67,7 +67,8 @@ export function TriggersPanel({
     queryFn: () => api.listEvents(familyId, { member_id: member.id, include_off: true }),
     enabled: !!familyId && !!member.id,
   });
-  const reminder = (events.data ?? []).find((e) => e.event_type === "checkin");
+  const checkins = (events.data ?? []).filter((e) => e.event_type === "checkin");
+  const reminder = checkins.find((e) => e.remind !== false) ?? checkins[0];
 
   const refreshReminder = () => {
     qc.invalidateQueries({ queryKey: ["events", familyId, member.id, "checkin"] });
