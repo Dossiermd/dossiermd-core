@@ -180,28 +180,80 @@ def test_a_panel_is_not_shown_whole_for_a_shared_word():
     assert excerpt_answer("Tell me about my diabetes", loaded, GB)[1] == [CONDITIONS]
 
 
-def test_a_month_or_year_narrows_and_never_widens():
-    may = _list("lab_panel", "Spring (2026-05-05)", "LDL cholesterol 3 mmol/L", "Iron 9 u")
-    old = _list("lab_panel", "Old (2025-01-05)", "LDL cholesterol 4 mmol/L")
-    loaded = [old, OLD_PANEL, may, NEW_PANEL, MEDS, READINGS, CONDITIONS]
+def test_a_panel_asked_for_by_name_is_checked_whole():
+    iron = _list(
+        "lab_panel",
+        "Iron panel (2026-03-05)",
+        Fact("Iron 15 umol/L", True),
+        Fact("Ferritin 4 ug/L (low)", False),
+    )
+    answer, _ = excerpt_answer("Were any of my iron panel results abnormal?", [iron], GB)
+    assert "1 of the 2 results in 1 panel is marked outside" in answer
+    assert "Ferritin 4" in answer
+    thyroid = _list("lab_panel", "Thyroid (2026-02-05)", "TSH 2 mU/L")
+    assert excerpt_answer("How is my thyroid?", [iron, thyroid, MEDS], GB)[1] == [thyroid]
 
-    def cited(question):
-        return excerpt_answer(question, loaded, GB)[1]
 
-    assert cited("What were my lab results from January 2026?") == [OLD_PANEL]
-    assert cited("What were my lab results from May?") == [may]
-    assert len(cited("May I see my lab results?")) == 3
-    answer, found = excerpt_answer("Show my LDL results from 2026", loaded, GB)
-    assert len(found) == 3 and "HbA1c" not in answer and "Iron" not in answer
-    answer, found = excerpt_answer("What was my weight in 2026?", loaded, GB)
-    assert [c.kind for c in found] == ["measurement"] and "110/80" not in answer
-    assert "None of this is from 2024." in excerpt_answer("My weight in 2024?", loaded, GB)[0]
-    answer, found = excerpt_answer("What medications was I taking in 2026?", loaded, GB)
-    assert found == [MEDS] and "None of" not in answer
-    answer, _ = excerpt_answer("What were my lab results from March?", loaded, GB)
-    assert "None of the lab results I looked at are from March." in answer
+def _monthly(year: int = 2026) -> list[RetrievedChunk]:
+    return [
+        _list("lab_panel", f"Check ({year}-{m:02}-05)", "Ferritin 40 ug/L", "TSH 2 mU/L")
+        for m in range(1, 13)
+    ]
+
+
+@pytest.mark.parametrize("month", range(1, 13))
+def test_a_month_picks_its_panel(month):
+    panels = _monthly()
+    name = datetime.date(2026, month, 1).strftime("%B")
+    for when in (name, name[:3], f"{name} 2026", f"5 {name} 2026", f"{name} 5th, 2026"):
+        question = f"What were my lab results in {when}?"
+        answer, cited = excerpt_answer(question, [*panels, MEDS], GB)
+        assert cited == [panels[month - 1]], question
+        assert "None of" not in answer, question
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Hi. May I see my lab results?",
+        "Show my lab results from January to March 2026",
+        "Show my lab results since March",
+        "Show my lab results from March onwards",
+        "Show my lab results since 2025",
+    ],
+)
+def test_a_stretch_of_time_or_a_polite_may_is_not_one_month(question):
+    panels = _monthly()
+    answer, cited = excerpt_answer(question, panels, GB)
+    assert cited == panels[:-4:-1]
+    assert "None of" not in answer
+
+
+def test_a_date_that_matches_no_panel_is_said_and_nothing_is_hidden():
+    loaded = [OLD_PANEL, NEW_PANEL, MEDS, READINGS, CONDITIONS]
+    answer, cited = excerpt_answer("What was my HbA1c result in January 2026?", loaded, GB)
+    assert answer.startswith("None of these lab panels are from January 2026.")
+    assert "HbA1c 52" in answer and "mention" not in answer
+    answer, _ = excerpt_answer("What were my lab results from 2024?", loaded, GB)
+    assert "None of these lab panels are from 2024." in answer
+    assert excerpt_answer("What happened in January 2026?", loaded, GB)[1] == [OLD_PANEL]
     answer, _ = excerpt_answer("Were any of my January 2026 lab results abnormal?", loaded, GB)
     assert "None of the 1 result in 1 panel is marked outside" in answer
+
+
+def test_a_date_never_filters_other_lists():
+    conditions = _list("condition", "Conditions", "Diabetes (2026-06-11)", "Asthma", "Gout (2010)")
+    loaded = [OLD_PANEL, NEW_PANEL, MEDS, READINGS, conditions]
+    for question, chunk in (
+        ("What conditions did I have in 2026?", conditions),
+        ("What medications was I taking in 2026?", MEDS),
+        ("What measurements do I have from Jan 2024?", READINGS),
+    ):
+        answer, cited = excerpt_answer(question, loaded, GB)
+        assert cited == [chunk] and "None of" not in answer, question
+    food = _list("nutrition", "Food in the last 7 days", "2026-12-29 1900 kcal")
+    answer, cited = excerpt_answer("Do I eat more than 2000 calories a day?", [food], GB)
+    assert cited == [food] and "None of" not in answer
 
 
 def test_ranges_are_checked_in_every_panel_loaded():
