@@ -1,8 +1,6 @@
 """Encrypted persistence, restart binding, current-reader freshness and disaster recovery."""
 
-import io
 import json
-import zipfile
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
@@ -28,7 +26,7 @@ from app.services.record_explanations.sources import (
     load_source,
     prepare_evidence,
 )
-from tests.restore_helpers import replay_restored, restore_in_scope
+from tests.restore_helpers import replay_restored, restore_in_scope, unpack_backup
 from tests.test_record_explanation_sources import _create
 from tests.test_scaling_backup import _auth, _ctx
 
@@ -481,11 +479,10 @@ async def test_raw_backup_restores_encrypted_artifacts_links_document_coverage_w
         spool, _ = await create_backup_archive(session, UUID(ctx[1]), principal)
         blob = spool.read()
         spool.close()
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        tables = json.loads(archive.read("manifest.json"))["tables"]
-        assert len(tables["record_explanations"]) == 3
-        assert all("requested_by" not in row for row in tables["record_explanations"])
-        assert "Exact body" not in json.dumps(tables)
+    tables = unpack_backup(blob)[0]["tables"]
+    assert len(tables["record_explanations"]) == 3
+    assert all("requested_by" not in row for row in tables["record_explanations"])
+    assert "Exact body" not in json.dumps(tables)
     await restore_in_scope(
         restore_backup_archive, db_session, blob, ctx[3], Principal.worker("restore")
     )

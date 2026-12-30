@@ -107,8 +107,16 @@ func measurementDaySummary(total: Int, confirmed: Int, queued: Int, needsReview:
 /// Values are encoded with the RFC 3986 unreserved set only, so `&`, `+` and `:` can never
 /// split or re-read a value; `URLComponents` decodes them back exactly.
 func measurementImportPath(memberId: String, seriesKey: String) -> String {
+    "import-data?member=\(encodeRouteValue(memberId))&metric=\(encodeRouteValue(seriesKey))"
+}
+
+/// The history of one person's series. Twin: Android `personMetricRoute` (PersonVitalStories.kt).
+func personMetricRoute(_ memberId: String, _ metric: String) -> String {
+    "measurements/\(memberId)?metric=\(encodeRouteValue(metric))"
+}
+
+private func encodeRouteValue(_ value: String) -> String {
     var unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
     unreserved.insert(charactersIn: "-._~")
-    func enc(_ value: String) -> String { value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
-    return "import-data?member=\(enc(memberId))&metric=\(enc(seriesKey))"
+    return value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
 }

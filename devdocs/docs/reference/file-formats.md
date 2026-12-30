@@ -13,7 +13,7 @@ DossierMD writes several kinds of file for a family's data. This page describes 
 
 | File | Format marker | Container | Contents are | Restores or imports with |
 | --- | --- | --- | --- | --- |
-| Encrypted backup | `dossiermd.backup.v2` | ZIP | Encrypted fields and files as ciphertext; operational fields in plain text | `python -m app.cli restore` and the family's recovery phrase |
+| Encrypted backup | `dossiermd.backup.v4` | ZIP | Encrypted fields and files as ciphertext; operational fields in plain text | `python -m app.cli restore` and the family's recovery phrase |
 | Portable archive | `dossiermd.archive.v2`, schema version 6 | ZIP | Decrypted data, original files and the offline viewer | `python -m app.cli import-archive`, or the in-app import when enabled |
 | Passphrase-wrapped archive | header `DMARC1` | Framed binary | A portable archive, encrypted under a passphrase | The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) or the in-app archive import, with the same passphrase |
 | Readable export | `dossiermd.export.v1` | One JSON document | Decrypted people, relationships, records and document metadata | `POST /families/{id}/import` |
@@ -23,36 +23,45 @@ The encrypted backup is for disaster recovery on a DossierMD installation of the
 
 For diagrams of every entry in a backup and an archive, with its tier, its state and the key that protects it, see [Inside a backup and an archive](file-anatomy.mdx).
 
-## Encrypted backup, version 3
+## Encrypted backup, version 4
 
-Built by [`create_backup_archive`](gh:app/backup/archive.py#create_backup_archive) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
+Built by [`create_backup_archive`](gh:app/backup/archive.py#create_backup_archive) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2), and this layout in [ADR-0092](/adr/0092-backup-rows-and-files-in-members).
 
-The key block holds a fixed `custody_mode` marker and the key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the key block](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V3)).
+The key block holds a fixed `custody_mode` marker and the key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the key block](gh:app/backup/archive.py#preflight_backup:"custody_mode")).
 
-The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
+The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Each row goes through the check that a restore makes, as it is written. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
 ### Layout
 
 ```text
 dossiermd-backup-<family id>-<date>.zip
-├── manifest.json            every covered table's rows, and the recovery-wrapped family key
-└── documents/
-    └── <document id>.bin    one document's file ciphertext, exactly as stored
+├── manifest.json            the family, its recovery-wrapped keys and the row counts
+├── tables/
+│   └── <table name>.jsonl   one table's rows, one JSON object on each line
+├── documents/
+│   └── <document id>.bin    one file's ciphertext, exactly as stored
+├── family_members/
+│   └── <person id>.bin      a profile photo
+├── meal_photos/
+│   └── <photo id>.bin       a meal photo
+└── workout_sessions/
+    └── <workout id>.bin     a workout's GPS route
 ```
 
 ### `manifest.json`
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `format` | string | `"dossiermd.backup.v2"` |
+| `format` | string | `"dossiermd.backup.v4"` |
 | `encrypted` | boolean | Always `true` |
 | `created_at` | string | ISO 8601 UTC timestamp with microseconds |
 | `family` | object | `id` (UUID) and `name` of the family |
-| `key` | object | `recovery_salt` and `recovery_wrapped_dek`, both base64 |
-| `tables` | object | One key per table name (`family_members`, `medical_records`, `measurements`, …), each an array of row objects |
-| `counts` | object | Row count per table name |
+| `key` | object | `recovery_salt` and `recovery_wrapped_dek`, both base64, the family's public vault keys and the key epoch |
+| `counts` | object | Row count for every covered table, `0` included |
 
-Each row object has one key per mapped column, with these encodings: bytes (ciphertext) as base64, UUIDs as strings, enum values as their string value, dates and times as ISO 8601, other values as JSON. Row ids are kept. A document row has no `content_ciphertext` field; instead `content_path` names its `documents/<id>.bin` member. A document with no stored original (a metadata-only row) has no member. Profile photos, meal photos and GPS routes are inlined as base64 in their rows.
+### Table rows and files
+
+A table with rows has one `tables/<table name>.jsonl` member; an empty table has none. Each row object is one line and has one key per mapped column, with these encodings: bytes (ciphertext) as base64, UUIDs as strings, enum values as their string value, dates and times as ISO 8601, other values as JSON. Row ids are kept. The ciphertext of a document, profile photo, meal photo or GPS route is never in its row. The row's `content_path` names the `.bin` member that holds it, and a row with no stored file has no `content_path`.
 
 ### Coverage
 
@@ -89,15 +98,17 @@ The phrase itself is never stored. The code is in [`app/security/recovery.py`](g
 
 `python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads this version and refuses anything else ([ADR-0081](/adr/0081-restore-reads-current-formats-only)). The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
 
-1. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
-2. validates every row against a per-table, per-column policy, and refuses unknown fields, foreign keys that point outside the family and ids that already exist on the target
+1. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 1 MiB manifest, 64 MiB for one row, 5,000,000 rows, 256 MiB per file, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
+2. validates every row against a per-table, per-column policy, and refuses unknown fields, foreign keys that point outside the family and ids that already exist on the target. The runner reads one row at a time, so memory use does not grow with the family
 3. refuses a family that the target's erasure ledger records as erased
 4. derives the key from the phrase and opens the family's keys, and stores only the phrase-wrapped copy
 5. writes every row in one transaction with its original id, because each ciphertext's associated data names its row id
 
 A review time with no method restores as `legacy_unknown`, never as an explicit review, a method with no review time restores as no review, and an unknown method is refused. A document with no recorded scan state restores as `not_scanned`; `python -m app.cli rescan` queues it for a scan.
 
-The family must not already exist on the target. A restored family has no logins. Integrations come back disconnected with no credentials, and must be reconnected. Files restore into database storage. Restored rollups are marked stale and rebuilt. For the safeguards around restore and erasure, see [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md).
+The family must not already exist on the target. A restored family has no logins. Integrations come back disconnected with no credentials, and must be reconnected. Files restore into database storage. Restored rollups are marked stale and rebuilt. A backup that would pass these limits is never written: the download answers `413` with the code `backup_too_large`, a background export fails with the same code, and the command says so.
+
+For the safeguards around restore and erasure, see [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md).
 
 ## Portable archive
 

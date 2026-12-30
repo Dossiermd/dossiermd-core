@@ -67788,7 +67788,7 @@
     },
     "/families/{family_id}/backup": {
       "get": {
-        "description": "Portable, still-encrypted backup ZIP (``dossiermd.backup.v2``). Restore\nneeds the recovery code (CLI ``dossiermd restore``).",
+        "description": "Portable, still-encrypted backup ZIP (``dossiermd.backup.v4``). Restore\nneeds the recovery code (CLI ``dossiermd restore``).",
         "operationId": "download_backup_families__family_id__backup_get",
         "parameters": [
           {

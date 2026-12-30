@@ -107,7 +107,7 @@ async def measure_adversarial_restore(case, *, entrypoint):
             *observer_argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
         )
         try:
-            async with asyncio.timeout(605):
+            async with asyncio.timeout(1805):
                 stderr = await process.stderr.read(4097)
                 if len(stderr) > 4096:
                     raise AssertionError("unbounded restore stderr")

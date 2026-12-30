@@ -10,9 +10,15 @@ from dataclasses import replace
 import pytest
 from greenlet import GreenletExit, greenlet
 
-from app.backup.limits import BackupValidationError
+from app.backup.limits import BackupLimits, BackupValidationError
 from app.backup.runner import RestoreProfile, receive_inventory
-from app.backup.validation import restore_descriptor
+from app.backup.validation import (
+    RESTORE_POLICIES,
+    BackupAdmission,
+    read_envelope,
+    restore_descriptor,
+)
+from restore_runner.graph import check_manifest, check_row
 from restore_runner.protocol import OPERATION, frame, read_frame
 from restore_runner.worker import run
 
@@ -62,7 +68,7 @@ class HostRestoreRunner:
                 {"operation": OPERATION, "size": source.tell(), "descriptor": descriptor}
             ).encode(),
         )
-        result = await receive_inventory(source, sink, receive, send, descriptor=descriptor)
+        result = await receive_inventory(source, sink, receive, send)
         self.worker.switch()  # Consume the final acknowledgement.
         assert self.worker.dead and not incoming
         return result
@@ -94,20 +100,66 @@ async def backup_bytes(session, family_id, principal) -> bytes:
 
 
 def unpack_backup(raw: bytes) -> tuple[dict, dict[str, bytes]]:
-    """A backup's manifest and its blob members, by name."""
+    """A backup's manifest, with its rows under ``tables``, and its files, by name."""
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        blobs = {name: archive.read(name) for name in archive.namelist() if name != "manifest.json"}
-        return json.loads(archive.read("manifest.json")), blobs
+        members = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(members.pop("manifest.json"))
+    manifest["tables"] = {
+        table: [json.loads(line) for line in members.pop(f"tables/{table}.jsonl", b"").splitlines()]
+        for table in manifest["counts"]
+    }
+    return manifest, members
+
+
+def split_manifest(manifest: dict) -> tuple[dict, dict[str, list[dict]]]:
+    """The manifest as the file holds it, and its rows. Counts, and the header fields that a
+    small test manifest leaves out, are filled in."""
+    header = {name: value for name, value in manifest.items() if name != "tables"}
+    header.setdefault("created_at", "2026-01-15T12:00:00+00:00")
+    header["key"] = {"kc_std": None, "kc_priv": None, **header["key"]}
+    tables = manifest["tables"]
+    header["counts"] = dict.fromkeys(RESTORE_POLICIES, 0) | {
+        table: len(rows) for table, rows in tables.items() if rows or table not in RESTORE_POLICIES
+    }
+    return header, tables
 
 
 def pack_backup(manifest: dict, blobs: dict[str, bytes]) -> bytes:
     """The reverse of ``unpack_backup``, for a test that edited the manifest."""
+    header, tables = split_manifest(manifest)
     result = io.BytesIO()
     with zipfile.ZipFile(result, "w") as archive:
-        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr("manifest.json", json.dumps(header))
+        for table, rows in tables.items():
+            if rows:
+                archive.writestr(
+                    f"tables/{table}.jsonl", "".join(json.dumps(row) + "\n" for row in rows)
+                )
         for name, data in blobs.items():
             archive.writestr(name, data)
     return result.getvalue()
+
+
+def child_check(manifest: dict) -> None:
+    """The field checks that the isolated child makes on a manifest and its rows."""
+    header, tables = split_manifest(manifest)
+    descriptor = restore_descriptor()
+    for table in check_manifest(header, descriptor):
+        for row in tables[table]:
+            check_row(row, descriptor[table])
+
+
+def admit(manifest: dict, member_names=frozenset()):
+    """The restore's own checks on rows held in memory, without a ZIP or a runner."""
+    header, tables = split_manifest(manifest)
+    family_id, _, _ = read_envelope(header)
+    admission = BackupAdmission(family_id, BackupLimits())
+    for table in admission.counts:
+        for row in tables.get(table, []):
+            admission.add(table, row)
+    if admission.files != set(member_names):
+        raise BackupValidationError()
+    return admission.finish(header, lambda table: tables.get(table, []))
 
 
 async def replay_restored(session=None) -> int:

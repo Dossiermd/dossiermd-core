@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import stat
 import struct
 import uuid
@@ -19,6 +20,11 @@ from typing import Any, BinaryIO
 from app.backup.limits import BackupLimits, BackupValidationError, DecodeBudget
 
 CHUNK = 65536
+_TABLE_NAME = re.compile(r"tables/([a-z_]+)\.jsonl")
+_FILE_NAME = re.compile(
+    r"(?:documents|family_members|meal_photos|workout_sessions)/([0-9a-f-]{36})\.bin"
+)
+_PLAIN_TEXT = re.compile(r'[^"\\]*')
 
 
 @dataclass(frozen=True)
@@ -49,15 +55,50 @@ def _read(source: BinaryIO, offset: int, size: int) -> bytes:
     return raw
 
 
+def table_member(table: str) -> str:
+    return f"tables/{table}.jsonl"
+
+
 def canonical_name(name: str) -> bool:
-    if name == "manifest.json":
+    if name == "manifest.json" or _TABLE_NAME.fullmatch(name):
         return True
-    if not name.startswith("documents/") or not name.endswith(".bin"):
+    file = _FILE_NAME.fullmatch(name)
+    if file is None:
         return False
     try:
-        return name == f"documents/{uuid.UUID(name[10:-4])}.bin"
+        return str(uuid.UUID(file[1])) == file[1]
     except ValueError:
         return False
+
+
+class RowLines:
+    """The rows of a table member, one JSON text per line, from pieces of any size."""
+
+    def __init__(self, limits: BackupLimits) -> None:
+        self._limits = limits
+        self._pending = bytearray()
+
+    def feed(self, chunk: bytes) -> Iterator[dict[str, Any]]:
+        start = 0
+        while True:
+            end = chunk.find(b"\n", start)
+            piece = chunk[start:] if end < 0 else chunk[start:end]
+            if len(self._pending) + len(piece) > self._limits.max_row_bytes:
+                raise BackupValidationError("input_limit_exceeded")
+            self._pending += piece
+            if end < 0:
+                return
+            line, self._pending = bytes(self._pending), bytearray()
+            yield read_bounded_json(
+                [line],
+                max_bytes=self._limits.max_row_bytes,
+                max_depth=self._limits.max_json_depth,
+            )
+            start = end + 1
+
+    def finish(self) -> None:
+        if self._pending:
+            raise BackupValidationError()
 
 
 def _zip64(extra: bytes, values: list[int], sentinels: list[int]) -> list[int]:
@@ -177,7 +218,13 @@ def _inventory_zip(source: BinaryIO, limits: BackupLimits) -> ZipInventory:
         )
         if disk:
             raise BackupValidationError()
-        maximum = limits.max_manifest_bytes if name == "manifest.json" else limits.max_member_bytes
+        maximum = (
+            limits.max_manifest_bytes
+            if name == "manifest.json"
+            else limits.max_decoded_bytes
+            if name.startswith("tables/")
+            else limits.max_member_bytes
+        )
         if decoded > maximum:
             raise BackupValidationError("input_limit_exceeded")
         declared.consume(decoded)
@@ -303,12 +350,10 @@ def _scan_json(text: str, max_bytes: int, max_depth: int) -> None:
                 stack[-1][1] = "colon"
             else:
                 value()
-            pos += 1
+            pos = _PLAIN_TEXT.match(text, pos + 1).end()  # type: ignore[union-attr]
             while pos < length and text[pos] != '"':
-                if text[pos] == "\\":
-                    pos += 1
-                pos += 1
-            if pos == length:
+                pos = _PLAIN_TEXT.match(text, pos + 2).end()  # type: ignore[union-attr]
+            if pos >= length:
                 raise BackupValidationError()
             pos += 1
         elif char in "}]":

@@ -67,7 +67,8 @@ class ConnectivityMonitorTest {
         val shadow = shadowOf(app.getSystemService(ConnectivityManager::class.java))
         val scheduler = ManualScheduler()
         var offlines = 0
-        val monitor = ConnectivityMonitor(app, { offlines++ }, scheduler)
+        var internet: Boolean? = null
+        val monitor = ConnectivityMonitor(app, { offlines++ }, scheduler) { internet = it }
 
         fun listener(): ConnectivityManager.NetworkCallback {
             monitor.start()
@@ -108,6 +109,20 @@ class ConnectivityMonitorTest {
 
         f.scheduler.elapse()
         assertEquals("a validated hand-off must never show the vault snapshot", 0, f.offlines)
+    }
+
+    /** The banner blames the server only while the phone itself is on the internet. */
+    @Test fun workingInternetIsKnownFromValidationAndEndsWithTheNetwork() {
+        val f = Fixture()
+        val listener = f.listener()
+        val network = ShadowNetwork.newInstance(9)
+
+        listener.onCapabilitiesChanged(network, NetworkCapabilities())
+        assertEquals(false, f.internet)
+        listener.onCapabilitiesChanged(network, validated())
+        assertEquals(true, f.internet)
+        listener.onLost(network)
+        assertEquals(false, f.internet)
     }
 
     @Test fun aLostNetworkMarksOfflineImmediatelyAndDropsThePendingCheck() {

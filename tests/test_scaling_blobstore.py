@@ -43,7 +43,7 @@ from app.services.blobstore import (
     new_ref,
 )
 from tests.account_acceptance import valid_acceptance
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import restore_in_scope, unpack_backup
 
 # A valid 1x1 transparent PNG (same as test_photos).
 PNG = base64.b64decode(
@@ -489,16 +489,16 @@ async def test_fs_photo_survives_portable_archive_and_backup_restore(
     finally:
         spool.close()
 
-    # Encrypted backup: the member row carries the inlined photo ciphertext (non-empty).
+    # Encrypted backup: the photo's ciphertext is a file of its own.
     async with db.SessionLocal() as s:
         bspool, _bname = await create_backup_archive(s, fam_uuid, principal)
         await s.commit()
     blob = bspool.read()
     bspool.close()
-    with zipfile.ZipFile(io.BytesIO(blob)) as zf:
-        manifest = json.loads(zf.read("manifest.json"))
-        member_row = next(r for r in manifest["tables"]["family_members"] if r["id"] == self_id)
-        assert member_row["photo_ciphertext"], "photo ciphertext missing from backup manifest"
+    manifest, files = unpack_backup(blob)
+    member_row = next(r for r in manifest["tables"]["family_members"] if r["id"] == self_id)
+    assert member_row["content_path"] == f"family_members/{self_id}.bin"
+    assert files[member_row["content_path"]]
 
     # Restore onto a FRESH instance and confirm the photo decrypts back to the exact bytes.
     restored = await restore_in_scope(
@@ -513,7 +513,7 @@ async def test_fs_photo_survives_portable_archive_and_backup_restore(
             .options(undefer(FamilyMember.photo_ciphertext))
         )
     ).scalar_one()
-    # The inlined blob restores as a valid db-backed row (no fs ref on the fresh instance).
+    # The file restores as a valid db-backed row (no fs ref on the fresh instance).
     assert member.photo_storage_backend == BACKEND_DB
     assert member.photo_storage_ref is None
     async with open_family_cipher(

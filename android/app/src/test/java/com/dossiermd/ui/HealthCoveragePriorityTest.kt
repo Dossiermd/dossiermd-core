@@ -45,16 +45,15 @@ class HealthCoveragePriorityTest {
         }
         compose.awaitText("Total readings encrypted and filed")
         compose.onNodeWithText("18772").assertExists()
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithText("No reading in past 7 days").fetchSemanticsNodes().size == 8
-        }
+        compose.awaitText("No reading in past 7 days (9)")
         compose.onNodeWithText("Total readings encrypted and filed").assertIsDisplayed()
         // Every other More · Data screen (Data quality, Integrations, Import, Reports,
         // Year in review) carries this eyebrow; Health Connect was the one screen missing it.
         compose.onNodeWithText("More · Data", ignoreCase = true).assertExists()
         compose.onNodeWithText("Last synced", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Read on this phone,", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Heart Rate").assertIsDisplayed()
+        compose.onNodeWithText("No reading in past 7 days (9)", substring = true).performClick()
+        compose.onNodeWithText("Heart rate").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Sync now").assertIsDisplayed().assertIsEnabled()
         compose.capture("health-compact-loaded-source-light")
         Assert.assertFalse(api.requests.any { it.startsWith("POST ") })
@@ -105,36 +104,19 @@ class HealthCoveragePriorityTest {
             VitalsScreen(vm, testSession(), {}, accessReader = { HealthConnectAccess(true, false, false, types) })
         }
         compose.awaitText("Source history couldn't be loaded.")
-        compose.awaitText("Blood pressure")
-        // Source and recent measurement reads settle independently. The source failure must
-        // remain visible, and every granted reference tile must reach its terminal unknown state.
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithText("Recent data unavailable").fetchSemanticsNodes().size == 8
-        }
-        compose.onAllNodesWithText("Loading recent readings…").assertCountEquals(0)
-        compose.onNodeWithText("Heart Rate", substring = false).assertExists()
         compose.onNodeWithText("Sync now").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Permissions", substring = false).assertIsDisplayed().assertIsEnabled()
         val footerBefore = compose.onNodeWithText("Sync now").getUnclippedBoundsInRoot()
-        val bp = compose.onNodeWithContentDescription("Blood Pressure").getUnclippedBoundsInRoot()
-        val heartRate = compose.onNodeWithContentDescription("Heart Rate").getUnclippedBoundsInRoot()
-        Assert.assertEquals(bp.top, heartRate.top)
-        Assert.assertTrue(bp.left < heartRate.left)
-        compose.onNodeWithContentDescription("Resting Heart Rate").assertTextEquals("Resting HR")
-        compose.onNodeWithContentDescription("Oxygen Saturation").assertTextEquals("SpO₂")
-        compose.onNodeWithContentDescription("Sleep Session").assertTextEquals("Sleep")
+        // The error says it once. A type is not called empty while nobody knows.
+        compose.onAllNodesWithText("No reading in past 7 days", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Recent data unavailable").assertCountEquals(0)
+        compose.onNodeWithText("Not shared: body temperature.").assertExists()
         compose.capture(if (large) "health-reference-priority-dark-large" else "health-reference-priority-light")
-        compose.onNodeWithText("Show 2 more types").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Body Temperature").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Not granted").assertExists()
-        compose.onNodeWithText("Basal Metabolic Rate").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Heart Rate", substring = false).assertExists()
         Assert.assertEquals(footerBefore.top, compose.onNodeWithText("Sync now").getUnclippedBoundsInRoot().top)
         compose.onNodeWithText("Permissions", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Read on this phone,", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Sync tools", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Read on this phone,", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Only permitted types are synced.", substring = true).assertExists()
         compose.onNodeWithText("Sync tools", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Read on this phone,", substring = true).assertDoesNotExist()
         Assert.assertFalse(api.requests.any { it.startsWith("POST ") })

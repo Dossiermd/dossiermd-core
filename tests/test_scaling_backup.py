@@ -4,9 +4,9 @@ Covers the streamed builders introduced for scale:
 
 * the portable archive endpoint streams a real zip (spooled temp file, not one
   giant in-RAM Response) and still round-trips end-to-end through the API;
-* the encrypted backup v2 container (a ZIP with per-document ciphertext members)
+* the encrypted backup (a ZIP with a member per table and per stored file)
   round-trips with ids + document bytes preserved;
-* a coverage guard: every family-scoped model must be either carried by the v2
+* a coverage guard: every family-scoped model must be either carried by the
   backup or on the explicit exclusion list — a new domain can't silently fall
   out of disaster recovery;
 * archive import fidelity with pre-assigned ids + batched flushes (measurements
@@ -623,7 +623,7 @@ async def test_account_styles_stay_outside_family_backups_and_readable_exports(c
             session, uuid.UUID(unit_id), Principal.worker("backup")
         )
     with spool, zipfile.ZipFile(spool) as archive:
-        assert "users" not in json.loads(archive.read("manifest.json"))["tables"]
+        assert "users" not in json.loads(archive.read("manifest.json"))["counts"]
         for name in archive.namelist():
             payload = archive.read(name)
             assert b'"date_style"' not in payload
@@ -839,9 +839,9 @@ async def test_assistant_cache_never_rides_portable_or_encrypted_backup(client, 
         )
         with zipfile.ZipFile(spool) as archive:
             assert_no_assistant_artifacts(archive, sentinels, ciphertexts)
-            tables = json.loads(archive.read("manifest.json"))["tables"]
-            assert len(tables["medical_records"]) == 1
-            assert len(tables["journal_entries"]) == 2
+            counts = json.loads(archive.read("manifest.json"))["counts"]
+            assert counts["medical_records"] == 1
+            assert counts["journal_entries"] == 2
         spool.close()
 
 
@@ -1206,13 +1206,13 @@ async def test_backup_zip_round_trip(
                 assert sentinel.encode() not in payload_bytes
             assert b'"dose"' not in payload_bytes
             assert b'"dose_unit"' not in payload_bytes
-        manifest = json.loads(z.read("manifest.json"))
-        assert manifest["format"] == "dossiermd.backup.v3"
+        manifest, _ = unpack_backup(blob)
+        assert manifest["format"] == "dossiermd.backup.v4"
         assert raw not in json.dumps(manifest)
         assert hashed not in json.dumps(manifest)
         assert "connection_codes" not in manifest["tables"]
         assert_no_account_state(
-            [z.read(name).decode() for name in z.namelist() if name.endswith(".json")],
+            [z.read(name).decode() for name in z.namelist() if not name.endswith(".bin")],
             security_sentinels,
         )
         tables = manifest["tables"]
@@ -1233,7 +1233,11 @@ async def test_backup_zip_round_trip(
         ] == [(logged.json()["id"], ids["supplement_id"], "2026-09-07")]
         assert tables["documents"][0]["content_path"] == f"documents/{ids['document_id']}.bin"
         assert "audit_logs" not in tables and "instance_settings" not in tables
-        assert z.namelist() == ["manifest.json", f"documents/{ids['document_id']}.bin"]
+        assert z.namelist() == [
+            "manifest.json",
+            *(f"tables/{name}.jsonl" for name, rows in tables.items() if rows),
+            f"documents/{ids['document_id']}.bin",
+        ]
         async with db.SessionLocal() as session:
             source = await session.get(Document, uuid.UUID(ids["document_id"]))
             source_ciphertext = b"".join([raw async for raw in _blob_chunks(session, source)])
@@ -1986,16 +1990,15 @@ async def test_connector_activity_encrypted_backup_preserves_columns_and_aad(cli
         await session.commit()
     blob = spool.read()
     spool.close()
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        night_row = manifest["tables"]["sleep_entries"][0]
-        workout_row = manifest["tables"]["workout_sessions"][0]
-        integration_row = manifest["tables"]["integrations"][0]
-        assert night_row["source_app"] == "Oura"
-        assert (workout_row["source_app"], workout_row["external_id"]) == ("Oura", "oura:1")
-        assert integration_row["unavailable"] == "workout"
-        assert str(integration_row["connected_at"]).startswith("2024-01-02")
-        assert "Evening run" not in json.dumps(manifest)
+    manifest, _ = unpack_backup(blob)
+    night_row = manifest["tables"]["sleep_entries"][0]
+    workout_row = manifest["tables"]["workout_sessions"][0]
+    integration_row = manifest["tables"]["integrations"][0]
+    assert night_row["source_app"] == "Oura"
+    assert (workout_row["source_app"], workout_row["external_id"]) == ("Oura", "oura:1")
+    assert integration_row["unavailable"] == "workout"
+    assert str(integration_row["connected_at"]).startswith("2024-01-02")
+    assert "Evening run" not in json.dumps(manifest)
     await restore_in_scope(
         restore_backup_archive, db_session, blob, recovery, Principal.worker("restore")
     )
@@ -2173,9 +2176,7 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
         blob = spool.read()
         spool.close()
         await source.commit()
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        entries = {name: z.read(name) for name in z.namelist()}
-    manifest = json.loads(entries["manifest.json"])
+    manifest, files = unpack_backup(blob)
     serialized = next(
         row for row in manifest["tables"]["measurements"] if row["id"] == ids["measurement_id"]
     )
@@ -2213,11 +2214,7 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
             "phase": "complete",
         }
     ]
-    entries["manifest.json"] = json.dumps(manifest).encode()
-    rewritten = io.BytesIO()
-    with zipfile.ZipFile(rewritten, "w") as z:
-        for name, payload in entries.items():
-            z.writestr(name, payload)
+    rewritten = pack_backup(manifest, files)
     # Recovery rewrap succeeds with a completely different local master key.
     monkeypatch.setattr(kms_mod, "_kms", LocalKMS(b"R" * 32))
     # Operational checkpoints are excluded authority, rejected before any mutation.
@@ -2228,21 +2225,17 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
         await restore_in_scope(
             restore_backup_archive,
             db_session,
-            rewritten.getvalue(),
+            rewritten,
             recovery,
             Principal.worker("restore"),
         )
     assert await db_session.scalar(select(func.count()).select_from(Family)) == 0
     del manifest["tables"]["clinical_data_repair_state"]
-    entries["manifest.json"] = json.dumps(manifest).encode()
-    rewritten = io.BytesIO()
-    with zipfile.ZipFile(rewritten, "w") as z:
-        for name, payload in entries.items():
-            z.writestr(name, payload)
+    rewritten = pack_backup(manifest, files)
     restored_id = await restore_in_scope(
         restore_backup_archive,
         db_session,
-        rewritten.getvalue(),
+        rewritten,
         recovery,
         Principal.worker("restore"),
     )
@@ -2455,22 +2448,17 @@ async def test_backup_restores_measurement_without_unit(client, db_session, mode
         spool.close()
         await source.commit()
 
-    rewritten = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(blob)) as src, zipfile.ZipFile(rewritten, "w") as dst:
-        manifest = json.loads(src.read("manifest.json"))
-        serialized = manifest["tables"][model.__tablename__][0]
-        assert serialized["unit"] is None
-        if omit_unit:
-            del serialized["unit"]
-        for name in src.namelist():
-            dst.writestr(
-                name, json.dumps(manifest).encode() if name == "manifest.json" else src.read(name)
-            )
+    manifest, files = unpack_backup(blob)
+    serialized = manifest["tables"][model.__tablename__][0]
+    assert serialized["unit"] is None
+    if omit_unit:
+        del serialized["unit"]
+    rewritten = pack_backup(manifest, files)
     assert (
         await restore_in_scope(
             restore_backup_archive,
             db_session,
-            rewritten.getvalue(),
+            rewritten,
             recovery,
             Principal.worker("restore"),
         )
@@ -2522,22 +2510,17 @@ async def test_backup_restore_drops_tampered_plaintext_provenance(
         blob = spool.read()
         spool.close()
         await source.commit()
-    rewritten = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(blob)) as src, zipfile.ZipFile(rewritten, "w") as dst:
-        manifest = json.loads(src.read("manifest.json"))
-        measurement = next(
-            r for r in manifest["tables"]["measurements"] if r["id"] == ids["measurement_id"]
-        )
-        original_ciphertext = measurement["value_ciphertext"]
-        measurement["original_unit"] = provenance
-        for name in src.namelist():
-            dst.writestr(
-                name, json.dumps(manifest).encode() if name == "manifest.json" else src.read(name)
-            )
+    manifest, files = unpack_backup(blob)
+    measurement = next(
+        r for r in manifest["tables"]["measurements"] if r["id"] == ids["measurement_id"]
+    )
+    original_ciphertext = measurement["value_ciphertext"]
+    measurement["original_unit"] = provenance
+    rewritten = pack_backup(manifest, files)
     await restore_in_scope(
         restore_backup_archive,
         db_session,
-        rewritten.getvalue(),
+        rewritten,
         recovery,
         Principal.worker("restore"),
     )
@@ -3012,7 +2995,7 @@ async def test_operator_realm_is_absent_from_patient_artifacts(client):
         await session.commit()
     try:
         with zipfile.ZipFile(spool) as archive:
-            assert OPERATOR_TABLES.isdisjoint(json.loads(archive.read("manifest.json"))["tables"])
+            assert OPERATOR_TABLES.isdisjoint(json.loads(archive.read("manifest.json"))["counts"])
             for name in archive.namelist():
                 _assert_no_operator_state(
                     archive.read(name), sentinels, json_member=name.endswith(".json")
@@ -3273,7 +3256,10 @@ async def test_backups_restore_under_new_master(client, db_session, monkeypatch)
         source_ciphertext = b"".join([chunk async for chunk in _blob_chunks(s, source)])
         await s.commit()
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        assert z.namelist() == ["manifest.json", f"documents/{document_id}.bin"]
+        assert [name for name in z.namelist() if not name.startswith("tables/")] == [
+            "manifest.json",
+            f"documents/{document_id}.bin",
+        ]
         assert z.read(f"documents/{document_id}.bin") == source_ciphertext
 
     # Only the recovery phrase opens the backup.
@@ -3349,10 +3335,8 @@ async def _backup(family_id: str) -> tuple[dict, list[str], bytes]:
         await session.commit()
     blob = spool.read()
     spool.close()
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        names = archive.namelist()
-    return manifest, names, blob
+    manifest, files = unpack_backup(blob)
+    return manifest, list(files), blob
 
 
 @pytest.mark.asyncio

@@ -22,7 +22,7 @@ from app.services.hubs.resolve import resolve_tiles
 from tests.event_helpers import resolve_body
 from tests.hub_helpers import resolve_ctx
 from tests.recent_auth_cases import proof_headers
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import pack_backup, restore_in_scope, unpack_backup
 from tests.test_api_v1 import _auth, _ctx, _mint
 from tests.test_api_v1_events_privacy import _event
 from tests.test_scaling_backup import _ctx as _backup_ctx
@@ -438,19 +438,12 @@ async def test_backup_event_privacy_round_trip(client, db_session, legacy):
         )
     blob = spool.read()
     spool.close()
-    with zipfile.ZipFile(io.BytesIO(blob)) as source:
-        manifest = json.loads(source.read("manifest.json"))
-        if not legacy:
-            assert manifest["tables"]["calendar_events"][0]["exclude_from_processing"] is True
-        else:
-            manifest["tables"]["calendar_events"][0].pop("exclude_from_processing", None)
-            output = io.BytesIO()
-            with zipfile.ZipFile(output, "w") as target:
-                for name in source.namelist():
-                    target.writestr(
-                        name, json.dumps(manifest) if name == "manifest.json" else source.read(name)
-                    )
-            blob = output.getvalue()
+    manifest, files = unpack_backup(blob)
+    if not legacy:
+        assert manifest["tables"]["calendar_events"][0]["exclude_from_processing"] is True
+    else:
+        manifest["tables"]["calendar_events"][0].pop("exclude_from_processing", None)
+        blob = pack_backup(manifest, files)
     await restore_in_scope(
         restore_backup_archive, db_session, blob, recovery, Principal.worker("restore")
     )

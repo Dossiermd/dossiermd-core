@@ -574,11 +574,11 @@ marker commit together, so it sees neither and serves only the pre-restore datab
 `python -m app.cli reapply-erasures --restored-database` with ingress closed: a marker
 inside the restored database cannot prove that the snapshot itself was replayed.
 
-Family backup restore admits a detached, typed graph through
-`app/backup/validation.py` before recovery unwrap or mutation. Its explicit
+Family backup restore admits every row through
+`app/backup/validation.py`, one at a time, before recovery unwrap or mutation. Its explicit
 column/FK policy rejects installation authority (including supplied null login
 links), foreign ownership/children, duplicate/destination IDs and unclassified
-fields. The shared v1/v2/CLI apply core rechecks erasure and existence under the
+fields. The apply core rechecks erasure and existence under the
 family crypto lock, then reconstructs the prepared recovery envelope and applies
 inside a savepoint without committing unrelated caller work. IDs/AAD and medical
 ciphertext survive recovery under a different KMS master key. New backups omit
@@ -589,7 +589,8 @@ DB-backed ciphertext, never dereferenced on the destination. The operator reader
 streamed bytes and bounded JSON, and validates a reviewed schema in a credential-free
 container before KDF/unwrap or destination writes. The parser runner's userns/cgroup runtime
 primitives provide its separate fixed streaming profile; no in-process fallback
-exists. The parent independently validates row fields and blob references, reserves
+exists. The child checks the ZIP and the form of each row; the parent
+checks the fields again and alone checks ids, links, counts and file references, reserves
 bounded ciphertext spool capacity, and applies only a complete admitted result.
 Backup emission uses the same limits and a refreshed coherent snapshot. Actual
 runtime isolation/resource proof and largest-family recovery
@@ -2002,11 +2003,11 @@ file-safety policy above has already decided those.
 - **ZIP entries.** `ZipEntries` is the only writer of patient-data ZIP members (collections,
   portable archives with their viewer shards and previews, encrypted backups). One instance per
   archive owns its name namespace. Generated paths (`manifest.json`, `data/<key>.json`,
-  `documents/<member>/<document>.<suffix>`, `documents/<uuid>.bin` in a backup) are refused,
+  `documents/<member>/<document>.<suffix>`, `<table>/<uuid>.bin` and `tables/<table>.jsonl` in a
+  backup) are refused,
   never renamed, unless already canonical; a flat name is NFC, separator/control-free, bounded to
-  180 UTF-8 bytes, never a Windows device name, and unique under case folding. Backup member
-  paths and ciphertext are byte-for-byte unchanged, and historical backups and archives still
-  restore and import.
+  180 UTF-8 bytes, never a Windows device name, and unique under case folding. Backup
+  ciphertext is copied byte for byte.
 - **Download names.** Every outbound Content-Disposition is one ASCII value with a quoted ASCII
   fallback and an RFC 5987 `filename*=UTF-8''…` parameter. Raw files keep their opaque UUID +
   approved suffix; archive, backup and CSV downloads use the producer's own fixed name, never

@@ -38,6 +38,7 @@ from app.security.xwing import xwing_keygen_derand
 from tests.device_emergency import emergency_keys
 from tests.outward_helpers import Device, device_member, open_handle
 from tests.report_review_cases import enforced_mode  # noqa: F401
+from tests.restore_helpers import backup_bytes, unpack_backup
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]
 
@@ -539,19 +540,18 @@ async def test_emergency_keys_without_a_valid_approval_are_refused(client, hsm):
 async def test_the_approval_never_rides_a_backup(client, hsm):
     """Grants (and so their key material, the approval among it) are left out of the
     encrypted backup: a restore brings back no grant."""
-    from app.backup.archive import BackupLimits, preflight_backup
+    from app.security.principal import Principal
 
     owner, _ = await _pair(client)
     await owner.grant()
     async with db.SessionLocal() as session:
-        with await preflight_backup(
-            session, uuid.UUID(str(owner.dev.fid)), limits=BackupLimits()
-        ) as plan:
-            manifest = plan.manifest.read()
-    value = json.loads(manifest)
-    assert value["tables"] and "break_glass_grants" not in value["tables"]
+        manifest, _ = unpack_backup(
+            await backup_bytes(session, uuid.UUID(str(owner.dev.fid)), Principal.worker("b"))
+        )
+    assert manifest["tables"]["family_members"]
+    assert "break_glass_grants" not in manifest["tables"]
     approval = owner.approvals[1]
-    text = manifest.decode()
+    text = json.dumps(manifest)
     for encoded in (seal.b64u(approval), approval.hex(), base64.b64encode(approval).decode()):
         assert encoded not in text
 

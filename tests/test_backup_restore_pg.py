@@ -12,7 +12,7 @@ from app.backup.archive import (
     apply_validated_backup,
     restore_backup_archive,
 )
-from app.backup.validation import BackupValidationError, normalize_backup
+from app.backup.validation import BackupValidationError
 from app.models.document import Document, DocumentCollection, DocumentType, RecordDocumentLink
 from app.models.family import Family
 from app.models.family_key import FamilyKey
@@ -20,7 +20,13 @@ from app.models.integration import Integration
 from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import PRINCIPAL, EncryptedCell, seed_crypto_family, write_record
-from tests.restore_helpers import backup_bytes, opened_backup, restore_in_scope, unpack_backup
+from tests.restore_helpers import (
+    admit,
+    backup_bytes,
+    opened_backup,
+    restore_in_scope,
+    unpack_backup,
+)
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
@@ -92,7 +98,7 @@ async def prepare_case(harness, *, remove_source=True):
             await session.execute(delete(FamilyKey).where(FamilyKey.family_id == seed.family_id))
             await session.execute(delete(Family).where(Family.id == seed.family_id))
             await session.commit()
-    return seed, cells, normalize_backup(manifest, member_names=frozenset(blobs)), blobs, encoded
+    return seed, cells, admit(manifest, member_names=frozenset(blobs)), blobs, encoded
 
 
 async def assert_recovered(harness, seed, cells, backup, *, restored=True):

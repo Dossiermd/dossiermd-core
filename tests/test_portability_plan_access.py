@@ -160,7 +160,7 @@ async def test_http_portability_is_plan_independent(
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
             if operation.endswith("backup"):
-                assert manifest["format"] == "dossiermd.backup.v3"
+                assert manifest["format"] == "dossiermd.backup.v4"
                 assert all(
                     SECRET_TITLE.encode() not in archive.read(name) for name in archive.namelist()
                 )
@@ -334,7 +334,7 @@ async def test_http_portability_with_fresh_proof_characterization(
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
             if operation.endswith("backup"):
-                assert manifest["format"] == "dossiermd.backup.v3"
+                assert manifest["format"] == "dossiermd.backup.v4"
                 assert all(
                     SECRET_TITLE.encode() not in archive.read(name) for name in archive.namelist()
                 )

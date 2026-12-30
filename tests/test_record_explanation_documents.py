@@ -1,6 +1,5 @@
 """Document evidence is stored-text-only and never overstates extraction coverage."""
 
-import io
 import json
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
@@ -14,7 +13,7 @@ from app.models.document import Document, ParseStatus
 from app.schemas.record_explanations import SourceRef
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import restore_in_scope, unpack_backup
 from tests.test_documents import _auth, _ctx, _upload_bytes
 from tests.test_record_explanation_sources import _load
 
@@ -355,7 +354,6 @@ async def test_document_coverage_fails_closed_without_runner(
 
 async def test_metadata_survives_rotation_and_backup_restore(client, db_session):
     import base64
-    import zipfile
 
     from app.backup.archive import create_backup_archive, restore_backup_archive
     from tests.key_change_helpers import change_family_keys
@@ -377,8 +375,7 @@ async def test_metadata_survives_rotation_and_backup_restore(client, db_session)
         archive, _ = await create_backup_archive(session, UUID(family), Principal.worker("test"))
         blob = archive.read()
         archive.close()
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        manifest = json.loads(z.read("manifest.json"))
+    manifest, _ = unpack_backup(blob)
     saved = next(row for row in manifest["tables"]["documents"] if row["id"] == str(ident))
     assert base64.b64decode(saved["extraction_metadata_ciphertext"]) == after
     await restore_in_scope(
