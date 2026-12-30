@@ -7418,6 +7418,7 @@
         "app.schemas.MemberDataQuality",
         "app.services.life_dates.life_date_errors",
         "app.services.measurement.listed_once",
+        "app.services.schedule.off_reminder_sql",
         "app.services.tree.EdgeGuard"
       ],
       "endpoint": "app.api.data_quality.data_quality",
