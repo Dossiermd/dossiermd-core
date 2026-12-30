@@ -113,7 +113,8 @@ describe.each(mounts)("private reminder live mount: %s", (name, view) => {
     mount(view());
     expect((await screen.findAllByText("Couldn't load private reminder details.")).length).toBeGreaterThan(0);
     expect(document.body.innerHTML).not.toContain("Zinnia private name");
-    expect(api.listSupplements).not.toHaveBeenCalled();
+    // No person's own read without a known person; the Reminders list still reads everyone's doses.
+    expect(vi.mocked(api.listSupplements).mock.calls.filter(([, options]) => options?.member_id)).toEqual([]);
     vi.mocked(api.listMembers).mockResolvedValue(demoMembers);
     fireEvent.click(screen.getByRole("button", { name: /try again|retry/i }));
     await waitFor(() => expect(document.body.innerHTML).toContain("Take Zinnia private name"));
