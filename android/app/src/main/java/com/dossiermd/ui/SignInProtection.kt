@@ -52,6 +52,7 @@ const val PASSKEY_ADD = "Add a passkey"
 const val PASSKEY_ADD_ANOTHER = "Add another passkey"
 const val PASSKEY_ANOTHER_HELP = "Add one for another device or password manager, so losing one doesn't lock you out."
 const val PASSKEY_ADD_NOTE = "You'll confirm with a passkey you already have, then create the new one."
+const val PASSKEY_ADDED = "Passkey added"
 const val PASSKEY_REMOVED = "Passkey removed"
 const val PASSKEY_LIST_FAILED = "Your passkeys couldn't be loaded. Connect to the internet and try again."
 const val PASSKEY_ALREADY_ADDED = "This device already has a passkey for your account."
@@ -139,12 +140,13 @@ internal fun PasskeySettings(
     var password by rememberUntilLock { "" }
     var code by rememberUntilLock { "" }
     var msg by remember { mutableStateOf<String?>(null) }
+    var listedBefore by remember { mutableStateOf(0) }
     val write = rememberFormWrite(repo)
     val activity by rememberUpdatedState(onActive)
     LaunchedEffect(adding) { activity?.invoke(adding) }
 
     fun reset() { owner.clear(); retries.clear(); write.clear(); password = ""; code = ""; adding = false; removing = null }
-    fun landed(message: String?) { reset(); msg = message; refresh++; onChanged?.invoke() }
+    fun landed(message: String) { reset(); msg = message; refresh++; onChanged?.invoke() }
     fun ready(action: String) = !write.busy && !owner.busy && password.isNotEmpty() && totp != null &&
         (totp == false || code.isNotBlank()) && (owner.ready || retries.canRetry(action, now))
 
@@ -177,7 +179,7 @@ internal fun PasskeySettings(
     }
     fun add() {
         var created = false
-        change("add", PASSKEY_CREATE_FAILED, SHARING_WRITE_DEADLINE_MS, onDone = { if (created) landed(null) }) {
+        change("add", PASSKEY_CREATE_FAILED, SHARING_WRITE_DEADLINE_MS, onDone = { if (created) { listedBefore = list?.getOrNull()?.size ?: 0; landed(PASSKEY_ADDED) } }) {
             val options = confirmed { repo.api.passkeyRegisterBegin(it) }
             HiddenShell.awaitShown() // the phone's prompt would open over the lock screen
             val credential = try { adapter.create(options.toString()) }
@@ -216,7 +218,8 @@ internal fun PasskeySettings(
         return
     }
     MutedText(PASSKEY_INTRO)
-    msg?.let { MutedText(it) }
+    // "Passkey added" gives way to the list once that shows the new one.
+    msg?.takeUnless { it == PASSKEY_ADDED && (keys?.size ?: 0) > listedBefore }?.let { MutedText(it) }
     when {
         list == null || (keys != null && status == null) -> CircularProgressIndicator(Modifier.size(18.dp))
         keys == null || status?.isFailure == true -> {

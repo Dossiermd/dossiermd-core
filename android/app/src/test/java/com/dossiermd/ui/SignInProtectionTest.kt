@@ -63,6 +63,20 @@ class SignInProtectionTest {
         assertEquals(1, api.requests.count { it == "POST auth/passkeys/register/complete" })
     }
 
+    /** The passkey was saved: the page says so even when the list can't be read afterwards. */
+    @Test fun anAddedPasskeyIsConfirmedUntilTheListShowsIt() {
+        render(StepUpPasskeys(creator = { """{"id":"new","type":"public-key"}""" }) { null })
+        compose.awaitText(PASSKEY_ADD)
+        api.on("auth/passkeys", "{}", statusCode = 503)
+        add()
+        compose.awaitText(PASSKEY_LIST_FAILED)
+        compose.onNodeWithText(PASSKEY_ADDED).assertExists()
+        api.on("auth/passkeys", "[$key]")
+        compose.onNodeWithText("Retry").performClick()
+        compose.awaitText("Android phone")
+        compose.onNodeWithText(PASSKEY_ADDED).assertDoesNotExist()
+    }
+
     /** With a passkey already there, the page says which passkey is asked for and which one is made. */
     @Config(qualifiers = "w412dp-h900dp-xhdpi")
     @Test fun anotherPasskeyIsConfirmedWithTheOneAlreadyThere() {

@@ -10,6 +10,7 @@ let PASSKEY_ADD = "Add a passkey"
 let PASSKEY_ADD_ANOTHER = "Add another passkey"
 let PASSKEY_ANOTHER_HELP = "Add one for another device or password manager, so losing one doesn't lock you out."
 let PASSKEY_ADD_NOTE = "You'll confirm with a passkey you already have, then create the new one."
+let PASSKEY_ADDED = "Passkey added"
 let PASSKEY_REMOVED = "Passkey removed"
 let PASSKEY_LIST_FAILED = "Your passkeys couldn't be loaded. Connect to the internet and try again."
 let PASSKEY_ALREADY_ADDED = "This device already has a passkey for your account."
@@ -95,6 +96,7 @@ struct PasskeySettings: View {
     @UntilLock private var password = ""
     @UntilLock private var code = ""
     @State private var msg: String?
+    @State private var listedBefore = 0
     @State private var failure: String?
     @State private var busy = false
     @StateObject private var retries = AuthRetryState()
@@ -107,7 +109,7 @@ struct PasskeySettings: View {
         ownerCode.clear(); retries.clearAll()
         password = ""; code = ""; failure = nil; adding = false; removing = nil
     }
-    private func landed(_ message: String?) { reset(); msg = message; refresh += 1; onChanged() }
+    private func landed(_ message: String) { reset(); msg = message; refresh += 1; onChanged() }
 
     private func ready(_ action: String) -> Bool {
         guard !busy, !password.isEmpty, let totp else { return false }
@@ -161,7 +163,8 @@ struct PasskeySettings: View {
             _ = try await boundedFormWrite {
                 try await repo.api.passkeyRegisterComplete(PasskeyRegisterCompleteRequest(credential: credential, name: "iPhone"))
             }
-            landed(nil) // the list shows it
+            listedBefore = list.value?.count ?? 0
+            landed(PASSKEY_ADDED)
         }
     }
 
@@ -202,7 +205,8 @@ struct PasskeySettings: View {
 
     @ViewBuilder private var overview: some View {
         MutedText(PASSKEY_INTRO)
-        if let msg { MutedText(msg) }
+        // "Passkey added" gives way to the list once that shows the new one.
+        if let msg, msg != PASSKEY_ADDED || (list.value?.count ?? 0) <= listedBefore { MutedText(msg) }
         if list.error != nil || status.error != nil {
             WriteErrorText(message: PASSKEY_LIST_FAILED)
             Button("Retry") { refresh += 1 }.buttonStyle(.bordered)
