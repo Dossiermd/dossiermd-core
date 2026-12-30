@@ -189,7 +189,7 @@ def test_a_report_does_not_read_a_damaged_day_as_a_day_without_bleeding():
 
     from cryptography.exceptions import InvalidTag
 
-    from app.rag.structured import _cycle_text
+    from app.rag.structured import _cycle_lines
     from app.services.report_share import _cycle_summary
 
     def decrypt_str(blob, *, context):
@@ -211,7 +211,7 @@ def test_a_report_does_not_read_a_damaged_day_as_a_day_without_bleeding():
     assert summary is not None
     assert summary.recent_period_starts == [datetime.date(2026, 5, 1), datetime.date(2026, 5, 29)]
     assert summary.avg_cycle_length == 28
-    assert "28" in _cycle_text(cipher, logs)
+    assert "28" in "; ".join(_cycle_lines(cipher, logs))
 
 
 async def test_an_archive_names_the_damaged_days_it_leaves_out(client):

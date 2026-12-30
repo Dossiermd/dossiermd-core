@@ -45,9 +45,11 @@ async def test_every_route_but_health_needs_the_service_token(sidecar, headers):
 
 async def test_the_right_token_is_served(sidecar):
     async with _client(sidecar) as client:
-        response = await client.post("/chat", json=_CHAT)
-    assert response.status_code == 200
-    assert response.json()["used_context"] is True
+        for path in ("/chat", "/chat/stream"):
+            response = await client.post(path, json=_CHAT)
+            # Past the token check: this one has no model, and says so (app/api/assistant.py
+            # NO_CHAT_MODEL_STATUS).
+            assert response.status_code == 409, path
 
 
 async def test_no_configured_token_refuses_everything(monkeypatch):
@@ -110,11 +112,30 @@ async def test_a_provider_error_is_not_reflected(monkeypatch):
     async def fail(req):
         raise httpx.ConnectError("connect to 10.0.0.9:80 refused: internal detail")
 
+    async def fail_stream(req):
+        await fail(req)
+        yield ""
+
     monkeypatch.setattr(sidecar, "_openai_answer", fail)
+    monkeypatch.setattr(sidecar, "_openai_stream", fail_stream)
     async with _client(sidecar) as client:
-        response = await client.post("/chat", json=_CHAT)
-    assert response.status_code == 502
-    assert "10.0.0.9" not in response.text and "internal detail" not in response.text
+        for path in ("/chat", "/chat/stream"):
+            response = await client.post(path, json=_CHAT)
+            assert response.status_code == 502, path
+            assert "10.0.0.9" not in response.text and "internal detail" not in response.text
+
+
+async def test_a_streamed_answer_arrives_whole(monkeypatch):
+    sidecar = _load(monkeypatch, DM_AI_CHAT_PROVIDER="openai")
+
+    async def deltas(req):
+        for text in ("One ", "two ", "three"):
+            yield text
+
+    monkeypatch.setattr(sidecar, "_openai_stream", deltas)
+    async with _client(sidecar) as client:
+        response = await client.post("/chat/stream", json=_CHAT)
+    assert response.text == "One two three"
 
 
 async def test_an_audio_clip_that_decodes_past_the_limit_is_refused(sidecar, monkeypatch):

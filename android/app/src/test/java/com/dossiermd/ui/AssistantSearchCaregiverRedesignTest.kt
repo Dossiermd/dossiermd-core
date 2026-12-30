@@ -60,11 +60,11 @@ class AssistantSearchCaregiverRedesignTest {
         compose.awaitText("Ask about: Maya Ellison")
         if (populated) {
             compose.onNodeWithText("Summarise my recent lab results", substring = false).performScrollTo().performClick()
-            compose.awaitText("What should I discuss with my doctor?")
+            compose.awaitText("Which vaccinations are on record?")
             settleAssistantChrome()
             // Pin the final suggestion after asynchronous auto-scroll. The final answer
             // can be present in semantics before the list reaches its settled viewport.
-            compose.onNodeWithText("What should I discuss with my doctor?", substring = false).performScrollTo()
+            compose.onNodeWithText("Which vaccinations are on record?", substring = false).performScrollTo()
             compose.waitForIdle()
         } else settleAssistantChrome()
         compose.capture(name)
@@ -106,8 +106,8 @@ class AssistantSearchCaregiverRedesignTest {
                 AssistantScreen(api.repository(), testSession(), initialMemberId = "mem-1")
             }
         }
-        compose.awaitText("When was my last tetanus shot?")
-        compose.onNodeWithText("When was my last tetanus shot?", substring = false).performClick()
+        compose.awaitText("Which vaccinations are on record?")
+        compose.onNodeWithText("Which vaccinations are on record?", substring = false).performClick()
         compose.awaitText("Retry")
         settleAssistantChrome()
         compose.onNodeWithText("Retry", substring = false).performScrollTo()
@@ -117,6 +117,23 @@ class AssistantSearchCaregiverRedesignTest {
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Lipid panel · 14 Aug 2026")
         assertEquals(JsonParser.parseString(first), JsonParser.parseString(api.requestBodies.last { it.second == streamPath }.third))
+    }
+    /** An answer without a model names its sources as headings, so they aren't listed again. */
+    @Test fun assistantAnswersFromRecordsWithoutAModel() {
+        api.on("families/$FAMILY_ID/assistant/status", """{"configured":true,"reachable":false,"chat_provider":"extractive"}""")
+        api.on(streamPath, "data: {\"type\":\"token\",\"text\":\"Here's what I found on record:\\n\\n**Diabetes review (12/10/2026)**\\n- HbA1c 52 mmol/mol (high)\\n- LDL cholesterol 2.1 mmol/L\\n\\n**Lipids (05/01/2026)**\\n- LDL cholesterol 2.9 mmol/L\"}\n\ndata: {\"type\":\"done\",\"thread_id\":\"thread-1\",\"citations\":[{\"kind\":\"lab_panel\",\"source_id\":\"p-1\",\"source\":\"Diabetes review (12/10/2026)\"},{\"kind\":\"lab_panel\",\"source_id\":\"p-2\",\"source\":\"Lipids (05/01/2026)\"}]}\n\n")
+        compose.renderScreen(theme = ThemeMode.DARK) {
+            AssistantScreen(api.repository(), testSession(), initialMemberId = "mem-1")
+        }
+        compose.awaitText(NO_AI_MODEL_NOTE)
+        compose.awaitText("Ask about: Maya Ellison")
+        compose.onNodeWithText("Summarise my recent lab results", substring = false).performScrollTo().performClick()
+        compose.awaitText("Which vaccinations are on record?")
+        settleAssistantChrome()
+        compose.onNodeWithText("• Lipids (05/01/2026)", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("Which vaccinations are on record?", substring = false).performScrollTo()
+        compose.waitForIdle()
+        compose.capture("assistant-answer-from-records")
     }
     @Test fun assistantDark() = assistant("screen-assistant-redesign-dark", ThemeMode.DARK)
     @Test fun assistantEnlarged() {
@@ -129,14 +146,14 @@ class AssistantSearchCaregiverRedesignTest {
     @Test fun assistantFailureRetryKeepsOriginalContext() {
         api.on(streamPath, "data: {\"type\":\"error\",\"message\":\"Unavailable\"}\n\n")
         compose.renderScreen { AssistantScreen(api.repository(), testSession(), initialMemberId = "mem-1") }
-        compose.awaitText("When was my last tetanus shot?")
-        compose.onNodeWithText("When was my last tetanus shot?", substring = false).performClick()
+        compose.awaitText("Which vaccinations are on record?")
+        compose.onNodeWithText("Which vaccinations are on record?", substring = false).performClick()
         compose.awaitText("Retry")
         settleAssistantChrome()
         compose.onNodeWithText("Retry", substring = false).performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         compose.capture("screen-assistant-redesign-failed")
-        compose.onNodeWithText("What should I discuss with my doctor?", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("What medications am I taking?", substring = false).assertDoesNotExist()
         val first = api.requestBodies.first { it.second == streamPath }.third
         answer()
         compose.onNodeWithText("Retry", substring = false).performScrollTo().performClick()
@@ -147,7 +164,7 @@ class AssistantSearchCaregiverRedesignTest {
         val body = JsonParser.parseString(first).asJsonObject
         assertEquals("mem-1", body["member_id"].asString)
         assertEquals(0, body["history"].asJsonArray.size())
-        assertEquals(1, compose.onAllNodesWithText("When was my last tetanus shot?", substring = false).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Which vaccinations are on record?", substring = false).fetchSemanticsNodes().size)
     }
     @Test fun assistantHouseholdSwitchClearsTranscriptAndContext() {
         answer()

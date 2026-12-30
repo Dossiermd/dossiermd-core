@@ -37,7 +37,7 @@ class AssistantHighContrastShellTest {
         }
         compose.awaitText("Summarise my recent lab results")
         compose.onNodeWithText("Summarise my recent lab results", substring=false).performScrollTo().performClick()
-        compose.awaitText("What should I discuss with my doctor?")
+        compose.awaitText("Which vaccinations are on record?")
         compose.waitUntil(20_000) { compose.onAllNodes(hasText("New") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Metabolic panel — 14 Aug 2026.pdf", substring=false).performScrollTo()
         compose.waitForIdle()

@@ -4,8 +4,8 @@ device-synced conversations.
 Flow: index the records added or edited since the last question, retrieve the most relevant
 chunks from the family's encrypted vector store (audited, Tier-2 excluded), then ask the
 swappable AI microservice (ai/) for a grounded answer over *only* those chunks. If the service
-is unset/unreachable, a Python-side extractive fallback returns the relevant excerpts verbatim
-— so the feature works with zero model setup.
+has no model, or can't be reached, the answer is put together from the matching records instead
+(``rag/excerpts.py``) — so the feature works with zero model setup.
 
 Conversations are stored as `AssistantThread` + `AssistantMessage` (title + message content +
 citations are Tier-1, encrypted under the family DEK), so chat history follows the user across
@@ -30,6 +30,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -53,7 +54,9 @@ from app.models.assistant import AssistantMessage, AssistantThread
 from app.models.audit import ActorType, AuditAction
 from app.models.family import FamilyMember
 from app.models.family_key import FamilyKey
+from app.models.user import User
 from app.observability.metrics import METRICS
+from app.rag.excerpts import MODEL_DID_NOT_ANSWER, excerpt_answer
 from app.rag.indexer import refresh_records
 from app.rag.retrieval import (
     PreparedRetrievalQuery,
@@ -63,6 +66,7 @@ from app.rag.retrieval import (
 )
 from app.rag.structured import gather_structured_context
 from app.realtime import publish_change
+from app.schemas import RenderPreferencesOut
 from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.grant_context import peek_vault_bundle_for_family
@@ -86,9 +90,13 @@ from app.services.key_change import queue_reindex, reindex_ticket_for
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
 from app.services.ratelimit import ai_rate_limit
+from app.services.render_preferences import render_dates, render_preferences_for_user
 
 router = APIRouter(prefix="/families/{family_id}/assistant", tags=["assistant"])
 logger = logging.getLogger(__name__)
+
+#: How ai/main.py's /chat and /chat/stream say that no model is set up there.
+NO_CHAT_MODEL_STATUS = 409
 
 
 class ChatMessage(BaseModel):
@@ -158,24 +166,27 @@ class ThreadRename(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
 
-def _extractive(question: str, chunks: list[RetrievedChunk]) -> str:
-    """No-LLM fallback (mirrors the ai/ service): surface the most relevant excerpts."""
-    if not chunks:
-        return (
-            "I couldn't find anything in your records related to that. Try rephrasing, or add the "
-            "relevant record or document first."
-        )
-    lines = ["Here's what I found in your records:\n"]
-    for i, c in enumerate(chunks[:5], 1):
-        snippet = " ".join(c.text.split())
-        if len(snippet) > 320:
-            snippet = snippet[:320].rsplit(" ", 1)[0] + "…"
-        lines.append(f"[{i}] {c.source}\n    {snippet}")
-    lines.append(
-        "\n(These are excerpts from your records, not medical advice — please confirm with your "
-        "clinician.)"
-    )
-    return "\n".join(lines)
+class _Excerpts:
+    """The answer for this question without a model, and the chunks the answer in hand cites:
+    all that were retrieved, or only the quoted ones once the excerpts are used."""
+
+    def __init__(self, question: str, chunks: list[RetrievedChunk], user: User) -> None:
+        self.cited = chunks
+        self._question = question
+        self._chunks = chunks
+        self.preferences = render_preferences_for_user(user)
+
+    def answer(self, *, model_failed: bool = False) -> str:
+        text, self.cited = excerpt_answer(self._question, self._chunks, self.preferences)
+        if not model_failed:
+            return text
+        METRICS.incr("assistant_fallback_total")
+        return f"{MODEL_DID_NOT_ANSWER}\n\n{text}"
+
+
+def _model_chosen(ai_config: dict[str, str | None]) -> bool:
+    """An operator picked a model in the console. Unset, the sidecar's own setting decides."""
+    return ai_config.get("provider") not in (None, "", "extractive")
 
 
 @dataclass(frozen=True)
@@ -245,38 +256,39 @@ async def _ai_chat(
     session: AsyncSession,
     family_id: uuid.UUID,
     principal: Principal,
+    excerpts: _Excerpts,
     authorize: Callable[[], Awaitable[None]] | None = None,
 ) -> str:
     settings = get_settings()
     METRICS.incr("assistant_chat_total")
-    allowed = (
-        await _allow_ai_chat(ai_config, session, family_id, principal)
-        if settings.ai_service_url
-        else None
-    )
+    if not settings.ai_service_url or ai_config.get("provider") == "extractive":
+        return excerpts.answer()
+    allowed = await _allow_ai_chat(ai_config, session, family_id, principal)
     if allowed is None:
-        METRICS.incr("assistant_fallback_total")
-        return _extractive(question, chunks)
+        return excerpts.answer(model_failed=_model_chosen(ai_config))
     if authorize is not None:
         await authorize()
     payload = _ai_payload(question, chunks, history, ai_config, pinned=allowed.pinned)
     t0 = time.perf_counter()
     client = await ai_service_client(settings.ai_request_timeout)
     if client is None:
-        METRICS.incr("assistant_fallback_total")
-        return _extractive(question, chunks)
+        return excerpts.answer(model_failed=_model_chosen(ai_config))
     try:
         async with client:
             resp = await client.post(f"{settings.ai_service_url.rstrip('/')}/chat", json=payload)
+            if resp.status_code == NO_CHAT_MODEL_STATUS:
+                return excerpts.answer()
             resp.raise_for_status()
             answer = resp.json()["answer"]
         METRICS.observe("assistant_latency_ms", (time.perf_counter() - t0) * 1000)
         return answer
-    except Exception:  # noqa: BLE001 — degrade to extractive rather than 5xx the user
-        # A real LLM was configured but the call failed — count it so the operator can
-        # SEE silent degradation (an unawaited bug once kept this path failing unnoticed).
-        METRICS.incr("assistant_fallback_total")
-        return _extractive(question, chunks)
+    except httpx.TransportError:
+        # Nobody answered, so whether the sidecar has a model of its own is unknown.
+        return excerpts.answer(model_failed=_model_chosen(ai_config))
+    except Exception:  # noqa: BLE001 — degrade to excerpts rather than 5xx the user
+        # The failure is counted, so the operator can SEE silent degradation (an unawaited
+        # bug once kept this path failing unnoticed).
+        return excerpts.answer(model_failed=True)
 
 
 def _ai_payload(
@@ -312,20 +324,19 @@ async def _stream_answer(
     session: AsyncSession,
     family_id: uuid.UUID,
     principal: Principal,
+    excerpts: _Excerpts,
     authorize: Callable[[], Awaitable[None]] | None = None,
 ) -> AsyncIterator[str]:
-    """Yield the answer as text deltas. Falls back to a single extractive chunk when the AI
-    service is unset, unreachable, or returns nothing — so streaming always produces an answer."""
+    """Yield the answer as text deltas. Falls back to the excerpts in one piece when there is no
+    model, or it is unreachable or returns nothing — so streaming always produces an answer."""
     settings = get_settings()
     METRICS.incr("assistant_chat_total")
-    allowed = (
-        await _allow_ai_chat(ai_config, session, family_id, principal)
-        if settings.ai_service_url
-        else None
-    )
+    if not settings.ai_service_url or ai_config.get("provider") == "extractive":
+        yield excerpts.answer()
+        return
+    allowed = await _allow_ai_chat(ai_config, session, family_id, principal)
     if allowed is None:
-        METRICS.incr("assistant_fallback_total")
-        yield _extractive(question, chunks)
+        yield excerpts.answer(model_failed=_model_chosen(ai_config))
         return
     if authorize is not None:
         await authorize()
@@ -334,26 +345,30 @@ async def _stream_answer(
     t0 = time.perf_counter()
     client = await ai_service_client(120.0)
     if client is None:
-        METRICS.incr("assistant_fallback_total")
-        yield _extractive(question, chunks)
+        yield excerpts.answer(model_failed=_model_chosen(ai_config))
         return
+    got = False
     try:
         async with client:
             async with client.stream("POST", url, json=payload) as resp:
+                if resp.status_code == NO_CHAT_MODEL_STATUS:
+                    yield excerpts.answer()
+                    return
                 resp.raise_for_status()
-                got = False
                 async for text in resp.aiter_text():
                     if text:
                         got = True
                         yield text
         if not got:
-            METRICS.incr("assistant_fallback_total")
-            yield _extractive(question, chunks)
+            yield excerpts.answer(model_failed=True)
         else:
             METRICS.observe("assistant_latency_ms", (time.perf_counter() - t0) * 1000)
-    except Exception:  # noqa: BLE001 — degrade to extractive rather than break the stream
-        METRICS.incr("assistant_fallback_total")
-        yield _extractive(question, chunks)
+    except Exception as exc:  # noqa: BLE001 — degrade to excerpts rather than break the stream
+        # As in `_ai_chat`: only a sidecar that answered is known to have a model.
+        unknown = isinstance(exc, httpx.TransportError) and not got
+        yield ("\n\n" if got else "") + excerpts.answer(
+            model_failed=not unknown or _model_chosen(ai_config)
+        )
 
 
 class AssistantStatus(BaseModel):
@@ -796,7 +811,9 @@ async def _prior_messages(session: AsyncSession, thread_id: uuid.UUID) -> list[A
     )
 
 
-def _dedupe_citations(chunks: list[RetrievedChunk]) -> list[Citation]:
+def _dedupe_citations(
+    chunks: list[RetrievedChunk], preferences: RenderPreferencesOut
+) -> list[Citation]:
     """One citation per source (a record/doc can contribute several chunks)."""
     seen: set[tuple[str, str]] = set()
     out: list[Citation] = []
@@ -805,7 +822,9 @@ def _dedupe_citations(chunks: list[RetrievedChunk]) -> list[Citation]:
         if key in seen:
             continue
         seen.add(key)
-        out.append(Citation(source=c.source, kind=c.kind, source_id=c.source_id))
+        out.append(
+            Citation(source=render_dates(c.source, preferences), kind=c.kind, source_id=c.source_id)
+        )
     return out
 
 
@@ -1022,6 +1041,7 @@ async def chat(
             session, family_id, current, req, thread, query
         )
         await _release_check(session, family_id, tid, current)
+        excerpts = _Excerpts(req.question, chunks, current.user)
         answer = await _ai_chat(
             req.question,
             chunks,
@@ -1030,9 +1050,10 @@ async def chat(
             session=session,
             family_id=family_id,
             principal=current.principal,
+            excerpts=excerpts,
             authorize=lambda: _release_check(session, family_id, tid, current),
         )
-        citations = _dedupe_citations(chunks)
+        citations = _dedupe_citations(excerpts.cited, excerpts.preferences)
         await _finish_exchange(session, family_id, tid, current, req, answer, citations)
         completed = True
         await publish_change(redis, family_id, "assistant-threads")
@@ -1110,6 +1131,7 @@ async def chat_stream(
             async with db.request_session() as stream_session:
                 try:
                     parts = []
+                    excerpts = _Excerpts(req.question, chunks, current.user)
                     async for delta in _stream_answer(
                         req.question,
                         chunks,
@@ -1118,13 +1140,14 @@ async def chat_stream(
                         session=stream_session,
                         family_id=family_id,
                         principal=current.principal,
+                        excerpts=excerpts,
                         authorize=lambda: _release_check(stream_session, family_id, tid, current),
                     ):
                         await _release_check(stream_session, family_id, tid, current)
                         parts.append(delta)
                         yield _sse({"type": "token", "text": delta})
-                    answer = "".join(parts) or _extractive(req.question, chunks)
-                    citations = _dedupe_citations(chunks)
+                    answer = "".join(parts)
+                    citations = _dedupe_citations(excerpts.cited, excerpts.preferences)
                     await _finish_exchange(
                         stream_session, family_id, tid, current, req, answer, citations
                     )

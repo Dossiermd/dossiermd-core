@@ -5,9 +5,17 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, assistantChatStream } from "@/lib/api";
-import { AI_ANSWER_DISCLOSURE, showsAiDisclosure } from "@/lib/assistantDisclosure";
+import {
+  AI_ANSWER_DISCLOSURE,
+  ASSISTANT_QUESTIONS,
+  answerSourceNote,
+  followUpQuestions,
+  NO_AI_MODEL_NOTE,
+  showsAiDisclosure,
+  sourcesToList,
+} from "@/lib/assistantDisclosure";
 import { downloadGeneratedFile } from "@/lib/utils";
-import { AssistantPage } from "./AssistantPage";
+import { ASK_TOPICS, AssistantPage } from "./AssistantPage";
 
 // The assistant answer once had no Stop, was not cancelled when the
 // page went away, and "New" left the composer locked behind a stream that was still running.
@@ -635,12 +643,51 @@ describe("AssistantPage — AI answer disclosure", () => {
 
   it("does not show it in extractive mode or while the service is offline", async () => {
     renderPage();
-    await screen.findByText("Grounded excerpts");
+    await screen.findByText(NO_AI_MODEL_NOTE);
     expect(screen.queryByText(AI_ANSWER_DISCLOSURE)).toBeNull();
     cleanup();
     renderPage([], { reachable: false, chat_provider: "openai" });
-    await screen.findByText("Service offline");
+    await screen.findByText(NO_AI_MODEL_NOTE);
     expect(screen.queryByText(AI_ANSWER_DISCLOSURE)).toBeNull();
+  });
+
+  it("says so when no model writes the answers, without calling it a fault", () => {
+    expect(NO_AI_MODEL_NOTE).toBe("Answers quote your records directly. No AI model is used.");
+    expect(answerSourceNote(undefined)).toBeNull();
+    expect(answerSourceNote({ reachable: true, chat_provider: "openai" })).toBe(AI_ANSWER_DISCLOSURE);
+    expect(answerSourceNote({ reachable: true, chat_provider: "extractive" })).toBe(NO_AI_MODEL_NOTE);
+    expect(answerSourceNote({ reachable: false, chat_provider: "openai" })).toBe(NO_AI_MODEL_NOTE);
+  });
+
+  // TWIN: Android AssistantDisclosureTest.kt ↔ iOS AssistantDisclosureTests.swift.
+  it("suggests the shared questions, and none twice", () => {
+    expect(ASSISTANT_QUESTIONS).toEqual([
+      "Summarise my recent lab results",
+      "What medications am I taking?",
+      "What allergies are on record?",
+      "Which vaccinations are on record?",
+      "Which results were outside their reference range?",
+      "What conditions are on record?",
+      "What are my latest measurements?",
+      "Which supplements am I taking?",
+      "How have I been sleeping?",
+    ]);
+    expect(ASK_TOPICS.flatMap((t) => t.questions).sort()).toEqual([...ASSISTANT_QUESTIONS].sort());
+    expect(followUpQuestions(["What medications am I taking?"])).toEqual([
+      "Summarise my recent lab results",
+      "What allergies are on record?",
+      "Which vaccinations are on record?",
+    ]);
+    expect(followUpQuestions(ASSISTANT_QUESTIONS)).toEqual([]);
+  });
+
+  it("lists a source once, and a document always", () => {
+    const panel = { source: "Lipids (05/01/2026)", kind: "lab_panel" };
+    const letter = { source: "Clinic letter", kind: "document" };
+    expect(
+      sourcesToList("**Lipids (05/01/2026)**\n- LDL 2.9\n\n**Clinic letter**\nStable.", [panel, letter]),
+    ).toEqual([letter]);
+    expect(sourcesToList("Your LDL was 2.9.", [panel, letter])).toEqual([panel, letter]);
   });
 
   it.each([
@@ -667,7 +714,7 @@ describe("AssistantPage — AI answer disclosure", () => {
       { id: "t-1", title: QUESTION, member_name: null, updated_at: "2026-09-01T10:00:00Z" },
     ] as Awaited<ReturnType<typeof api.listAssistantThreads>>;
     renderPage(listed, { reachable: true, chat_provider: provider });
-    await screen.findByText(provider === "openai" ? "AI answers (openai)" : "Grounded excerpts");
+    await screen.findByText(provider === "openai" ? "AI answers (openai)" : NO_AI_MODEL_NOTE);
     fireEvent.click(await screen.findByRole("button", { name: QUESTION }));
     await screen.findByText("Your ferritin was 30.");
     fireEvent.click(await screen.findByRole("button", { name: /Export/ }));
