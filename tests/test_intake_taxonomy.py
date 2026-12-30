@@ -3,7 +3,6 @@ answers, and tolerant reads/restores/imports of legacy record code systems."""
 
 from __future__ import annotations
 
-import copy
 import io
 import json
 import uuid
@@ -222,21 +221,18 @@ async def test_pre_repair_invalid_system_reads_as_uncoded(client):
     )
 
 
-async def test_v2_backup_normalises_record_taxonomy_preserving_ciphertexts(client):
-    from app.backup.archive import create_backup_archive
-    from app.backup.validation import normalize_backup
+async def test_backup_normalises_record_taxonomy_preserving_ciphertexts(client):
+    from tests.restore_helpers import admit, backup_bytes, unpack_backup
 
     _token, family, member = await _ctx(client, "d3-backup@example.com")
     bad = await _legacy_record(family, member, "old-system", display="Synthetic display")
     good = await _legacy_record(family, member, "snomed", display="Coded display")
     async with db.SessionLocal() as session:
-        spool, _ = await create_backup_archive(session, uuid.UUID(family), Principal.worker("b"))
+        raw = await backup_bytes(session, uuid.UUID(family), Principal.worker("b"))
         await session.commit()
         stored = {r.id: r for r in (await session.scalars(select(MedicalRecord))).all()}
-    with zipfile.ZipFile(io.BytesIO(spool.read())) as z:
-        names = frozenset(z.namelist())
-        manifest = json.loads(z.read("manifest.json"))
-    validated = normalize_backup(copy.deepcopy(manifest), member_names=names - {"manifest.json"})
+    manifest, files = unpack_backup(raw)
+    validated = admit(manifest, member_names=files)
     rows = {
         row["id"]: row
         for table in validated.tables

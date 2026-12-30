@@ -1,22 +1,20 @@
 """Regression tests for Pub_Vault blind ingest (dual-sealed Email-in, OAuth wearable
 dedup ledger + v3->v2.1 fold), 2-of-2 Break-Glass via recovery-hsm, Teen Graduation wrap,
-and KMS-free dossiermd.backup.v3 backup & restore."""
+and KMS-free dossiermd.backup.v4 backup & restore."""
 
 from __future__ import annotations
 
 import datetime
 import io
-import json
 import uuid
-import zipfile
 
 import pytest
 from httpx import ASGITransport
 from sqlalchemy import delete, select
 
 import app.db as _appdb
-from app.backup.archive import ARCHIVE_FORMAT_V3, apply_validated_backup, create_backup_archive
-from app.backup.validation import normalize_backup, restore_descriptor
+from app.backup.archive import apply_validated_backup, create_backup_archive
+from app.backup.limits import BACKUP_FORMAT
 from app.models.ai_job import AiJob
 from app.models.breakglass import BreakGlassGrant
 from app.models.connection import ConnectionStatus, UnitConnection
@@ -56,8 +54,8 @@ from app.services.recovery_hsm_client import (
     set_recovery_hsm_client_for_tests,
 )
 from recovery_hsm.main import RecoveryHsmState, create_recovery_hsm_app
-from restore_runner.graph import check_graph
 from tests.connection_code_support import current_for
+from tests.restore_helpers import admit, child_check, unpack_backup
 from tests.test_tno_opaque_auth import _opaque_register_helper
 
 pytestmark = pytest.mark.asyncio
@@ -524,7 +522,7 @@ async def test_graduation_wrap_and_kms_free_backup_v3_roundtrip(client):
     )
     unwrapped_grad.zeroize()
 
-    # 2. Create a measurement + build dossiermd.backup.v3 ZIP without decrypting anything
+    # 2. Create a measurement + build dossiermd.backup.v4 ZIP without decrypting anything
     async with _appdb.SessionLocal() as session:
         member_id = await session.scalar(
             select(FamilyMember.id).where(FamilyMember.family_id == fid)
@@ -560,15 +558,13 @@ async def test_graduation_wrap_and_kms_free_backup_v3_roundtrip(client):
         finally:
             spool.close()
 
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-        manifest = json.loads(zf.read("manifest.json"))
-        names = set(zf.namelist()) - {"manifest.json"}
-        blobs = {name: io.BytesIO(zf.read(name)) for name in names}
+    manifest, files = unpack_backup(zip_bytes)
+    blobs = {name: io.BytesIO(raw) for name, raw in files.items()}
 
-    assert manifest["format"] == ARCHIVE_FORMAT_V3
+    assert manifest["format"] == BACKUP_FORMAT
     assert manifest["key"]["custody_mode"] == "tno_v3"
-    check_graph(manifest, names, restore_descriptor())
-    admitted = normalize_backup(manifest, member_names=frozenset(names))
+    child_check(manifest)
+    admitted = admit(manifest, member_names=files)
     assert admitted.tno_key_metadata is not None
 
     # Wipe the family completely from SQL, then restore via apply_validated_backup with ZERO KMS!

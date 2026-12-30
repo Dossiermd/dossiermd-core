@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
 from app.backup.archive import create_backup_archive
+from app.backup.limits import BackupValidationError
 from app.config import Settings
 from app.export.portable import (
     ARCHIVE_TOTAL_CAP_MULTIPLIER,
@@ -552,6 +553,8 @@ ARCHIVE_TOO_LARGE = "archive_too_large"
 #: An archive or backup that was built but is over :func:`max_artifact_bytes`. The direct
 #: download stores nothing, and the fs and s3 stores hold more: the clients point to both.
 EXPORT_TOO_LARGE = "export_too_large"
+#: A family with more data than one backup can hold (``app/backup/limits.py``).
+BACKUP_TOO_LARGE = "backup_too_large"
 #: The capacity refusals ``apply_portable_import`` can raise, stored as their own
 #: quota codes (``app/schemas/quota.py``) so the clients reuse the quota sentences.
 IMPORT_QUOTA_CODES = frozenset(
@@ -1174,6 +1177,8 @@ async def _run_download_job(
                     if type(exc).__name__ == "KMSBusy"
                     else EXPORT_TOO_LARGE
                     if isinstance(exc, ArtifactTooLarge)
+                    else BACKUP_TOO_LARGE
+                    if isinstance(exc, BackupValidationError) and exc.code == "input_limit_exceeded"
                     else "export_failed"
                 )
                 if surviving.error == "export_failed":

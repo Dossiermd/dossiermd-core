@@ -11,16 +11,31 @@ from app.security.recovery import generate_recovery_code
 
 
 @pytest.mark.parametrize(
-    "failure",
+    "failure,message",
     [
-        BackupValidationError(),
-        BackupValidationError("input_limit_exceeded"),
-        OSError("secret synthetic path"),
-        TimeoutError(),
+        (
+            BackupValidationError(),
+            "this file is damaged, or is not a backup this version can restore",
+        ),
+        (
+            BackupValidationError("input_limit_exceeded"),
+            "the backup holds more than a restore accepts",
+        ),
+        (
+            BackupValidationError("runner_unavailable"),
+            "the isolated process that checks a backup did not run or did not finish; "
+            "check it, and the free disk space",
+        ),
+        (
+            BackupValidationError("runner_busy"),
+            "another restore is running; try again when it has finished",
+        ),
+        (OSError("secret synthetic path"), "backup restore failed."),
+        (TimeoutError(), "backup restore failed."),
     ],
 )
 async def test_cli_admission_failure_is_fixed_and_precedes_session(
-    tmp_path, monkeypatch, capsys, failure
+    tmp_path, monkeypatch, capsys, failure, message
 ):
     path = tmp_path / "source"
     path.write_bytes(b"{}")
@@ -32,7 +47,7 @@ async def test_cli_admission_failure_is_fixed_and_precedes_session(
     with pytest.raises(SystemExit) as result:
         await cli._restore(args)
     assert result.value.code == 1
-    assert capsys.readouterr().err == "error: backup restore failed.\n"
+    assert capsys.readouterr().err == f"error: {message}\n"
     assert session.call_count == 0
 
 

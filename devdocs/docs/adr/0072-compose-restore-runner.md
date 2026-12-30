@@ -9,7 +9,7 @@ description: "The Compose files run the restore runner as a network-less contain
 
 # ADR-0072: A Compose install checks a backup in a locked-down runner on the same server
 
-- **Status:** Accepted
+- **Status:** Accepted (what the runner checks superseded by [ADR-0092](/adr/0092-backup-rows-and-files-in-members))
 - **Date:** 2026-12-21
 - **Deciders:** Project maintainers
 

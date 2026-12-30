@@ -3225,7 +3225,7 @@ export interface paths {
         };
         /**
          * Download Backup
-         * @description Portable, still-encrypted backup ZIP (``dossiermd.backup.v2``). Restore
+         * @description Portable, still-encrypted backup ZIP (``dossiermd.backup.v4``). Restore
          *     needs the recovery code (CLI ``dossiermd restore``).
          */
         get: operations["download_backup_families__family_id__backup_get"];

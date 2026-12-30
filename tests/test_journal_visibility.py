@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import datetime
 import io
-import json
 import zipfile
 
 import pytest
@@ -24,6 +23,7 @@ import pytest
 from tests.account_acceptance import valid_acceptance
 from tests.invitation_helpers import complete_invite_signup
 from tests.recent_auth_cases import proof_headers
+from tests.restore_helpers import unpack_backup
 
 PASSWORD = "correct horse battery staple"
 
@@ -443,10 +443,6 @@ async def test_encrypted_backup_keeps_every_journal_regardless_of_visibility(cli
         f"/families/{unit_id}/backup", headers=await proof_headers(client, _auth(token), unit_id)
     )
     assert dl.status_code == 200, dl.text
-    with zipfile.ZipFile(io.BytesIO(dl.content)) as z:
-        manifest = json.loads(z.read("manifest.json").decode())
-
-    tables = manifest.get("tables") or manifest.get("data") or {}
-    rows = tables.get("journal_entries")
-    assert rows is not None, f"journal_entries missing from backup manifest: {list(tables)[:20]}"
+    manifest, _ = unpack_backup(dl.content)
+    rows = manifest["tables"]["journal_entries"]
     assert len(rows) == 2, "the backup must carry BOTH journals — it is the only complete copy"

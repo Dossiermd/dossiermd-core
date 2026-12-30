@@ -203,6 +203,7 @@ class ForegroundAdmissionTest {
                 "archive_too_large" to "This archive is too large to import here. Ask your operator to raise the limit.",
                 "archive_source_gone" to "The uploaded archive is no longer available. Upload it again.",
                 "export_too_large" to "This is too large to prepare in the background. Download it directly, or ask your operator to raise the limit.",
+                "backup_too_large" to "This family has more data than one backup can hold. Ask your operator for help.",
                 "member_limit_reached" to
                     "This family has reached its person limit. Remove a person you no longer track, or ask your operator to raise the limit.",
                 "storage_limit_reached" to
@@ -217,6 +218,15 @@ class ForegroundAdmissionTest {
                 null to "This couldn't be completed. Try again.",
             )
         for ((stored, copy) in vectors) assertEquals(stored, copy, exportJobErrorMessage(stored))
+    }
+
+    @Test
+    fun a_backup_over_the_limit_says_so() {
+        val tooLarge = refusal(413, """{"detail":{"code":"backup_too_large","message":"Too much."}}""")
+        assertEquals("This family has more data than one backup can hold. Ask your operator for help.", backupFailureMessage(tooLarge))
+        assertEquals("Could not build the backup.", backupFailureMessage(refusal(500, "{}")))
+        assertEquals("You can export up to 6 times", backupFailureMessage(IllegalStateException("You can export up to 6 times")))
+        assertEquals(RECENT_AUTH_ACTION_CANCELLED, backupFailureMessage(RecentAuthCancelled()))
     }
 
     // TWIN vectors: web useFormWrite.uploadRefusal.test.ts ↔ iOS ForegroundAdmissionTests.swift.

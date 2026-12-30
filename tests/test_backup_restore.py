@@ -228,8 +228,6 @@ async def test_backup_excludes_mail_receipts(client):
 @pytest.mark.parametrize("legacy", [False, True], ids=["emergency-contact", "legacy-provider"])
 async def test_care_payload_survives_bounded_backup_restore(client, db_session, legacy):
     import base64
-    import io
-    import zipfile
 
     from app.backup.archive import create_backup_archive, restore_backup_archive
     from app.models.care_provider import CareProvider, CareProviderRecordLink
@@ -268,8 +266,7 @@ async def test_care_payload_survives_bounded_backup_restore(client, db_session, 
         await source.commit()
     try:
         raw = spool.read()
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
+        manifest, _ = unpack_backup(raw)
         dumped = manifest["tables"]["care_providers"][0]
         assert base64.b64decode(dumped["payload_ciphertext"]) == provider.payload_ciphertext
         assert payload["name"] not in json.dumps(manifest)

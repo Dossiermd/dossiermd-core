@@ -37,7 +37,7 @@ from app.services.hubs.store import decrypt_payload
 from tests.account_acceptance import valid_acceptance
 from tests.hub_helpers import add_condition, add_supplement, auth, ctx, enable_flag
 from tests.recent_auth_cases import proof_headers
-from tests.restore_helpers import replay_restored, restore_in_scope
+from tests.restore_helpers import pack_backup, replay_restored, restore_in_scope, unpack_backup
 from tests.test_viewer_emit import shard_payload
 
 
@@ -369,34 +369,22 @@ async def test_backup_restores_hubs_with_ids_preserved(
     blob = spool.read()
     spool.close()
     assert b"Backed up" not in blob  # ciphertext only
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        assert (
-            next(r for r in manifest["tables"]["hubs"] if r["id"] == linked["id"])[
-                "inherited_private"
-            ]
-            is True
-        )
-        if old:
-            for item in manifest["tables"]["hubs"]:
-                item.pop("inherited_private", None)
-        if omit_source:
-            manifest["tables"]["medical_records"] = []
-            manifest["counts"]["medical_records"] = 0
-        changed = io.BytesIO()
-        with zipfile.ZipFile(changed, "w") as out:
-            for name in archive.namelist():
-                out.writestr(
-                    name,
-                    json.dumps(manifest).encode()
-                    if name == "manifest.json"
-                    else archive.read(name),
-                )
+    manifest, files = unpack_backup(blob)
+    assert (
+        next(r for r in manifest["tables"]["hubs"] if r["id"] == linked["id"])["inherited_private"]
+        is True
+    )
+    if old:
+        for item in manifest["tables"]["hubs"]:
+            item.pop("inherited_private", None)
+    if omit_source:
+        manifest["tables"]["medical_records"] = []
+    changed = pack_backup(manifest, files)
 
     restored = await restore_in_scope(
         restore_backup_archive,
         db_session,
-        changed.getvalue(),
+        changed,
         recovery,
         Principal.worker("restore"),
     )

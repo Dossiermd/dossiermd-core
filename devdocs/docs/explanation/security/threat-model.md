@@ -62,7 +62,7 @@ To combine compromises and see the result for each kind of data, use [What an at
 | Attacker running code in the API | the keys members' requests, tokens and jobs hand the server while they keep access, plus metadata and connector credentials | the master key, when the key service is used; a family that nobody uses while they have access |
 | Malicious or compelled operator | metadata at any time, and content whenever a key reaches the server or the escrow is opened | recovery phrases, which are never stored |
 | Database-only leak | Tier 0 metadata, and IP addresses in device and audit rows | Tier 1 and Tier 2 content, including archives waiting for download or import |
-| Family backup leak | Tier 0 metadata in the manifest | Tier 1 and Tier 2 content, without the recovery phrase |
+| Family backup leak | Tier 0 metadata | Tier 1 and Tier 2 content, without the recovery phrase |
 
 ### Outside attacker
 
@@ -149,7 +149,7 @@ A database leak **together with** the master key opens the authenticator secrets
 
 | What leaked | What it reveals |
 | --- | --- |
-| An encrypted family backup | Tier 0 columns in its manifest. Medical content needs that family's recovery phrase. |
+| An encrypted family backup | Tier 0 columns. Medical content needs that family's recovery phrase. |
 | An encrypted family backup and its recovery phrase | everything in that backup |
 | A portable archive without a passphrase | everything in it, in plaintext, by design |
 | A portable archive with a passphrase | nothing without the passphrase; Argon2id slows guessing, so the passphrase's strength decides |

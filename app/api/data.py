@@ -37,6 +37,7 @@ from starlette.background import BackgroundTask
 
 from app.api.uploads import read_capped_spooled, reject_oversized_body, scan_uploads_if_warm
 from app.backup.archive import create_backup_archive
+from app.backup.limits import BackupValidationError
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
@@ -314,14 +315,25 @@ async def download_backup(
     redis=Depends(get_redis),
     step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
 ) -> Response:
-    """Portable, still-encrypted backup ZIP (``dossiermd.backup.v2``). Restore
+    """Portable, still-encrypted backup ZIP (``dossiermd.backup.v4``). Restore
     needs the recovery code (CLI ``dossiermd restore``)."""
     async with _export_budget(current, request, redis):
         grant = await admit_bulk_egress(
             session, redis, current, request, family_id, token=step_up_token, kind="backup"
         )
         # The builder reserves its own ZIP build slot (family lease, then a process slot).
-        spool, filename = await create_backup_archive(session, family_id, current.principal)
+        try:
+            spool, filename = await create_backup_archive(session, family_id, current.principal)
+        except BackupValidationError as exc:
+            if exc.code != "input_limit_exceeded":
+                raise
+            raise HTTPException(
+                413,
+                {
+                    "code": "backup_too_large",
+                    "message": "This family has more data than one backup can hold.",
+                },
+            ) from None
         try:
             await security_alerts.notify_export_ordered(session, family_id, current.user_id)
             await session.commit()

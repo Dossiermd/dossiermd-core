@@ -346,7 +346,7 @@ services:
       - restore-socket:/run/dossiermd-restore-runner
 
   # The operator side: the worker's settings, with the backup folder (DM_RESTORE_DIR, default
-  # ./restore) read-only at /restore and a disk-backed spool (needs 10 GiB free) in a volume of
+  # ./restore) read-only at /restore and a disk-backed spool (needs 12 GiB free) in a volume of
   # its own, which `run --rm` removes with the job.
   restore:
     extends: worker

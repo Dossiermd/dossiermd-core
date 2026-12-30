@@ -24,6 +24,7 @@ from app.models.sleep import SleepEntry
 from app.security.principal import Principal
 from app.services import oauth_health as oh
 from app.services.connector_activity import night_of
+from tests.restore_helpers import unpack_backup
 from tests.test_connector_activity import night, workout
 from tests.test_device_precedence import (  # noqa: F401 — _providers_enabled is autouse
     _auth,
@@ -525,10 +526,7 @@ async def test_deletions_ride_the_encrypted_backup(client, db_session):
         )
         await session.commit()
         spool, _ = await create_backup_archive(session, uuid.UUID(unit), Principal.worker("b"))
-    import zipfile
-
-    with zipfile.ZipFile(spool) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
+    manifest, _ = unpack_backup(spool.read())
     assert [r["item_key"] for r in manifest["tables"]["connector_deletions"]] == ["oura:1"]
 
 

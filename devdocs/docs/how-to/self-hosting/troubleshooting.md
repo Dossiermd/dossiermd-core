@@ -220,9 +220,20 @@ The command never overwrites a file. Delete the old file or use a new name.
 
 ### `error: backup restore failed.`
 
-`restore` needs an isolated restore runner, which the Compose containers do not provide. See
-[Back up and restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup). The same
-message also covers a damaged backup, a backup over the size limits, and a mistyped or wrong recovery phrase.
+Most often the recovery phrase is mistyped or belongs to another family. The message also covers a
+database or disk that failed during the restore.
+
+### `error: the isolated process that checks a backup did not run or did not finish`
+
+`restore` needs an isolated restore runner, and 12 GiB free on the disk that holds its working
+folder. See
+[Back up and restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup).
+
+### `error: no backup was written; the family has more data than one backup can hold`
+
+A family backup has fixed limits, listed in
+[file formats](../../reference/file-formats.md#restore). Back up the whole
+[database](back-up-and-restore.md) instead.
 
 ## Checking health
 

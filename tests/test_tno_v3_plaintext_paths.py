@@ -405,9 +405,8 @@ async def test_patient_mcp_shows_names_not_blind_indexes(client, mcp_store):
 
 
 async def test_lookups_by_plain_key_find_blinded_rows_and_v3_backup_admits(client):
-    from app.backup.validation import normalize_backup, restore_descriptor
     from app.services.assessment import satisfied_assessment_days
-    from restore_runner.graph import check_graph
+    from tests.restore_helpers import admit, child_check
 
     v = await _vault(client, "tno-plain-lookups@example.com")
     me = await _self_id(v)
@@ -421,6 +420,6 @@ async def test_lookups_by_plain_key_find_blinded_rows_and_v3_backup_admits(clien
             )
 
     # Both validators admit the v3 backup.
-    assert manifest["format"] == "dossiermd.backup.v3"
-    check_graph(manifest, set(blobs), restore_descriptor())
-    normalize_backup(manifest, member_names=frozenset(blobs))
+    assert manifest["format"] == "dossiermd.backup.v4"
+    child_check(manifest)
+    admit(manifest, member_names=frozenset(blobs))

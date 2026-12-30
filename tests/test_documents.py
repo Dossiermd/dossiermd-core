@@ -10,6 +10,7 @@ import pytest
 
 from tests.account_acceptance import valid_acceptance
 from tests.recent_auth_cases import proof_headers
+from tests.restore_helpers import unpack_backup
 
 
 @pytest.mark.asyncio
@@ -576,14 +577,13 @@ async def test_backup_includes_documents(client):
     )
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/zip"
-    with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
-        manifest = json.loads(z.read("manifest.json"))
-        docs = manifest["tables"]["documents"]
-        assert len(docs) == 1
-        # The raw ciphertext travels as its own zip member, not inline base64.
-        path = docs[0]["content_path"]
-        assert path == f"documents/{docs[0]['id']}.bin"
-        assert z.read(path)  # ciphertext travels in the archive
+    manifest, files = unpack_backup(resp.content)
+    docs = manifest["tables"]["documents"]
+    assert len(docs) == 1
+    # The raw ciphertext travels as its own zip member, not inline base64.
+    path = docs[0]["content_path"]
+    assert path == f"documents/{docs[0]['id']}.bin"
+    assert files[path]  # ciphertext travels in the archive
 
 
 @pytest.mark.asyncio
@@ -1086,7 +1086,6 @@ async def test_extract_merges_stored_second_reader_candidates(client):
     which the pure merge unit tests in tests/test_extract_llm.py deliberately don't touch.
     """
     import dataclasses
-    import json
     import uuid
 
     from sqlalchemy import select
@@ -1196,7 +1195,6 @@ async def test_lab_extract_withholds_llm_only_candidates(client):
     anyone opting in. The measurement reviewer can exclude per row; this path cannot, so the
     server withholds them."""
     import dataclasses
-    import json
     import uuid
 
     from sqlalchemy import select

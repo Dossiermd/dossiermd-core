@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from app.cli import _RESTORE_REFUSALS
 from tests.restore_runtime_cases import ADVERSARIAL_RESTORE_CASES
 from tests.restore_runtime_observer import (
     SPOOL_METADATA_SLACK_BYTES,
@@ -19,8 +20,8 @@ async def test_hostile_restore_has_measured_resource_bounds_and_zero_effects(cas
     proof = await measure_adversarial_restore(case, entrypoint=entrypoint)
     assert proof["parent_peak_rss_bytes"] <= 2147483648
     assert proof["runner_tree_peak_memory_bytes"] <= 2147483648
-    assert proof["runner_tree_cpu_seconds"] <= 300
-    assert proof["combined_wall_seconds"] <= 605
+    assert proof["runner_tree_cpu_seconds"] <= 900
+    assert proof["combined_wall_seconds"] <= 1805
     assert proof["child_tmp_peak_bytes"] <= 268435456
     assert proof["spool_reserved_peak_bytes"] <= 10737418240
     assert (
@@ -32,7 +33,10 @@ async def test_hostile_restore_has_measured_resource_bounds_and_zero_effects(cas
     assert proof["destination_before"] == proof["destination_after"]
     assert proof["refusal_code"] == case.expected_code, proof["failure_chain"]
     assert proof["exit_code"] == 1
-    assert proof["stderr"] == "error: backup restore failed.\n"
+    refusal = "error: backup restore failed."  # what tests/restore_runtime_entry.py prints
+    if entrypoint == "cli":
+        refusal = _RESTORE_REFUSALS[case.expected_code]
+    assert proof["stderr"] == f"{refusal}\n"
     assert proof["live_children"] == proof["remaining_spools"] == 0
     if case.name in {
         "late-forged-blob",
@@ -137,7 +141,7 @@ async def test_actual_operator_runner_enforces_restore_profile(tmp_path):
         assert state.measurements["job_host_gid"] not in {0, os.getgid(), 10001}
         assert state.measurements["memory_max"] == 2147483648
         assert state.measurements["pids_max"] == 32
-        assert RestoreProfile().wall_seconds == 600 and RestoreProfile().cpu_seconds == 300
+        assert RestoreProfile().wall_seconds == 1800 and RestoreProfile().cpu_seconds == 900
         group = state.cgroup_path
         await runner.close()
         assert not group.exists() or "populated 0" in (group / "cgroup.events").read_text()
@@ -170,8 +174,8 @@ async def test_operator_output_stream_exceeds_child_temporary_capacity():
     assert proof["parent_peak_rss_bytes"] <= 2147483648
     assert proof["runner_tree_peak_memory_bytes"] <= 2147483648
     assert proof["child_tmp_peak_bytes"] <= 268435456
-    assert proof["runner_tree_cpu_seconds"] <= 300
-    assert proof["combined_wall_seconds"] <= 605
+    assert proof["runner_tree_cpu_seconds"] <= 900
+    assert proof["combined_wall_seconds"] <= 1805
     assert proof["live_children"] == proof["remaining_spools"] == 0
 
 
