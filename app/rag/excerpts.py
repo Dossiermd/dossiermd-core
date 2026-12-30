@@ -109,8 +109,9 @@ _OUT_OF_RANGE = re.compile(
 _COMMON = frozenset(
     """
     about active after all also and any anything are ask average been compare contain details
-    explain food happen happened happening mention mentions please quick read
-    early mid end beginning onward onwards through until till review understand been before being best between blood
+    explain food help helps happen happened happening mention mentions please quick read
+    early mid end beginning onward onwards through until till review understand
+    been before being best between blood
     can could count current currently daily date day days did does done each entries entry ever
     every family file find for from get give good had has have health high how into know last
     late later latest least less list logged long look low many may meant month months more
@@ -152,14 +153,16 @@ def _subject(question: str) -> set[str]:
 # A month or year is recognised but not searched for: guessing what "since early March" or "in
 # 2024 and 2025" covers would leave out records without a word. The answer says so instead.
 _DATE = re.compile(
-    r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?)?"
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|"
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|"
     r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
-    r"may(?!\s+(?:i|we|you|he|she|it|they|my|this|that|be|have)\b))"  # "May I see my results?"
-    r"\b(?!['’]s)(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?"
-    r"|\b(?:19|20)\d\d\b(?!\s*(?:k?cal|calories|steps|iu|units|mg|mcg|ml|g)\b)",
+    # "May I see my results?" and "what may help" are no dates.
+    r"(?:(?<=in )|(?<=from )|(?<=since )|(?<=of )|(?<=for )|(?<=last )|(?<=until )|(?<=to )|"
+    r"(?<=and )|(?<=before )|(?<=after )|(?<=early )|(?<=late )|(?<=mid )|(?<=between )|"
+    r"(?<=\d )|(?<=\dst )|(?<=\dnd )|(?<=\drd )|(?<=\dth ))may|may(?=\s+(?:\d|to\b)))\b"
+    r"|\b(?:19|20)\d\d\b(?!\s*(?:(?:kilo)?calories?|k?cals?|kj|steps?|iu|units?|mc?g|ml|g)\b)",
     re.IGNORECASE,
 )
+_DAY = re.compile(r"\b\d{1,2}(?:st|nd|rd|th)\b", re.IGNORECASE)
 _NO_DATES = "I can't search by date, so this isn't limited to the time you asked about."
 
 
@@ -267,7 +270,7 @@ def _out_of_range(
     return intro, outside or panels
 
 
-def _none_found(what: str, chunks: list[RetrievedChunk], *, understood: bool) -> str:
+def _none_found(what: str, chunks: list[RetrievedChunk], *, understood: bool, dated: bool) -> str:
     if what:
         found = f"I found no {what} on record."
     elif understood:
@@ -276,6 +279,8 @@ def _none_found(what: str, chunks: list[RetrievedChunk], *, understood: bool) ->
             "I found nothing about that. I look at current medications and treatments, the "
             f"latest {LAB_PANELS} lab panels, recent entries, and matching documents and notes."
         )
+    elif dated:
+        found = "I can't search by date. Try naming what you want to see, such as a medication."
     else:
         found = "I couldn't tell which records you mean. Try naming one, such as a medication."
     text = f"{found} Anything marked private is left out here."
@@ -304,7 +309,9 @@ def excerpt_answer(
 def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[RetrievedChunk]]:
     question = _SHORT.sub(lambda m: f"{m.group()} {_SHORT_FOR[m.group().lower()]}", question)
     dated = bool(_DATE.search(question))
-    question = _DATE.sub(" ", question)
+    if dated:
+        question = _DAY.sub(" ", _DATE.sub(" ", question))
+    ranges = bool(_OUT_OF_RANGE.search(question))
     subject = _subject(question)
     weak: set[str] = set()
     named = [t for t in _TOPICS if t.pattern.search(question)]
@@ -329,6 +336,10 @@ def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[Retr
                 missing.append(topic.name)
                 continue
             matched = _matching(own, subject, panel_names=True)
+            if not matched and "lab_panel" in topic.kinds:
+                # "My allergy panel": a kind of record can also be a panel's name.
+                name = _words(topic.pattern.sub(" ", question)) - _IGNORED
+                matched = [c for c in own if c.kind == "lab_panel" and name & _words(c.source)]
             if subject and not matched:
                 words = _asked_words(question, subject)
                 notes.append(f"None of the {topic.name} I looked at mention {words}.")
@@ -349,13 +360,12 @@ def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[Retr
             shown = others + shown
     else:
         weak = _words(question) & _WEAK
-        shown = _matching(chunks, subject or weak, every_word=not subject)
+        shown = _matching(chunks, subject or weak, every_word=not subject, panel_names=ranges)
         shown += [c for c in chunks if _is_passage(c) and c.distance < _NEAR and c not in shown]
         narrowed = True
 
     # The snapshot lists panels oldest first, for a model to follow; a person wants the newest.
     panels = [c for c in shown if c.kind == "lab_panel"][::-1]
-    ranges = bool(_OUT_OF_RANGE.search(question))
     cut = not narrowed and not dated and not ranges and len(panels) > _MAX_PANELS
     if cut:
         panels = panels[:_MAX_PANELS]
@@ -370,7 +380,7 @@ def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[Retr
 
     if not (panels or lists or passages):
         return _none_found(
-            " or ".join(missing), chunks, understood=bool(subject or named or weak)
+            " or ".join(missing), chunks, understood=bool(subject or named or weak), dated=dated
         ), []
 
     intro = "Here's what I found on record:"

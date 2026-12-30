@@ -181,6 +181,17 @@ def test_a_panel_is_not_shown_whole_for_a_shared_word():
 
 
 def test_a_panel_asked_for_by_name_is_checked_whole():
+    named = _list("lab_panel", "Allergy panel (2025-01-01)", "IgE 20 kU/L")
+    peanuts = _list("allergy", "Allergies", "Peanuts")
+    _, cited = excerpt_answer("Show my allergy panel", [named, *EVERYTHING, peanuts], GB)
+    assert cited == [named, peanuts]
+    mixed = _list(
+        "lab_panel",
+        "Thyroid panel (2026-02-05)",
+        Fact("TSH 9 mU/L (high)", False),
+        Fact("Thyroid antibodies 5 IU/mL", True),
+    )
+    assert "TSH 9" in excerpt_answer("Is my thyroid normal?", [mixed], GB)[0]
     iron = _list(
         "lab_panel",
         "Iron panel (2026-03-05)",
@@ -215,6 +226,8 @@ NO_DATES = "I can't search by date"
         "between January 2025 and now",
         "since early March",
         "in 2024 and 2025",
+        "between 1st and 10th January",
+        "from early May",
         "for 2024",
         "2024",
     ],
@@ -230,11 +243,20 @@ def test_a_date_keeps_the_rest_of_the_question():
     assert cited and NO_DATES in answer and "HbA1c" not in answer
     answer, cited = excerpt_answer("What medications was I taking in Jan 2024?", EVERYTHING, GB)
     assert cited == [MEDS] and NO_DATES in answer
+    answer, cited = excerpt_answer("How were January's lab results?", EVERYTHING, GB)
+    assert cited and NO_DATES in answer and "None of" not in answer
+    answer, cited = excerpt_answer("What happened in March 2026?", EVERYTHING, GB)
+    assert cited == [] and answer.startswith(NO_DATES)
 
 
 @pytest.mark.parametrize(
     "question",
-    ["Hi. May I see my lab results?", "Do I eat more than 2000 calories a day?"],
+    [
+        "Hi. May I see my lab results?",
+        "Do I eat more than 2000 calories a day?",
+        "Is my 2000 calorie diet ok?",
+        "Which lab results may help?",
+    ],
 )
 def test_words_and_amounts_are_not_dates(question):
     food = _list("nutrition", "Food in the last 7 days", "2026-12-29 1900 kcal")
