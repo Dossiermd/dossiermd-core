@@ -180,6 +180,13 @@ def test_a_panel_is_not_shown_whole_for_a_shared_word():
     assert excerpt_answer("Tell me about my diabetes", loaded, GB)[1] == [NEW_PANEL, CONDITIONS]
 
 
+def test_a_person_named_like_a_month_is_looked_for():
+    letter = _passage("Document: Letter", "June was discharged home.", 0.9, "document")
+    for question in ("Tell me about June", "Show June's discharge letter"):
+        answer, cited = excerpt_answer(question, [*EVERYTHING, letter], GB)
+        assert cited == [letter] and "search by date" not in answer
+
+
 def test_a_panel_asked_for_by_name_is_checked_whole():
     named = _list("lab_panel", "Allergy panel (2025-01-01)", "IgE 20 kU/L")
     peanuts = _list("allergy", "Allergies", "Peanuts")

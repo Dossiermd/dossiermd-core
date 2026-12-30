@@ -153,12 +153,13 @@ def _subject(question: str) -> set[str]:
 # A month or year is recognised but not searched for: guessing what "since early March" or "in
 # 2024 and 2025" covers would leave out records without a word. The answer says so instead.
 _DATE = re.compile(
-    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|"
+    r"\b(?:january|feb(?:ruary)?|mar(?:ch)?|apr|july?|aug|"
     r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
-    # "May I see my results?" and "what may help" are no dates.
-    r"(?:(?<=in )|(?<=from )|(?<=since )|(?<=of )|(?<=for )|(?<=last )|(?<=until )|(?<=to )|"
-    r"(?<=and )|(?<=before )|(?<=after )|(?<=early )|(?<=late )|(?<=mid )|(?<=between )|"
-    r"(?<=\d )|(?<=\dst )|(?<=\dnd )|(?<=\drd )|(?<=\dth ))may|may(?=\s+(?:\d|to\b)))\b"
+    # "What may help?" and a person called June are no dates.
+    r"(?:(?<=in )|(?<=my )|(?<=from )|(?<=since )|(?<=of )|(?<=for )|(?<=last )|(?<=until )|"
+    r"(?<=to )|(?<=and )|(?<=before )|(?<=after )|(?<=early )|(?<=late )|(?<=mid )|(?<=between )|"
+    r"(?<=\d )|(?<=\dst )|(?<=\dnd )|(?<=\drd )|(?<=\dth ))"
+    r"(?:may|jan|april|june?|august)|(?:may|jan|april|june?|august)(?=\s+(?:\d|to\b)))\b"
     r"|\b(?:19|20)\d\d\b(?!\s*(?:(?:kilo)?calories?|k?cals?|kj|steps?|iu|units?|mc?g|ml|g)\b)",
     re.IGNORECASE,
 )
