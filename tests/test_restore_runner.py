@@ -377,6 +377,50 @@ async def test_a_refusal_survives_a_cleanup_that_times_out(tmp_path, monkeypatch
     assert not list((tmp_path / "operator").glob("restore-*"))
 
 
+async def test_a_refusal_reads_on_until_the_container_is_gone(tmp_path, monkeypatch, caplog):
+    """The engine can't kill a container while nobody reads what it still sends."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    output = asyncio.StreamReader()
+    output.feed_data(frame(b"Z", b"") + b"x" * 200000)
+
+    class Input:
+        def write(self, raw):
+            pass
+
+        async def drain(self):
+            pass
+
+    async def stalled(*args):
+        await asyncio.Event().wait()
+
+    async def cancel(job_id):
+        while not output.at_eof():
+            if not output._buffer:
+                output.feed_eof()
+            await asyncio.sleep(0)
+
+    runner = OperatorRestoreRunner(image="sha256:" + "a" * 64, directory=tmp_path / "operator")
+    runner.runtime.ready = True
+    monkeypatch.setattr(runner.runtime, "_command", AsyncMock(return_value=b"a" * 64))
+    monkeypatch.setattr(runner.runtime, "_verify_started", AsyncMock())
+    monkeypatch.setattr(runner.runtime, "_watch", stalled)
+    monkeypatch.setattr(runner.runtime, "cancel", cancel)
+    monkeypatch.setattr(
+        asyncio,
+        "create_subprocess_exec",
+        AsyncMock(return_value=SimpleNamespace(stdin=Input(), stdout=output)),
+    )
+    with (
+        RestoreSpool.reserve(8192, directory=tmp_path / "operator") as spool,
+        pytest.raises(BackupValidationError, match="invalid_backup"),
+    ):
+        await runner.run(io.BytesIO(b"{}"), spool)
+    assert "may remain" not in caplog.text
+
+
 async def test_runtime_rejects_gid_mapping_to_operator_group(tmp_path, monkeypatch):
     from pathlib import Path
     from unittest.mock import AsyncMock

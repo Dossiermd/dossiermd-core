@@ -186,6 +186,7 @@ class _Member:
     name: str
     table: str | None
     offset: int
+    declared: int
     budget: DecodeBudget
     lines: RowLines
     digest: Any = field(default_factory=hashlib.sha256)
@@ -290,9 +291,12 @@ async def receive_inventory(
                 ):
                     raise BackupValidationError()
                 # Every file is named by an admitted row, and those are counted.
-                if table is None and declared > limits.max_member_bytes:
+                cap = limits.max_member_bytes if table is None else limits.max_decoded_bytes
+                if declared > cap:
                     raise BackupValidationError("input_limit_exceeded")
-                current = _Member(name, table, sink.used, DecodeBudget(declared), RowLines(limits))
+                current = _Member(
+                    name, table, sink.used, declared, DecodeBudget(cap), RowLines(limits)
+                )
             elif kind == b"D":
                 if current is None or admission is None or not raw:
                     raise BackupValidationError()
@@ -309,7 +313,7 @@ async def receive_inventory(
                     current is None
                     or len(raw) != 32
                     or current.digest.digest() != raw
-                    or current.budget.used != current.budget.max_bytes
+                    or current.budget.used != current.declared
                 ):
                     raise BackupValidationError()
                 current.lines.finish()
@@ -469,7 +473,15 @@ class OperatorRestoreRunner:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
+            async def drain() -> None:
+                # A refusal can come while the child is still sending. The engine can't kill a
+                # container whose output nobody reads, so read on until it is gone.
+                if state.process is not None and state.process.stdout is not None:
+                    while await state.process.stdout.read(65536):
+                        pass
+
             async def cancel() -> None:
+                draining = asyncio.create_task(drain())
                 try:
                     async with asyncio.timeout(5):
                         await self.runtime.cancel(self.job_id)
@@ -481,6 +493,9 @@ class OperatorRestoreRunner:
                         state.container_id,
                     )
                     raise
+                finally:
+                    draining.cancel()
+                    await asyncio.gather(draining, return_exceptions=True)
 
             cleanup = asyncio.create_task(cancel())
             try:

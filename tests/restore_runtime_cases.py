@@ -166,6 +166,8 @@ ADVERSARIAL_RESTORE_CASES = (
         lambda: large_zip([268435456] * 40 + [1]),
         "input_limit_exceeded",
     ),
+    # The parent alone refuses this one, while the child still has megabytes to send.
+    AdversarialRestoreCase("repeated-row", lambda: repeated_row(), "invalid_backup"),
 )
 
 
@@ -179,6 +181,17 @@ def large_row():
             entry.write(b'{"id":"')
             for _ in range(1025):
                 entry.write(b"a" * 65536)
+    source.seek(0)
+    return source
+
+
+def repeated_row():
+    source = tempfile.TemporaryFile()
+    header, tables = split_manifest(minimal_manifest())
+    line = json.dumps(tables["family_members"][0]) + "\n"
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", json.dumps(header))
+        archive.writestr("tables/family_members.jsonl", line * 200000)
     source.seek(0)
     return source
 

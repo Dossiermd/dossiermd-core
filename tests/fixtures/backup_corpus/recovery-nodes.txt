@@ -1,5 +1,5 @@
-# 41 PG / runtime / corpus nodes. Collection is not execution.
-# All 41 match -m 'pg_race or foundation_redis or security_foundation'.
+# 43 PG / runtime / corpus nodes. Collection is not execution.
+# All 43 match -m 'pg_race or foundation_redis or security_foundation'.
 # Provision the largest input with scripts/generate_backup_corpus.py using the
 # README.md (this folder). The generator's
 # host controls are not full-size acceptance evidence.
@@ -37,6 +37,8 @@ tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-not-zip-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[late-forged-blob-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[late-forged-blob-cli]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[repeated-row-runner]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[repeated-row-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[aggregate-streamed-over-10GiB-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[aggregate-streamed-over-10GiB-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[aggregate-declared-over-10GiB-runner]
