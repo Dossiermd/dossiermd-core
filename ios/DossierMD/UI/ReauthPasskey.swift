@@ -144,21 +144,23 @@ struct SecondFactorFields: View {
     let totpEnabled: Bool
     @Binding var code: String
     @ObservedObject var reauth: ReauthPasskeyState
+    var passkeyNote = REAUTH_PASSKEY_NOTE
     var body: some View {
         if totpEnabled {
             TextField("Authentication code", text: $code)
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
         }
-        ReauthPasskeyNote(reauth: reauth)
+        ReauthPasskeyNote(reauth: reauth, note: passkeyNote)
     }
 }
 
 /// The line every re-auth form shows while the passkey will be asked for.
 struct ReauthPasskeyNote: View {
     @ObservedObject var reauth: ReauthPasskeyState
+    var note = REAUTH_PASSKEY_NOTE
     var body: some View {
-        if reauth.needed { MutedText(REAUTH_PASSKEY_NOTE) }
+        if reauth.needed { MutedText(note) }
     }
 }
 

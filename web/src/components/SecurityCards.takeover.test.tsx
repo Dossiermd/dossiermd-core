@@ -161,6 +161,15 @@ describe("a passkey-only account", () => {
     await waitFor(() => expect(auth.refreshUser).toHaveBeenCalled());
   });
 
+  it("offers another passkey, and says which one confirms and which one is made", async () => {
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0, has_passkey: true });
+    vi.spyOn(api, "listPasskeys").mockResolvedValue([{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z", last_used_at: null }]);
+    mount(<PasskeysCard />, { mfa_enrolled: true, is_demo: false, units: [demoUnit] });
+    fireEvent.click(await screen.findByRole("button", { name: "Add another passkey" }));
+    expect(await screen.findByText("You'll confirm with a passkey you already have, then create the new one.")).toBeTruthy();
+    expect(screen.queryByText("You'll also confirm with your passkey.")).toBeNull();
+  });
+
   it("learns passkey_required from an older /me and asks for the passkey on the next try", async () => {
     vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0, has_passkey: false });
     vi.spyOn(api, "listPasskeys").mockResolvedValue([{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z", last_used_at: null }]);

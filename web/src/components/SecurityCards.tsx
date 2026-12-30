@@ -779,6 +779,9 @@ export function TwoFactorCard() {
   );
 }
 
+/** The re-auth line while adding a passkey. TWIN: Android ui/SignInProtection.kt ↔ iOS Screens/SignInProtection.swift. */
+const PASSKEY_ADD_NOTE = "You'll confirm with a passkey you already have, then create the new one.";
+
 export function PasskeysCard() {
   useFormatPreferences();
   const retry = useAuthRetry();
@@ -928,7 +931,7 @@ export function PasskeysCard() {
               code={code}
               onCodeChange={setCode}
             />
-            {passkeyReauth.needed && <p className="text-sm text-muted-foreground">{REAUTH_PASSKEY_NOTE}</p>}
+            {passkeyReauth.needed && <p className="text-sm text-muted-foreground">{PASSKEY_ADD_NOTE}</p>}
             <FormError message={retry.message("add")} />
             <div className="flex gap-2">
               <Button onClick={() => { if (!owner.busy && (owner.ready || retry.canRetry("add"))) add.mutate(); }} disabled={add.isPending || (owner.busy || !owner.ready && !retry.canRetry("add")) || status.isFetching || status.isError || !status.data || !password || (requiresCode && !code.trim())}>
@@ -938,7 +941,12 @@ export function PasskeysCard() {
             </div>
           </div>
         ) : (
-          <Button onClick={() => { setAdding(true); setFactorRequired(false); void status.refetch(); }} disabled={!status.data}>Add a passkey</Button>
+          <>
+            {keys.length > 0 && (
+              <p className="text-sm text-muted-foreground">Add one for another device or password manager, so losing one doesn't lock you out.</p>
+            )}
+            <Button onClick={() => { setAdding(true); setFactorRequired(false); void status.refetch(); }} disabled={!status.data}>{keys.length > 0 ? "Add another passkey" : "Add a passkey"}</Button>
+          </>
         )}
       </div>
       <Dialog open={!!removing} onOpenChange={(open) => {
