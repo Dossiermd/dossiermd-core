@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DropdownMenu
+import com.dossiermd.ui.design.Switch
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -62,7 +63,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
