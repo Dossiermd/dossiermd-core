@@ -271,7 +271,7 @@ Read by the `ai` container ([`ai/main.py`](gh:ai/main.py)). The `ai` service has
 | `DM_AI_SERVICE_TOKEN` | secret | empty | The token the API and the worker must present on every call but `/health`. Required: the service refuses to start without one of at least 32 characters. |
 | `DM_AI_EMBED_MODEL` | string | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model. Also a build argument: the image downloads it at build time. |
 | `DM_AI_EMBED_REVISION` | string | a pinned commit | The Hugging Face commit of the embedding model. A build argument that the image also keeps as its value, so the model it loads is the one it downloaded. |
-| `DM_AI_CHAT_PROVIDER` | `extractive` \| `openai` | `extractive` | `extractive` answers from retrieved text without a model. `openai` calls an OpenAI-compatible endpoint. Compose sets `openai`. |
+| `DM_AI_CHAT_PROVIDER` | `extractive` \| `openai` | `extractive` | `extractive` means no model: the API answers with the matching records themselves. `openai` calls an OpenAI-compatible endpoint. Compose sets `openai`. |
 | `DM_AI_CHAT_BASE_URL` | string | `http://localhost:11434/v1` | The OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, …). Compose sets `http://ollama:11434/v1`. |
 | `DM_AI_CHAT_MODEL` | string | `llama3.1` | Chat model. Compose sets `llama3.2:3b`. |
 | `DM_AI_CHAT_API_KEY` | secret | empty | API key for the chat provider. Sent only to the host of `DM_AI_CHAT_BASE_URL` or a host in `DM_AI_CHAT_ALLOWED_HOSTS`. |

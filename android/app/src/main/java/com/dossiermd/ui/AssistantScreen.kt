@@ -164,7 +164,7 @@ internal fun assistantFailureMessage(e: Throwable, capped: Boolean): String = wh
  *  disclaimer ride along, so a shared answer never reads as an unsourced, unqualified claim. */
 internal fun assistantShareText(turns: List<ChatTurn>, generative: Boolean = false): String {
     val body = turns.joinToString("\n\n") { turn ->
-        val citationLines = turn.citations.joinToString("") { "\nSource: ${it.source}" }
+        val citationLines = sourcesToList(turn.content, turn.citations).joinToString("") { "\nSource: ${it.source}" }
         (if (turn.role == "user") "You: " else "Assistant: ") + turn.content + citationLines
     }
     val disclosure = if (generative) "\n$AI_ANSWER_DISCLOSURE" else ""
@@ -182,26 +182,41 @@ private class AssistantOwnerLease {
     }
 }
 
-private val SUGGESTIONS = listOf(
+/** Shown whenever no model writes the answers: a normal way to run, so never worded as a fault.
+ *  TWIN, like the three below: web `lib/assistantDisclosure.ts` ↔ iOS
+ *  `Screens/AssistantScreen.swift`, same names. Pinned by AssistantDisclosureTest. */
+internal const val NO_AI_MODEL_NOTE = "Answers quote your records directly. No AI model is used."
+
+/** The one line that says who writes the answers, or null while that isn't known. */
+internal fun answerSourceNote(status: AssistantStatus?): String? = when {
+    status == null -> null
+    showsAiDisclosure(status) -> AI_ANSWER_DISCLOSURE
+    status.configured && !status.reachable -> null
+    else -> NO_AI_MODEL_NOTE
+}
+
+/** Each one is answered well with and without a model (server app/rag/excerpts.py). An empty
+ *  conversation offers the first four. */
+internal val ASSISTANT_QUESTIONS = listOf(
     "Summarise my recent lab results",
     "What medications am I taking?",
-    "When was my last tetanus shot?",
     "What allergies are on record?",
+    "Which vaccinations are on record?",
+    "Which results were outside their reference range?",
+    "What conditions are on record?",
+    "What are my latest measurements?",
+    "Which supplements am I taking?",
+    "How have I been sleeping?",
 )
 
-// Contextual next questions derived from what the last answer cited (Tier-C). Twin of the web
-// `followUpsFor` in web/src/pages/AssistantPage.tsx — keep the two in sync.
-private fun followUps(citations: List<AssistantCitation>): List<String> {
-    val kinds = citations.map { it.kind }.toSet()
-    val out = mutableListOf<String>()
-    if ("medication" in kinds) out.add("Are there interactions between my medications?")
-    if ("lab_panel" in kinds) out.add("Which of my lab results are abnormal?")
-    if ("allergy" in kinds) out.add("What should I avoid given my allergies?")
-    if ("measurement" in kinds) out.add("Are my recent measurements in a healthy range?")
-    if ("immunization" in kinds) out.add("Which vaccinations am I due for?")
-    out.add("What should I discuss with my doctor?")
-    return out.take(3)
-}
+/** The next questions offered after an answer: the first three not asked yet. */
+internal fun followUpQuestions(asked: List<String>): List<String> =
+    ASSISTANT_QUESTIONS.filter { it !in asked }.take(3)
+
+/** The sources to list under an answer: not the ones it already shows as a heading. A document
+ *  stays, because its chip opens the file. */
+internal fun sourcesToList(content: String, citations: List<AssistantCitation>): List<AssistantCitation> =
+    citations.filter { it.kind == "document" || "**${it.source}**" !in content }
 
 /**
  * "Ask your records" — chat grounded only in the user's own records/documents via local RAG.
@@ -661,9 +676,9 @@ private fun AssistantContent(
             below = {
                 Column {
                     MutedText(ASSISTANT_DISCLAIMER)
-                    if (showsAiDisclosure(aiStatus)) {
+                    answerSourceNote(aiStatus)?.let { note ->
                         Text(
-                            AI_ANSWER_DISCLOSURE,
+                            note,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -848,7 +863,7 @@ private fun AssistantConversationPane(
                             }
                             if (editable) {
                                 MutedText("Try asking:")
-                                SUGGESTIONS.forEach { suggestion ->
+                                ASSISTANT_QUESTIONS.take(4).forEach { suggestion ->
                                     OutlinedButton(
                                         onClick = { onSend(suggestion, false) },
                                         modifier = Modifier.fillMaxWidth(),
@@ -913,7 +928,7 @@ private fun AssistantConversationPane(
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        followUps(lastTurn.citations).forEach { suggestion ->
+                        followUpQuestions(turns.filter { it.role == "user" }.map { it.content }).forEach { suggestion ->
                             OutlinedButton(
                                 onClick = { onSend(suggestion, false) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1178,7 +1193,7 @@ private fun ChatBubble(turn: ChatTurn, onOpenDocument: (String) -> Unit = {}) {
                 )
         }
         }
-        turn.citations.filter { it.kind != "document" }.forEach { MutedText("• ${it.source}") }
+        sourcesToList(turn.content, turn.citations).filter { it.kind != "document" }.forEach { MutedText("• ${it.source}") }
     }
 }
 

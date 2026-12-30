@@ -605,7 +605,7 @@ async def test_rag_chunk_only_latest_is_canonical_and_private_sources_are_absent
             member_id=uuid.UUID(member),
         )
     text = " ".join(c.text for c in chunks)
-    assert "blood_glucose 12" in text and "mmol/L" in text
+    assert "Blood glucose 12" in text and "mmol/L" in text
     assert "PRIVATE_CANARY" not in text
 
 

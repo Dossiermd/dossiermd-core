@@ -29,10 +29,11 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _record(client, token: str, unit: str, member: str, **fields) -> str:
+    """A procedure: only the index carries it (conditions also reach the snapshot directly)."""
     response = await client.post(
         f"/families/{unit}/records",
         headers=_auth(token),
-        json={"member_id": member, "record_type": "condition", **fields},
+        json={"member_id": member, "record_type": "procedure", **fields},
     )
     assert response.status_code == 201, response.text
     return response.json()["id"]
@@ -240,7 +241,7 @@ async def test_refused_records_leave_out_none_of_their_step(client, grounding, m
 
     monkeypatch.setattr(StubEmbedder, "aembed_many", picky)
     await _ask(client, token, unit)
-    assert set(grounding) == {f"condition: Synthetic {title}" for title in ("one", "two", "newest")}
+    assert set(grounding) == {f"procedure: Synthetic {title}" for title in ("one", "two", "newest")}
 
 
 async def test_a_question_gives_up_on_an_embedder_that_is_down(client, grounding, monkeypatch):
@@ -270,4 +271,4 @@ async def test_one_unreadable_record_does_not_hide_the_others(client, grounding)
         await session.commit()
 
     await _ask(client, token, unit)
-    assert [text for text in grounding if "Synthetic" in text] == ["condition: Synthetic readable"]
+    assert [text for text in grounding if "Synthetic" in text] == ["procedure: Synthetic readable"]

@@ -13,25 +13,41 @@ struct ChatTurn: Hashable {
     var failed = false
 }
 
-private let SUGGESTIONS = [
+/// Shown whenever no model writes the answers: a normal way to run, so never worded as a fault.
+/// TWIN, like the three below: web `lib/assistantDisclosure.ts` ↔ Android `ui/AssistantScreen.kt`,
+/// same names. Pinned by AssistantDisclosureTests.
+let NO_AI_MODEL_NOTE = "Answers quote your records directly. No AI model is used."
+
+/// The one line that says who writes the answers, or nil while that isn't known.
+func answerSourceNote(_ status: AssistantStatus?) -> String? {
+    guard let status else { return nil }
+    if showsAiDisclosure(status) { return AI_ANSWER_DISCLOSURE }
+    return status.configured && !status.reachable ? nil : NO_AI_MODEL_NOTE
+}
+
+/// Each one is answered well with and without a model (server app/rag/excerpts.py). An empty
+/// conversation offers the first four.
+let ASSISTANT_QUESTIONS = [
     "Summarise my recent lab results",
     "What medications am I taking?",
-    "When was my last tetanus shot?",
     "What allergies are on record?",
+    "Which vaccinations are on record?",
+    "Which results were outside their reference range?",
+    "What conditions are on record?",
+    "What are my latest measurements?",
+    "Which supplements am I taking?",
+    "How have I been sleeping?",
 ]
 
-// Contextual next questions derived from what the last answer cited (Tier-C). Twin of the web
-// `followUpsFor` in web/src/pages/AssistantPage.tsx — keep the two in sync.
-private func followUps(_ citations: [AssistantCitation]) -> [String] {
-    let kinds = Set(citations.map(\.kind))
-    var out: [String] = []
-    if kinds.contains("medication") { out.append("Are there interactions between my medications?") }
-    if kinds.contains("lab_panel") { out.append("Which of my lab results are abnormal?") }
-    if kinds.contains("allergy") { out.append("What should I avoid given my allergies?") }
-    if kinds.contains("measurement") { out.append("Are my recent measurements in a healthy range?") }
-    if kinds.contains("immunization") { out.append("Which vaccinations am I due for?") }
-    out.append("What should I discuss with my doctor?")
-    return Array(out.prefix(3))
+/// The next questions offered after an answer: the first three not asked yet.
+func followUpQuestions(_ asked: [String]) -> [String] {
+    Array(ASSISTANT_QUESTIONS.filter { !asked.contains($0) }.prefix(3))
+}
+
+/// The sources to list under an answer: not the ones it already shows as a heading. A document
+/// stays, because its chip opens the file.
+func sourcesToList(_ content: String, _ citations: [AssistantCitation]) -> [AssistantCitation] {
+    citations.filter { $0.kind == "document" || !content.contains("**\($0.source)**") }
 }
 
 struct AssistantScreen: View {
@@ -94,8 +110,8 @@ private struct AssistantContent: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             MutedText(ASSISTANT_DISCLAIMER)
-            if showsAiDisclosure(aiStatus) {
-                Text(AI_ANSWER_DISCLOSURE)
+            if let note = answerSourceNote(aiStatus) {
+                Text(note)
                     .font(.footnote)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -205,7 +221,7 @@ private struct AssistantContent: View {
                             }
                             if editable {
                                 MutedText("Try asking:")
-                                ForEach(SUGGESTIONS, id: \.self) { s in
+                                ForEach(Array(ASSISTANT_QUESTIONS.prefix(4)), id: \.self) { s in
                                     Button { send(s) } label: {
                                         Text(s).frame(maxWidth: .infinity)
                                     }
@@ -230,7 +246,7 @@ private struct AssistantContent: View {
                     // Contextual follow-ups after the latest answer.
                     if editable, !sending, let last = turns.last, last.role == "assistant", !last.content.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(followUps(last.citations), id: \.self) { s in
+                            ForEach(followUpQuestions(turns.filter { $0.role == "user" }.map(\.content)), id: \.self) { s in
                                 Button { send(s) } label: {
                                     Text(s).font(.subheadline).frame(maxWidth: .infinity)
                                 }
@@ -418,7 +434,7 @@ let ASSISTANT_DISCLAIMER =
 func assistantShareText(_ turns: [ChatTurn], generative: Bool = false) -> String {
     let body = turns.map { turn in
         (turn.role == "user" ? "You: " : "Assistant: ") + turn.content
-            + turn.citations.map { "\nSource: \($0.source)" }.joined()
+            + sourcesToList(turn.content, turn.citations).map { "\nSource: \($0.source)" }.joined()
     }.joined(separator: "\n\n")
     let disclosure = generative ? "\n\(AI_ANSWER_DISCLOSURE)" : ""
     return "DossierMD assistant conversation\n\n\(body)\n\n\(ASSISTANT_DISCLAIMER)\(disclosure)"
@@ -553,7 +569,7 @@ private struct ChatBubble: View {
                 )
                 .frame(maxWidth: 320, alignment: isUser ? .trailing : .leading)
             // Source chips: a document opens straight in the standard viewer; other kinds are labels.
-            ForEach(Array(turn.citations.enumerated()), id: \.offset) { _, c in
+            ForEach(Array(sourcesToList(turn.content, turn.citations).enumerated()), id: \.offset) { _, c in
                 if c.kind == "document" {
                     Button {
                         onOpenDocument(c.source_id)

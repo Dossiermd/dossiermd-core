@@ -185,7 +185,7 @@ def _answer(response, endpoint):
         ("http://127.0.0.1:8001", "http://[::ffff:8.8.8.8]/v1", "openai"),
         ("http://127.0.0.1:8001", "http://mapped-metadata.test/v1", "openai"),
         ("https://external.test", "http://private.test/v1", "openai"),
-        ("https://external.test", "", "extractive"),
+        ("https://external.test", "", "openai"),
     ],
 )
 async def test_chat_blocks_external_context_and_returns_excerpts(
@@ -204,7 +204,7 @@ async def test_chat_blocks_external_context_and_returns_excerpts(
             f"/families/{family}/assistant/{endpoint}",
             headers=_auth(token),
             json={
-                "question": "QUESTION-PHI",
+                "question": "QUESTION-PHI medications",
                 "thread_id": thread.json()["id"],
                 "history": [{"role": "user", "content": "HISTORY-PHI"}],
             },

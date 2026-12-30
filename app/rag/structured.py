@@ -20,28 +20,32 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 import uuid
+import zoneinfo
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import Result, Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.cycle import CycleLog
 from app.models.exercise import WorkoutSession
 from app.models.family import FamilyMember
-from app.models.lab import LabPanel, LabResult
-from app.models.measurement import Measurement
+from app.models.lab import LabPanel, LabResult, ResultFlag
+from app.models.measurement import Measurement, MetricType
 from app.models.nutrition import FoodEntry
 from app.models.record import MedicalRecord, RecordType
 from app.models.schedule import CalendarEvent, EventType
 from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
-from app.rag.retrieval import RetrievedChunk
+from app.models.user import User
+from app.rag.retrieval import Fact, RetrievedChunk
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services import lab_catalog
@@ -49,6 +53,7 @@ from app.services.cycle import period_starts
 from app.services.dose_schedule import describe_schedule, effective_schedule
 from app.services.lab import decrypt_panel, resolve_flag
 from app.services.measurement import latest_per_series, listed_once, measurement_computation
+from app.services.measurement_units import convert_metric_value, measurement_display_unit
 from app.services.private_egress import (
     EVENT_PARENTS,
     SourceRef,
@@ -57,12 +62,16 @@ from app.services.private_egress import (
     processing_sources_eligible,
     source_predicate,
 )
+from app.services.render_preferences import render_clock, render_preferences_for_user
 from app.services.schedule import public_event_filters
 from app.services.sleep import eligible_asleep_minutes, sleep_payload_for_read
 from app.services.treatment import cycle_position
 
-_PER_DOMAIN = 20  # cap rows per domain so the snapshot stays compact
-_LAB_PANELS = 6  # panels carried per snapshot — enough to show a year of quarterly tests
+_PER_DOMAIN = 20  # cap rows per diary-style domain so the snapshot stays compact
+# Lists a person expects to be complete (allergies, medications, conditions, vaccinations): the
+# answer without a model says how many it leaves out, so it has to see them all.
+_LIST_ROWS = 200
+LAB_PANELS = 6  # panels carried per snapshot — enough to show a year of quarterly tests
 _MAX_TEXT = 700  # cap each chunk's text length
 
 # Lookback windows for the diary-style domains. Each is the shortest window that still
@@ -145,7 +154,7 @@ async def gather_structured_context(
                     # Tier-2 "keep private" meds are excluded from the assistant, like records.
                     Supplement.exclude_from_processing.is_(False),
                 )
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 Supplement,
             )
         )
@@ -167,7 +176,7 @@ async def gather_structured_context(
                     Supplement.kind == "supplement",
                     Supplement.exclude_from_processing.is_(False),
                 )
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 Supplement,
             )
         )
@@ -194,7 +203,7 @@ async def gather_structured_context(
                     TreatmentCycle.exclude_from_processing.is_(False),
                 )
                 .order_by(TreatmentCycle.started_on.desc())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 TreatmentCycle,
             )
         )
@@ -215,7 +224,29 @@ async def gather_structured_context(
                     MedicalRecord.exclude_from_processing.is_(False),
                     MedicalRecord.record_type.in_([RecordType.allergy, RecordType.intolerance]),
                 )
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
+                MedicalRecord,
+            )
+        )
+        .scalars()
+        .all()
+    )
+    conditions = (
+        (
+            await read_source(
+                select(MedicalRecord)
+                .where(
+                    source_predicate("medical_records", family_id=family_id),
+                )
+                .execution_options(populate_existing=True)
+                .where(
+                    MedicalRecord.family_id == family_id,
+                    MedicalRecord.member_id == target,
+                    MedicalRecord.exclude_from_processing.is_(False),
+                    MedicalRecord.record_type == RecordType.condition,
+                )
+                .order_by(MedicalRecord.occurred_on.desc().nullslast())
+                .limit(_LIST_ROWS),
                 MedicalRecord,
             )
         )
@@ -237,7 +268,7 @@ async def gather_structured_context(
                     MedicalRecord.record_type == RecordType.immunization,
                 )
                 .order_by(MedicalRecord.occurred_on.desc().nullslast())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 MedicalRecord,
             )
         )
@@ -259,7 +290,7 @@ async def gather_structured_context(
                     *public_event_filters(),
                 )
                 .order_by(CalendarEvent.scheduled_for.desc())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 CalendarEvent,
             )
         )
@@ -282,7 +313,7 @@ async def gather_structured_context(
                     LabPanel.exclude_from_processing.is_(False),
                 )
                 .order_by(LabPanel.collected_on.desc())
-                .limit(_LAB_PANELS),
+                .limit(LAB_PANELS),
                 LabPanel,
             )
         )
@@ -300,10 +331,10 @@ async def gather_structured_context(
                     )
                     .execution_options(populate_existing=True)
                     .where(LabResult.panel_id.in_([p.id for p in panels]))
-                    # Budgeted per carried panel — this batch is unordered, so a budget left
-                    # behind at the old panel count drops rows arbitrarily and a whole panel
-                    # reads "no results".
-                    .limit(_PER_DOMAIN * _LAB_PANELS),
+                    # Budgeted per carried panel — this batch is unordered, so a budget that is
+                    # too small drops rows arbitrarily, and "none out of range" would be said
+                    # of results nobody looked at.
+                    .limit(_LIST_ROWS * LAB_PANELS),
                     LabResult,
                 )
             )
@@ -433,6 +464,7 @@ async def gather_structured_context(
             supps,
             treatments,
             allergies,
+            conditions,
             immunizations,
             vaccinations,
             panels,
@@ -476,6 +508,7 @@ async def gather_structured_context(
     supps = await admitted(supps)
     treatments = await admitted(treatments)
     allergies = await admitted(allergies)
+    conditions = await admitted(conditions)
     immunizations = await admitted(immunizations)
     vaccinations = await admitted(vaccinations)
     panels = await admitted(panels)
@@ -492,6 +525,7 @@ async def gather_structured_context(
             supps,
             treatments,
             allergies,
+            conditions,
             immunizations,
             vaccinations,
             panels,
@@ -506,54 +540,92 @@ async def gather_structured_context(
 
     out: list[RetrievedChunk] = []
 
-    def snap(text: str, source: str, kind: str, sid: uuid.UUID, rows: Sequence[Any]) -> None:
+    def snap(
+        label: str,
+        facts: Sequence[str | Fact],
+        source: str,
+        kind: str,
+        sid: uuid.UUID,
+        rows: Sequence[Any],
+        *,
+        empty: str = "",
+    ) -> None:
+        lines = tuple(Fact(f) if isinstance(f, str) else f for f in facts)
+        if not lines and not empty:
+            return
         sources = tuple(
             dict.fromkeys(ref for row in rows for ref in dependencies[(row.__tablename__, row.id)])
         )
         subjects = tuple(sorted({ref.member_id for ref in sources if ref.member_id is not None}))
-        out.append(RetrievedChunk(_clip(text), source, kind, sid, 0.0, subjects, sources))
+        text = _clip(f"{label}: {'; '.join(line.text for line in lines) or empty}")
+        out.append(RetrievedChunk(text, source, kind, sid, 0.0, subjects, sources, lines))
+
+    user = await session.get(User, user_id)
 
     async with open_family_cipher(
         session, family_id, principal, reason="assistant structured snapshot", for_write=False
     ) as cipher:
-        if meds:
-            text = "; ".join(_supplement_line(cipher, m) for m in meds)
-            snap(f"Current medications: {text}", "Current medications", "medication", target, meds)
-        if supps:
-            text = "; ".join(_supplement_line(cipher, s) for s in supps)
-            snap(f"Supplements: {text}", "Supplements", "supplement", target, supps)
-        if treatments:
-            text = "; ".join(_treatment_line(cipher, t) for t in treatments)
+        preferences = render_preferences_for_user(user)
+        for label, kind, rows in (
+            ("Current medications", "medication", meds),
+            ("Supplements", "supplement", supps),
+        ):
             snap(
-                f"Current treatment cycles: {text}",
-                "Treatment cycles",
-                "treatment",
+                label,
+                [
+                    _supplement_line(cipher, row, lambda t: render_clock(t, preferences))
+                    for row in rows
+                ],
+                label,
+                kind,
                 target,
-                treatments,
+                rows,
             )
-        if allergies:
-            text = "; ".join(_allergy_line(cipher, a) for a in allergies)
-            snap(f"Allergies & intolerances: {text}", "Allergies", "allergy", target, allergies)
-        imm_text = _immunization_text(cipher, immunizations, vaccinations)
-        if imm_text:
-            snap(
-                f"Vaccinations & immunizations: {imm_text}",
-                "Immunizations",
-                "immunization",
-                target,
-                [*immunizations, *vaccinations],
-            )
+        snap(
+            "Current treatment cycles",
+            [_treatment_line(cipher, t) for t in treatments],
+            "Treatment cycles",
+            "treatment",
+            target,
+            treatments,
+        )
+        snap(
+            "Allergies & intolerances",
+            [_allergy_line(cipher, a) for a in allergies],
+            "Allergies & intolerances",
+            "allergy",
+            target,
+            allergies,
+        )
+        snap(
+            "Conditions",
+            [_dated_title(cipher, c) for c in conditions],
+            "Conditions",
+            "condition",
+            target,
+            conditions,
+        )
+        snap(
+            "Vaccinations & immunizations",
+            _immunization_lines(cipher, immunizations, vaccinations),
+            "Vaccinations",
+            "immunization",
+            target,
+            [*immunizations, *vaccinations],
+        )
         # Oldest-first: the query selects the most recent panels, but a model reading a
         # newest-first list top-to-bottom reports a falling series as rising.
         analyte_history: dict[str, list[tuple[str, str]]] = {}
         for p in reversed(panels):
-            name, line = _panel_line(cipher, p, panel_results.get(p.id, []))
+            name, facts = _panel_facts(cipher, p, panel_results.get(p.id, []))
             snap(
-                line,
+                f"{name} ({p.collected_on})",
+                facts,
                 f"{name} ({p.collected_on})",
                 "lab_panel",
                 p.id,
                 [p, *panel_results.get(p.id, [])],
+                empty="no results",
             )
             for r in panel_results.get(p.id, []):
                 try:
@@ -569,7 +641,7 @@ async def gather_structured_context(
                     continue
                 unit = data.get("unit") or ""
                 analyte_history.setdefault(_analyte_of(r, data), []).append(
-                    (str(p.collected_on), f"{value} {unit}".strip())
+                    (str(p.collected_on), f"{_plain(value)} {unit}".strip())
                 )
         # One chunk per analyte seen in 2+ panels: the values in order, never a verdict. The
         # model must be able to compare without inferring chronology from position.
@@ -577,9 +649,9 @@ async def gather_structured_context(
             if len(points) < 2:
                 continue
             label = _analyte_label(analyte)
-            series = "; ".join(f"{on} {val}" for on, val in points)
             snap(
-                f"{label} over time (oldest first): {series}",
+                f"{label} over time (oldest first)",
+                [f"{on} {val}" for on, val in points],
                 f"{label} history",
                 "lab_trend",
                 target,
@@ -590,42 +662,48 @@ async def gather_structured_context(
             if measurements
             else []
         )
-        meas_text = _measurements_text(latest)
-        if meas_text:
-            snap(
-                f"Latest measurements: {meas_text}",
-                "Recent measurements",
-                "measurement",
-                target,
-                measurements,
-            )
-        cyc_text = _cycle_text(cipher, cycle_logs)
-        if cyc_text:
-            snap(f"Menstrual cycle: {cyc_text}", "Cycle", "cycle", target, cycle_logs)
-        sleep_text = _sleep_text(cipher, nights)
-        if sleep_text:
-            snap(f"Recent sleep: {sleep_text}", "Recent sleep", "sleep", target, nights)
-        wk_text = _workout_text(cipher, workouts)
-        if wk_text:
-            snap(f"Recent workouts: {wk_text}", "Recent workouts", "workout", target, workouts)
-        food_text = _nutrition_text(cipher, food_entries)
-        if food_text:
-            snap(
-                f"Recent nutrition: {food_text}",
-                "Recent nutrition",
-                "nutrition",
-                target,
-                food_entries,
-            )
+        snap(
+            "Latest measurements",
+            _measurement_lines(latest, user, preferences.timezone),
+            "Latest measurements",
+            "measurement",
+            target,
+            measurements,
+        )
+        snap(
+            "Menstrual cycle",
+            _cycle_lines(cipher, cycle_logs),
+            "Menstrual cycle",
+            "cycle",
+            target,
+            cycle_logs,
+        )
+        snap("Recent sleep", _sleep_lines(cipher, nights), "Recent sleep", "sleep", target, nights)
+        snap(
+            "Recent workouts",
+            _workout_lines(cipher, workouts),
+            "Recent workouts",
+            "workout",
+            target,
+            workouts,
+        )
+        snap(
+            "Recent nutrition",
+            _nutrition_lines(cipher, food_entries),
+            "Recent nutrition",
+            "nutrition",
+            target,
+            food_entries,
+        )
     return out
 
 
-def _cycle_text(cipher: FamilyCipher, logs: Sequence[CycleLog]) -> str:
+def _cycle_lines(cipher: FamilyCipher, logs: Sequence[CycleLog]) -> list[str]:
     """A compact cycle summary for the assistant: recent period starts + typical cycle length +
     recent symptoms. Rough server-side summary only — the page computes the authoritative
     predictions client-side (Tier-1-derived math stays on the client)."""
     if not logs:
-        return ""
+        return []
     # logs arrive newest-first; build a date→flow map.
     flow_by_day: dict[datetime.date, str | None] = {}
     unreadable: set[datetime.date] = set()
@@ -652,10 +730,10 @@ def _cycle_text(cipher: FamilyCipher, logs: Sequence[CycleLog]) -> str:
     if symptoms:
         top = [s for s, _ in Counter(symptoms).most_common(4)]
         parts.append("frequent symptoms: " + ", ".join(top))
-    return "; ".join(parts)
+    return parts
 
 
-def _supplement_line(cipher: FamilyCipher, supp: Supplement) -> str:
+def _supplement_line(cipher: FamilyCipher, supp: Supplement, fmt_time: Callable[[str], str]) -> str:
     try:
         p = json.loads(
             cipher.decrypt_str(
@@ -669,7 +747,7 @@ def _supplement_line(cipher: FamilyCipher, supp: Supplement) -> str:
     bits = [name]
     if dose:
         bits.append(dose)
-    bits.append(f"({describe_schedule(effective_schedule(supp))})")
+    bits.append(f"({describe_schedule(effective_schedule(supp), fmt_time)})")
     return " ".join(bits)
 
 
@@ -706,19 +784,25 @@ def _allergy_line(cipher: FamilyCipher, rec: MedicalRecord) -> str:
     return f"{title} ({extra})" if extra else title
 
 
-def _immunization_text(
-    cipher: FamilyCipher, records: Sequence[MedicalRecord], events: Sequence[CalendarEvent]
-) -> str:
-    parts: list[str] = []
-    for rec in records:
+def _dated_title(cipher: FamilyCipher, rec: MedicalRecord) -> str:
+    try:
         title = cipher.decrypt_str(
             rec.title_ciphertext, context=rec.aad_context("title_ciphertext")
         )
-        parts.append(f"{title} ({rec.occurred_on})" if rec.occurred_on else title)
+    except (*PRIVATE_UNREADABLE, InvalidTag):  # one damaged record must not hide the others
+        return "(unreadable)"
+    since = rec.occurred_on or rec.occurred_year
+    return f"{title} ({since})" if since else title
+
+
+def _immunization_lines(
+    cipher: FamilyCipher, records: Sequence[MedicalRecord], events: Sequence[CalendarEvent]
+) -> list[str]:
+    lines = [_dated_title(cipher, rec) for rec in records]
     for ev in events:
         title = cipher.decrypt_str(ev.title_ciphertext, context=ev.aad_context("title_ciphertext"))
-        parts.append(f"{title} ({ev.scheduled_for}, {ev.status.value})")
-    return "; ".join(parts)
+        lines.append(f"{title} ({ev.scheduled_for}, {ev.status.value})")
+    return lines
 
 
 def _analyte_of(result: LabResult, data: dict[str, Any]) -> str:
@@ -733,22 +817,36 @@ def _analyte_label(analyte: str) -> str:
     """The catalog's human label for a Tier-0 analyte key ("hba1c" -> "HbA1c"), falling back to
     the key for custom slugs. Tier-0 lookup only — no decryption, nothing person-specific."""
     label = lab_catalog.CATALOG.get(analyte, {}).get("label")
-    return str(label) if label else analyte
+    return str(label) if label else analyte.replace("_", " ")
 
 
-def _panel_line(cipher: FamilyCipher, panel: LabPanel, results: list[LabResult]) -> tuple[str, str]:
-    """(panel name, one-line summary). The caller needs the decrypted name for the citation —
+#: How a result compares with its own range, in words. ``normal`` needs none.
+_FLAG_TEXT = {
+    ResultFlag.low: "low",
+    ResultFlag.high: "high",
+    ResultFlag.critical_low: "critically low",
+    ResultFlag.critical_high: "critically high",
+    ResultFlag.abnormal: "abnormal",
+    ResultFlag.indeterminate: "no reference range",
+}
+
+
+def _panel_facts(
+    cipher: FamilyCipher, panel: LabPanel, results: list[LabResult]
+) -> tuple[str, list[Fact]]:
+    """(panel name, one line per result). The caller needs the decrypted name for the citation —
     citing the Tier-0 catalog key showed the person "Lab panel: metabolic" for their own
     "Diabetes review"."""
     # decrypt_panel unwraps a self-keyed family's {panel_name, panel_type} envelope.
     name = decrypt_panel(cipher, panel, hydrate_orm=False).panel_name
-    rows: list[str] = []
-    for r in results[:_PER_DOMAIN]:
+    facts: list[Fact] = []
+    for r in results:
         try:
             d = json.loads(
                 cipher.decrypt_str(r.data_ciphertext, context=r.aad_context("data_ciphertext"))
             )
-        except Exception:  # noqa: BLE001, S112
+        except Exception:  # noqa: BLE001
+            facts.append(Fact("A result that can't be read", None))
             continue
         value = d.get("value")
         if value is None:
@@ -758,37 +856,92 @@ def _panel_line(cipher: FamilyCipher, panel: LabPanel, results: list[LabResult])
         # Derived on read like every other lab surface — the assistant must not describe a
         # REACTIVE serology as unflagged off a stale write-time `normal`.
         analyte = _analyte_of(r, d)
-        flag = resolve_flag(d, analyte).value
-        unit = d.get("unit") or ""
-        flag_str = f" [{flag}]" if flag != "normal" else ""
-        rows.append(f"{analyte} {value} {unit}{flag_str}".strip())
-    body = "; ".join(rows) if rows else "no results"
-    return name, f"{name} ({panel.collected_on}): {body}"
+        flag = resolve_flag(d, analyte)
+        text = f"{_analyte_label(analyte)} {_plain(value)} {d.get('unit') or ''}".strip()
+        if flag in _FLAG_TEXT:
+            text += f" ({_FLAG_TEXT[flag]})"
+        facts.append(
+            Fact(text, None if flag == ResultFlag.indeterminate else flag == ResultFlag.normal)
+        )
+    return name, facts
 
 
-def _measurements_text(measurements) -> str:
-    facts = []
-    for m, reading in measurements:
+def _plain(value: Any) -> str:
+    """A reported value as printed: no float noise and no trailing ".0"."""
+    return f"{value:.10g}" if isinstance(value, float) else str(value)
+
+
+def _rounded(value: float) -> str:
+    """A measured or converted value at the precision a person reads it."""
+    size = abs(value)
+    if size and size < 1:
+        return f"{value:.2g}"
+    text = f"{value:,.{0 if size >= 1000 else 1 if size >= 10 else 2}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+# TWIN: web lib/schedule.ts METRIC_ACRONYMS / customMetricLabel ↔ Android ui/Metrics.kt ↔ iOS
+# UI/Metrics.swift.
+_METRIC_ACRONYMS = {
+    "VO2MAX": "VO2 max",
+    "SPO2": "SpO2",
+    **{a: a for a in ("HRV", "SDNN", "RMSSD", "BBT", "BMI", "BMR", "BP", "VO2", "LDL", "HDL")},
+}
+
+
+def _metric_label(metric: MetricType, custom: str | None) -> str:
+    """A series' name as the apps show it: a machine key is put into words, and a name somebody
+    typed is left alone."""
+    raw = (custom or "").strip() if metric == MetricType.other else metric.value
+    if metric == MetricType.inr:
+        return "INR"
+    if not re.search(r"[_-]", raw) and (re.search(r"\s", raw) or raw != raw.lower()):
+        return raw
+    words = [_METRIC_ACRONYMS.get(w.upper(), w.lower()) for w in re.split(r"[\s_-]+", raw) if w]
+    if not words:
+        return raw or "Other"
+    return " ".join([words[0][:1].upper() + words[0][1:], *words[1:]])
+
+
+def _measurement_lines(measurements: Sequence[Any], user: User | None, timezone: str) -> list[str]:
+    """The newest reading of each series, newest first, in the unit the account reads it in."""
+    zone = zoneinfo.ZoneInfo(timezone)
+    lines = []
+    for m, reading in reversed(measurements):
         custom = getattr(m, "_raw_custom_metric", None) or m.custom_metric
-        key = custom if custom else m.metric_type.value
+        label = _metric_label(m.metric_type, custom)
+        at = m.measured_at
+        on = (at if at.tzinfo else at.replace(tzinfo=datetime.UTC)).astimezone(zone).date()
         p = measurement_computation(m, reading)
         if p is None:
-            facts.append(
-                f"{key} unavailable — Unit needs review — excluded from calculations "
-                f"({m.measured_at.date()})"
-            )
+            lines.append(f"{label} can't be shown, its unit needs a review ({on})")
             continue
-        shown = f"{p.value}/{p.value2}" if p.value2 is not None else f"{p.value}"
-        unit = f" {p.unit}" if p.unit else ""
-        facts.append(f"{key} {shown}{unit} ({m.measured_at.date()})")
-    return "; ".join(facts)
+        values = [v for v in (p.value, p.value2) if v is not None]
+        unit = p.unit
+        target = measurement_display_unit(
+            m.metric_type.value,
+            user.unit_system if user else None,
+            user.country if user else None,
+            user.temperature_unit if user else None,
+        )
+        if target and target != unit:
+            converted = [
+                c.value
+                for v in values
+                if (c := convert_metric_value(m.metric_type, v, unit, target)).value is not None
+            ]
+            if len(converted) == len(values):
+                values, unit = converted, target
+        shown = "/".join(_rounded(v) for v in values)
+        lines.append(f"{label} {shown}{f' {unit}' if unit else ''} ({on})")
+    return lines
 
 
 def _hm(minutes: float) -> str:
     return f"{int(minutes) // 60}h{int(minutes) % 60:02d}m"
 
 
-def _sleep_text(cipher: FamilyCipher, nights: Sequence[SleepEntry]) -> str:
+def _sleep_lines(cipher: FamilyCipher, nights: Sequence[SleepEntry]) -> list[str]:
     """Recent nights (duration + perceived quality) with the window average. The night's
     free-text ``journal`` is deliberately NOT included — the assistant gets the numbers, not
     the diary."""
@@ -818,16 +971,16 @@ def _sleep_text(cipher: FamilyCipher, nights: Sequence[SleepEntry]) -> str:
         if bits:
             lines.append(f"{entry.night_of.isoformat()} " + ", ".join(bits))
     if not lines:
-        return ""
+        return []
     parts = [f"{len(lines)} nights logged"]
     if durations:
         parts.append(f"average {_hm(sum(durations) / len(durations))}")
     if qualities:
         parts.append(f"average quality {round(sum(qualities) / len(qualities), 1)}/5")
-    return "; ".join(parts) + ". " + "; ".join(lines)
+    return ["; ".join(parts), *lines]
 
 
-def _workout_text(cipher: FamilyCipher, sessions: Sequence[WorkoutSession]) -> str:
+def _workout_lines(cipher: FamilyCipher, sessions: Sequence[WorkoutSession]) -> list[str]:
     """Recent sessions (date, activity, title, duration/distance) plus how often they train.
     Only the session row is read: pulling every exercise + set would cost two more queries and
     be clipped away anyway — the per-exercise detail lives in the clinician report."""
@@ -863,15 +1016,15 @@ def _workout_text(cipher: FamilyCipher, sessions: Sequence[WorkoutSession]) -> s
             bits.append(f"{round(s.total_distance_m / 1000, 1)} km")
         lines.append(" ".join(bits))
     if not lines:
-        return ""
+        return []
     # Rate over the span actually covered, so a capped fetch still describes itself honestly.
     span_days = (sessions[0].performed_on - sessions[-1].performed_on).days + 1
     rate = len(sessions) / max(span_days, 1) * 7
     head = f"{len(sessions)} sessions over the last {max(span_days, 1)} days (~{rate:.1f}/week)"
-    return head + ". " + "; ".join(lines)
+    return [head, *lines]
 
 
-def _nutrition_text(cipher: FamilyCipher, entries: Sequence[FoodEntry]) -> str:
+def _nutrition_lines(cipher: FamilyCipher, entries: Sequence[FoodEntry]) -> list[str]:
     """DAILY calorie/macro totals, not individual foods — a week of diary is hundreds of rows
     but only a handful of numbers worth grounding an answer in."""
     macros = ("calories", "protein_g", "carbs_g", "fat_g")
@@ -904,7 +1057,7 @@ def _nutrition_text(cipher: FamilyCipher, entries: Sequence[FoodEntry]) -> str:
             except (TypeError, ValueError):
                 pass
     if not totals:
-        return ""
+        return []
     lines = []
     for d, t in sorted(totals.items(), reverse=True):
         line = (
@@ -923,4 +1076,4 @@ def _nutrition_text(cipher: FamilyCipher, entries: Sequence[FoodEntry]) -> str:
             ". Some of these figures were estimated from a photo or a description rather "
             "than measured or looked up, and are marked below"
         )
-    return head + ". " + "; ".join(lines)
+    return [head, *lines]
