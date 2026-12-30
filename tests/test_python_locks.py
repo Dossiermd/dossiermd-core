@@ -230,6 +230,26 @@ def test_sidecars_sync_their_member_from_the_frozen_lock(filename, package, user
         assert text.index(sync) < text.index(removal) < text.index(user)
 
 
+@pytest.mark.parametrize(
+    ("filename", "after"),
+    [
+        ("ai/Dockerfile", "uv sync --frozen"),
+        ("restore_runner/Dockerfile", "apt-get upgrade"),
+    ],
+)
+def test_sidecar_images_drop_the_base_interpreters_pip(filename, after):
+    # pip carries its own old msgpack, urllib3 and setuptools, which no lock here can update.
+    text = (ROOT / filename).read_text()
+    removal = "\nRUN /usr/local/bin/python -m pip uninstall --yes pip\n"
+    assert text.index(after) < text.index(removal) < text.index("\nUSER ")
+
+
+def test_the_scanner_takes_a_wcmatch_that_does_not_backtrack():
+    # semgrep still asks for wcmatch ~=8.3; the override must survive a lock refresh.
+    version = _packages("scripts/sast/uv.lock")["wcmatch"]["version"]
+    assert int(version.split(".")[0]) >= 13
+
+
 def test_parser_images_drop_the_base_interpreters_pip():
     # Both final stages run without the base image's bundled, unpinned pip.
     text = (ROOT / "deploy/parser-runner/Dockerfile").read_text()
@@ -397,8 +417,8 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         "PYSEC-2026-2286",
         "PYSEC-2026-1856",  # the same advisory as PYSEC-2026-2286
     }
-    # Each ignore names its reason in a comment; the scanner-only MCP and wcmatch ones wait
-    # for semgrep, which pins mcp==1.29.0 exactly and wcmatch ~=8.3.
+    # Each ignore names its reason in a comment; the scanner-only MCP ones wait for
+    # semgrep, which pins mcp==1.29.0 exactly.
     assert set(re.findall(r"--ignore-vuln (\S+)", audits[4])) == {
         "PYSEC-2026-3481",
         "PYSEC-2026-3482",
@@ -410,7 +430,6 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         "CVE-2026-116685",
         "CVE-2026-116686",
         "CVE-2026-115563",
-        "CVE-2026-132276",
     }
     for script in (audits[0], audits[1], audits[4]):
         for vuln in re.findall(r"--ignore-vuln (\S+)", script):
