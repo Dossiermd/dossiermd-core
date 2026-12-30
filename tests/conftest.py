@@ -744,6 +744,9 @@ async def pg_client(configured_parser_client, memory_auth_policy):
                 await invitation_store.aclose()
         finally:
             await engine.dispose()
+            # Code that kept its own SessionLocal connects through the app's engine. A pooled
+            # connection of this test's loop breaks the next test that starts the app.
+            await _appdb.engine.dispose()
             _release_dialect_caches()
 
 
