@@ -256,7 +256,7 @@ async def test_json_export_carries_private_records_and_marks_them(client, monkey
 
 async def test_report_export_and_assistant_read_real_codes(client):
     from app.export.exporter import _collect
-    from app.rag.structured import _panel_line
+    from app.rag.structured import _panel_facts
     from app.services.report_share import assemble_report
 
     v = await _vault(client, "tno-plain-reads@example.com")
@@ -296,7 +296,7 @@ async def test_report_export_and_assistant_read_real_codes(client):
             async with open_family_cipher(
                 db, v.fid, principal, reason="test", for_write=False
             ) as cipher:
-                name, line = _panel_line(cipher, panel, results)
+                name, facts = _panel_facts(cipher, panel, results)
 
     assert [i.vaccine_code for i in report.immunizations] == ["hpv9"]
     [taken] = report.assessments
@@ -308,8 +308,9 @@ async def test_report_export_and_assistant_read_real_codes(client):
     assert "Imported Secret Aunt" in {m["display_name"] for m in exported["members"]}
 
     assert name == "Confidential Serology"
-    assert "hiv_ag_ab" in line and "h1:" not in line
-    assert "[" in line  # a reactive serology is flagged by its real analyte
+    [fact] = facts
+    assert "hiv ag ab" in fact.text and "h1:" not in fact.text
+    assert fact.in_range is None  # a reactive serology never reads as normal
 
 
 @pytest.fixture

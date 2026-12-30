@@ -7,8 +7,9 @@ destabilise the API image, and so this service can be scaled / GPU-scheduled on 
 Endpoints:
   - POST /embed       → sentence-embeddings for a batch of texts (default all-MiniLM-L6-v2, 384-d).
   - POST /chat        → a grounded answer over caller-supplied context chunks. The generation
-                        backend is pluggable via env (extractive default = no LLM, fully offline;
-                        or an OpenAI-compatible endpoint, e.g. a local Ollama / LM Studio).
+                        backend is an OpenAI-compatible endpoint, e.g. a local Ollama / LM Studio.
+                        With the default, extractive, there is no model and it answers 409: the
+                        API then answers from the records itself.
   - POST /transcribe  → local speech-to-text (Whisper via faster-whisper). Audio in, text out;
                         nothing stored. Powers the web voice assistant with NO audio egress.
   - POST /voice-intent → normalise a spoken utterance into a structured logging hint (the LLM
@@ -585,25 +586,10 @@ def _fence(tag: str, text: str) -> str:
     return re.sub(rf"</?{tag}", lambda m: m.group().replace("<", "&lt;"), text, flags=re.IGNORECASE)
 
 
-def _extractive_answer(question: str, context: list[ChatContext]) -> str:
-    """No-LLM fallback: surface the most relevant context verbatim with sources. Honest and
-    fully offline — the default so the feature works with zero model setup."""
-    if not context:
-        return (
-            "I couldn't find anything in your records related to that. Try rephrasing, or add "
-            "the relevant record or document first."
-        )
-    lines = ["Here's what I found in your records:\n"]
-    for i, c in enumerate(context[:5], 1):
-        snippet = c.text.strip().replace("\n", " ")
-        if len(snippet) > 320:
-            snippet = snippet[:320].rsplit(" ", 1)[0] + "…"
-        lines.append(f"[{i}] {c.source}\n    {snippet}")
-    lines.append(
-        "\n(These are excerpts from your records, not medical advice — please confirm with your "
-        "clinician.)"
-    )
-    return "\n".join(lines)
+def _no_chat_model() -> HTTPException:
+    """``extractive`` has no model to write an answer: the API puts one together from the same
+    records itself (app/rag/excerpts.py) and tells this apart from a failure by the status."""
+    return HTTPException(409, "no chat model")
 
 
 def _openai_messages(req: ChatRequest) -> list[dict]:
@@ -683,11 +669,9 @@ async def chat(req: ChatRequest) -> ChatResponse:
     if provider == "openai":
         try:
             return ChatResponse(answer=await _openai_answer(req), used_context=bool(req.context))
-        except Exception as exc:  # noqa: BLE001 — degrade to extractive rather than 500
+        except Exception as exc:  # noqa: BLE001 — the API falls back on any error
             raise HTTPException(502, "chat backend error") from exc
-    return ChatResponse(
-        answer=_extractive_answer(req.question, req.context), used_context=bool(req.context)
-    )
+    raise _no_chat_model()
 
 
 class TranscribeResponse(BaseModel):
@@ -1280,18 +1264,9 @@ async def ocr(req: OcrRequest) -> dict:
 @app.post("/chat/stream")
 async def chat_stream(req: ChatRequest) -> StreamingResponse:
     """Streaming variant: yields the answer as plain-text deltas (chunked). The caller (the
-    main API) re-frames these into its own client protocol. Extractive emits one chunk; an
-    OpenAI-compatible backend streams token deltas, degrading to extractive on any error."""
-    provider = req.provider or CHAT_PROVIDER
-
-    async def gen() -> AsyncIterator[str]:
-        if provider == "openai":
-            try:
-                async for delta in _openai_stream(req):
-                    yield delta
-                return
-            except Exception:  # noqa: BLE001, S110 — degrade to extractive, don't break the stream
-                pass
-        yield _extractive_answer(req.question, req.context)
-
-    return StreamingResponse(gen(), media_type="text/plain")
+    main API) re-frames these into its own client protocol. A backend that fails breaks the
+    connection, which the API sees. Its first word is not awaited here: only a response that has
+    started notices the caller's Stop and cancels the generation."""
+    if (req.provider or CHAT_PROVIDER) != "openai":
+        raise _no_chat_model()
+    return StreamingResponse(_openai_stream(req), media_type="text/plain")

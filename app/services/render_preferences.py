@@ -7,6 +7,7 @@ the server uses the committed country table, never its process locale.
 
 from __future__ import annotations
 
+import datetime
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
@@ -157,3 +158,23 @@ def render_clock(value: str | None, preferences: RenderPreferencesOut) -> str:
         return value
     hour = int(value[:2])
     return f"{hour % 12 or 12}:{value[3:]} {'AM' if hour < 12 else 'PM'}"
+
+
+_ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+
+def render_dates(text: str, preferences: RenderPreferencesOut) -> str:
+    """``text`` with its ISO civil dates as the account writes them. ↔ web ``formatDate``."""
+
+    def render(match: re.Match[str]) -> str:
+        try:
+            day = datetime.date.fromisoformat(match.group())
+        except ValueError:
+            return match.group()
+        if preferences.date_style == "long":
+            return f"{day.day} {day:%b} {day.year}"
+        parts = {"d": f"{day:%d}", "m": f"{day:%m}", "y": f"{day.year:04d}"}
+        separator = "-" if preferences.date_order == "ymd" else "/"
+        return separator.join(parts[key] for key in preferences.date_order)
+
+    return _ISO_DATE.sub(render, text)

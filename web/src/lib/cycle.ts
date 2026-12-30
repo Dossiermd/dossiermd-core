@@ -10,7 +10,7 @@
  * Three rules here also have a SERVER-SIDE twin, because the report and the assistant compute
  * their own summaries without a key-holding client: `detectPeriodStarts`'s "spotting alone is
  * not a period" rule is mirrored in `app/services/report_share.py::_cycle_summary` and
- * `app/rag/structured.py::_cycle_text`. Change those with it or the clinician report and the
+ * `app/rag/structured.py::_cycle_lines`. Change those with it or the clinician report and the
  * app will disagree about how many cycles someone has had.
  */
 import type { CycleLog } from "@/lib/types";

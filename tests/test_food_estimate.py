@@ -1063,7 +1063,7 @@ def test_rag_grounding_flags_an_estimated_day():
     from unittest.mock import Mock
 
     from app.models.nutrition import FoodEntry, FoodEntrySource, Meal
-    from app.rag.structured import _nutrition_text
+    from app.rag.structured import _nutrition_lines
 
     def entry(source: FoodEntrySource) -> FoodEntry:
         e = FoodEntry(
@@ -1084,7 +1084,7 @@ def test_rag_grounding_flags_an_estimated_day():
         _json.dumps({"nutrients": {"calories": 300, "protein_g": 0, "carbs_g": 0, "fat_g": 0}}),
         _json.dumps({"nutrients": {"calories": 100, "protein_g": 0, "carbs_g": 0, "fat_g": 0}}),
     ]
-    text = _nutrition_text(cipher, rows)
+    text = "; ".join(_nutrition_lines(cipher, rows))
     assert "estimated" in text
     assert "~75% estimated" in text
 
