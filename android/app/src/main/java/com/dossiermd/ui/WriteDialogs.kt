@@ -26,7 +26,6 @@ import com.dossiermd.ui.design.EditorPresentation
 import com.dossiermd.ui.design.SegmentedControl
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +52,7 @@ import com.dossiermd.data.RecordCreate
 import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.Switch
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone

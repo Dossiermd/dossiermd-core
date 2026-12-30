@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import com.dossiermd.data.newbornLogHistory
 import com.dossiermd.data.pregnancyHistory
 import com.dossiermd.data.workoutSessionHistory
+import com.dossiermd.ui.design.Switch
 import kotlinx.coroutines.ensureActive
 
 import androidx.compose.foundation.BorderStroke
@@ -37,7 +38,6 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable

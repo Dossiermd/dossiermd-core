@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -48,6 +47,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.TreatmentCycleCreate
 import com.dossiermd.data.TreatmentCycleOut
 import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.Switch
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.launch
 import java.time.LocalDate

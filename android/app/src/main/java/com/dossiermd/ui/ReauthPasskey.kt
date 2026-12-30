@@ -142,6 +142,7 @@ internal fun SecondFactorFields(
     onCode: (String) -> Unit,
     state: ReauthPasskeyState,
     enabled: Boolean,
+    passkeyNote: String = REAUTH_PASSKEY_NOTE,
 ) {
     if (totpEnabled) {
         com.dossiermd.ui.design.DossierTextField(
@@ -149,13 +150,13 @@ internal fun SecondFactorFields(
             enabled = enabled, keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
         )
     }
-    ReauthPasskeyNote(state)
+    ReauthPasskeyNote(state, passkeyNote)
 }
 
 /** The line every re-auth form shows while the passkey will be asked for. */
 @Composable
-internal fun ReauthPasskeyNote(state: ReauthPasskeyState) {
-    if (state.needed) MutedText(REAUTH_PASSKEY_NOTE)
+internal fun ReauthPasskeyNote(state: ReauthPasskeyState, note: String = REAUTH_PASSKEY_NOTE) {
+    if (state.needed) MutedText(note)
 }
 
 /** A second factor for [ReauthPasskeyState.secondFactor]: never stored, queued or logged. */

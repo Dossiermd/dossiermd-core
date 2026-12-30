@@ -56,11 +56,44 @@ class SignInProtectionTest {
         compose.awaitText(PASSKEY_ADD)
         api.on("auth/passkeys", "[$key]")
         add()
-        compose.awaitText(PASSKEY_ADDED)
         compose.awaitText("Android phone")
+        compose.onNodeWithText("Current password").assertDoesNotExist()
         assertTrue(options!!.contains("challenge"))
         assertEquals(1, changes)
         assertEquals(1, api.requests.count { it == "POST auth/passkeys/register/complete" })
+    }
+
+    /** The passkey was saved: the page says so even when the list can't be read afterwards. */
+    @Test fun anAddedPasskeyIsConfirmedUntilTheListShowsIt() {
+        render(StepUpPasskeys(creator = { """{"id":"new","type":"public-key"}""" }) { null })
+        compose.awaitText(PASSKEY_ADD)
+        api.on("auth/passkeys", "{}", statusCode = 503)
+        add()
+        compose.awaitText(PASSKEY_LIST_FAILED)
+        compose.onNodeWithText(PASSKEY_ADDED).assertExists()
+        api.on("auth/passkeys", "[$key]")
+        compose.onNodeWithText("Retry").performClick()
+        compose.awaitText("Android phone")
+        compose.onNodeWithText(PASSKEY_ADDED).assertDoesNotExist()
+    }
+
+    /** With a passkey already there, the page says which passkey is asked for and which one is made. */
+    @Config(qualifiers = "w412dp-h900dp-xhdpi")
+    @Test fun anotherPasskeyIsConfirmedWithTheOneAlreadyThere() {
+        com.dossiermd.data.ApiEnvironment.set(ApiEnv.PROD_EU)
+        api.on("auth/2fa/status", """{"enabled":false,"has_passkey":true}""").on("auth/passkeys", "[$key]")
+        val session = testSession().let { it.copy(me = it.me.copy(mfa_enrolled = true)) }
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        compose.renderScreen { DossierMDTheme(mode = ThemeMode.DARK) { androidx.compose.material3.Surface { SignInProtectionScreen(vm, session) } } }
+        compose.awaitText(PASSKEY_ADD_ANOTHER)
+        compose.awaitText(TOTP_SETUP)
+        compose.onNodeWithText(PASSKEY_ADD).assertDoesNotExist()
+        compose.onNodeWithText("On").assertDoesNotExist()
+        compose.capture("sign-in-protection-has-passkey")
+        compose.onNodeWithText(PASSKEY_ADD_ANOTHER).performClick()
+        compose.awaitText(PASSKEY_ADD_NOTE)
+        compose.onNodeWithText(REAUTH_PASSKEY_NOTE).assertDoesNotExist()
+        compose.capture("sign-in-protection-another-passkey")
     }
 
     @Test fun closingThePhonesPromptKeepsTheFormAndShowsNoError() {
@@ -121,7 +154,7 @@ class SignInProtectionTest {
         compose.waitForIdle()
         assertFalse(api.requests.contains("POST auth/passkeys/register/complete"))
         HiddenShell.unmount()
-        compose.awaitText(PASSKEY_ADDED)
+        compose.waitUntil(5000) { "POST auth/passkeys/register/complete" in api.requests }
     }
 
     @Test fun theScreenBelongsToMore() = assertEquals(MORE_ROUTE, tabOwning(Dest.SignInProtection.route))

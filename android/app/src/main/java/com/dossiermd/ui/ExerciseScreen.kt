@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.workoutSessionHistory
 import androidx.compose.runtime.key
+import com.dossiermd.ui.design.Switch
 import kotlinx.coroutines.ensureActive
 
 import com.dossiermd.ui.design.AlertDialog
@@ -50,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import android.os.Build
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,10 +35,8 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.OutlinedButton
-import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
-import com.dossiermd.ui.theme.Tone
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -52,6 +49,9 @@ const val PROTECT_INTRO = "Add a second check, so a stolen password isn't enough
 const val PASSKEY_TITLE = "Passkey"
 const val PASSKEY_INTRO = "Confirm it's you with your fingerprint, face or screen lock. There is no code to type."
 const val PASSKEY_ADD = "Add a passkey"
+const val PASSKEY_ADD_ANOTHER = "Add another passkey"
+const val PASSKEY_ANOTHER_HELP = "Add one for another device or password manager, so losing one doesn't lock you out."
+const val PASSKEY_ADD_NOTE = "You'll confirm with a passkey you already have, then create the new one."
 const val PASSKEY_ADDED = "Passkey added"
 const val PASSKEY_REMOVED = "Passkey removed"
 const val PASSKEY_LIST_FAILED = "Your passkeys couldn't be loaded. Connect to the internet and try again."
@@ -140,6 +140,7 @@ internal fun PasskeySettings(
     var password by rememberUntilLock { "" }
     var code by rememberUntilLock { "" }
     var msg by remember { mutableStateOf<String?>(null) }
+    var listedBefore by remember { mutableStateOf(0) }
     val write = rememberFormWrite(repo)
     val activity by rememberUpdatedState(onActive)
     LaunchedEffect(adding) { activity?.invoke(adding) }
@@ -178,7 +179,7 @@ internal fun PasskeySettings(
     }
     fun add() {
         var created = false
-        change("add", PASSKEY_CREATE_FAILED, SHARING_WRITE_DEADLINE_MS, onDone = { if (created) landed(PASSKEY_ADDED) }) {
+        change("add", PASSKEY_CREATE_FAILED, SHARING_WRITE_DEADLINE_MS, onDone = { if (created) { listedBefore = list?.getOrNull()?.size ?: 0; landed(PASSKEY_ADDED) } }) {
             val options = confirmed { repo.api.passkeyRegisterBegin(it) }
             HiddenShell.awaitShown() // the phone's prompt would open over the lock screen
             val credential = try { adapter.create(options.toString()) }
@@ -202,13 +203,14 @@ internal fun PasskeySettings(
     val fields: @Composable (String) -> Unit = { action ->
         DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !write.busy,
             keyboardType = KeyboardType.Password, contentType = ContentType.Password)
-        SecondFactorFields(totp == true, code, { code = it }, reauth, enabled = !write.busy)
+        SecondFactorFields(totp == true, code, { code = it }, reauth, enabled = !write.busy, passkeyNote = if (action == "add") PASSKEY_ADD_NOTE else REAUTH_PASSKEY_NOTE)
         WaitSigninCode(repo, owner, waiting = !retries.canRetry(action, now), enabled = !write.busy)
     }
     val problem = write.error?.let { retries.errorMessage(it, now, "add", "remove") }?.ifBlank { null }
 
+    val keys = list?.getOrNull()
     if (adding) {
-        StepTitle(PASSKEY_ADD)
+        StepTitle(if (keys.isNullOrEmpty()) PASSKEY_ADD else PASSKEY_ADD_ANOTHER)
         MutedText("Type your password first. Your phone then asks for your fingerprint, face or screen lock.")
         fields("add")
         WriteError(problem)
@@ -216,8 +218,8 @@ internal fun PasskeySettings(
         return
     }
     MutedText(PASSKEY_INTRO)
-    msg?.let { MutedText(it) }
-    val keys = list?.getOrNull()
+    // "Passkey added" gives way to the list once that shows the new one.
+    msg?.takeUnless { it == PASSKEY_ADDED && (keys?.size ?: 0) > listedBefore }?.let { MutedText(it) }
     when {
         list == null || (keys != null && status == null) -> CircularProgressIndicator(Modifier.size(18.dp))
         keys == null || status?.isFailure == true -> {
@@ -225,7 +227,6 @@ internal fun PasskeySettings(
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Retry") }
         }
         else -> {
-            if (keys.isNotEmpty()) Row { StatusTag("On", Tone.SAGE) }
             keys.forEach { key ->
                 val used = key.last_used_at?.let { " · last used ${fmtDate(it)}" }.orEmpty()
                 RowItem(key.name, "Added ${fmtDate(key.created_at)}$used", trailing = {
@@ -235,7 +236,10 @@ internal fun PasskeySettings(
             }
             if (blocked != null) MutedText(blocked)
             else if (keys.isEmpty()) Button(onClick = { reset(); msg = null; adding = true }, modifier = Modifier.fillMaxWidth()) { Text(PASSKEY_ADD) }
-            else OutlinedButton(onClick = { reset(); msg = null; adding = true }, modifier = Modifier.fillMaxWidth()) { Text(PASSKEY_ADD) }
+            else {
+                MutedText(PASSKEY_ANOTHER_HELP)
+                OutlinedButton(onClick = { reset(); msg = null; adding = true }, modifier = Modifier.fillMaxWidth()) { Text(PASSKEY_ADD_ANOTHER) }
+            }
         }
     }
     removing?.let { key ->
