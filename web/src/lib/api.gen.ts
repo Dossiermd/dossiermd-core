@@ -13078,6 +13078,12 @@ export interface components {
             recurrence_until?: string | null;
             /** Recurrence Weekdays */
             recurrence_weekdays?: string | null;
+            /**
+             * Remind
+             * @description Whether this event's reminder is on. Off keeps the event and sends nothing.
+             * @default true
+             */
+            remind: boolean;
             /** Reminder Days Before */
             reminder_days_before: number;
             /** Reminder Due At */
@@ -13157,6 +13163,11 @@ export interface components {
             recurrence_until?: string | null;
             /** Recurrence Weekdays */
             recurrence_weekdays?: string | null;
+            /**
+             * Remind
+             * @description Whether this event's reminder is on. Off keeps the event and sends nothing.
+             */
+            remind?: boolean | null;
             /** Reminder Days Before */
             reminder_days_before?: number | null;
             /** Scheduled For */
@@ -41029,6 +41040,8 @@ export interface operations {
                 limit?: number | null;
                 /** @description The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored. */
                 viewer_tz?: string | null;
+                /** @description Also list the reminders that are turned off (`remind` false). */
+                include_off?: boolean;
             };
             header?: {
                 authorization?: string;

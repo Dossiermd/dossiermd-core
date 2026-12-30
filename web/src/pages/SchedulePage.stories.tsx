@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, within } from "storybook/test";
-import { demoEvents, demoMembers, pageParameters, withApp } from "../../.storybook/withApp";
+import { demoEvents, demoMembers, demoSupplements, pageParameters, withApp } from "../../.storybook/withApp";
 import { isoOf, monthGridCells } from "@/components/MonthGrid";
 import type { CalendarEvent } from "@/lib/types";
 import { addDaysIso, today } from "@/lib/utils";
@@ -107,5 +107,55 @@ export const Interactive: Story = {
     const dialog = await within(document.body).findByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(await within(dialog).findByText(/schedule an event/i)).toBeVisible();
+  },
+};
+
+// Every reminder with its switch: one dose on, one off, a sleep reminder and a coming appointment.
+export const Reminders: Story = {
+  args: { variant: "reminders" },
+  decorators: [
+    withApp((qc) => {
+      qc.setQueryData(["members", "fam_demo"], demoMembers);
+      qc.setQueryData(["events", "fam_demo", "with-off"], [
+        ...demoEvents,
+        {
+          ...demoEvents[0],
+          id: "evt_sleep",
+          event_type: "sleep",
+          is_reminder: true,
+          scheduled_for: today(),
+          scheduled_time: "22:00",
+          reminder_due_at: `${addDaysIso(today(), 1)}T00:00:00Z`,
+          recurrence_interval: 1,
+          recurrence_unit: "day",
+          title: "Log your sleep",
+          location: null,
+        },
+        {
+          ...demoEvents[0],
+          id: "evt_weight",
+          event_type: "measurement",
+          is_reminder: true,
+          remind: false,
+          scheduled_for: today(),
+          scheduled_time: "08:00",
+          recurrence_interval: 1,
+          recurrence_unit: "week",
+          title: "Measure weight",
+          location: null,
+        },
+      ] satisfies CalendarEvent[]);
+      qc.setQueryData(["supplements", "fam_demo", "reminders"], [
+        { ...demoSupplements[0], id: "med_1", kind: "medication", name: "Verapamil", reminder_times: [], reminder_event_id: null },
+        { ...demoSupplements[0], reminder_times: ["08:00"] },
+      ]);
+      qc.setQueryData(["treatment-cycles", "fam_demo", "reminders"], []);
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("switch", { name: "Remind about Verapamil" })).not.toBeChecked();
+    await expect(canvas.getByRole("switch", { name: "Remind about Log your sleep" })).toBeChecked();
+    await expect(canvas.getByRole("switch", { name: "Remind about Measure weight" })).not.toBeChecked();
   },
 };

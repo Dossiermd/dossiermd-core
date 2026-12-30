@@ -2457,9 +2457,10 @@ export const api = {
   // start="1900-01-01" where full history is genuinely required (a lifetime timeline).
   listEvents: (
     familyId: string,
-    params?: { member_id?: string; status?: string; start?: string; end?: string; limit?: number },
+    params?: { member_id?: string; status?: string; start?: string; end?: string; limit?: number; include_off?: boolean },
   ) => {
     const q = new URLSearchParams();
+    if (params?.include_off) q.set("include_off", "true");
     if (params?.member_id) q.set("member_id", params.member_id);
     if (params?.status) q.set("status", params.status);
     if (params?.start) q.set("start", params.start);

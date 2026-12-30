@@ -26,7 +26,7 @@ import com.dossiermd.ui.design.WriteError
 
 /** The reminders that are events, with the type each one opens the event form on. */
 internal enum class ReminderKind(val eventType: String) {
-    APPOINTMENT("appointment"), MEASUREMENT("measurement"), CUSTOM("other")
+    APPOINTMENT("appointment"), MEASUREMENT("measurement"), SLEEP("sleep"), CUSTOM("other")
 }
 
 @Composable
@@ -39,8 +39,8 @@ private fun Choice(label: String, hint: String?, enabled: Boolean = true, onClic
     }
 }
 
-/** "Add reminder": what is it for? A medication's reminders live in its own schedule, so that
- *  choice opens the medication editor and never makes an event.
+/** "Add reminder": what is it for? A medication's or supplement's reminders live in its own
+ *  schedule, so that choice opens its editor and never makes an event.
  *  TWIN: web/src/components/AddReminderDialog.tsx ↔ iOS Screens/AddReminderDialog.swift. */
 @Composable
 internal fun AddReminderDialog(
@@ -50,74 +50,78 @@ internal fun AddReminderDialog(
     defaultMemberId: String?,
     onAuthorizationError: (Throwable) -> Boolean,
     onEvent: (memberId: String, kind: ReminderKind) -> Unit,
-    onMedicationSaved: () -> Unit,
+    onRegimenSaved: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val fid = session.activeFamilyId
     var memberId by remember { mutableStateOf(defaultMemberId ?: members.firstOrNull()?.id.orEmpty()) }
-    var choosingMedication by remember { mutableStateOf(false) }
+    // "medication" or "supplement" while the person picks which one.
+    var choosing by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SupplementOut?>(null) }
     val known = memberId.isNotBlank()
     val name = members.firstOrNull { it.id == memberId }?.display_name
 
     editing?.let { item ->
-        RegimenEditor(repo, session, "reminder", item, { id -> members.firstOrNull { it.id == id }?.display_name }, onAuthorizationError, onDismiss = onDismiss, onSaved = onMedicationSaved, person = members.firstOrNull { it.id == item.member_id })
+        RegimenEditor(repo, session, "reminder", item, { id -> members.firstOrNull { it.id == id }?.display_name }, onAuthorizationError, onDismiss = onDismiss, onSaved = onRegimenSaved, person = members.firstOrNull { it.id == item.member_id })
         return
     }
-    if (adding) {
+    val kind = choosing
+    if (adding && kind != null) {
         AddSupplementDialog(
             repo = repo,
             familyId = fid,
             memberId = memberId,
             members = members,
             onMemberChange = { memberId = it },
-            kind = "medication",
+            kind = kind,
             defaultPrivate = session.usage?.default_private,
             onAuthorizationError = onAuthorizationError,
             onDismiss = onDismiss,
-            onSaved = { onMedicationSaved() },
+            onSaved = { onRegimenSaved() },
         )
         return
     }
     FormDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        dismissButton = if (choosingMedication) ({ TextButton(onClick = { choosingMedication = false }) { Text("Back") } }) else null,
-        title = { Text(if (choosingMedication) "Which medication?" else "Add a reminder") },
+        dismissButton = if (kind != null) ({ TextButton(onClick = { choosing = null }) { Text("Back") } }) else null,
+        title = { Text(if (kind != null) "Which $kind?" else "Add a reminder") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (choosingMedication) {
-                    MutedText("Reminders follow the medication’s own schedule." + if (name != null) " These are $name’s." else "")
+                if (kind != null) {
+                    MutedText("Reminders follow the $kind’s own schedule." + if (name != null) " These are $name’s." else "")
                     var retry by remember { mutableStateOf(0) }
-                    val read by load(listOf(fid, memberId, retry, "reminder-medications")) {
+                    val read by load(listOf(fid, memberId, retry, "reminder-$kind")) {
                         calendarOwnedRequest(onAuthorizationError) {
-                            repo.api.supplements(fid, memberId, includeInactive = true, kind = "medication").filter { it.active }
+                            repo.api.supplements(fid, memberId, includeInactive = true, kind = kind).filter { it.active }
                         }
                     }
                     read.let { result ->
-                        val medications = result?.getOrNull()
+                        val items = result?.getOrNull()
                         when {
-                            result == null -> MutedText("Loading medications…")
-                            medications == null -> {
-                                WriteError("Couldn’t load medications.")
+                            result == null -> MutedText("Loading ${kind}s…")
+                            items == null -> {
+                                WriteError("Couldn’t load ${kind}s.")
                                 TextButton(onClick = { retry++ }) { Text("Try again") }
                             }
-                            medications.isEmpty() -> MutedText("No medications yet.")
-                            else -> medications.forEach { item ->
+                            items.isEmpty() -> MutedText("No ${kind}s yet.")
+                            else -> items.forEach { item ->
                                 Choice(item.name, describeSchedule(scheduleOf(item, today()), ::fmtTime)) { editing = item }
                             }
                         }
                     }
-                    Choice("Add medication", null) { adding = true }
+                    Choice("Add $kind", null) { adding = true }
                 } else {
                     MutedText("Person")
                     ChipRow(personOptions(members), memberId) { memberId = it }
                     DeceasedNotice(members.firstOrNull { it.id == memberId }, DECEASED_NO_REMINDERS)
                     MutedText("What is it for?")
-                    if (session.flag("medications")) Choice("Medication", "Set when each dose is due", known) { choosingMedication = true }
+                    if (session.flag("medications")) Choice("Medication", "Set when each dose is due", known) { choosing = "medication" }
+                    if (session.flag("supplements")) Choice("Supplement", "Set when to take it", known) { choosing = "supplement" }
                     Choice("Appointment", "A visit, test or vaccination", known) { onEvent(memberId, ReminderKind.APPOINTMENT) }
                     Choice("Measurement", "Log a reading, such as weight", known) { onEvent(memberId, ReminderKind.MEASUREMENT) }
+                    if (session.flag("sleep")) Choice("Sleep", "Log how you slept", known) { onEvent(memberId, ReminderKind.SLEEP) }
                     Choice("Custom", "Anything else, in your own words", known) { onEvent(memberId, ReminderKind.CUSTOM) }
                 }
             }

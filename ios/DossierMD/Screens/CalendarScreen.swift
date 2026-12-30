@@ -323,6 +323,10 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     private let unlocked: Bool
     // Due now / Upcoming by the reminder's own instant rather than its day.
     private let dueBuckets: Bool
+    private let onNavigate: (String) -> Void
+    // Reminders: the last events read, shown while they are read again.
+    @State private var lastEvents: [EventOut]?
+    @State private var showAgenda = false
 
     init(
         repo: DossierMDRepository,
@@ -363,6 +367,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         self.today = todayDate
         self.unlocked = unlocked
         self.dueBuckets = false
+        self.onNavigate = { _ in }
     }
 
     // Reload this screen's events AND notify the caller (bell).
@@ -446,11 +451,41 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             .filter { $0.status != "scheduled" }
             .sorted { eventChronologicalOrder($1, $0) }
         VStack(alignment: .leading, spacing: 12) {
-            RegimenDisplayFeedback(hasLinkedRegimen: (overdue + upcoming + past).contains { $0.supplement_id != nil })
+            let shown = dueBuckets && !showAgenda ? overdue : overdue + upcoming + past
+            RegimenDisplayFeedback(hasLinkedRegimen: shown.contains { $0.supplement_id != nil })
             EventGroup(title: overdueLabel, events: overdue) { openDetail($0) }
-            EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
-            EventGroup(title: "Past", events: past) { openDetail($0) }
+            if dueBuckets {
+                DisclosureGroup("Upcoming and past reminders", isExpanded: $showAgenda) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if upcoming.isEmpty && past.isEmpty { MutedText(emptyText) }
+                        EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
+                        EventGroup(title: "Past", events: past) { openDetail($0) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 44)
+            } else {
+                EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
+                EventGroup(title: "Past", events: past) { openDetail($0) }
+            }
         }
+    }
+
+    /// The Reminders page: every reminder with its switch, and what is due or coming.
+    @ViewBuilder private func reminders(hidePast: Bool) -> some View {
+        let known = events.value ?? (events.isLoading ? lastEvents : nil)
+        if let known {
+            // Event times are whole minutes, so a reminder moves to Due now on its own.
+            TimelineView(.everyMinute) { timeline in
+                groups(known.filter(filter), hidePast: hidePast, now: timeline.date)
+            }
+        } else if events.isLoading {
+            ProgressView().controlSize(.small)
+        } else {
+            PollReadError(message: LIST_READ_ERROR, checking: false, retryLabel: "Try again") { refresh += 1 }
+        }
+        ReminderSchedules(repo: repo, session: session, events: known, members: members.value ?? [],
+                          todayIso: today, unlocked: unlocked, onOpen: openDetail, onNavigate: onNavigate, onChanged: bump)
     }
     @ViewBuilder private var agenda: some View {
         let fid = session.activeFamilyId
@@ -481,19 +516,24 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             if let topContent, let ev = events.value, let mem = members.value {
                 topContent(ev, mem, hidePast, { openDetail($0) }, monthRead(monthIdentity))
             }
-            ListState(state: events, empty: emptyText, onRetry: { refresh += 1 }) { all in
-                let list = all.filter(filter)
-                if list.isEmpty {
-                    MutedText(emptyText)
-                } else {
-                    // Event times are whole minutes, so a reminder moves to Due now on its own.
-                    TimelineView(.everyMinute) { timeline in
-                        groups(list, hidePast: hidePast, now: timeline.date)
+            if dueBuckets {
+                reminders(hidePast: hidePast)
+            } else {
+                ListState(state: events, empty: emptyText, onRetry: { refresh += 1 }) { all in
+                    let list = all.filter(filter)
+                    if list.isEmpty {
+                        MutedText(emptyText)
+                    } else {
+                        // Event times are whole minutes, so a reminder moves to Due now on its own.
+                        TimelineView(.everyMinute) { timeline in
+                            groups(list, hidePast: hidePast, now: timeline.date)
+                        }
                     }
                 }
             }
         }
-        .loadTask(id: "\(fid)|\(refresh)", into: $events) { try await repo.api.events(fid) }
+        .loadTask(id: "\(fid)|\(refresh)", into: $events) { try await repo.api.events(fid, includeOff: dueBuckets) }
+        .onChange(of: events.value) { _, read in if let read { lastEvents = read } }
         .retainedLoadTask(
             identity: monthIdentity,
             id: "\(gridWindow?.start.description ?? "")|\(refresh)|\(monthRetry)", into: $monthEvents
@@ -583,10 +623,10 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             )
         }
         .onChange(of: fid) { _, _ in
-            detail = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
+            detail = nil; lastEvents = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
         }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            detail = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
+            detail = nil; lastEvents = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
         }
         .background {
             AddEventDialog(
@@ -625,7 +665,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                     chosen = true
                     chooserOpen = false
                 },
-                onMedicationSaved: {
+                onRegimenSaved: {
                     chooserOpen = false
                     SupplementsRefresh.shared.bump()
                     bump()
@@ -662,7 +702,8 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         emptyText: String = "Nothing scheduled.",
         overdueLabel: String = "Overdue",
         onChanged: @escaping () -> Void = {},
-        unlocked: Bool = true, todayDate: String = LocalDate.now().description
+        unlocked: Bool = true, todayDate: String = LocalDate.now().description,
+        onNavigate: @escaping (String) -> Void = { _ in }
     ) {
         self.repo = repo
         self.session = session
@@ -684,6 +725,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         self.today = todayDate
         self.unlocked = unlocked
         self.dueBuckets = true
+        self.onNavigate = onNavigate
     }
 }
 

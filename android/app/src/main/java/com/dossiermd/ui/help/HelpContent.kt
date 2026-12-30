@@ -1769,7 +1769,7 @@ private val remindersCalendar = listOf(
             ),
             Block.Steps(
                 listOf(
-                    "Open Reminders, press Add reminder and choose for whom and what it is for: a medication, an appointment, a measurement or something custom. A medication opens its own schedule, where you set its dose times.",
+                    "Open Reminders, press Add reminder and choose for whom and what it is for: a medication, a supplement, an appointment, a measurement, sleep or something custom. A medication or supplement opens its own schedule, where you set its dose times.",
                     "Set the repeat: every N days, weeks, months or years. For weekly reminders you can also pick specific weekdays — for example Monday, Wednesday and Friday.",
                     "Choose an end condition if you want one: never, stop on a date, or stop after a set number of occurrences.",
                 ),
@@ -1780,6 +1780,9 @@ private val remindersCalendar = listOf(
                     "reminder itself: a reading clears that day's reminder, each dose clears that day's earliest one, " +
                     "and the reminder moves on to its next due day by itself, so you rarely " +
                     "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself.",
+            ),
+            Block.Para(
+                "Turn any reminder on or off with the switch beside it in the list; an appointment stays on your calendar when its reminder is off.",
             ),
             Block.Callout(
                 CalloutKind.NOTE,

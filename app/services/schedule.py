@@ -908,19 +908,23 @@ async def update_reminder_timing(
     scheduled_time: str | None,
     timezone: str | None,
     reminder_days_before: int,
+    remind: bool | None = None,
     status: EventStatus | None = None,
 ) -> bool:
-    """Change timing under the caller's family → event locks; retire obsolete reminders.
+    """Change timing, or turn the reminder on or off (``remind``), under the caller's
+    family → event locks; retire obsolete reminders.
 
     Returns whether reminders were deleted or visibility changed, for publication after
     commit. Reopening reuses unchanged reminders; moved reminders are retired first.
     """
-    timing = (scheduled_for, scheduled_time, timezone, reminder_days_before)
+    schedule_active = event.schedule_active if remind is None else remind
+    timing = (scheduled_for, scheduled_time, timezone, reminder_days_before, schedule_active)
     timing_changed = timing != (
         event.scheduled_for,
         event.scheduled_time,
         event.timezone,
         event.reminder_days_before,
+        event.schedule_active,
     )
     next_status = status if status is not None else event.status
     if not timing_changed and next_status == event.status:
@@ -942,7 +946,13 @@ async def update_reminder_timing(
         notifications_changed = await has_reminder_notifications(session, event)
         if will_be_scheduled and not notifications_changed:
             event.reminder_generated = False
-    (event.scheduled_for, event.scheduled_time, event.timezone, event.reminder_days_before) = timing
+    (
+        event.scheduled_for,
+        event.scheduled_time,
+        event.timezone,
+        event.reminder_days_before,
+        event.schedule_active,
+    ) = timing
     event.status = next_status
     return notifications_changed
 

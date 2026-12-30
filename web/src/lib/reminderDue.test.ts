@@ -8,6 +8,7 @@ import { adoptZoneHint, adoptZoneLabel } from "./zoneNote";
 const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json", "utf8")) as {
   today: string;
   kinds: (Pick<CalendarEvent, "event_type" | "is_reminder" | "status" | "scheduled_for" | "recurrence_interval"> & { reminder: boolean; listed: boolean; lapses: boolean })[];
+  off: (Pick<CalendarEvent, "event_type" | "is_reminder" | "status" | "remind"> & { off: boolean })[];
   events: CalendarEvent[];
   chronological: string[];
   buckets: { now: string; due: string[]; upcoming: string[] }[];
@@ -34,6 +35,11 @@ describe("reminder due vectors", () => {
     expect(ids(open.filter((e) => isReminderDue(e, at)))).toEqual(due);
     expect(ids(open.filter((e) => !isReminderDue(e, at)))).toEqual(upcoming);
     expect(fixture.events.filter((e) => e.status !== "scheduled" && isReminderDue(e, at))).toEqual([]);
+  });
+
+  it.each(fixture.off)("a reminder that is off is never due: $event_type, $status, on $remind", (row) => {
+    const event = { ...fixture.events[0], ...row };
+    expect(isReminderDue(event, Date.parse("2100-01-01"))).toBe(row.remind !== false && row.status === "scheduled");
   });
 
   it("calls a reminder overdue only once it is due, wherever its zone is", () => {

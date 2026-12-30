@@ -46,6 +46,7 @@ beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
   vi.spyOn(api, "listMembers").mockResolvedValue(demoMembers);
   vi.spyOn(api, "listEvents").mockResolvedValue([event]);
+  vi.spyOn(api, "listTreatmentCycles").mockResolvedValue([]);
   vi.spyOn(api, "listSupplements").mockResolvedValue([item]);
   vi.spyOn(api, "unitUsage").mockResolvedValue({ hide_past_reminders: false } as Awaited<ReturnType<typeof api.unitUsage>>);
   vi.spyOn(api, "logSupplement"); vi.spyOn(api, "updateSupplement"); vi.spyOn(api, "resolveEvent");
@@ -120,6 +121,8 @@ describe.each(mounts)("private reminder live mount: %s", (name, view) => {
   it("refreshes mounted names on regimen changes and removes deleted names without caching them", async () => {
     const { qc } = mount(view());
     await waitFor(() => expect(document.body.innerHTML).toContain("Take Zinnia private name"));
+    // The Reminders list reads its doses right after.
+    if (name === "reminders") await waitFor(() => expect(api.listSupplements).toHaveBeenCalledTimes(2));
     const calls = vi.mocked(api.listSupplements).mock.calls.length;
     await act(async () => { applyFamilyEvent(qc, "another-family", "supplements"); });
     expect(api.listSupplements).toHaveBeenCalledTimes(calls);
@@ -194,10 +197,27 @@ it("allows a new account to read after the previous account was denied", async (
 it.each(["owner", "admin", "viewer"] as const)("never infers self from roster order for %s", async role => {
   const roster = demoMembers.map(m => ({ ...m, is_self: false, user_id: null }));
   vi.mocked(api.listMembers).mockResolvedValue(roster);
-  mount(<SchedulePage variant="reminders" />, roster, role);
+  const { qc } = mount(<SchedulePage variant="reminders" />, roster, role);
   await screen.findByText("Medication reminder");
+  // The list of doses reads everyone's; a private one is neither shown nor kept.
+  await waitFor(() => expect(api.listSupplements).toHaveBeenCalledTimes(1));
+  await act(async () => {});
   expect(document.body.innerHTML).not.toContain("Zinnia private name");
-  expect(api.listSupplements).not.toHaveBeenCalled();
+  expect(JSON.stringify(qc.getQueryCache().getAll().map(q => q.state.data))).not.toContain("Zinnia private name");
+});
+it("the Reminders list switches the person's own private dose, which stays in place while it is read again", async () => {
+  const daily = { ...item, active: true, course_complete: false, ended_on: null, frequency: "daily" as const, reminder_times: [], reminder_event_id: null, schedule: undefined };
+  vi.mocked(api.listSupplements).mockResolvedValue([daily]);
+  vi.mocked(api.updateSupplement).mockResolvedValue(daily);
+  const { qc } = mount(<SchedulePage variant="reminders" />);
+  const control = await screen.findByRole("switch", { name: "Remind about Zinnia private name" });
+  vi.mocked(api.listSupplements).mockResolvedValue([{ ...daily, reminder_times: ["08:00"] }]);
+  fireEvent.click(control);
+  await waitFor(() => expect(api.updateSupplement).toHaveBeenCalledWith(demoUnit.id, item.id, { schedule: expect.objectContaining({ remind: true }) }));
+  await waitFor(() => expect((control as HTMLButtonElement).disabled).toBe(false));
+  expect(control.isConnected).toBe(true);
+  expect(control.getAttribute("aria-checked")).toBe("true");
+  expect(JSON.stringify(qc.getQueryCache().getAll().map(q => q.state.data))).not.toContain("Zinnia private name");
 });
 it("explicit reminder inspection names and badges the authorized record without a dose write", async () => {
   mount(<SupplementReminderDialog familyId={demoUnit.id} supplementId={item.id} memberId={item.member_id} memberName="Maya" open onOpenChange={() => {}} />);

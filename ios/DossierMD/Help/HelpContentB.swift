@@ -60,7 +60,7 @@ private let remindersCalendar: [HelpArticle] = [
             ),
             .Steps(
                 [
-                    "Open Reminders, press Add reminder and choose for whom and what it is for: a medication, an appointment, a measurement or something custom. A medication opens its own schedule, where you set its dose times.",
+                    "Open Reminders, press Add reminder and choose for whom and what it is for: a medication, a supplement, an appointment, a measurement, sleep or something custom. A medication or supplement opens its own schedule, where you set its dose times.",
                     "Set the repeat: every N days, weeks, months or years. For weekly reminders you can also pick specific weekdays — for example Monday, Wednesday and Friday.",
                     "Choose an end condition if you want one: never, stop on a date, or stop after a set number of occurrences.",
                 ]
@@ -71,6 +71,9 @@ private let remindersCalendar: [HelpArticle] = [
                     "reminder itself: that day's reminder clears on its own once the day's reading (or all of the " +
                     "day's doses) is logged, and the reminder moves on to its next due day by itself, so you rarely " +
                     "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself."
+            ),
+            .Para(
+                "Turn any reminder on or off with the switch beside it in the list; an appointment stays on your calendar when its reminder is off."
             ),
             .Callout(
                 .NOTE,

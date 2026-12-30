@@ -81,8 +81,9 @@ export const articles: HelpArticle[] = [
           {[
             <p>
               Open <HelpLink to="/reminders">Reminders</HelpLink>, press <strong>Add reminder</strong>{" "}
-              and choose for whom and what it is for: a medication, an appointment, a measurement or
-              something custom. A medication opens its own schedule, where you set its dose times.
+              and choose for whom and what it is for: a medication, a supplement, an appointment, a
+              measurement, sleep or something custom. A medication or supplement opens its own
+              schedule, where you set its dose times.
             </p>,
             <p>
               Set the <strong>repeat</strong>: every N days, weeks, months or years. For weekly
@@ -102,6 +103,10 @@ export const articles: HelpArticle[] = [
           earliest one, and the reminder moves on to its next due day by itself, so
           you rarely have to dismiss anything by hand. A custom reminder has nothing to log, so mark
           it done yourself.
+        </p>
+        <p>
+          Turn any reminder on or off with the switch beside it in the list; an appointment stays on
+          your calendar when its reminder is off.
         </p>
         <Callout kind="note">
           <p>

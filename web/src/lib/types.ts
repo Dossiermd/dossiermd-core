@@ -1072,6 +1072,7 @@ export interface CalendarEvent {
   readonly exclude_from_processing?: boolean;
   event_type: EventType;
   is_reminder?: boolean;
+  readonly remind?: boolean; // false: its reminder is turned off
   scheduled_for: string; // YYYY-MM-DD
   scheduled_time: string | null;
   timezone?: string | null; // IANA zone scheduled_time is in

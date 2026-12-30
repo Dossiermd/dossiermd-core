@@ -173,7 +173,7 @@ function EventCard({
         </span>
         {isReminderEvent(event) && (
           <Badge variant="outline" className="shrink-0">
-            reminder
+            {event.remind === false ? "reminder off" : "reminder"}
           </Badge>
         )}
         {badge && (

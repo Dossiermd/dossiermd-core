@@ -559,18 +559,21 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         memberId: String?,
         start: String?,
         end: String?,
-        limit: Int?
+        limit: Int?,
+        includeOff: Bool
     ) async throws -> [EventOut] {
         try await fallback(
             familyId, VaultDatasets.EVENTS,
             filter: { list in
                 list.filter {
                     (memberId == nil || $0.member_id == memberId) &&
-                        self.inWindow($0.scheduled_for, start, end)
+                        self.inWindow($0.scheduled_for, start, end) &&
+                        // The saved copy holds the reminders that are off; the server leaves them out by default.
+                        (includeOff || !isReminderOff($0))
                 }
             },
             memberId: memberId
-        ) { try await super.events(familyId, memberId: memberId, start: start, end: end, limit: limit) }
+        ) { try await super.events(familyId, memberId: memberId, start: start, end: end, limit: limit, includeOff: includeOff) }
     }
 
     override func doses(

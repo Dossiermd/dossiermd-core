@@ -42,7 +42,7 @@ import XCTest
 
     func testTheReminderChooserSaysNoRemindersAreSentForSomeoneDeceased() async throws {
         let host = DecimalFormHost(AddReminderDialog(repo: repo(), session: session, members: [arthur, maya],
-            defaultMemberId: "mem-1", onEvent: { _, _ in }, onMedicationSaved: {}, onDismiss: {}))
+            defaultMemberId: "mem-1", onEvent: { _, _ in }, onRegimenSaved: {}, onDismiss: {}))
         defer { host.close() }
         XCTAssertFalse(says(host, "is marked deceased"))
         try await host.activate("Arthur Rivera (deceased)")

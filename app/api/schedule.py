@@ -74,6 +74,7 @@ from app.services.schedule import (
     questionnaire_dormant,
     recurs_from,
     reminder_due,
+    reminder_event_sql,
     reminder_series_name,
     resolve_event,
     roll_reminder_forward,
@@ -143,6 +144,7 @@ def _out(
         effective_private=effective_private,
         event_type=event.event_type,
         is_reminder=is_reminder_event(event),
+        remind=event.schedule_active,
         scheduled_for=event.scheduled_for,
         scheduled_time=event.scheduled_time,
         timezone=event.timezone,
@@ -365,6 +367,9 @@ async def list_calendar_events(
         description="The device's IANA timezone, used for `reminder_due_at` when neither the "
         "event nor the account has one. A name the server doesn't know is ignored.",
     ),
+    include_off: bool = Query(
+        default=False, description="Also list the reminders that are turned off (`remind` false)."
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
@@ -378,6 +383,7 @@ async def list_calendar_events(
         current=current,
         session=session,
         viewer_tz=viewer_tz,
+        include_off=include_off,
     )
 
 
@@ -393,6 +399,7 @@ async def read_calendar_events(
     session: AsyncSession,
     exclude_private: bool = False,
     viewer_tz: str | None = None,
+    include_off: bool = False,
 ) -> list[EventOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
@@ -406,6 +413,15 @@ async def read_calendar_events(
         stmt = stmt.where(CalendarEvent.member_id == member_id)
     if event_status is not None:
         stmt = stmt.where(CalendarEvent.status == event_status)
+    if not include_off:
+        # An off reminder is no plan for the day. An appointment stays: only its notice is off.
+        stmt = stmt.where(
+            or_(
+                CalendarEvent.schedule_active.is_(True),
+                CalendarEvent.status != EventStatus.scheduled,
+                ~reminder_event_sql(),
+            )
+        )
     if start is None and end is None and limit is None:
         # Bounded default: all future events + ~the last year, so listing (and the
         # decrypt loop below) doesn't grow forever with calendar history.
@@ -479,6 +495,11 @@ async def update_calendar_event(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "event not found")
     event = locked
     data = req.model_dump(exclude_unset=True)
+    if "remind" in data and (event.supplement_id or event.treatment_cycle_id):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "This reminder belongs to a dose schedule or a treatment. Turn it on or off there.",
+        )
     if event.treatment_cycle_id is not None:
         # The server owns linked recurrence for every outcome. Full editor bodies
         # can echo an arbitrary end and a null count; neither may become trusted state.
@@ -607,6 +628,7 @@ async def update_calendar_event(
         scheduled_time=data.get("scheduled_time", event.scheduled_time),
         timezone=data.get("timezone", event.timezone),
         reminder_days_before=data.get("reminder_days_before", event.reminder_days_before),
+        remind=data.get("remind"),
         status=data.get("status", event.status),
     )
     # Tier-0 fields update directly.
@@ -633,7 +655,9 @@ async def update_calendar_event(
     ) as cipher:
         current_content = decrypt_event(cipher, event)
         raw_qk = data.get("questionnaire_key", event.questionnaire_key)
-        if new_type == EventType.assessment and (type_changes or raw_qk != event.questionnaire_key):
+        if new_type == EventType.assessment and (
+            type_changes or raw_qk != event.questionnaire_key or data.get("remind")
+        ):
             questionnaire = qcatalog.get(raw_qk or "")
             if questionnaire is not None and not questionnaire.available_for_new:
                 raise HTTPException(

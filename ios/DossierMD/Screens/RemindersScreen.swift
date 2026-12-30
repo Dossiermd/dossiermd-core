@@ -14,14 +14,15 @@ let REMINDER_EVENT_TYPES: Set<String> = [
     "measurement", "supplement", "sleep", "cycle", "assessment", "checkin", "journal",
 ]
 
-/// The dedicated Reminders page — the same agenda filtered to reminders and the appointments
-/// still to come; Add asks what the reminder is for. Mirrors the web Reminders page.
+/// The dedicated Reminders page — what is due, every reminder with its switch, and the same agenda
+/// filtered to reminders and the appointments still to come; Add asks what the reminder is for. Mirrors the web Reminders page.
 struct RemindersScreen: View {
     let repo: DossierMDRepository
     let session: Session
     var onChanged: () -> Void = {}
     var unlocked: Bool = true
     var todayDate: String = today()
+    var onNavigate: (String) -> Void = { _ in }
 
     var body: some View {
         NotificationsOffScreen {
@@ -31,13 +32,12 @@ struct RemindersScreen: View {
             title: "Reminders",
             addLabel: "Add reminder",
             addDefaultType: "measurement",
-            filter: { showsInReminders($0, todayDate) },
+            filter: { showsInReminders($0, todayDate) && ($0.remind || $0.status != "scheduled") },
             intro: "Doses, readings and planned care",
-            emptyText: "No reminders yet. Supplement reminders are set up on the Supplements page; " +
-                "sleep reminders on the Sleep page.",
+            emptyText: "No upcoming or past reminders.",
             overdueLabel: "Due now",
             onChanged: onChanged,
-            unlocked: unlocked, todayDate: todayDate
+            unlocked: unlocked, todayDate: todayDate, onNavigate: onNavigate
         )
         }
     }

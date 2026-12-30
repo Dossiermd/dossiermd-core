@@ -42,7 +42,7 @@ import XCTest
     private func chooser(onEvent: @escaping (String, ReminderKind) -> Void = { _, _ in }) throws -> AddReminderDialog {
         AddReminderDialog(repo: repo(), session: session,
                           members: try JSONDecoder().decode([MemberDto].self, from: Data(people.utf8)),
-                          defaultMemberId: "mem-1", onEvent: onEvent, onMedicationSaved: {}, onDismiss: {})
+                          defaultMemberId: "mem-1", onEvent: onEvent, onRegimenSaved: {}, onDismiss: {})
     }
     private let medication = "Medication, Set when each dose is due"
 
@@ -53,8 +53,9 @@ import XCTest
         try await host.activate("Tom")
         try await host.activate("Appointment, A visit, test or vaccination")
         try await host.activate("Measurement, Log a reading, such as weight")
+        try await host.activate("Sleep, Log how you slept")
         try await host.activate("Custom, Anything else, in your own words")
-        XCTAssertEqual(chosen, ["mem-2 appointment", "mem-2 measurement", "mem-2 other"])
+        XCTAssertEqual(chosen, ["mem-2 appointment", "mem-2 measurement", "mem-2 sleep", "mem-2 other"])
     }
 
     func testACustomReminderRepeatsDailyFromTheRemindersScreen() async throws {
@@ -79,6 +80,34 @@ import XCTest
         XCTAssertEqual(body.recurrence_interval, 1)
         XCTAssertEqual(body.recurrence_unit, "day")
         XCTAssertEqual(body.reminder_days_before, 0)
+    }
+
+    func testASleepReminderStartsAtBedtimeEveryDay() async throws {
+        var saved: EventCreate?
+        let host = DecimalFormHost(AddEventDialog(
+            members: try JSONDecoder().decode([MemberDto].self, from: Data(people.utf8)),
+            defaultMemberId: "mem-2", onDismiss: {}, onSave: { body, _ in saved = body }, defaultType: "sleep", tokens: tokens))
+        defer { host.close() }
+        try await host.waitFor { self.says(host, "Add a reminder") }
+        try await host.activate("Save")
+        try await host.waitFor { saved != nil }
+        XCTAssertEqual(saved?.event_type, "sleep")
+        XCTAssertEqual(saved?.title, "Log your sleep")
+        XCTAssertEqual(saved?.scheduled_time, "22:00")
+        XCTAssertEqual(saved?.recurrence_unit, "day")
+        XCTAssertEqual(saved?.recurrence_interval, 1)
+        XCTAssertEqual(saved?.reminder_days_before, 0)
+    }
+
+    func testASupplementIsChosenFromItsOwnList() async throws {
+        let host = DecimalFormHost(try chooser())
+        defer { host.close() }
+        try await host.activate("Supplement, Set when to take it")
+        try await host.waitFor { self.says(host, "Which supplement?") && self.says(host, "Add supplement") }
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/supplements").contains {
+            $0.request.url?.query?.contains("kind=supplement") == true
+        })
+        XCTAssertFalse(RepoStubURLProtocol.requests.contains { $0.request.httpMethod == "POST" })
     }
 
     func testAnAppointmentIsNotAReminder() async throws {

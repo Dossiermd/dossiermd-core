@@ -76,6 +76,13 @@ describe("the calendar", () => {
     expect(screen.queryByText(/overdue/i)).toBeNull();
   });
 
+  it("says when a reminder is turned off", () => {
+    deliverFixtureArchive({}, ["events"]);
+    ingest(["events", 0, { rows: [{ ...FIXTURES.events[0], event_type: "measurement", is_reminder: true, remind: false }] }]);
+    show();
+    expect(screen.getByText("reminder off")).toBeTruthy();
+  });
+
   it.each(["scheduled", "completed", "missed", "cancelled"])(
     "repeats a weekly event only while it is scheduled: %s",
     (status) => {

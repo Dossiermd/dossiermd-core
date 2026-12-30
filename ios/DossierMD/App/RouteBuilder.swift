@@ -232,7 +232,8 @@ struct RouteView: View {
                 onChanged: notifChanged, unlocked: !vm.locked
             )
         case "reminders":
-            RemindersScreen(repo: vm.repo, session: session, onChanged: notifChanged, unlocked: !vm.locked)
+            RemindersScreen(repo: vm.repo, session: session, onChanged: notifChanged, unlocked: !vm.locked,
+                            onNavigate: { navigate($0) })
         case "assistant":
             AssistantScreen(
                 repo: vm.repo,

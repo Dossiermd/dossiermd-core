@@ -136,6 +136,8 @@ private data class EventSelection(
     val selectedId: String?,
     val enabled: Boolean,
     val onOpen: (EventOut) -> Unit,
+    /** Something listed above the agenda changed an event: read them again. */
+    val onChanged: () -> Unit,
 )
 
 /** The read of a month older than the default event read: the last window that loaded stays while
@@ -357,15 +359,15 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
                 unlocked = unlocked,
                 onAuthorizationError = onAuthorizationError,
                 onOpenSupplements = { onOpenSupplements?.invoke(it) },
+                onChanged = selection.onChanged,
             )
         },
         addLabel = "Add reminder",
         addDefaultType = "measurement",
         addDefaultMemberId = session.defaultPersonId,
-        emptyText = "No reminders yet. Supplement reminders are set up on the Supplements page; " +
-            "sleep reminders on the Sleep page.",
+        emptyText = "No upcoming or past reminders.",
         overdueLabel = "Due now",
-        filter = { showsInReminders(it, todayDate.toString()) },
+        filter = { showsInReminders(it, todayDate.toString()) && (it.remind || it.status != "scheduled") },
     )
 }
 
@@ -623,7 +625,7 @@ private fun EventAgendaContent(
         retainOnRefreshFailure = true,
     ) {
         try {
-            calendarOwnedRequest(onAuthorizationError) { repo.api.events(fid) }
+            calendarOwnedRequest(onAuthorizationError) { repo.api.events(fid, includeOff = reminderLayout.takeIf { it }) }
         } finally {
             retryingEvents = false
         }
@@ -701,7 +703,7 @@ private fun EventAgendaContent(
         detailDrafts.putIfAbsent(event.id, EventDetailDraft(event))
         selectedEventId = event.id
     }
-    val selection = EventSelection(selectedEventId, twoPane, openEvent)
+    val selection = EventSelection(selectedEventId, twoPane, openEvent, bump)
     // A notification (or a `calendar/{memberId}?event=` link) names one event; open it as soon
     // as the list carrying it arrives, and tell the caller so the route can be corrected to the
     // event's real owner. `resolveInitialEvent` clears the pending id even when the event is
@@ -777,7 +779,7 @@ private fun EventAgendaContent(
                     }
                     showAgenda = !showAgenda
                 }) {
-                    Text(if (showAgenda) "Hide occurrences" else "View reminder occurrences")
+                    Text(if (showAgenda) "Hide upcoming and past reminders" else "Upcoming and past reminders")
                 }
             }
             if (
@@ -806,6 +808,8 @@ private fun EventAgendaContent(
                 ListState<List<EventOut>>(
                     events,
                     empty = emptyText,
+                    // The schedules above say when there are none.
+                    emptyContent = if (reminderLayout && !showAgenda) ({}) else null,
                     onRetry = {
                         if (!retryingEvents) {
                             retryingEvents = true
@@ -988,7 +992,7 @@ private fun EventAgendaContent(
             quickAddReminder = kind
             addOpen = true
         },
-        onMedicationSaved = { chooserOpen = false; SupplementsRefresh.bump(); bump() },
+        onRegimenSaved = { chooserOpen = false; SupplementsRefresh.bump(); bump() },
         onDismiss = { chooserOpen = false },
     ) }
     editEvent?.let { e ->
