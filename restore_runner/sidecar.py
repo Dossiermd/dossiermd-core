@@ -24,7 +24,7 @@ from pathlib import Path
 
 SOCKET = "/run/dossiermd-restore-runner/runner.sock"
 # RestoreProfile.wall_seconds in app/backup/runner.py, plus room for the operator's cleanup.
-WALL_SECONDS = 610
+WALL_SECONDS = 1810
 # The directory that holds the restore_runner package: /runner in the image.
 _ROOT = str(Path(__file__).resolve().parents[1])
 _BOOT = (

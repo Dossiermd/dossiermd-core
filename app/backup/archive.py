@@ -17,10 +17,12 @@ Key properties:
   ``record:<id>`` via GCM AAD, so the original id must survive the round trip or
   decryption would fail.
 
-The container is a ZIP: ``manifest.json`` carries every table's rows (small
-ciphertext fields as base64), and each document's raw ciphertext is its own zip
-member (``documents/<id>.bin``) streamed one row at a time — so building or
-restoring a backup never holds the document corpus in RAM. A generic column dump
+The container is a ZIP: ``manifest.json`` names the family, its wrapped keys and the
+number of rows in each table; ``tables/<table>.jsonl`` holds a table's rows, one JSON
+object per line (ciphertext fields as base64); and the ciphertext of each document,
+photo and GPS route is a file of its own (``<table>/<row id>.bin``). Building,
+checking and restoring read one row or one piece of a file at a time, so a backup's
+size never decides how much memory is needed. A generic column dump
 covers (nearly) every family-scoped health domain;
 :data:`BACKUP_EXCLUDED_TABLES` names the deliberate exceptions, and the coverage
 test in ``tests/test_scaling_backup.py`` fails when a new family-scoped model is
@@ -36,10 +38,12 @@ import datetime
 import enum
 import io
 import json
+import logging
 import tempfile
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
+from itertools import batched
 from typing import IO, Any, BinaryIO, cast
 
 from sqlalchemy import LargeBinary, func, select
@@ -48,14 +52,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.audit.log import record_audit
-from app.backup.inventory import inventory_zip, iter_decoded_member, read_bounded_json
-from app.backup.limits import BackupLimits, DecodeBudget
-from app.backup.validation import (  # noqa: F401 -- historical import-run helper
+from app.backup.inventory import (
+    RowLines,
+    inventory_zip,
+    iter_decoded_member,
+    read_bounded_json,
+    table_member,
+)
+from app.backup.limits import BACKUP_FORMAT, BackupLimits, DecodeBudget
+from app.backup.validation import (
+    FILE_COLUMNS,
     RESTORE_POLICIES,
+    BackupAdmission,
     BackupValidationError,
     ValidatedBackup,
-    _fixup_cross_refs,
-    normalize_backup,
 )
 from app.extensions import extension_backup_excluded
 from app.models.annotation import MeasurementAnnotation
@@ -129,22 +139,20 @@ from app.services.erasure.guard import assert_not_erased
 from app.services.measurement import listed_once, mark_rollups_stale
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
-ARCHIVE_FORMAT_V3 = "dossiermd.backup.v3"
-
 # In-RAM cap before the spooled zip spills to disk.
+logger = logging.getLogger(__name__)
+
 _SPOOL_MEMORY_CAP = 16 << 20
+# Rows and files a restore holds before it writes them to the database.
+_APPLY_BYTES = 16 << 20
 
 
 def _b64(data: bytes | None) -> str | None:
     return base64.b64encode(data).decode("ascii") if data is not None else None
 
 
-def _unb64(data: str | None) -> bytes | None:
-    return base64.b64decode(data) if data is not None else None
-
-
 # ---------------------------------------------------------------------------
-# v2: generic ciphertext-as-is row (de)serialisation
+# Generic ciphertext-as-is row (de)serialisation
 # ---------------------------------------------------------------------------
 #
 # The backup copies every column verbatim (ciphertext stays ciphertext), so any
@@ -160,13 +168,13 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # instance would point at accounts that don't exist there, sealing every adult's journal
     # forever and 409-ing every re-link. Restore remains the recovery-phrase holder's path;
     # every journal ROW still rides the backup.
-    (FamilyMember, frozenset({"user_id", "journal_author_user_id"}), ("photo_ciphertext",)),
+    (FamilyMember, frozenset({"user_id", "journal_author_user_id"}), ()),
     # The copy sealed to a pending graduation link: invitations never ride a backup.
     (VaultBatch, frozenset({"graduation_wrap"}), ()),
     (MemberRelationship, frozenset(), ()),
     (MedicalRecord, frozenset(), ()),
     (DocumentCollection, frozenset(), ()),
-    # The raw blob travels as its own zip member (documents/<id>.bin), streamed
+    # The raw blob travels as its own zip member (FILE_COLUMNS), streamed
     # one row at a time; text_ciphertext + llm_candidates_ciphertext are fetched per-id
     # alongside it. Both are DEFERRED, so they must be excluded here or _dump_row triggers an
     # implicit per-row load (MissingGreenlet under async) — and both are re-attached below so a
@@ -226,7 +234,7 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     (LabResult, frozenset(), ()),
     # Only this family's custom catalog rows (family_id filter excludes globals).
     (ExerciseCatalogItem, frozenset(), ()),
-    (WorkoutSession, frozenset(), ("route_ciphertext",)),
+    (WorkoutSession, frozenset(), ()),
     (WorkoutExercise, frozenset(), ()),
     (WorkoutSet, frozenset(), ()),
     (WorkoutGoal, frozenset(), ()),
@@ -237,7 +245,7 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # Before FoodEntry: entries carry meal_photo_id (the restore loop flushes per table).
     # uploaded_by_user_id links a login account, which no family backup carries: a
     # restored photo has an unknown uploader, so it is never sent to an external AI).
-    (MealPhoto, frozenset({"uploaded_by_user_id"}), ("image_ciphertext",)),
+    (MealPhoto, frozenset({"uploaded_by_user_id"}), ()),
     (FoodEntry, frozenset(), ()),
     (NutritionGoal, frozenset(), ()),
     (MealPreset, frozenset(), ()),
@@ -506,11 +514,13 @@ async def _family_and_key(session: AsyncSession, family_id: uuid.UUID) -> tuple[
 
 @dataclass
 class BackupEmissionPlan:
+    """The checked members of a backup, by name: the file each is in, its offset and size."""
+
     manifest: BinaryIO
-    documents: BinaryIO
-    extents: dict[str, tuple[int, int]]
+    tables: BinaryIO
+    files: BinaryIO
+    extents: dict[str, tuple[BinaryIO, int, int]]
     counts: dict[str, int]
-    manifest_bytes: int
     created_at: str
 
     def __enter__(self) -> BackupEmissionPlan:
@@ -518,20 +528,12 @@ class BackupEmissionPlan:
 
     def __exit__(self, *args: Any) -> None:
         self.manifest.close()
-        self.documents.close()
+        self.tables.close()
+        self.files.close()
 
 
-def _encode_bounded(
-    value: Any, output: BinaryIO, budget: DecodeBudget, *, aggregate: DecodeBudget | None = None
-) -> None:
-    for fragment in json.JSONEncoder(separators=(",", ":"), allow_nan=False).iterencode(value):
-        if len(fragment) > budget.max_bytes - budget.used:
-            raise BackupValidationError("input_limit_exceeded")
-        raw = fragment.encode("utf-8")
-        budget.consume(len(raw))
-        if aggregate is not None:
-            aggregate.consume(len(raw))
-        output.write(raw)
+def _encode_json(value: Any) -> bytes:
+    return json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
 
 
 async def _blob_chunks(session: AsyncSession, obj: Any, prefix: str = "") -> AsyncIterator[bytes]:
@@ -557,102 +559,45 @@ async def _blob_chunks(session: AsyncSession, obj: Any, prefix: str = "") -> Asy
         offset += len(chunk)
 
 
-async def _no_chunks() -> AsyncIterator[bytes]:
-    return
-    yield b""  # pragma: no cover - makes this an (empty) async generator
-
-
-async def _inline_blob(session: AsyncSession, obj: Any, prefix: str, maximum: int) -> bytes:
-    budget = DecodeBudget(maximum)
-    value = bytearray()
-    async for raw in _blob_chunks(session, obj, prefix):
-        budget.consume(len(raw))
-        value.extend(raw)
-    return bytes(value)
-
-
 async def preflight_backup(
     session: AsyncSession, family_id: uuid.UUID, *, limits: BackupLimits
 ) -> BackupEmissionPlan:
-    """Pin one snapshot and bounded ciphertext spools before emitting a download."""
+    """Pin one snapshot and bounded ciphertext spools before emitting a download.
+
+    Every row goes through the check that a restore makes, as it is written."""
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         await session.commit()
         await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     await grant_session_rls_family(session, family_id)
     family, key = await _family_and_key(session, family_id)
-    manifest = tempfile.TemporaryFile()
-    documents = tempfile.TemporaryFile()
-    budget = DecodeBudget(limits.max_manifest_bytes)
-    aggregate = DecodeBudget(limits.max_decoded_bytes)
-    extents: dict[str, tuple[int, int]] = {}
-    counts = {}
     created = datetime.datetime.now(tz=datetime.UTC).isoformat(timespec="microseconds")
+    plan = BackupEmissionPlan(
+        tempfile.TemporaryFile(),
+        tempfile.TemporaryFile(),
+        tempfile.TemporaryFile(),
+        {},
+        {},
+        created,
+    )
+    aggregate = DecodeBudget(limits.max_decoded_bytes)
+    admission = BackupAdmission(family_id, limits)
     try:
-        envelope = {
-            "format": ARCHIVE_FORMAT_V3,
-            "encrypted": True,
-            "created_at": created,
-            "family": {"id": str(family.id), "name": family.name},
-            "key": {
-                "custody_mode": "tno_v3",  # part of the v3 file format, not a setting
-                "key_epoch": int(key.key_epoch),
-                "pub_vault": _b64(key.pub_vault),
-                "pub_vault_sig": _b64(key.pub_vault_sig),
-                "pub_vault_private": _b64(key.pub_vault_private),
-                "pub_vault_private_sig": _b64(key.pub_vault_private_sig),
-                "recovery_salt": _b64(key.recovery_salt),
-                "recovery_wrapped_dek": _b64(key.recovery_wrapped_dek),
-                "strict_tno": bool(key.strict_tno),
-                "kc_std": _b64(key.kc_std),
-                "kc_priv": _b64(key.kc_priv),
-            },
-        }
-
-        def write(raw: bytes) -> None:
-            budget.consume(len(raw))
-            aggregate.consume(len(raw))
-            manifest.write(raw)
-
-        _encode_bounded(envelope, manifest, budget, aggregate=aggregate)
-        manifest.seek(-1, 1)
-        budget.used -= 1
-        aggregate.used -= 1
-        write(b',"tables":{')
-        for index, (model, exclude, undefer_names) in enumerate(BACKUP_TABLES):
-            if index:
-                write(b",")
-            _encode_bounded(model.__tablename__, manifest, budget, aggregate=aggregate)
-            write(b":[")
+        for model, exclude, undefer_names in BACKUP_TABLES:
+            name = model.__tablename__
+            prefix, file_column = FILE_COLUMNS.get(name, ("", None))
+            if file_column is not None:
+                exclude = exclude | {file_column}
             stmt = (
                 _table_select(model, family_id)
                 .order_by(model.id)
                 .execution_options(populate_existing=True)
             )
-            for name in undefer_names:
-                stmt = stmt.options(undefer(getattr(model, name)))
-            binary_columns = [
-                column
-                for column in model.__table__.columns
-                if isinstance(column.type, LargeBinary)
-                and (
-                    column.key not in exclude
-                    or model is Document
-                    and column.key != "content_ciphertext"
-                )
-            ]
-            if binary_columns:
-                sizes = (
-                    await session.execute(
-                        stmt.with_only_columns(
-                            *(func.max(func.length(column)) for column in binary_columns),
-                            maintain_column_froms=True,
-                        ).order_by(None)
-                    )
-                ).one()
-                if any((size or 0) > limits.max_manifest_bytes * 3 // 4 for size in sizes):
-                    raise BackupValidationError("input_limit_exceeded")
+            for attribute in undefer_names:
+                stmt = stmt.options(undefer(getattr(model, attribute)))
+            await _refuse_large_columns(session, model, stmt, exclude, limits)
+            start = plan.tables.tell()
             rows = await session.stream_scalars(stmt.execution_options(yield_per=1))
-            count = 0
+            lines = RowLines(limits)
             try:
                 async for obj in rows:
                     row = _dump_row(obj, exclude)
@@ -671,66 +616,106 @@ async def preflight_backup(
                             llm_candidates_ciphertext=_b64(llm_ct),
                             extraction_metadata_ciphertext=_b64(metadata_ct),
                         )
-                        member_budget = DecodeBudget(limits.max_member_bytes)
-                        start = documents.tell()
-                        # A metadata-only import has no original: keep its manifest row,
-                        # scan state and links, but never read or emit a .bin.
-                        chunks = _blob_chunks(session, obj) if obj.file_available else _no_chunks()
-                        async for raw in chunks:
-                            if len(extents) + 2 > limits.max_members:
-                                raise BackupValidationError("input_limit_exceeded")
-                            member_budget.consume(len(raw))
+                    # A metadata-only import has no original: keep its row, scan state and
+                    # links, but never read or emit a .bin.
+                    if file_column is not None and not (
+                        model is Document and not obj.file_available
+                    ):
+                        member = DecodeBudget(limits.max_member_bytes)
+                        offset = plan.files.tell()
+                        async for raw in _blob_chunks(session, obj, prefix):
+                            member.consume(len(raw))
                             aggregate.consume(len(raw))
-                            documents.write(raw)
-                        if member_budget.used:
-                            path = f"documents/{obj.id}.bin"
-                            extents[path] = start, member_budget.used
+                            plan.files.write(raw)
+                        if member.used:
+                            path = f"{name}/{obj.id}.bin"
+                            plan.extents[path] = plan.files, offset, member.used
                             row["content_path"] = path
-                    elif model is FamilyMember and not row.get("photo_ciphertext"):
-                        row["photo_ciphertext"] = _b64(
-                            await _inline_blob(
-                                session, obj, "photo_", limits.max_manifest_bytes * 3 // 4
-                            )
-                        )
-                    elif model is MealPhoto and not row.get("image_ciphertext"):
-                        row["image_ciphertext"] = _b64(
-                            await _inline_blob(
-                                session, obj, "image_", limits.max_manifest_bytes * 3 // 4
-                            )
-                        )
-                    elif model is WorkoutSession and not row.get("route_ciphertext"):
-                        row["route_ciphertext"] = _b64(
-                            await _inline_blob(
-                                session, obj, "route_", limits.max_manifest_bytes * 3 // 4
-                            )
-                        )
-                    if count:
-                        write(b",")
-                    _encode_bounded(row, manifest, budget, aggregate=aggregate)
-                    count += 1
+                    line = _encode_json(row) + b"\n"
+                    aggregate.consume(len(line))
+                    try:
+                        for admitted in lines.feed(line):
+                            admission.add(name, admitted)
+                    except BackupValidationError:
+                        logger.error("backup refused at a row of %s", name)
+                        raise
+                    plan.tables.write(line)
             finally:
                 await rows.close()
-            write(b"]")
-            counts[model.__tablename__] = count
-        write(b'},"counts":')
-        _encode_bounded(counts, manifest, budget, aggregate=aggregate)
-        write(b"}")
-        if limits.max_members < 1:
+            if size := plan.tables.tell() - start:
+                plan.extents[table_member(name)] = plan.tables, start, size
+        if len(plan.extents) + 1 > limits.max_members:
             raise BackupValidationError("input_limit_exceeded")
-        manifest.seek(0)
-        value = read_bounded_json(
-            iter(lambda: manifest.read(65536), b""),
-            max_bytes=limits.max_manifest_bytes,
-            max_depth=limits.max_json_depth,
+        plan.counts = admission.counts
+        manifest = _encode_json(
+            {
+                "format": BACKUP_FORMAT,
+                "encrypted": True,
+                "created_at": created,
+                "family": {"id": str(family.id), "name": family.name},
+                "key": {
+                    "custody_mode": "tno_v3",  # part of the file format, not a setting
+                    "key_epoch": int(key.key_epoch),
+                    "pub_vault": _b64(key.pub_vault),
+                    "pub_vault_sig": _b64(key.pub_vault_sig),
+                    "pub_vault_private": _b64(key.pub_vault_private),
+                    "pub_vault_private_sig": _b64(key.pub_vault_private_sig),
+                    "recovery_salt": _b64(key.recovery_salt),
+                    "recovery_wrapped_dek": _b64(key.recovery_wrapped_dek),
+                    "strict_tno": bool(key.strict_tno),
+                    "kc_std": _b64(key.kc_std),
+                    "kc_priv": _b64(key.kc_priv),
+                },
+                "counts": admission.counts,
+            }
         )
-        normalize_backup(value, member_names=frozenset(extents))
-        manifest.seek(0)
-        documents.seek(0)
-        return BackupEmissionPlan(manifest, documents, extents, counts, budget.used, created)
+        aggregate.consume(len(manifest))
+        admission.finish(
+            read_bounded_json(
+                [manifest], max_bytes=limits.max_manifest_bytes, max_depth=limits.max_json_depth
+            ),
+            lambda _: (),
+        )
+        plan.manifest.write(manifest)
+        plan.extents = {
+            "manifest.json": (plan.manifest, 0, len(manifest)),
+            # Then the tables, then the files.
+            **dict(sorted(plan.extents.items(), key=lambda item: item[1][0] is plan.files)),
+        }
+        return plan
     except BaseException:
-        manifest.close()
-        documents.close()
+        plan.__exit__()
         raise
+    finally:
+        admission.index.close()
+
+
+async def _refuse_large_columns(
+    session: AsyncSession,
+    model: type[Any],
+    stmt: Any,
+    exclude: frozenset[str],
+    limits: BackupLimits,
+) -> None:
+    """Refuse a value that no row may hold before it is read into memory."""
+    binary_columns = [
+        column
+        for column in model.__table__.columns
+        if isinstance(column.type, LargeBinary)
+        and (column.key not in exclude or model is Document and column.key != "content_ciphertext")
+    ]
+    if not binary_columns:
+        return
+    sizes = (
+        await session.execute(
+            stmt.with_only_columns(
+                *(func.max(func.length(column)) for column in binary_columns),
+                maintain_column_froms=True,
+            ).order_by(None)
+        )
+    ).one()
+    if any((size or 0) > limits.max_row_bytes * 3 // 4 for size in sizes):
+        raise BackupValidationError("input_limit_exceeded")
 
 
 async def create_backup_archive(
@@ -766,12 +751,9 @@ async def _emit_backup(
     writer: AsyncZipWriter,
 ) -> tuple[IO[bytes], str]:
     with await preflight_backup(session, family_id, limits=limits) as plan:
-        manifest = plan.manifest
-        manifest_size = await slot.run(lambda: manifest.seek(0, 2))
         try:
-            await writer.copy_from("manifest.json", manifest, 0, manifest_size, force_zip64=True)
-            for path, (offset, size) in plan.extents.items():
-                await writer.copy_from(path, plan.documents, offset, size, force_zip64=True)
+            for path, (source, offset, size) in plan.extents.items():
+                await writer.copy_from(path, source, offset, size, force_zip64=True)
         except EOFError:
             raise BackupValidationError() from None
         spool = await writer.finish()
@@ -829,6 +811,23 @@ def _restored_commitments(
     return kc_std, kc_priv
 
 
+async def _load_batch_keys(session: AsyncSession, family_id: uuid.UUID, cipher: Any) -> None:
+    from app.security.boundary import _preload_vault_batches
+    from app.security.grant_context import resolve_vault_bundle_for_family
+
+    bundle = resolve_vault_bundle_for_family(family_id)
+    try:
+        await _preload_vault_batches(
+            session,
+            family_id,
+            cipher,
+            priv_vault_seed=bundle.priv_vault_seed,
+            priv_vault_private_seed=bundle.priv_vault_private_seed,
+        )
+    finally:
+        bundle.zeroize()
+
+
 async def apply_validated_backup(
     session: AsyncSession,
     backup: ValidatedBackup,
@@ -843,7 +842,7 @@ async def apply_validated_backup(
 
     ``member_seats`` and ``storage_mb`` are the operator's limits for the restored family;
     None takes the installation's default."""
-    if set(blobs) != set(backup.document_paths.values()):
+    if set(blobs) != backup.files:
         raise BackupValidationError()
     from app.services.erasure.restore import mark_restore_pending, require_recovery_lease
 
@@ -864,14 +863,11 @@ async def apply_validated_backup(
             is not None
         ):
             raise BackupValidationError("restore_unavailable")
-        for table in backup.tables:
-            row_ids = [row["id"] for row in table.rows]
-            for offset in range(0, len(row_ids), 500):
+        for place, table in enumerate(backup.tables):
+            for row_ids in batched(backup.index.ids(place), 500):
                 if (
                     await session.scalar(
-                        select(table.model.id)
-                        .where(table.model.id.in_(row_ids[offset : offset + 500]))
-                        .limit(1)
+                        select(table.model.id).where(table.model.id.in_(row_ids)).limit(1)
                     )
                     is not None
                 ):
@@ -956,36 +952,21 @@ async def apply_validated_backup(
         async with open_family_cipher(
             session, family_id, principal, reason="restore backup"
         ) as restore_cipher:
-            delayed = []
-            table_order = {
-                table.model.__tablename__: index for index, table in enumerate(backup.tables)
-            }
-            total = 0
+            from app.services.measurement import write_measurement_value
+            from app.services.measurement_units import measurement_original_unit
+
+            pending_rows = pending_bytes = 0
             for table in backup.tables:
                 model = table.model
-                policy = RESTORE_POLICIES[model.__tablename__]
-                for row in table.rows:
-                    data = dict(row)
-                    # Keep already inserted parents (links require exactly one target
-                    # even during insertion). Only forward/self edges need delaying.
-                    for field in policy.foreign_keys.keys() & policy.nullable_fields:
-                        value = data.get(field)
-                        target_table = policy.foreign_keys[field].split(".")[0]
-                        if (
-                            value is not None
-                            and table_order.get(target_table, -1)
-                            >= table_order[model.__tablename__]
-                        ):
-                            delayed.append((model, data["id"], field, value))
-                            data[field] = None
-                    if model is Document:
-                        path = backup.document_paths.get(data["id"])
-                        data["content_ciphertext"] = (
-                            blobs[path].read() if path else data.get("content_ciphertext", b"")
-                        )
+                name = model.__tablename__
+                for data in table.rows:
+                    if name in FILE_COLUMNS:
+                        path = f"{name}/{data['id']}.bin"
+                        if path in blobs:
+                            data[FILE_COLUMNS[name][1]] = blobs[path].read()
+                        elif model is Document:
+                            data["content_ciphertext"] = b""
                     if model in (Measurement, MeasurementChunk):
-                        from app.services.measurement_units import measurement_original_unit
-
                         data["original_unit"] = measurement_original_unit(
                             data["metric_type"], data.get("unit"), data.get("original_unit")
                         )
@@ -994,41 +975,28 @@ async def apply_validated_backup(
                         obj.credentials_ciphertext = restore_cipher.encrypt_str(
                             "{}", context=obj.aad_context("credentials_ciphertext")
                         )
+                    if model in (Measurement, MeasurementChunk):
+                        write_measurement_value(restore_cipher, obj, mode="restore")
                     session.add(obj)
-                    total += 1
-                    # Documents are flushed/released individually; no whole-corpus ORM
-                    # accumulation, and no root commit between admitted members.
-                    if model is Document or total % 500 == 0:
+                    # Written rows leave memory: nothing holds on to them after the flush.
+                    pending_rows += 1
+                    pending_bytes += sum(
+                        len(value) for value in data.values() if isinstance(value, (bytes, str))
+                    )
+                    if pending_rows >= 500 or pending_bytes >= _APPLY_BYTES:
                         await session.flush()
-                    if model is Document:
-                        session.expunge(obj)
+                        pending_rows = pending_bytes = 0
                 await session.flush()
-            for model, row_id, field, value in delayed:
-                await session.execute(
-                    model.__table__.update().where(model.id == row_id).values({field: value})
-                )
-            from app.security.boundary import _preload_vault_batches
-            from app.security.grant_context import resolve_vault_bundle_for_family
-
-            bundle = resolve_vault_bundle_for_family(family_id)
-            try:
-                await _preload_vault_batches(
-                    session,
-                    family_id,
-                    restore_cipher,
-                    priv_vault_seed=bundle.priv_vault_seed,
-                    priv_vault_private_seed=bundle.priv_vault_private_seed,
-                )
-            finally:
-                bundle.zeroize()
-            from app.services.measurement import write_measurement_value
-
-            for model in (Measurement, MeasurementChunk):
-                stmt = select(model).where(model.family_id == family_id)
-                if model is MeasurementChunk:
-                    stmt = stmt.options(undefer(MeasurementChunk.payload_ciphertext))
-                for target in await session.scalars(stmt):
-                    write_measurement_value(restore_cipher, target, mode="restore")
+                if model is VaultBatch:
+                    # Before the first row sealed under a batch key: readings are opened below.
+                    await _load_batch_keys(session, family_id, restore_cipher)
+            # Links to rows that were not there yet.
+            for place, row_id, field, value in backup.index.later():
+                model = backup.tables[place].model
+                if field in RESTORE_POLICIES[model.__tablename__].nullable_fields:
+                    await session.execute(
+                        model.__table__.update().where(model.id == row_id).values({field: value})
+                    )
 
             await record_audit(
                 session,

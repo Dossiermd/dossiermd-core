@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import base64
 import binascii
-import copy
 import datetime
+import hashlib
 import math
+import os
+import sqlite3
+import tempfile
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -34,6 +39,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import Enum as SAEnum
 
+from app.backup.limits import BACKUP_FORMAT, BackupLimits
 from app.backup.limits import BackupValidationError as BackupValidationError
 
 
@@ -393,10 +399,26 @@ _REFERENCE_FIXUPS = frozenset(
 )
 
 
+# The column whose ciphertext travels as a file of its own, ``<table>/<row id>.bin``, and the
+# prefix of its storage columns. The row names the file in ``content_path``.
+FILE_COLUMNS = {
+    "family_members": ("photo_", "photo_ciphertext"),
+    "documents": ("", "content_ciphertext"),
+    "workout_sessions": ("route_", "route_ciphertext"),
+    "meal_photos": ("image_", "image_ciphertext"),
+}
+
+
 @dataclass(frozen=True)
 class ValidatedTable:
+    """``rows`` reads and decodes the table again, one row at a time, on every use."""
+
     model: type[Any]
-    rows: tuple[Mapping[str, Any], ...]
+    _read: Callable[[], Iterator[dict[str, Any]]]
+
+    @property
+    def rows(self) -> Iterator[dict[str, Any]]:
+        return self._read()
 
 
 @dataclass(frozen=True)
@@ -406,8 +428,9 @@ class ValidatedBackup:
     recovery_salt: bytes
     recovery_wrapped_dek: bytes
     tables: tuple[ValidatedTable, ...]
-    document_paths: Mapping[uuid.UUID, str]
+    files: frozenset[str]
     tno_key_metadata: Mapping[str, Any]
+    index: BackupIndex
 
 
 def _binary(value: Any) -> bytes:
@@ -442,7 +465,10 @@ def _decode(column: Any, value: Any) -> Any:
     if isinstance(kind, Uuid):
         if not isinstance(value, str):
             raise BackupValidationError()
-        return uuid.UUID(value)
+        decoded = uuid.UUID(value)
+        if str(decoded) != value:
+            raise BackupValidationError()
+        return decoded
     if isinstance(kind, SAEnum):
         if not isinstance(value, str):
             raise BackupValidationError()
@@ -493,33 +519,66 @@ def _decode(column: Any, value: Any) -> Any:
         if not isinstance(value, expected):
             raise BackupValidationError()
         _json_value(value)
-        return copy.deepcopy(value)
+        return value
     else:
         raise BackupValidationError()
     return value
 
 
-def normalize_backup(manifest: dict[str, Any], *, member_names: frozenset[str]) -> ValidatedBackup:
-    """Admit the whole row graph before any recovery KDF, unwrap or destination I/O."""
-    try:
-        return _normalize(manifest, member_names)
-    except (ValueError, TypeError, KeyError, OverflowError, RecursionError, AttributeError):
-        # Never include attacker-controlled keys, field values or decoder messages.
-        raise BackupValidationError() from None
+@dataclass(frozen=True)
+class _Schema:
+    model: type[Any]
+    policy: RestoreTablePolicy
+    columns: Mapping[str, Any]
+    permitted: frozenset[str]
+    # Only known model defaults/nullable additions can be absent. Encrypted
+    # row IDs are always required: generating a replacement would break AAD.
+    required: frozenset[str]
+    unique: tuple[tuple[tuple[str, ...], bool], ...]
+    defaults: Mapping[str, Any]
 
 
-def _validate_unique_rows(model: type[Any], rows: list[dict[str, Any]]) -> None:
-    """Derive unique keys from mapper UniqueConstraints and unique indexes."""
-    if not rows:
-        return
+def _schema(model: type[Any]) -> _Schema:
     table = model.__table__
+    name = table.name
+    policy = RESTORE_POLICIES[name]
+    columns = {column.key: column for column in table.columns}
+    permitted = policy.allowed_fields | policy.deferred_blobs
+    file_column = None
+    if name in FILE_COLUMNS:
+        file_column = FILE_COLUMNS[name][1]
+        permitted = (permitted - {file_column}) | {"content_path"}
+    return _Schema(
+        model,
+        policy,
+        columns,
+        permitted,
+        frozenset(
+            field
+            for field, column in columns.items()
+            if field not in policy.forbidden_authority_fields
+            and field != file_column
+            and (
+                field == "id"
+                or not column.nullable
+                and column.default is None
+                and column.server_default is None
+            )
+        ),
+        _unique_rules(table),
+        {
+            column.key: column.default.arg
+            for column in table.columns
+            if column.default is not None and column.default.is_scalar
+        },
+    )
+
+
+def _unique_rules(table: Any) -> tuple[tuple[tuple[str, ...], bool], ...]:
+    """Unique keys from the mapper: their fields, and whether only scheduled cycle events count."""
     rules = [rule for rule in table.constraints if isinstance(rule, UniqueConstraint)]
     rules.extend(index for index in table.indexes if index.unique)
-    defaults = {
-        column.key: column.default.arg
-        for column in table.columns
-        if column.default is not None and column.default.is_scalar
-    }
+    result = []
     for rule in rules:
         predicate = None
         if isinstance(rule, Index):
@@ -537,51 +596,258 @@ def _validate_unique_rows(model: type[Any], rows: list[dict[str, Any]]) -> None:
                 "treatment_cycle_id IS NOT NULL AND status = 'scheduled'",
             }:
                 raise BackupValidationError()
-        seen = set()
-        for row in rows:
-            values = defaults | row
-            if predicate == "treatment_cycle_id IS NOT NULL AND status = 'scheduled'":
-                if values.get("treatment_cycle_id") is None or values.get("status") != "scheduled":
-                    continue
-            key = tuple(values.get(column.key) for column in rule.columns)
+        result.append(
+            (
+                tuple(column.key for column in rule.columns),
+                predicate == "treatment_cycle_id IS NOT NULL AND status = 'scheduled'",
+            )
+        )
+    return tuple(result)
+
+
+# These source IDs are polymorphic links, rather than SQL FKs.
+_EXPLANATION_SOURCES = {
+    "record": "medical_records",
+    "document": "documents",
+    "lab_panel": "lab_panels",
+    "supplement": "supplements",
+}
+
+
+class BackupIndex:
+    """Every admitted row's id, unique keys and later links, in a private temporary file.
+
+    A family can have millions of rows, so none of this is kept in memory. The file holds
+    row ids and hashes, and its name is removed at once: nothing outlives the process.
+    """
+
+    def __init__(self, directory: Path | None = None) -> None:
+        name = None
+        if directory is not None:
+            handle, name = tempfile.mkstemp(prefix="restore-index-", dir=directory)
+            os.close(handle)
+        try:
+            # An empty name is a file that SQLite makes and unlinks itself.
+            self._db = sqlite3.connect(name or "", isolation_level=None)
+            for statement in (
+                "PRAGMA journal_mode = OFF",
+                "PRAGMA synchronous = OFF",
+                "PRAGMA locking_mode = EXCLUSIVE",
+                "PRAGMA temp_store = MEMORY",
+                "PRAGMA cache_size = -65536",
+                "CREATE TABLE ids (place INTEGER, id BLOB, private INTEGER,"
+                " PRIMARY KEY (place, id)) WITHOUT ROWID",
+                "CREATE TABLE keys (hash BLOB PRIMARY KEY) WITHOUT ROWID",
+                "CREATE TABLE later (place INTEGER, id BLOB, field TEXT, target INTEGER,"
+                " value BLOB)",
+                "BEGIN",
+            ):
+                self._run(statement)
+        finally:
+            if name is not None:
+                Path(name).unlink()
+
+    def _run(self, statement: str, *values: Any) -> sqlite3.Cursor:
+        try:
+            return self._db.execute(statement, values)
+        except sqlite3.IntegrityError:
+            raise BackupValidationError() from None
+        except sqlite3.Error as exc:  # a full disk, like any other failed write
+            raise OSError("the index of a backup could not be written") from exc
+
+    def add(self, place: int, row_id: uuid.UUID, *, private: bool) -> None:
+        self._run("INSERT INTO ids VALUES (?, ?, ?)", place, row_id.bytes, private)
+
+    def add_key(self, key: tuple[Any, ...]) -> None:
+        digest = hashlib.blake2b(repr(key).encode(), digest_size=16).digest()
+        self._run("INSERT INTO keys VALUES (?)", digest)
+
+    def private(self, place: int, row_id: uuid.UUID) -> bool | None:
+        """Whether an admitted row is private; None for a row that is not in the backup."""
+        found = self._run(
+            "SELECT private FROM ids WHERE place = ? AND id = ?", place, row_id.bytes
+        ).fetchone()
+        return None if found is None else bool(found[0])
+
+    def add_later(
+        self, place: int, row_id: uuid.UUID, field: str, target: int, value: uuid.UUID
+    ) -> None:
+        self._run(
+            "INSERT INTO later VALUES (?, ?, ?, ?, ?)",
+            place,
+            row_id.bytes,
+            field,
+            target,
+            value.bytes,
+        )
+
+    def settle(self, optional: Set[tuple[int, str]]) -> None:
+        """Drop the ``optional`` links to rows that are not here, and refuse any other."""
+        missing = (
+            "FROM later WHERE NOT EXISTS"
+            " (SELECT 1 FROM ids WHERE ids.place = later.target AND ids.id = later.value)"
+        )
+        found = set(self._run(f"SELECT DISTINCT place, field {missing}"))  # noqa: S608
+        if found - optional:
+            raise BackupValidationError()
+        if found:
+            self._run(f"DELETE {missing}")  # noqa: S608
+
+    def ids(self, place: int) -> Iterator[uuid.UUID]:
+        for (value,) in self._run("SELECT id FROM ids WHERE place = ?", place):
+            yield uuid.UUID(bytes=value)
+
+    def later(self) -> Iterator[tuple[int, uuid.UUID, str, uuid.UUID]]:
+        """The links to set once every row is there: table, row, field and the row it names."""
+        for place, row_id, field, value in self._run("SELECT place, id, field, value FROM later"):
+            yield place, uuid.UUID(bytes=row_id), field, uuid.UUID(bytes=value)
+
+    def close(self) -> None:
+        self._db.close()
+
+
+class BackupAdmission:
+    """Admits a backup row by row before any recovery KDF, unwrap or destination I/O.
+
+    Add the rows table by table in the order of ``BACKUP_TABLES``, then call ``finish``.
+    """
+
+    def __init__(
+        self, family_id: uuid.UUID, limits: BackupLimits, *, directory: Path | None = None
+    ) -> None:
+        # Local import avoids making the table inventory depend on its validator.
+        from app.backup.archive import BACKUP_TABLES
+
+        self.family_id = family_id
+        self.counts = {model.__tablename__: 0 for model, _, _ in BACKUP_TABLES}
+        self.files: set[str] = set()
+        self._limits = limits
+        self._schemas = {model.__tablename__: _schema(model) for model, _, _ in BACKUP_TABLES}
+        self._places = {name: place for place, name in enumerate(self.counts)}
+        self._current = 0
+        self._total = 0
+        self.index = BackupIndex(directory)
+
+    def add(self, table: str, raw: dict[str, Any]) -> None:
+        try:
+            self._add(table, raw)
+        except BackupValidationError:
+            raise
+        except _REFUSED:
+            raise BackupValidationError() from None
+
+    def _add(self, name: str, raw: dict[str, Any]) -> None:
+        place, schema = self._places[name], self._schemas[name]
+        if place < self._current:
+            raise BackupValidationError()
+        self._current = place
+        self._total += 1
+        if self._total > self._limits.max_rows:
+            raise BackupValidationError("input_limit_exceeded")
+        row, has_file = _decode_row(schema, raw, self.family_id)
+        row_id = row["id"]
+        self.index.add(place, row_id, private=row.get("exclude_from_processing") is True)
+        self.counts[name] += 1
+        if has_file:
+            self.files.add(f"{name}/{row_id}.bin")
+            # With the manifest.
+            if len(self.files) + 1 > self._limits.max_members:
+                raise BackupValidationError("input_limit_exceeded")
+        for number, (fields, scheduled_only) in enumerate(schema.unique):
+            values = {**schema.defaults, **row}
+            if scheduled_only and values.get("status") != "scheduled":
+                continue
+            key = tuple(values.get(field) for field in fields)
             # SQL unique keys treat NULLs as distinct; this also handles the
             # external_id IS NOT NULL index without rejecting manual workouts.
-            if any(value is None for value in key):
-                continue
-            if key in seen:
+            if not any(value is None for value in key):
+                self.index.add_key((place, number, *key))
+        for field, target, value in self._links(name, row):
+            if target >= place:
+                self.index.add_later(place, row_id, field, target, value)
+            elif (
+                self.index.private(target, value) is None and (name, field) not in _REFERENCE_FIXUPS
+            ):
                 raise BackupValidationError()
-            seen.add(key)
+
+    def _links(self, name: str, row: dict[str, Any]) -> Iterator[tuple[str, int, uuid.UUID]]:
+        policy = self._schemas[name].policy
+        for field, target in policy.foreign_keys.items():
+            value = row.get(field)
+            target_table = target.split(".")[0]
+            if value is not None and target_table in self._places:
+                yield field, self._places[target_table], value
+        if name == "record_explanation_sources":
+            yield "source_id", self._places[_EXPLANATION_SOURCES[row["kind"]]], row["source_id"]
+
+    def _rows(self, name: str, read: _ReadRows) -> Iterator[dict[str, Any]]:
+        """The rows as they are inserted: a link to a later row is set afterwards."""
+        place, schema = self._places[name], self._schemas[name]
+        for raw in read(name):
+            row, _ = _decode_row(schema, raw, self.family_id)
+            missing_record = False
+            for field, target, value in list(self._links(name, row)):
+                if target >= place:
+                    if field in schema.policy.nullable_fields:
+                        row[field] = None
+                    continue
+                private = self.index.private(target, value)
+                if private is None:
+                    row[field] = None
+                    missing_record = True
+                elif name == "hubs" and field == "record_id" and private:
+                    row["inherited_private"] = True
+            if name == "hubs" and missing_record:
+                row["inherited_private"] = True
+            yield row
+
+    def finish(self, manifest: dict[str, Any], read: _ReadRows) -> ValidatedBackup:
+        """``read`` gives a table's rows again, as they were added."""
+        self.index.settle({(self._places[name], field) for name, field in _REFERENCE_FIXUPS})
+        family_id, counts, build = read_envelope(manifest)
+        if family_id != self.family_id or counts != self.counts:
+            raise BackupValidationError()
+        tables = tuple(
+            ValidatedTable(schema.model, partial(self._rows, name, read))
+            for name, schema in self._schemas.items()
+        )
+        return build(tables=tables, files=frozenset(self.files), index=self.index)
 
 
-def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> ValidatedBackup:
-    # Local import avoids making the table inventory depend on its validator.
-    from app.backup.archive import (
-        ARCHIVE_FORMAT_V3,
-        BACKUP_TABLES,
-    )
+_ReadRows = Callable[[str], Iterable[dict[str, Any]]]
+# Never include attacker-controlled keys, field values or decoder messages.
+_REFUSED = (ValueError, TypeError, KeyError, OverflowError, RecursionError, AttributeError)
 
+
+def read_envelope(
+    manifest: dict[str, Any],
+) -> tuple[uuid.UUID, dict[str, int], Callable[..., ValidatedBackup]]:
+    """The family id, the number of rows in each table, and the backup without its rows."""
+    try:
+        return _read_envelope(manifest)
+    except _REFUSED:
+        raise BackupValidationError() from None
+
+
+def _read_envelope(
+    manifest: dict[str, Any],
+) -> tuple[uuid.UUID, dict[str, int], Callable[..., ValidatedBackup]]:
     if not isinstance(manifest, dict) or manifest.get("encrypted") is not True:
         raise BackupValidationError()
-    if manifest.get("format") != ARCHIVE_FORMAT_V3:
+    if manifest.get("format") != BACKUP_FORMAT:
         raise BackupValidationError()
-    if manifest.keys() - {
-        "format",
-        "encrypted",
-        "family",
-        "key",
-        "created_at",
-        "counts",
-        "tables",
-    }:
+    if manifest.keys() != {"format", "encrypted", "family", "key", "created_at", "counts"}:
         raise BackupValidationError()
     family, key = manifest["family"], manifest["key"]
     if set(family) != {"id", "name"} or not isinstance(key, dict):
         raise BackupValidationError()
     family_id = uuid.UUID(family["id"])
+    if str(family_id) != family["id"]:
+        raise BackupValidationError()
     family_name = family["name"]
     if not isinstance(family_name, str) or len(family_name) > 200 or "\x00" in family_name:
         raise BackupValidationError()
-    v3_keys = {
+    if set(key) != {
         "custody_mode",
         "key_epoch",
         "pub_vault",
@@ -591,15 +857,15 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
         "recovery_salt",
         "recovery_wrapped_dek",
         "strict_tno",
-    }
-    # The key commitments are absent from backups made before they existed.
-    if not (v3_keys <= set(key) <= v3_keys | {"kc_std", "kc_priv"}):
+        "kc_std",
+        "kc_priv",
+    }:
         raise BackupValidationError()
     if key["custody_mode"] != "tno_v3":
         raise BackupValidationError()
     kcs: dict[str, bytes | None] = {}
     for name in ("kc_std", "kc_priv"):
-        raw = key.get(name)
+        raw = key[name]
         kc = _binary(raw) if raw is not None else None
         if kc is not None and len(kc) != 32:
             raise BackupValidationError()
@@ -639,246 +905,153 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
             "kc_priv": kcs["kc_priv"],
         }
     )
-    if "created_at" in manifest:
-        datetime.datetime.fromisoformat(manifest["created_at"])
-    raw_tables = manifest["tables"]
-    if not isinstance(raw_tables, dict) or raw_tables.keys() - RESTORE_POLICIES.keys():
+    datetime.datetime.fromisoformat(manifest["created_at"])
+    counts = manifest["counts"]
+    if counts.keys() - RESTORE_POLICIES.keys() or any(
+        type(count) is not int or count < 0 for count in counts.values()
+    ):
         raise BackupValidationError()
-    if "counts" in manifest:
-        counts = manifest["counts"]
-        if not isinstance(counts, dict) or counts.keys() - RESTORE_POLICIES.keys():
-            raise BackupValidationError()
-        if any(
-            type(count) is not int or count < 0 or count != len(raw_tables.get(name, []))
-            for name, count in counts.items()
-        ):
-            raise BackupValidationError()
-    tables: dict[str, list[dict[str, Any]]] = {}
-    ids: dict[str, set[uuid.UUID]] = {"families": {family_id}}
-    paths = {}
-    for model, _, _ in BACKUP_TABLES:
-        name = model.__tablename__
-        policy = RESTORE_POLICIES[name]
-        columns = {column.key: column for column in model.__table__.columns}
-        values = raw_tables.get(name, [])
-        if not isinstance(values, list):
-            raise BackupValidationError()
-        rows = tables[name] = []
-        seen = ids[name] = set()
-        for supplied in values:
-            if not isinstance(supplied, dict):
-                raise BackupValidationError()
-            raw = dict(supplied)
-            if name == "hubs":
-                # Legacy/invalid ancestry cannot become a public layout on restore.
-                raw["inherited_private"] = raw.get("inherited_private") is not False
-            if name in ("measurements", "measurement_chunks") and "original_unit" in raw:
-                from app.models.measurement import MetricType
-                from app.services.measurement_units import measurement_original_unit
-
-                raw["original_unit"] = measurement_original_unit(
-                    MetricType(raw["metric_type"]), raw.get("unit"), raw["original_unit"]
-                )
-            if name == "medical_records" and "code_system" in raw:
-                # A legacy/invalid taxonomy value restores as uncoded (metadata
-                # only; the encrypted concept and display bytes are kept as they are).
-                from app.services.records import normalise_record_code_system
-
-                if normalise_record_code_system(raw["code_system"]) is None:
-                    raw["code_system"] = None
-            if raw.keys() & policy.forbidden_authority_fields:
-                raise BackupValidationError()
-            allowed = policy.allowed_fields | policy.deferred_blobs
-            if name == "documents":
-                allowed = (allowed - {"content_ciphertext"}) | {"content_path"}
-            if raw.keys() - allowed:
-                raise BackupValidationError()
-            row: dict[str, Any] = {}
-            for field, value in raw.items():
-                if field == "content_path":
-                    continue
-                if value is None:
-                    if field not in policy.nullable_fields:
-                        raise BackupValidationError()
-                    row[field] = None
-                else:
-                    row[field] = _decode(columns[field], value)
-            # Only known model defaults/nullable additions can be absent. Encrypted
-            # row IDs are always required: generating a replacement would break AAD.
-            for field, column in columns.items():
-                if field in policy.forbidden_authority_fields:
-                    continue
-                if field == "content_ciphertext" and name == "documents":
-                    continue
-                if field not in row and (
-                    field == "id"
-                    or not column.nullable
-                    and column.default is None
-                    and column.server_default is None
-                ):
-                    raise BackupValidationError()
-            if name == "medical_records":
-                # A legacy row has no precision and follows its actual day; a bad
-                # shape refuses the whole restore. Tier-0 only — no ciphertext is read.
-                from fastapi import HTTPException
-
-                from app.services.records import normalise_restored_record_dates
-
-                try:
-                    row = normalise_restored_record_dates(row)
-                except HTTPException:
-                    raise BackupValidationError() from None
-            if name == "documents":
-                # A stamp with no method predates the method column: never read it as an
-                # explicit review. A method with no stamp marks nothing.
-                method = row.get("extraction_review_method")
-                if method not in (None, "explicit", "legacy_unknown"):
-                    raise BackupValidationError()
-                if row.get("extraction_reviewed_at") is None:
-                    row["extraction_review_method"] = None
-                elif method is None:
-                    row["extraction_review_method"] = "legacy_unknown"
-            if "family_id" in columns and row.get("family_id") != family_id:
-                raise BackupValidationError()
-            row_id = row["id"]
-            if row_id in seen:
-                raise BackupValidationError()
-            seen.add(row_id)
-            if name == "documents" and "content_path" in raw:
-                path = raw["content_path"]
-                if path != f"documents/{row_id}.bin" or path not in member_names:
-                    raise BackupValidationError()
-                paths[row_id] = path
-            # A document with no file member is a blocked tombstone.
-            # A metadata-only import (file_available false) has no bytes by design and keeps
-            # its source scan state (pending included); never rewrite or refuse it.
-            if (
-                name == "documents"
-                and row.get("file_available", True) is not False
-                and row_id not in paths
-            ):
-                if row.get("scan_status", "not_scanned") not in {"blocked", "not_scanned"}:
-                    raise BackupValidationError()
-                row["scan_status"] = "blocked"
-            if (
-                name == "family_members"
-                and row.get("has_photo")
-                and row.get("photo_scan_status") != "blocked"
-            ):
-                if not row.get("photo_ciphertext"):
-                    raise BackupValidationError()
-            if (
-                name == "workout_sessions"
-                and row.get("has_route")
-                and not row.get("route_ciphertext")
-            ):
-                raise BackupValidationError()
-            if name == "meal_photos" and (
-                row.get("image_size_bytes", 0) > 0 or row.get("image_storage_ref")
-            ):
-                if not row.get("image_ciphertext"):
-                    raise BackupValidationError()
-            if name == "record_document_links":
-                if (row.get("document_id") is None) == (row.get("collection_id") is None):
-                    raise BackupValidationError()
-            if name == "member_relationships" and row["from_member_id"] == row["to_member_id"]:
-                raise BackupValidationError()
-            if name == "record_explanations":
-                if row.get("state", "queued") not in {
-                    "queued",
-                    "working",
-                    "ready",
-                    "basic",
-                    "historical",
-                    "stale",
-                    "failed",
-                }:
-                    raise BackupValidationError()
-                if not 0 <= row.get("inference_attempts", 0) <= 2:
-                    raise BackupValidationError()
-            # All stored-file references are installation-local. Only the admitted
-            # ciphertext can travel; supplied paths are never dereferenced.
-            for prefix in ("", "photo_", "route_", "image_"):
-                if f"{prefix}storage_backend" in columns:
-                    row[f"{prefix}storage_backend"] = "db"
-                    row[f"{prefix}storage_ref"] = None
-            if name == "integrations":
-                row.update(
-                    connected_by_user_id=None,
-                    status="disabled",
-                    last_error=None,
-                    last_attempt_at=None,
-                    registration_confirmed_at=None,
-                )
-            if name == "record_explanations" and row.get("state", "queued") in {
-                "queued",
-                "working",
-            }:
-                row.update(state="stale", safe_reason="cancelled", payload_ciphertext=None)
-            rows.append(row)
-    if set(paths.values()) != set(member_names) or len(paths) != len(member_names):
-        raise BackupValidationError()
-    for name, rows in tables.items():
-        policy = RESTORE_POLICIES[name]
-        for row in rows:
-            for field, target in policy.foreign_keys.items():
-                value = row.get(field)
-                if value is None or field in policy.forbidden_authority_fields:
-                    continue
-                target_table = target.split(".")[0]
-                if value not in ids[target_table]:
-                    if name == "hubs" and field == "record_id":
-                        row["record_id"] = None
-                        row["inherited_private"] = True
-                        continue
-                    if (name, field) not in _REFERENCE_FIXUPS:
-                        raise BackupValidationError()
-                    row[field] = None
-            # These source IDs are polymorphic links, rather than SQL FKs.
-            if name == "record_explanation_sources":
-                source_table = {
-                    "record": "medical_records",
-                    "document": "documents",
-                    "lab_panel": "lab_panels",
-                    "supplement": "supplements",
-                }.get(row["kind"])
-                if source_table is None or row["source_id"] not in ids[source_table]:
-                    raise BackupValidationError()
-    private_records = {
-        row["id"] for row in tables.get("medical_records", []) if row.get("exclude_from_processing")
-    }
-    for hub in tables.get("hubs", []):
-        hub["inherited_private"] = (
-            hub["inherited_private"] or hub.get("record_id") in private_records
-        )
-    for model, _, _ in BACKUP_TABLES:
-        _validate_unique_rows(model, tables[model.__tablename__])
-    return ValidatedBackup(
+    return (
         family_id,
-        family_name,
-        salt,
-        wrapped,
-        tuple(
-            ValidatedTable(
-                model, tuple(MappingProxyType(row) for row in tables[model.__tablename__])
-            )
-            for model, _, _ in BACKUP_TABLES
+        # A backup made before a table existed has no rows of it.
+        dict.fromkeys(RESTORE_POLICIES, 0) | counts,
+        partial(
+            ValidatedBackup,
+            family_id=family_id,
+            family_name=family_name,
+            recovery_salt=salt,
+            recovery_wrapped_dek=wrapped,
+            tno_key_metadata=tno_meta,
         ),
-        MappingProxyType(paths),
-        tno_meta,
     )
 
 
-def _fixup_cross_refs(tables: dict[str, list[dict[str, Any]]]) -> None:
-    """Compatibility helper for documented local and missing hub source references."""
-    for table, field in _REFERENCE_FIXUPS:
-        target = RESTORE_POLICIES[table].foreign_keys[field].split(".")[0]
-        ids = {row.get("id") for row in tables.get(target, [])}
-        for row in tables.get(table, []):
-            if row.get(field) is not None and row[field] not in ids:
-                row[field] = None
-                if table == "hubs":
-                    row["inherited_private"] = True
+def _decode_row(
+    schema: _Schema, supplied: dict[str, Any], family_id: uuid.UUID
+) -> tuple[dict[str, Any], bool]:
+    """One row as it is stored, and whether it has a file; never what another row says."""
+    name = schema.model.__tablename__
+    raw = dict(supplied)
+    if name == "hubs":
+        # Legacy/invalid ancestry cannot become a public layout on restore.
+        raw["inherited_private"] = raw.get("inherited_private") is not False
+    if name in ("measurements", "measurement_chunks") and "original_unit" in raw:
+        from app.models.measurement import MetricType
+        from app.services.measurement_units import measurement_original_unit
+
+        raw["original_unit"] = measurement_original_unit(
+            MetricType(raw["metric_type"]), raw.get("unit"), raw["original_unit"]
+        )
+    if name == "medical_records" and "code_system" in raw:
+        # A legacy/invalid taxonomy value restores as uncoded (metadata
+        # only; the encrypted concept and display bytes are kept as they are).
+        from app.services.records import normalise_record_code_system
+
+        if normalise_record_code_system(raw["code_system"]) is None:
+            raw["code_system"] = None
+    if raw.keys() - schema.permitted:
+        raise BackupValidationError()
+    row: dict[str, Any] = {}
+    for field, value in raw.items():
+        if field == "content_path":
+            continue
+        if value is None:
+            if field not in schema.policy.nullable_fields:
+                raise BackupValidationError()
+            row[field] = None
+        else:
+            row[field] = _decode(schema.columns[field], value)
+    # Only known model defaults/nullable additions can be absent. Encrypted
+    # row IDs are always required: generating a replacement would break AAD.
+    if schema.required - row.keys():
+        raise BackupValidationError()
+    if name == "medical_records":
+        # A legacy row has no precision and follows its actual day; a bad
+        # shape refuses the whole restore. Tier-0 only — no ciphertext is read.
+        from fastapi import HTTPException
+
+        from app.services.records import normalise_restored_record_dates
+
+        try:
+            row = normalise_restored_record_dates(row)
+        except HTTPException:
+            raise BackupValidationError() from None
+    if name == "documents":
+        # A stamp with no method predates the method column: never read it as an
+        # explicit review. A method with no stamp marks nothing.
+        method = row.get("extraction_review_method")
+        if method not in (None, "explicit", "legacy_unknown"):
+            raise BackupValidationError()
+        if row.get("extraction_reviewed_at") is None:
+            row["extraction_review_method"] = None
+        elif method is None:
+            row["extraction_review_method"] = "legacy_unknown"
+    if "family_id" in schema.columns and row.get("family_id") != family_id:
+        raise BackupValidationError()
+    has_file = "content_path" in raw
+    if has_file and raw["content_path"] != f"{name}/{row['id']}.bin":
+        raise BackupValidationError()
+    # A document with no file member is a blocked tombstone.
+    # A metadata-only import (file_available false) has no bytes by design and keeps
+    # its source scan state (pending included); never rewrite or refuse it.
+    if name == "documents" and row.get("file_available", True) is not False and not has_file:
+        if row.get("scan_status", "not_scanned") not in {"blocked", "not_scanned"}:
+            raise BackupValidationError()
+        row["scan_status"] = "blocked"
+    if (
+        name == "family_members"
+        and row.get("has_photo")
+        and row.get("photo_scan_status") != "blocked"
+    ):
+        if not has_file:
+            raise BackupValidationError()
+    if name == "workout_sessions" and row.get("has_route") and not has_file:
+        raise BackupValidationError()
+    if name == "meal_photos" and (
+        row.get("image_size_bytes", 0) > 0 or row.get("image_storage_ref")
+    ):
+        if not has_file:
+            raise BackupValidationError()
+    if name == "record_document_links":
+        if (row.get("document_id") is None) == (row.get("collection_id") is None):
+            raise BackupValidationError()
+    if name == "member_relationships" and row["from_member_id"] == row["to_member_id"]:
+        raise BackupValidationError()
+    if name == "record_explanation_sources" and row["kind"] not in _EXPLANATION_SOURCES:
+        raise BackupValidationError()
+    if name == "record_explanations":
+        if row.get("state", "queued") not in {
+            "queued",
+            "working",
+            "ready",
+            "basic",
+            "historical",
+            "stale",
+            "failed",
+        }:
+            raise BackupValidationError()
+        if not 0 <= row.get("inference_attempts", 0) <= 2:
+            raise BackupValidationError()
+    # All stored-file references are installation-local. Only the admitted
+    # ciphertext can travel; supplied paths are never dereferenced.
+    for prefix in ("", "photo_", "route_", "image_"):
+        if f"{prefix}storage_backend" in schema.columns:
+            row[f"{prefix}storage_backend"] = "db"
+            row[f"{prefix}storage_ref"] = None
+    if name == "integrations":
+        row.update(
+            connected_by_user_id=None,
+            status="disabled",
+            last_error=None,
+            last_attempt_at=None,
+            registration_confirmed_at=None,
+        )
+    if name == "record_explanations" and row.get("state", "queued") in {
+        "queued",
+        "working",
+    }:
+        row.update(state="stale", safe_reason="cancelled", payload_ciphertext=None)
+    return row, has_file
 
 
 def restore_descriptor() -> dict[str, Any]:
@@ -894,7 +1067,10 @@ def restore_descriptor() -> dict[str, Any]:
         policy = RESTORE_POLICIES[name]
         fields = {}
         for column in model.__table__.columns:
-            if column.key not in policy.allowed_fields | policy.deferred_blobs:
+            if (
+                column.key not in policy.allowed_fields | policy.deferred_blobs
+                or column.key == (FILE_COLUMNS.get(name, ("", ""))[1])
+            ):
                 continue
             kind = column.type
             rule: dict[str, Any] = {
@@ -950,42 +1126,5 @@ def restore_descriptor() -> dict[str, Any]:
                 # The parent treats every value except literal false as restricted.
                 rule.update(kind="privacy_latch", nullable=True)
             fields[column.key] = rule
-        unique_rules = []
-        sql_table = model.__table__
-        unique_constraints = [
-            rule for rule in sql_table.constraints if isinstance(rule, UniqueConstraint)
-        ]
-        unique_constraints.extend(index for index in sql_table.indexes if index.unique)
-        for constraint in unique_constraints:
-            predicate = None
-            if isinstance(constraint, Index):
-                where = constraint.dialect_options["postgresql"].get("where")
-                predicate = str(where) if where is not None else None
-                if predicate not in {
-                    None,
-                    "external_id IS NOT NULL",
-                    # uq_record_collection (now also in the ORM).
-                    "collection_id IS NOT NULL",
-                    "treatment_cycle_id IS NOT NULL AND status = 'scheduled'",
-                }:
-                    raise BackupValidationError()
-            unique_rules.append(
-                {"fields": [column.key for column in constraint.columns], "predicate": predicate}
-            )
-        defaults = {
-            column.key: _encode_value(column.default.arg)
-            for column in sql_table.columns
-            if column.default is not None and column.default.is_scalar
-        }
-        result[name] = {
-            "fields": fields,
-            "unique": unique_rules,
-            "defaults": defaults,
-            "foreign_keys": {
-                field: target.split(".")[0]
-                for field, target in policy.foreign_keys.items()
-                if field not in policy.forbidden_authority_fields
-            },
-            "fixups": sorted(field for table, field in _REFERENCE_FIXUPS if table == name),
-        }
+        result[name] = {"fields": fields, "file": name in FILE_COLUMNS}
     return result

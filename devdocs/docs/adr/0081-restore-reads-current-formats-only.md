@@ -64,8 +64,7 @@ This replaces the "v1 still restores" part of ADR-0022. The rest of that record 
 
 ## Where it lives
 
-- [`app/backup/archive.py`](gh:app/backup/archive.py): `ARCHIVE_FORMAT_V3`, build and
-  restore
+- [`app/backup/archive.py`](gh:app/backup/archive.py): build and restore
 - [`app/backup/validation.py`](gh:app/backup/validation.py): validation before restore
 - [`app/export/portable.py`](gh:app/export/portable.py): `SCHEMA_VERSION` and the import checks
 - [`tests/test_portable.py`](gh:tests/test_portable.py): an unsupported archive is refused before

@@ -30,7 +30,7 @@ fun foregroundJobMessage(code: String?): String? =
 
 /** The copy for a FAILED background export, backup or import row. The server stores a
  *  fixed value (`export_failed`, `kms_busy`, `zip_busy`, `policy_denied`,
- *  `export_authorization_changed`, `recovery_cancelled`, `export_too_large`, and for an import `archive_invalid`,
+ *  `export_authorization_changed`, `recovery_cancelled`, `export_too_large`, `backup_too_large`, and for an import `archive_invalid`,
  *  `archive_unsupported`, `archive_too_large`, `archive_source_gone` or a quota code); anything else (an older row's exception
  *  text, or no value) reads as one fixed sentence. The stored value itself is never rendered.
  *  An older server stored the build-busy sentence instead of `zip_busy`; it reads
@@ -46,6 +46,7 @@ const val EXPORT_JOB_ARCHIVE_UNSUPPORTED_MESSAGE =
 const val EXPORT_JOB_ARCHIVE_TOO_LARGE_MESSAGE = "This archive is too large to import here. Ask your operator to raise the limit."
 const val EXPORT_JOB_SOURCE_GONE_MESSAGE = "The uploaded archive is no longer available. Upload it again."
 const val EXPORT_JOB_TOO_LARGE_MESSAGE = "This is too large to prepare in the background. Download it directly, or ask your operator to raise the limit."
+const val EXPORT_JOB_BACKUP_TOO_LARGE_MESSAGE = "This family has more data than one backup can hold. Ask your operator for help."
 
 fun exportJobErrorMessage(error: String?): String =
     foregroundJobMessage(error) ?: policyDeniedMessage(error) ?: when (error) {
@@ -57,6 +58,7 @@ fun exportJobErrorMessage(error: String?): String =
         "archive_too_large" -> EXPORT_JOB_ARCHIVE_TOO_LARGE_MESSAGE
         "archive_source_gone" -> EXPORT_JOB_SOURCE_GONE_MESSAGE
         "export_too_large" -> EXPORT_JOB_TOO_LARGE_MESSAGE
+        "backup_too_large" -> EXPORT_JOB_BACKUP_TOO_LARGE_MESSAGE
         // Only the quota refusals an import can raise (QuotaMessages.kt holds the sentences).
         "member_limit_reached" -> MEMBER_LIMIT_MESSAGE
         "storage_limit_reached" -> STORAGE_LIMIT_MESSAGE

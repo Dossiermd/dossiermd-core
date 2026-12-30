@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 PRODUCTION_BACKUP_LIMITS = dict(
     max_members=100000,
-    max_manifest_bytes=67108864,
+    max_manifest_bytes=1048576,
     max_member_bytes=268435456,
     max_decoded_bytes=10737418240,
 )
@@ -230,14 +230,26 @@ async def seed_records(session, fid, output):
     await session.commit()
 
 
-async def write_largest(session, path, manifest, blobs, *, limits, family_id):
+def json_members(manifest, tables):
+    """The manifest and the table files, as bytes by name."""
+    lines = {
+        f"tables/{name}.jsonl": b"".join(
+            json.dumps(row, separators=(",", ":")).encode() + b"\n" for row in rows
+        )
+        for name, rows in tables.items()
+        if rows
+    }
+    return {"manifest.json": json.dumps(manifest, separators=(",", ":")).encode(), **lines}
+
+
+async def write_largest(session, path, manifest, tables, blobs, *, limits, family_id):
     from app.security.boundary import open_family_cipher
     from app.security.field_aad import field_aad
     from app.security.principal import Principal
 
-    rows = manifest["tables"]["documents"]
+    rows = tables["documents"]
     template = rows[0]
-    # Full-size blobs followed by one partial blob, including manifest overhead.
+    # Full-size blobs followed by one partial blob, including the JSON.
     count = (limits["max_decoded_bytes"] + limits["max_member_bytes"] - 1) // limits[
         "max_member_bytes"
     ]
@@ -258,9 +270,12 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
     manifest["counts"]["documents"] = len(rows)
     sizes = [limits["max_member_bytes"]] * len(bulk)
     for _ in range(10):
-        raw = json.dumps(manifest, separators=(",", ":")).encode()
+        written = json_members(manifest, tables)
         last = (
-            limits["max_decoded_bytes"] - len(raw) - sum(map(len, blobs.values())) - sum(sizes[:-1])
+            limits["max_decoded_bytes"]
+            - sum(map(len, written.values()))
+            - sum(map(len, blobs.values()))
+            - sum(sizes[:-1])
         )
         if not ENVELOPE_BYTES < last <= limits["max_member_bytes"]:
             raise ValueError("configured corpus cannot fit the production profile")
@@ -269,15 +284,14 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
         sizes[-1] = last
         bulk[-1]["size_bytes"] = last - ENVELOPE_BYTES
     else:
-        raise ValueError("manifest byte accounting did not converge")
-    if len(raw) > limits["max_manifest_bytes"] or 1 + len(rows) > limits["max_members"]:
+        raise ValueError("JSON byte accounting did not converge")
+    if len(written) + len(blobs) + len(bulk) > limits["max_members"]:
         raise ValueError("configured family exceeds the reviewed production profile")
     async with open_family_cipher(
         session, family_id, Principal.worker(PRINCIPAL_NAME), reason="synthetic largest corpus"
     ) as cipher:
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
-            archive.writestr("manifest.json", raw)
-            for name, value in blobs.items():
+            for name, value in (written | blobs).items():
                 archive.writestr(name, value)
             for row, size in zip(bulk, sizes, strict=True):
                 plaintext = hashlib.shake_256(row["id"].encode()).digest(size - ENVELOPE_BYTES)
@@ -325,10 +339,17 @@ async def emit_corpus(session, output, *, limits=PRODUCTION_BACKUP_LIMITS):
         await session.commit()
         with spool, zipfile.ZipFile(spool) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            blobs = {
-                name: archive.read(name) for name in archive.namelist() if name != "manifest.json"
+            tables = {
+                name: [
+                    json.loads(line) for line in archive.read(f"tables/{name}.jsonl").splitlines()
+                ]
+                for name, count in manifest["counts"].items()
+                if count
             }
-        await write_largest(session, path, manifest, blobs, limits=limits, family_id=fid)
+            blobs = {
+                name: archive.read(name) for name in archive.namelist() if name.endswith(".bin")
+            }
+        await write_largest(session, path, manifest, tables, blobs, limits=limits, family_id=fid)
     bundle.zeroize()
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
@@ -348,7 +369,7 @@ async def emit_corpus(session, output, *, limits=PRODUCTION_BACKUP_LIMITS):
         sha256=digest_file(path),
         configured_support_ceiling=limits,
         actual_inventory=actual,
-        row_ids={name: [r["id"] for r in rows] for name, rows in manifest["tables"].items()},
+        row_ids={name: [r["id"] for r in rows] for name, rows in tables.items()},
         medical_plaintexts=["Synthetic condition", "Private synthetic condition"],
         original_document_sha256=hashlib.sha256(b"Synthetic private file\n").hexdigest(),
     )

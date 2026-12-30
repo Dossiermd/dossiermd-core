@@ -11,7 +11,7 @@ from tests.backup_cases import (  # noqa: F401, F811
     RESTORE_ATTACKS,
     mutate_backup,
 )
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import restore_in_scope, unpack_backup
 
 pytest_plugins = ["tests.backup_cases"]
 
@@ -211,7 +211,7 @@ def minimal_manifest():
     import base64
 
     return {
-        "format": "dossiermd.backup.v3",
+        "format": "dossiermd.backup.v4",
         "encrypted": True,
         "family": {"id": "00000000-0000-0000-0000-000000000001", "name": "Synthetic"},
         "key": {
@@ -249,8 +249,7 @@ def minimal_manifest():
 @pytest.mark.parametrize("value", [False, True, None, "false", 0])
 @pytest.mark.parametrize("omit_source", [False, True])
 def test_hub_ancestry_normalizes_after_bounded_graph_admission(value, omit_source):
-    from app.backup.validation import normalize_backup, restore_descriptor
-    from restore_runner.graph import check_graph
+    from tests.restore_helpers import admit, child_check
 
     manifest = minimal_manifest()
     manifest["tables"]["hubs"] = [
@@ -266,9 +265,9 @@ def test_hub_ancestry_normalizes_after_bounded_graph_admission(value, omit_sourc
     if omit_source:
         manifest["tables"]["medical_records"] = []
     before = copy.deepcopy(manifest)
-    check_graph(manifest, set(), restore_descriptor())
-    admitted = normalize_backup(manifest, member_names=frozenset())
-    row = next(table.rows[0] for table in admitted.tables if table.model.__tablename__ == "hubs")
+    child_check(manifest)
+    admitted = admit(manifest, member_names=frozenset())
+    (row,) = next(t.rows for t in admitted.tables if t.model.__tablename__ == "hubs")
     assert row["inherited_private"] is (omit_source or value is not False)
     assert (row["record_id"] is None) is omit_source
     assert manifest == before
@@ -332,8 +331,9 @@ async def test_duplicate_unique_keys_refuse_before_recovery(backup_case, table, 
 def test_unique_rules_are_derived_from_mapper_metadata(kind):
     from sqlalchemy import Index, UniqueConstraint
 
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
     from app.models.record import MedicalRecord
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     row = manifest["tables"]["medical_records"][0]
@@ -352,7 +352,7 @@ def test_unique_rules_are_derived_from_mapper_metadata(kind):
         collection = table.indexes
     try:
         with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-            normalize_backup(manifest, member_names=frozenset())
+            admit(manifest, member_names=frozenset())
     finally:
         collection.remove(rule)
 
@@ -368,7 +368,7 @@ def test_unique_rules_are_derived_from_mapper_metadata(kind):
     ],
 )
 def test_unique_nulls_and_partial_index_exclusions_remain_valid(table, fields):
-    from app.backup.validation import normalize_backup
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     family = manifest["family"]["id"]
@@ -401,8 +401,8 @@ def test_unique_nulls_and_partial_index_exclusions_remain_valid(table, fields):
         row,
         {**row, "id": "00000000-0000-0000-0000-000000000005"},
     ]
-    backup = normalize_backup(manifest, member_names=frozenset())
-    assert len(next(t.rows for t in backup.tables if t.model.__tablename__ == table)) == 2
+    backup = admit(manifest, member_names=frozenset())
+    assert len(list(next(t.rows for t in backup.tables if t.model.__tablename__ == table))) == 2
 
 
 @pytest.mark.parametrize(
@@ -424,17 +424,19 @@ def test_unique_nulls_and_partial_index_exclusions_remain_valid(table, fields):
     ],
 )
 def test_bad_field_values_refuse_with_fixed_code(field, value):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     manifest["tables"]["medical_records"][0][field] = value
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize("target", ["record_id", "document_id", "collection_id"])
 def test_foreign_link_parents_are_not_silently_cleared(target):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     link = {
@@ -445,7 +447,7 @@ def test_foreign_link_parents_are_not_silently_cleared(target):
     link[target] = "00000000-0000-0000-0000-000000000999"
     manifest["tables"]["record_document_links"] = [link]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize(
@@ -453,7 +455,8 @@ def test_foreign_link_parents_are_not_silently_cleared(target):
     ["../file", "/file", "documents\\file", "documents/\x00.bin", "documents/other.bin", None],
 )
 def test_blob_reference_must_be_its_own_canonical_document_path(path):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     manifest["tables"]["documents"] = [
@@ -469,7 +472,7 @@ def test_blob_reference_must_be_its_own_canonical_document_path(path):
         }
     ]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset({"documents/other.bin"}))
+        admit(manifest, member_names=frozenset({"documents/other.bin"}))
 
 
 @pytest.mark.parametrize("failure", ["wrong_phrase", "late_failure", "cancelled"])
@@ -569,7 +572,8 @@ async def test_empty_neutralised_bundle_is_not_a_sync_grant(db_session):
     ],
 )
 def test_transitive_child_fk_requires_a_manifest_parent(table, parent, fields):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     row = {
@@ -583,14 +587,15 @@ def test_transitive_child_fk_requires_a_manifest_parent(table, parent, fields):
         row["member_id"] = manifest["tables"]["family_members"][0]["id"]
     manifest["tables"][table] = [row]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize(
     "field,value", [("low", float("nan")), ("high", float("inf")), ("target", "10")]
 )
 def test_nonfinite_or_mistyped_numbers_refuse_before_apply(field, value):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     manifest["tables"]["metric_ranges"] = [
@@ -603,13 +608,14 @@ def test_nonfinite_or_mistyped_numbers_refuse_before_apply(field, value):
         }
     ]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize("value", ["eA==", None, "!", 123, "eA==" * (1 << 19)])
 def test_connector_credentials_in_a_backup_are_refused(value):
     """A backup never carries a connector's grant, so one that does was not written by us."""
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     manifest["tables"]["integrations"] = [
@@ -621,13 +627,13 @@ def test_connector_credentials_in_a_backup_are_refused(value):
         }
     ]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 def test_detached_normalization_preserves_allowed_fixups_and_does_not_mutate_input():
     import uuid
 
-    from app.backup.validation import normalize_backup
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     manifest["tables"]["measurements"] = [
@@ -643,8 +649,8 @@ def test_detached_normalization_preserves_allowed_fixups_and_does_not_mutate_inp
         }
     ]
     before = copy.deepcopy(manifest)
-    validated = normalize_backup(manifest, member_names=frozenset())
-    rows = next(t.rows for t in validated.tables if t.model.__tablename__ == "measurements")
+    validated = admit(manifest, member_names=frozenset())
+    rows = list(next(t.rows for t in validated.tables if t.model.__tablename__ == "measurements"))
     assert rows[0]["origin_id"] is None and rows[0]["source_id"] is None
     assert rows[0]["id"] == uuid.UUID(int=4)
     assert manifest == before
@@ -659,7 +665,8 @@ def test_detached_normalization_preserves_allowed_fixups_and_does_not_mutate_inp
     ],
 )
 def test_json_column_keeps_its_declared_container_type(table, field, value, extra):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     manifest["tables"][table] = [
@@ -672,7 +679,7 @@ def test_json_column_keeps_its_declared_container_type(table, field, value, extr
         }
     ]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize("link_kind", ["document", "collection"])
@@ -742,7 +749,8 @@ async def test_restore_keeps_links_valid_under_migrated_exactly_one_parent_check
     ],
 )
 def test_missing_stored_file_ciphertext_is_not_a_successful_restore(table, field, value):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     family = manifest["family"]["id"]
@@ -784,7 +792,7 @@ def test_missing_stored_file_ciphertext_is_not_a_successful_restore(table, field
         row[field] = value
     manifest["tables"][table] = [row]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize(
@@ -792,7 +800,8 @@ def test_missing_stored_file_ciphertext_is_not_a_successful_restore(table, field
     [("state", "unrecognised"), ("inference_attempts", -1), ("inference_attempts", 3)],
 )
 def test_explanation_check_invariants_are_admitted_before_recovery(field, value):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     row = {
@@ -809,12 +818,13 @@ def test_explanation_check_invariants_are_admitted_before_recovery(field, value)
     }
     manifest["tables"]["record_explanations"] = [row]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize("parents", [(), ("document_id", "collection_id")])
 def test_link_requires_exactly_one_parent_before_recovery(parents):
-    from app.backup.validation import BackupValidationError, normalize_backup
+    from app.backup.validation import BackupValidationError
+    from tests.restore_helpers import admit
 
     manifest = minimal_manifest()
     row = {
@@ -846,7 +856,7 @@ def test_link_requires_exactly_one_parent_before_recovery(parents):
         ]
     manifest["tables"]["record_document_links"] = [row]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
+        admit(manifest, member_names=frozenset())
 
 
 @pytest.mark.parametrize(
@@ -947,9 +957,7 @@ async def test_blocked_document_tombstones_restore_without_file_bytes(backup_cas
 
 @pytest.mark.parametrize("scan_status", ["not_scanned", "blocked"])
 async def test_blobless_tombstone_survives_restore_backup_restore(backup_case, scan_status):
-    import json
     import uuid
-    import zipfile
 
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -972,14 +980,12 @@ async def test_blobless_tombstone_survives_restore_backup_restore(backup_case, s
     await case.destination.commit()
     spool, _ = await create_backup_archive(case.destination, case.family_id, PRINCIPAL)
     try:
-        with zipfile.ZipFile(spool) as archive:
-            emitted = json.loads(archive.read("manifest.json"))
-            assert archive.namelist() == ["manifest.json"]
+        encoded = spool.read()
+        emitted, files = unpack_backup(encoded)
+        assert not files
         emitted_row = emitted["tables"]["documents"][0]
         assert emitted_row["scan_status"] == "blocked"
         assert "content_path" not in emitted_row
-        spool.seek(0)
-        encoded = spool.read()
     finally:
         spool.close()
     # A third instance proves the emitted backup really restores, with FKs on.
@@ -1063,3 +1069,31 @@ async def test_restore_never_admits_report_capability_or_schedule_authority(
         await case.restore(manifest)
     no_kdf.assert_not_called()
     await case.rollback_and_assert_unchanged(before)
+
+
+def test_backup_made_before_a_table_existed_is_admitted():
+    from app.backup.validation import read_envelope, restore_descriptor
+    from restore_runner.graph import check_manifest
+    from tests.restore_helpers import split_manifest
+
+    header, _ = split_manifest(minimal_manifest())
+    expected = header["counts"].copy()
+    assert header["counts"].pop("hubs") == 0
+    assert "hubs" not in check_manifest(header, restore_descriptor())
+    assert read_envelope(header)[1] == expected
+
+
+def test_full_disk_while_indexing_is_an_ordinary_write_failure(tmp_path):
+    import uuid
+
+    from app.backup.validation import BackupIndex
+
+    index = BackupIndex(tmp_path)
+    try:
+        index._db.execute("PRAGMA max_page_count = 8")  # the file can't grow
+        with pytest.raises(OSError, match="could not be written"):
+            for _ in range(5000):
+                index.add(0, uuid.uuid4(), private=False)
+    finally:
+        index.close()
+    assert not list(tmp_path.iterdir())

@@ -28,11 +28,13 @@ def test_production_backup_limits_are_fixed():
     assert (
         limits.max_members,
         limits.max_manifest_bytes,
+        limits.max_row_bytes,
+        limits.max_rows,
         limits.max_member_bytes,
         limits.max_decoded_bytes,
         limits.max_json_depth,
         limits.max_frame_bytes,
-    ) == (100000, 67108864, 268435456, 10737418240, 64, 1048576)
+    ) == (100000, 1048576, 67108864, 5000000, 268435456, 10737418240, 64, 1048576)
 
 
 @pytest.mark.parametrize("size", [67108863, 67108864])
@@ -332,7 +334,7 @@ def test_late_forged_member_reaches_actual_aggregate_before_declared_length_chec
         with pytest.raises(BackupValidationError, match="input_limit_exceeded"):
             for entry in inventory.entries:
                 list(iter_decoded_member(source, entry, budget))
-                if entry.name != "manifest.json":
+                if entry.name.endswith(".bin"):
                     accepted_blobs += 1
         assert accepted_blobs == 3
         assert budget.used > 24576

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.models.audit import AuditAction, AuditLog
 from tests.capability_client import document_content, document_meta, handle_headers
 from tests.recent_auth_cases import proof_headers
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import restore_in_scope, unpack_backup
 from tests.test_documents import _auth, _ctx, _upload
 from tests.test_viewer_emit import shard_payload
 from tests.test_viewer_permissions import _add_co_member
@@ -279,10 +279,9 @@ async def test_document_name_rides_search_backup_export_archive_and_import(clien
         f"/families/{family}/backup", headers=await proof_headers(client, _auth(token), family)
     )
     assert backup.status_code == 200, backup.text
-    with zipfile.ZipFile(io.BytesIO(backup.content)) as z:
-        manifest = json.loads(z.read("manifest.json"))
-        row = manifest["tables"]["documents"][0]  # the names stay sealed under the family's keys
-        assert row["display_name"] is None and "Sleep test results" not in json.dumps(manifest)
+    manifest, _ = unpack_backup(backup.content)
+    row = manifest["tables"]["documents"][0]  # the names stay sealed under the family's keys
+    assert row["display_name"] is None and "Sleep test results" not in json.dumps(manifest)
     archived = await client.get(
         f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
     )

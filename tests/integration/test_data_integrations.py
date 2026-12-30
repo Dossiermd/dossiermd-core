@@ -180,7 +180,7 @@ async def test_portable_archive_download_and_reimport(client):
 
 @pytest.mark.asyncio
 async def test_backup_download_is_encrypted_zip(client):
-    """backup/archive.py: GET /backup streams a still-encrypted, restorable ``dossiermd.backup.v2``
+    """backup/archive.py: GET /backup streams a still-encrypted, restorable ``dossiermd.backup.v4``
     ZIP. Restore needs the recovery phrase and is CLI/service-level — covered by
     tests/test_backup_restore.py."""
     ctx = await register(client)

@@ -33,7 +33,7 @@ func foregroundJobMessage(_ code: String?) -> String? {
 
 /// The copy for a FAILED background export, backup or import row. The server stores a
 /// fixed value (`export_failed`, `kms_busy`, `zip_busy`, `policy_denied`,
-/// `export_authorization_changed`, `recovery_cancelled`, `export_too_large`, and for an import `archive_invalid`,
+/// `export_authorization_changed`, `recovery_cancelled`, `export_too_large`, `backup_too_large`, and for an import `archive_invalid`,
 /// `archive_unsupported`, `archive_too_large`, `archive_source_gone` or a quota code); anything else (an older row's exception
 /// text, or no value) reads as one fixed sentence. The stored value itself is never rendered.
 /// An older server stored the build-busy sentence instead of `zip_busy`; it reads
@@ -49,6 +49,7 @@ let EXPORT_JOB_ARCHIVE_UNSUPPORTED_MESSAGE =
 let EXPORT_JOB_ARCHIVE_TOO_LARGE_MESSAGE = "This archive is too large to import here. Ask your operator to raise the limit."
 let EXPORT_JOB_SOURCE_GONE_MESSAGE = "The uploaded archive is no longer available. Upload it again."
 let EXPORT_JOB_TOO_LARGE_MESSAGE = "This is too large to prepare in the background. Download it directly, or ask your operator to raise the limit."
+let EXPORT_JOB_BACKUP_TOO_LARGE_MESSAGE = "This family has more data than one backup can hold. Ask your operator for help."
 
 func exportJobErrorMessage(_ error: String?) -> String {
     if let known = foregroundJobMessage(error) ?? policyDeniedMessage(error) { return known }
@@ -60,6 +61,7 @@ func exportJobErrorMessage(_ error: String?) -> String {
     if error == "archive_too_large" { return EXPORT_JOB_ARCHIVE_TOO_LARGE_MESSAGE }
     if error == "archive_source_gone" { return EXPORT_JOB_SOURCE_GONE_MESSAGE }
     if error == "export_too_large" { return EXPORT_JOB_TOO_LARGE_MESSAGE }
+    if error == "backup_too_large" { return EXPORT_JOB_BACKUP_TOO_LARGE_MESSAGE }
     // Only the quota refusals an import can raise (QuotaMessages.swift holds the sentences).
     if error == "member_limit_reached" { return MEMBER_LIMIT_MESSAGE }
     if error == "storage_limit_reached" { return STORAGE_LIMIT_MESSAGE }

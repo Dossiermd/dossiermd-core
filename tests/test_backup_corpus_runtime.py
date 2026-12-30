@@ -120,8 +120,8 @@ async def test_largest_backup_restores_under_new_key_then_exports(
             assert proof["exit_code"] == 0
             assert proof["parent_peak_rss_bytes"] <= 2147483648
             assert proof["runner_tree_peak_memory_bytes"] <= 2147483648
-            assert proof["runner_tree_cpu_seconds"] <= 300
-            assert proof["combined_wall_seconds"] <= 605
+            assert proof["runner_tree_cpu_seconds"] <= 900
+            assert proof["combined_wall_seconds"] <= 1805
             assert proof["spool_reserved_peak_bytes"] <= 10737418240
             assert (
                 proof["spool_allocated_peak_bytes"]

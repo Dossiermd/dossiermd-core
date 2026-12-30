@@ -1709,7 +1709,7 @@ interface ApiService {
         @Query("member_id") memberIds:List<String> = emptyList(),
     ): retrofit2.Response<ResponseBody>
 
-    // The still-ENCRYPTED, restorable backup ZIP (dossiermd.backup.v2) — restore needs the
+    // The still-ENCRYPTED, restorable backup ZIP (dossiermd.backup.v4) — restore needs the
     // recovery phrase. Distinct from the decrypted portable archive above.
     @Streaming
     @GET("families/{familyId}/backup")
