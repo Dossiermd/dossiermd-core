@@ -145,6 +145,38 @@ def test_every_panel_that_has_the_named_result_is_shown():
     assert "Older" not in excerpt_answer("Show my lab results", [NEW_PANEL], GB)[0]
 
 
+def test_a_second_kind_is_not_lost_and_a_panel_is_found_by_name_and_month():
+    answer, _ = excerpt_answer("List my medications and my LDL results", EVERYTHING, GB)
+    assert "Verapamil" in answer and "LDL" in answer and "HbA1c" not in answer
+    for question in ("Show my lipid results", "What were my lab results from January?"):
+        answer, cited = excerpt_answer(question, EVERYTHING, GB)
+        assert cited == [OLD_PANEL], question
+        assert "I found no" not in answer
+    answer, _ = excerpt_answer("What were my lab results from March?", EVERYTHING, GB)
+    assert 'no lab results on record that mention "March"' in answer
+    for question in ("Compare my lab results", "Explain my results please"):
+        assert "I found no" not in excerpt_answer(question, EVERYTHING, GB)[0]
+
+
+def test_ranges_are_checked_in_every_panel_loaded():
+    empty = [_list("lab_panel", f"New {i} (2026-11-0{i})") for i in range(1, 4)]
+    question = "Which results were outside their reference range?"
+    answer, cited = excerpt_answer(question, [NEW_PANEL, *empty], GB)
+    assert len(cited) == 1 and "HbA1c" in answer
+    assert "Older" not in answer  # four of four were looked at
+
+
+def test_older_panels_are_mentioned_when_some_loaded_ones_lack_the_result():
+    others = [_list("lab_panel", f"Iron (2026-02-0{i})", "Ferritin 40 ug/L") for i in range(1, 5)]
+    answer, cited = excerpt_answer("Show my LDL history", [OLD_PANEL, *others, NEW_PANEL], GB)
+    assert len(cited) == 2 and "Older lab panels are under Lab results." in answer
+
+
+def test_a_note_is_found_by_the_words_typed():
+    note = _passage("Note: Low blood sugar episode", "note: Shaky", 0.9)
+    assert excerpt_answer("Any notes on low blood sugar?", [note], GB)[1] == [note]
+
+
 def test_a_medicine_time_never_drops_the_others():
     """A dose shown as "08:00" does not say "morning": the whole list is the safe answer."""
     meds = _list("medication", "Current medications", "A (in the morning)", "B (08:00)")
