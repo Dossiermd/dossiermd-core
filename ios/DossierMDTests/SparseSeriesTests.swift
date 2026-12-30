@@ -486,6 +486,11 @@ final class SparseSeriesTests: XCTestCase {
         XCTAssertEqual("2026-09-25 07:05 · Manual", recentReadingLine(morning))
         XCTAssertEqual("2026-09-25 20:40 · Manual", recentReadingLine(evening))
         XCTAssertEqual("82.4 kg on 2026-09-25 20:40 will be removed.", deleteReadingPrompt(evening))
+        // A synced day's total is stamped at noon, which is no time of day.
+        evening.metric_type = "steps"
+        XCTAssertEqual("2026-09-25 20:40", readingWhen(evening))
+        evening.source = "health_app"
+        XCTAssertEqual("2026-09-25", readingWhen(evening))
     }
 
     /// The line breaks at every gap, so a reading with a gap on both sides had nothing drawn for it.

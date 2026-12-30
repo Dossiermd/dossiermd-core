@@ -17,6 +17,9 @@ afterEach(cleanup);
 
 const stateOf = (s: SeriesSummary): SummaryState => summaryForScope(s, scopeFor(s));
 
+/** The leading figure, whose unit stands in a span of its own. */
+const lead = (text: string) => screen.getByText((_, el) => el?.tagName === "P" && el.textContent === text);
+
 function panel(s: SeriesSummary | SummaryState, extra: Partial<Parameters<typeof MetricAnalyticsPanel>[0]> = {}) {
   const state = "status" in s ? s : stateOf(s);
   const summary = "status" in s ? null : s;
@@ -89,7 +92,7 @@ describe("MetricAnalyticsPanel full tier", () => {
     panel(summaryCase("reading_policy_day"), { windowLabel: "last 14 days", forPrint: true });
     expect(screen.getByText("5 readings")).toBeTruthy();
     expect(screen.getByText("12 mmol/L")).toBeTruthy(); // latest
-    expect(screen.getByText("7.6 mmol/L")).toBeTruthy(); // mean 7.58
+    expect(lead("7.6 mmol/L")).toBeTruthy(); // mean 7.58
     expect(screen.getByText("3.9–12 mmol/L")).toBeTruthy();
     expect(screen.getByText("Within your range (3.9–10)")).toBeTruthy();
     expect(screen.getByText("75%")).toBeTruthy();
@@ -122,7 +125,7 @@ describe("MetricAnalyticsPanel blood pressure", () => {
     const s = summaryCase("bp_components");
     panel(s, { metric: "blood_pressure", unit: "mmHg" });
     expect(screen.getByText("110/— mmHg")).toBeTruthy();
-    expect(screen.getByText(`${Math.round(s.mean!)}/${Math.round(s.value2!.mean)} mmHg`)).toBeTruthy();
+    expect(lead(`${Math.round(s.mean!)}/${Math.round(s.value2!.mean)} mmHg`)).toBeTruthy();
     expect(screen.getByText("Below 130/80")).toBeTruthy();
     expect(screen.getByText("60%")).toBeTruthy();
     expect(screen.getByText(/Systolic 90–120 · diastolic 60–80 mmHg/)).toBeTruthy();
@@ -144,7 +147,7 @@ describe("MetricAnalyticsPanel blood pressure", () => {
     // A verdict can still come from the child's own range.
     panel({ ...adult, bp_below_stage1: null, verdicts: [{ ...stage, code: "high_range" }] } as SeriesSummary,
       { metric: "blood_pressure", unit: "mmHg" });
-    expect(screen.getByText("132/78 mmHg")).toBeTruthy();
+    expect(lead("132/78 mmHg")).toBeTruthy();
     expect(screen.queryByText("Category")).toBeNull();
     expect(screen.queryByText("Below 130/80")).toBeNull();
   });
@@ -154,10 +157,33 @@ describe("MetricAnalyticsPanel cumulative series", () => {
   it("counts logged days and reads daily totals, never per-reading figures", () => {
     panel(summaryCase("cumulative_steps"), { metric: "steps", unit: "steps", cumulative: true });
     expect(screen.getByText("5 days")).toBeTruthy();
-    expect(screen.getByText("16 steps")).toBeTruthy(); // daily mean
+    expect(lead("16 steps")).toBeTruthy(); // daily mean
     expect(screen.getByText("30 steps")).toBeTruthy(); // best day
     expect(screen.getByText("80 steps")).toBeTruthy(); // total
     expect(screen.queryByText("More statistics")).toBeNull();
+    // The header has the count, and a day's total has no time of day.
+    expect(screen.queryByText("Days logged")).toBeNull();
+    expect(screen.getByRole("button", { name: "Distribution" })).toBeTruthy();
+  });
+
+  it("groups thousands and shows the weekday averages without a tap", () => {
+    const s = summaryCase("cumulative_steps");
+    panel({
+      ...s, daily_totals: { ...s.daily_totals!, total: 464072, by_weekday: [{ weekday: 0, mean: 6032.6, n: 3 }, { weekday: 6, mean: 4100, n: 2 }] },
+    } as SeriesSummary, { metric: "steps", unit: "steps", cumulative: true });
+    expect(screen.getByText("464,072 steps")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Average by weekday (steps)" }).textContent).toBe("Mon6,033Sun4,100");
+  });
+});
+
+describe("MetricAnalyticsPanel figures", () => {
+  it("shows a heart rate's extremes once, in its range", () => {
+    panel({ ...summaryCase("complete"), metric_type: "heart_rate", unit: "bpm", mean: 72.4, min: 58, max: 110 } as SeriesSummary,
+      { metric: "heart_rate", unit: "bpm" });
+    expect(lead("72.4 bpm")).toBeTruthy();
+    expect(screen.getByText("58–110 bpm")).toBeTruthy();
+    expect(screen.queryByText("Lowest")).toBeNull();
+    expect(screen.queryByText("Peak")).toBeNull();
   });
 });
 

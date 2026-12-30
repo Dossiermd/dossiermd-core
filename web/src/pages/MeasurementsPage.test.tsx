@@ -726,7 +726,7 @@ describe("MeasurementsPage sparse series", () => {
     serve([reading(1, 60)], { coverage: { ...COMPLETE, complete: false } });
     renderSeries([reading(1, 60)]);
     await selected("90D");
-    expect(await screen.findByText(/Summarised history isn't built/)).toBeTruthy();
+    expect(await screen.findByText(/Your full history can't be shown right now/)).toBeTruthy();
     expect(screen.queryByText(/^No Mood readings/)).toBeNull();
   });
 
@@ -1459,6 +1459,19 @@ describe("MeasurementsPage chart + panel wiring", () => {
     expect(lastChartProps().readingCount).toBeUndefined();
   });
 
+  it("leads with the day's total, by its day, and puts the ways to type one in below the chart", async () => {
+    const steps = [1, 2, 3, 4, 5, 6].map((d) =>
+      reading(d, d, { id: `s${d}`, metric_type: "steps", custom_metric: null, value: 8000 + d, unit: "steps", source: "health_app" }),
+    );
+    serve(steps, { policies: {} });
+    renderSeries(steps, { metric: "steps" });
+    const chart = await screen.findByRole("img", { name: /^Steps over time/ });
+    expect(screen.getByText("8,001 steps").nextElementSibling?.textContent).toBe(formatDate(steps[0].measured_at));
+    const several = await screen.findByRole("button", { name: "Enter several readings" });
+    expect(chart.compareDocumentPosition(several) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(/general guidance, not a diagnosis/)).toBeNull();
+  });
+
   // mobile-chart.md risk 10: "Show anyway" fetches up to a year raw while the summary still
   // covers the 30-day analytics window — its count is not this payload's.
   it("states the count only when the raw read is the exact window the summary counted", async () => {
@@ -1518,7 +1531,7 @@ describe("MeasurementsPage excludes unavailable raw inputs before bucket fallbac
       // No complete summary for the window: said plainly, never older bucket statistics.
       expect(screen.getByText("Measurement summary unavailable.")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: /Recent readings/ }));
-      expect(await screen.findByText("99999 kg")).toBeTruthy();
+      expect(await screen.findByText("99,999 kg")).toBeTruthy();
     },
   );
 });

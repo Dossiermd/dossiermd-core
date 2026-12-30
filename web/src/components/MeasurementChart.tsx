@@ -1293,7 +1293,7 @@ export function MeasurementChart({
               const hx = chart.x(new Date(m.measured_at).getTime());
               const valueLabel = readingLabel(m);
               // Date AND time in the user's format; a whole-day point has no time to show.
-              const dateLabel = dateOnly ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
+              const dateLabel = dateOnly || cumulative ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
               // A bucket also names its exact extremes — the mean alone would hide them.
               const rangeLabel =
                 m.bucketMin != null && m.bucketMax != null
@@ -1438,7 +1438,7 @@ export function MeasurementChart({
         })()}
       {chart && sorted.length > 0 && (
         <p className="mt-1 text-[10px] text-muted-foreground">
-          Latest {grain === "raw" ? "" : `${grainAdjective(grain)} mean `}
+          Latest {cumulative ? "daily total " : grain === "raw" ? "" : `${grainAdjective(grain)} mean `}
           {readingLabel(sorted[sorted.length - 1])}{" "}
           ·{" "}
           {formatDate(sorted[sorted.length - 1].measured_at, dateOpts)}

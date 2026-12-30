@@ -37,7 +37,9 @@ import {
   promotedMetricFor,
   seriesLabel,
   trendTone,
+  readingWhen,
 } from "./schedule";
+import { formatDate, formatDateTime } from "./utils";
 import type { Measurement, MetricRange } from "./types";
 import { resolvedBand } from "@/test/measurementSummaryFixtures";
 import readingFormatVectors from "../../../tests/fixtures/measurement_reading_format_v1.json";
@@ -578,7 +580,7 @@ describe("measurementSourceLabel", () => {
 describe("formatReading", () => {
   it("formats a simple integer value with its unit", () => {
     expect(formatReading({ metric_type: "steps", value: 8000, value2: null, unit: "steps" })).toBe(
-      "8000 steps",
+      "8,000 steps",
     );
   });
 
@@ -1252,5 +1254,17 @@ describe("occurrencesInRange server vectors", () => {
 
   it.each(vectors)("$name", ({ start, end, expected, ...event }) => {
     expect(occurrencesInRange(event, start, end)).toEqual(expected);
+  });
+});
+
+// A synced day's total is stamped at noon, which is no time of day.
+describe("readingWhen", () => {
+  const at = "2026-08-29T12:00:00Z";
+  it.each([
+    ["steps", "health_app", formatDate(at)],
+    ["steps", "manual", formatDateTime(at)],
+    ["weight", "health_app", formatDateTime(at)],
+  ] as const)("of %s from %s", (metric_type, source, expected) => {
+    expect(readingWhen({ metric_type, custom_metric: null, source, measured_at: at })).toBe(expected);
   });
 });

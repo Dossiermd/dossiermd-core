@@ -28,7 +28,7 @@ import {
   type PctSex,
 } from "@/lib/percentiles";
 import { RangeCopy } from "@/lib/ranges";
-import { drawableBand, formatBand, formatReadingValue, metricGoodDirection, trendTone } from "@/lib/schedule";
+import { drawableBand, formatBand, formatReadingValue, groupThousands, metricGoodDirection, trendTone } from "@/lib/schedule";
 import type { MetricType, SeriesSummary } from "@/lib/types";
 import { isIntervalScale } from "@/lib/units";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -36,45 +36,53 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 
 function num(n: number | null | undefined, dp = 1): string {
   if (n == null) return "—";
-  return Number.isInteger(n) ? String(n) : n.toFixed(dp);
+  return groupThousands(Number.isInteger(n) ? String(n) : n.toFixed(dp));
 }
 
-function Stat({
-  label,
-  value,
-  tone,
-  help,
-}: {
+interface Figure {
   label: string;
   value: string;
   tone?: string;
   // Plain-language explanation of a jargon stat, surfaced on hover/focus (progressive
   // disclosure — a newcomer isn't expected to know "IQR").
   help?: string;
-}) {
+}
+
+/** The one figure that sums the window up, large, with its unit small beside it. TWIN: Android/iOS `LeadFigure`. */
+function LeadFigure({ label, value }: Figure) {
+  const [figure, ...unit] = value.split(" ");
   return (
-    // `min-w-0` + wrapping keep a long value inside its own grid cell.
-    <div
-      className={cn(
-        "min-w-0 py-1",
-        help && "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-      )}
-      title={help}
-      role={help ? "group" : undefined}
-      tabIndex={help ? 0 : undefined}
-      aria-label={help ? `${label}: ${value}. ${help}` : undefined}
-    >
-      <p
-        className={cn(
-          "font-serif text-2xl font-medium tabular-nums leading-none [overflow-wrap:anywhere]",
-          tone,
-        )}
-      >
-        {value}
+    <div>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 font-serif text-3xl font-medium tabular-nums leading-none">
+        {figure}
+        {unit.length > 0 && <span className="font-sans text-sm font-normal text-muted-foreground">{` ${unit.join(" ")}`}</span>}
       </p>
-      <p className={cn("mt-1.5 text-xs text-muted-foreground", help && "underline decoration-dotted underline-offset-2")}>
-        {label}
-      </p>
+    </div>
+  );
+}
+
+/** Figures one under the other, name left and value right, so they line up whatever their length
+ *  ("118/72–132/88 mmHg"). TWIN: Android/iOS `FigureRows`. */
+function FigureRows({ rows }: { rows: Figure[] }) {
+  return (
+    <div className="divide-y divide-border">
+      {rows.map(({ label, value, tone, help }) => (
+        <div
+          key={label}
+          className={cn(
+            "flex items-baseline justify-between gap-4 py-2 text-sm",
+            help && "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+          title={help}
+          role={help ? "group" : undefined}
+          tabIndex={help ? 0 : undefined}
+          aria-label={help ? `${label}: ${value}. ${help}` : undefined}
+        >
+          <span className={cn("text-muted-foreground", help && "underline decoration-dotted underline-offset-2")}>{label}</span>
+          <span className={cn("min-w-0 text-right font-semibold tabular-nums [overflow-wrap:anywhere]", tone)}>{value}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -198,9 +206,12 @@ export function MetricAnalyticsPanel({
   const high = band.high ?? null;
   const bp = metric === "blood_pressure";
   const v2 = s.value2 ?? null;
+  const of = unit ? ` (${unit})` : "";
   const sysOnly = bp ? " (systolic)" : "";
   const latest = s.latest;
   const daily = s.daily_totals;
+
+  const { lead, rows } = panelFigures(metric, s, unit, { cumulative, sparse, adult: adultBmiBands });
 
   const extremeNote = (() => {
     if (bp || cumulative || sparse) return null;
@@ -243,54 +254,19 @@ export function MetricAnalyticsPanel({
         <span className="text-xs text-muted-foreground">
           {cumulative
             ? `${daily?.days_logged ?? 0} day${daily?.days_logged === 1 ? "" : "s"}`
-            : `${s.n} reading${s.n === 1 ? "" : "s"}`}
+            : `${num(s.n)} reading${s.n === 1 ? "" : "s"}`}
         </span>
       </CardHeader>
       <CardContent className="space-y-4">
         {urgent}
         {excluded > 0 && <p>{excluded} excluded from calculations — Unit needs review.</p>}
 
-        <Insights metric={metric} s={s} unit={unit} low={low} high={high} sparse={sparse}
-          adultBmiBands={adultBmiBands} growthHref={growthHref} />
-
-        {bp ? (
-          <>
-            {/* The average leads the insights above ("Average BP"), so it isn't repeated here. */}
-            <div className="grid grid-cols-2 gap-3">
-              <Stat
-                label="Latest"
-                value={latest ? `${num(latest.value)}/${latest.value2 != null ? num(latest.value2) : "—"}${u}` : "—"}
-              />
-              <Stat
-                label="Range"
-                value={`${num(s.min)}/${num(v2?.min)}–${num(s.max)}/${num(v2?.max)}${u}`}
-                help="Lowest and highest systolic, and lowest and highest diastolic — not necessarily from the same reading."
-              />
-            </div>
-            {trendPill}
-          </>
-        ) : cumulative && daily ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Daily average" value={`${num(daily.mean, 0)}${u}`} help="Per logged day." />
-            <Stat label="Best day" value={`${num(daily.max, 0)}${u}`} />
-            <Stat label="Total" value={`${num(daily.total, 0)}${u}`} />
-            <Stat label="Days logged" value={daily.days_logged != null ? String(daily.days_logged) : "—"} />
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-3 gap-3">
-              <Stat label="Latest" value={latest ? `${num(latest.value)}${u}` : "—"} />
-              <Stat
-                label="Average"
-                value={`${num(s.mean)}${u}`}
-                help={extremeNote ? "A plain average — an extreme reading can move it a long way." : undefined}
-              />
-              <Stat label="Range" value={`${num(s.min)}–${num(s.max)}${u}`} />
-            </div>
-            {extremeNote && <p className="text-xs text-muted-foreground">{extremeNote}</p>}
-            {trendPill}
-          </>
-        )}
+        {lead && <LeadFigure {...lead} />}
+        {extremeNote && <p className="text-xs text-muted-foreground">{extremeNote}</p>}
+        {!cumulative && trendPill}
+        <FigureRows rows={rows} />
+        {/* A known child's BMI: the Growth note stands where the adult category would be. */}
+        {metric === "bmi" && latest && !adultBmiBands && <BmiChildNote growthHref={growthHref} />}
 
         {rangeBar}
 
@@ -298,36 +274,37 @@ export function MetricAnalyticsPanel({
 
         {!cumulative && !sparse && (
           <Disclosure label="More statistics" forceOpen={forPrint}>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <Stat label={`Median${sysOnly}`} value={`${num(s.median)}${u}`} help="The middle reading." />
-              <Stat
-                label={`Middle 50%${sysOnly}`}
-                value={`${num(s.p25)}–${num(s.p75)}${u}`}
-                help="Where the central half of readings fall (25th–75th percentile / IQR)."
-              />
-              <Stat
-                label={`Spread (SD)${sysOnly}`}
-                value={`±${num(s.sd)}${u}`}
-                help="Standard deviation — typical distance of a reading from the average."
-              />
-              {s.sd != null && s.mean != null && s.mean !== 0 && !isIntervalScale(metric, s.unit) && (
-                <Stat
-                  label={`Consistency (CV)${sysOnly}`}
-                  value={`${num((s.sd / Math.abs(s.mean)) * 100, 0)}%`}
-                  help="Coefficient of variation — spread relative to the average. Lower is more consistent."
-                />
-              )}
-              <Stat
-                label={windowLabel ? `Readings · ${windowLabel}` : "Readings"}
-                value={s.n.toLocaleString()}
-                help="Every reading in this window."
-              />
-            </div>
+            <FigureRows
+              rows={[
+                { label: `Median${sysOnly}`, value: `${num(s.median)}${u}`, help: "The middle reading." },
+                {
+                  label: `Middle 50%${sysOnly}`,
+                  value: `${num(s.p25)}–${num(s.p75)}${u}`,
+                  help: "Where the central half of readings fall (25th–75th percentile / IQR).",
+                },
+                {
+                  label: `Spread (SD)${sysOnly}`,
+                  value: `±${num(s.sd)}${u}`,
+                  help: "Standard deviation — typical distance of a reading from the average.",
+                },
+                ...(s.sd != null && s.mean != null && s.mean !== 0 && !isIntervalScale(metric, s.unit) ? [{
+                  label: `Consistency (CV)${sysOnly}`,
+                  value: `${num((s.sd / Math.abs(s.mean)) * 100, 0)}%`,
+                  help: "Coefficient of variation — spread relative to the average. Lower is more consistent.",
+                }] : []),
+                // The card's own count has no window beside it.
+                ...(windowLabel ? [{ label: `Readings · ${windowLabel}`, value: num(s.n), help: "Every reading in this window." }] : []),
+              ]}
+            />
           </Disclosure>
         )}
 
+        {!sparse && cumulative && (
+          <PatternBars title={`Average by weekday${of}`} buckets={weekdayFromSummary(daily?.by_weekday ?? [])} />
+        )}
+
         {!sparse && (
-          <Disclosure label="Distribution & patterns" forceOpen={forPrint}>
+          <Disclosure label={cumulative ? "Distribution" : "Distribution & patterns"} forceOpen={forPrint}>
             <Histogram
               title={bp ? "Systolic distribution" : undefined}
               bins={histogramFromSummary((cumulative ? daily?.histogram : s.histogram) ?? [])}
@@ -347,18 +324,12 @@ export function MetricAnalyticsPanel({
               />
             )}
             {!cumulative && (
-              <PatternBars title={bp ? "Systolic by time of day" : "By time of day"} buckets={partOfDayFromSummary(s.by_hour ?? [])} unit={unit} />
-            )}
-            {bp && v2 && (
-              <PatternBars title="Diastolic by time of day" buckets={partOfDayFromSummary(v2.by_hour ?? [])} unit={unit} />
-            )}
-            <PatternBars
-              title={cumulative ? "Average by weekday" : bp ? "Systolic by weekday" : "By weekday"}
-              buckets={weekdayFromSummary((cumulative ? daily?.by_weekday : s.by_weekday) ?? [])}
-              unit={unit}
-            />
-            {bp && v2 && (
-              <PatternBars title="Diastolic by weekday" buckets={weekdayFromSummary(v2.by_weekday ?? [])} unit={unit} />
+              <>
+                <PatternBars title={`${bp ? "Systolic by time of day" : "By time of day"}${of}`} buckets={partOfDayFromSummary(s.by_hour ?? [])} />
+                {bp && v2 && <PatternBars title={`Diastolic by time of day${of}`} buckets={partOfDayFromSummary(v2.by_hour ?? [])} />}
+                <PatternBars title={`${bp ? "Systolic by weekday" : "By weekday"}${of}`} buckets={weekdayFromSummary(s.by_weekday ?? [])} />
+                {bp && v2 && <PatternBars title={`Diastolic by weekday${of}`} buckets={weekdayFromSummary(v2.by_weekday ?? [])} />}
+              </>
             )}
             {/* The reference tables are adults' (18 and over). */}
             {!cumulative && adultBmiBands && <PercentileInsight metric={metric} s={s} sex={sex} ageYears={ageYears} />}
@@ -429,39 +400,25 @@ function PercentileInsight({
   );
 }
 
-/** A small labelled bar chart for pattern breakdowns (time-of-day, weekday). */
-function PatternBars({ title, buckets, unit }: { title: string; buckets: Bucket[]; unit: string }) {
-  const active = buckets.filter((b) => b.count > 0);
-  if (active.length < 2) return null;
-  const max = Math.max(...active.map((b) => b.mean), 1);
+/** One bar per time of day or weekday, each with its name and its value, so every one can be read. The
+ *  title says what is measured and its unit. TWIN: Android/iOS `PatternBars`. */
+function PatternBars({ title, buckets }: { title: string; buckets: Bucket[] }) {
+  const shown = buckets.filter((b) => b.count > 0);
+  if (shown.length < 2) return null;
+  const max = Math.max(...shown.map((b) => b.mean), 1);
+  const dp = max >= 100 ? 0 : 1;
   return (
     <div className="space-y-1.5">
       <p className="text-xs font-medium text-muted-foreground">{title}</p>
-      {/* min-h rather than a fixed height: value label + bar + axis label. */}
-      <div
-        className="flex items-end gap-1.5"
-        style={{ minHeight: 96 }}
-        role="img"
-        aria-label={`${title}: average ${unit ? `${unit} ` : ""}per bucket — ${active
-          .map((b) => `${b.label} ${num(b.mean)}`)
-          .join(", ")}.`}
-      >
-        {buckets.map((b) => (
-          <div key={b.label} className="flex flex-1 flex-col items-center justify-end gap-1">
-            <span className="text-[10px] tabular-nums text-muted-foreground">
-              {b.count ? num(b.mean) : "—"}
-            </span>
-            <div
-              className={cn("w-full rounded-t", b.count ? "bg-primary/60" : "bg-transparent")}
-              style={{ height: `${(b.mean / max) * 56}px` }}
-              title={`${b.label}: ${b.count ? `${num(b.mean)}${unit ? ` ${unit}` : ""} (n=${b.count})` : "no data"}`}
-            />
-            <span className="text-center text-[10px] leading-tight text-muted-foreground">
-              {b.label}
-            </span>
-          </div>
+      <ul className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 text-xs" aria-label={title}>
+        {shown.map((b) => (
+          <li key={b.label} className="contents">
+            <span className="text-muted-foreground">{b.label}</span>
+            <span aria-hidden="true" className="h-3 rounded-r bg-primary/60" style={{ width: `${(b.mean / max) * 100}%` }} />
+            <span className="text-right tabular-nums">{num(b.mean, dp)}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -580,168 +537,136 @@ function Histogram({
   );
 }
 
-/**
- * The plain-language interpretation for a metric — from the summary only. Categories read the
- * summary's means/latest; shares read the response's server-policy percentages. A figure the
- * summary does not carry (fever or below-95% counts, fixed-band shares) is omitted rather than
- * reduced from drawing points.
- */
-function Insights({
-  metric,
-  s,
-  unit,
-  low,
-  high,
-  sparse,
-  adultBmiBands,
-  growthHref,
-}: {
-  metric: MetricType;
-  s: SeriesSummary;
-  unit: string;
-  low: number | null;
-  high: number | null;
-  sparse: boolean;
-  adultBmiBands: boolean;
-  growthHref?: string | null;
-}) {
+/** The panel's figures: the one that leads, and the rest in reading order. A figure stands once: "Latest"
+ *  and "Range" cover what an insight would repeat. TWIN: Android/iOS `panelFigures`. */
+function panelFigures(
+  metric: MetricType,
+  s: SeriesSummary,
+  unit: string,
+  { cumulative, sparse, adult }: { cumulative: boolean; sparse: boolean; adult: boolean },
+): { lead: Figure | null; rows: Figure[] } {
   const u = unit ? ` ${unit}` : "";
+  if (cumulative) {
+    const daily = s.daily_totals;
+    if (!daily) return { lead: null, rows: [] };
+    return {
+      lead: { label: "Daily average", value: `${num(daily.mean, 0)}${u}` },
+      rows: [
+        { label: "Best day", value: `${num(daily.max, 0)}${u}` },
+        { label: "Total", value: `${num(daily.total, 0)}${u}` },
+      ],
+    };
+  }
+  const latest = s.latest;
+  const insights = metricInsights(metric, s, u, sparse, adult);
+  if (metric === "blood_pressure") {
+    const v2 = s.value2;
+    return {
+      lead: insights[0] ?? null,
+      rows: [
+        ...insights.slice(1),
+        { label: "Latest", value: latest ? `${num(latest.value)}/${num(latest.value2)}${u}` : "—" },
+        {
+          label: "Range",
+          value: `${num(s.min)}/${num(v2?.min)}–${num(s.max)}/${num(v2?.max)}${u}`,
+          help: "Lowest and highest systolic, and lowest and highest diastolic — not necessarily from the same reading.",
+        },
+      ],
+    };
+  }
+  return {
+    lead: { label: "Average", value: s.mean == null ? "—" : `${num(s.mean)}${u}` },
+    rows: [
+      ...insights,
+      { label: "Latest", value: latest ? `${num(latest.value, metric === "inr" ? 2 : 1)}${u}` : "—" },
+      { label: "Range", value: `${num(s.min)}–${num(s.max)}${u}` },
+    ],
+  };
+}
+
+/**
+ * The plain-language figures for a metric — from the summary only. Categories read the summary's
+ * means/latest; shares read the response's server-policy percentages. A figure the summary does not
+ * carry (fever or below-95% counts, fixed-band shares) is omitted rather than reduced from drawing
+ * points. TWIN: Android/iOS `metricInsightTiles`.
+ */
+function metricInsights(metric: MetricType, s: SeriesSummary, u: string, sparse: boolean, adult: boolean): Figure[] {
   const within = !sparse && s.percentages ? Math.round(s.percentages.within) : null;
+  const { low, high } = drawableBand(s.resolved_range);
   const latest = s.latest?.value ?? null;
 
-  if (metric === "blood_pressure") {
-    if (s.mean == null) return null;
-    const sys = Math.round(s.mean);
-    const dia = s.value2?.mean != null ? Math.round(s.value2.mean) : null;
-    // The category needs a window-mean verdict from the server (enough paired readings).
-    const meanReady = (s.verdicts ?? []).some((v) => v.basis === "window_mean");
-    // The stages are adults' cut-points: for someone under 18 the summary carries no share below
-    // them, and then there is no category either.
-    const cat = dia != null && s.bp_below_stage1 ? bpCategory(sys, dia) : null;
-    const below = !sparse ? s.bp_below_stage1?.percentage ?? null : null;
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Average BP" value={`${sys}/${dia ?? "—"}${u}`} />
-        {meanReady && cat && <Stat label="Category" value={cat.label} tone={cat.tone} />}
-        {below != null && (
-          <Stat
-            label="Below 130/80"
-            value={`${Math.round(below)}%`}
-            help="Readings with systolic under 130 and diastolic under 80 — below the stage 1 high blood pressure threshold. Fixed guideline cut-offs, not the range shaded on your chart."
-          />
-        )}
-      </div>
-    );
+  switch (metric) {
+    case "blood_pressure": {
+      if (s.mean == null) return [];
+      const sys = Math.round(s.mean);
+      const dia = s.value2?.mean != null ? Math.round(s.value2.mean) : null;
+      // The category needs a window-mean verdict from the server (enough paired readings).
+      const meanReady = (s.verdicts ?? []).some((v) => v.basis === "window_mean");
+      // The stages are adults' cut-points: for someone under 18 the summary carries no share below
+      // them, and then there is no category either.
+      const cat = meanReady && dia != null && s.bp_below_stage1 ? bpCategory(sys, dia) : null;
+      const below = !sparse ? s.bp_below_stage1?.percentage ?? null : null;
+      return [
+        { label: "Average BP", value: `${sys}/${dia ?? "—"}${u}` },
+        ...(cat ? [{ label: "Category", value: cat.label, tone: cat.tone }] : []),
+        ...(below != null ? [{
+          label: "Below 130/80",
+          value: `${Math.round(below)}%`,
+          help: "Readings with systolic under 130 and diastolic under 80 — below the stage 1 high blood pressure threshold. Fixed guideline cut-offs, not the range shaded on your chart.",
+        }] : []),
+      ];
+    }
+    case "weight": {
+      if (s.first == null || s.last == null) return [];
+      const change = s.last - s.first;
+      const days = s.start && s.end ? (Date.parse(s.end) - Date.parse(s.start)) / 86_400_000 : 0;
+      // A rate needs a span to divide by.
+      const perWeek = days >= 1 && s.n >= 2 ? (change / days) * 7 : null;
+      const signed = (n: number) => `${n >= 0 ? "+" : ""}${num(n)}${u}`;
+      return [
+        { label: "Net change", value: signed(change) },
+        {
+          label: "Per week",
+          value: perWeek == null ? "—" : signed(perWeek),
+          help: perWeek == null ? "Needs readings at least a day apart." : undefined,
+        },
+      ];
+    }
+    case "bmi": {
+      // Adult cut-points only: a known child gets the Growth note in place of a category.
+      const cat = latest == null ? null : bmiCategory(latest, !adult);
+      return cat ? [{ label: "Category", value: cat.label, tone: cat.tone }] : [];
+    }
+    // The average, the latest and the range say it all.
+    case "heart_rate":
+    case "temperature":
+    case "oxygen_saturation":
+      return [];
+    case "peak_flow": {
+      // Asthma action-plan zones are % of PERSONAL BEST over this window (the summary's max).
+      const best = s.max;
+      if (best == null || best <= 0) return [];
+      const p = latest != null ? Math.round((latest / best) * 100) : null;
+      const zone = p == null ? null
+        : p >= 80 ? { label: "Green zone", tone: "text-success" }
+        : p >= 50 ? { label: "Yellow zone", tone: "text-ochre" }
+        : { label: "Red zone", tone: "text-destructive" };
+      return [
+        { label: "Best (this window)", value: `${Math.round(best)}${u}` },
+        ...(p != null ? [{ label: "Latest vs best", value: `${p}%`, tone: zone?.tone }] : []),
+        ...(zone ? [{ label: "Zone", value: zone.label, tone: zone.tone }] : []),
+      ];
+    }
+    default: {
+      if (within == null || low == null || high == null) return [];
+      const help = summaryMethodLabel(s.range_method) ?? undefined;
+      // INR: time in the server-resolved therapeutic range, by the response's own method.
+      return metric === "inr"
+        ? [{
+            label: `In range (${formatBand(low, high)})`, value: `${within}%`, help,
+            tone: within >= 70 ? "text-success" : within >= 50 ? "text-ochre" : "text-destructive",
+          }]
+        : [{ label: `Within your range (${formatBand(low, high)})`, value: `${within}%`, help }];
+    }
   }
-
-  if (metric === "heart_rate") {
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Lowest" value={`${s.min != null ? Math.round(s.min) : "—"}${u}`} />
-        <Stat label="Peak" value={`${s.max != null ? Math.round(s.max) : "—"}${u}`} />
-      </div>
-    );
-  }
-
-  if (metric === "weight") {
-    if (s.first == null || s.last == null) return null;
-    const change = s.last - s.first;
-    const days = s.start && s.end ? (Date.parse(s.end) - Date.parse(s.start)) / 86_400_000 : 0;
-    // A rate needs a span to divide by.
-    const perWeek = days >= 1 && s.n >= 2 ? (change / days) * 7 : null;
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat
-          label="Net change"
-          value={`${change >= 0 ? "+" : ""}${num(change)}${u}`}
-        />
-        <Stat
-          label="Per week"
-          value={perWeek == null ? "—" : `${perWeek >= 0 ? "+" : ""}${num(perWeek)}${u}`}
-          help={perWeek == null ? "Needs readings at least a day apart." : undefined}
-        />
-        <Stat label="Lowest" value={`${num(s.min)}${u}`} />
-      </div>
-    );
-  }
-
-  if (metric === "bmi" && latest != null) {
-    // Adult cut-points only: a known child gets the Growth note in place of a category.
-    const cat = bmiCategory(latest, !adultBmiBands);
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Latest BMI" value={num(latest)} tone={cat?.tone} />
-        {cat ? <Stat label="Category" value={cat.label} tone={cat.tone} /> : <BmiChildNote growthHref={growthHref} />}
-      </div>
-    );
-  }
-
-  if (metric === "temperature") {
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Highest" value={`${num(s.max)}${u}`} />
-      </div>
-    );
-  }
-
-  if (metric === "oxygen_saturation") {
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Lowest SpO₂" value={`${num(s.min)}%`} tone={s.min != null && s.min < 95 ? "text-ochre" : undefined} />
-      </div>
-    );
-  }
-
-  if (metric === "peak_flow") {
-    // Asthma action-plan zones are % of PERSONAL BEST over this window (the summary's max).
-    const best = s.max;
-    if (best == null || best <= 0) return null;
-    const p = latest != null ? Math.round((latest / best) * 100) : null;
-    const zone =
-      p == null
-        ? null
-        : p >= 80
-          ? { label: "Green zone", tone: "text-success" }
-          : p >= 50
-            ? { label: "Yellow zone", tone: "text-ochre" }
-            : { label: "Red zone", tone: "text-destructive" };
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Best (this window)" value={`${Math.round(best)}${u}`} />
-        {p != null && <Stat label="Latest vs best" value={`${p}%`} tone={zone?.tone} />}
-        {zone && <Stat label="Zone" value={zone.label} tone={zone.tone} />}
-      </div>
-    );
-  }
-
-  if (metric === "inr") {
-    // Time in the server-resolved therapeutic range, by the response's own method.
-    if (within == null && latest == null) return null;
-    return (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {within != null && low != null && high != null && (
-          <Stat
-            label={`In range (${formatBand(low, high)})`}
-            value={`${within}%`}
-            help={summaryMethodLabel(s.range_method) ?? undefined}
-            tone={within >= 70 ? "text-success" : within >= 50 ? "text-ochre" : "text-destructive"}
-          />
-        )}
-        {latest != null && <Stat label="Latest INR" value={num(latest, 2)} />}
-      </div>
-    );
-  }
-
-  // Generic (custom metrics + presets without a special block): the server's within-range share.
-  if (within == null) return null;
-  return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      <Stat
-        label={`Within your range (${low != null ? formatReadingValue(low) : "–"}–${high != null ? formatReadingValue(high) : "–"})`}
-        value={`${within}%`}
-        help={summaryMethodLabel(s.range_method) ?? undefined}
-        tone={within >= 80 ? "text-success" : within >= 50 ? "text-ochre" : "text-destructive"}
-      />
-    </div>
-  );
 }

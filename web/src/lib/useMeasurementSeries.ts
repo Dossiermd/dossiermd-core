@@ -235,6 +235,8 @@ export function useMeasurementSeries({
       grain: bucketGrain, start: plan!.start, end: plan!.end,
     }),
     enabled: on && !!plan,
+    // Each read takes the server further with a history it is preparing.
+    refetchInterval: (query) => query.state.data?.coverage?.rebuilding ? 3_000 : false,
   });
   const edges = useQueries({
     queries: (plan?.edges ?? []).map((edge) => ({
@@ -322,10 +324,10 @@ export function useMeasurementSeries({
   const routingNote = rawRefused
     ? (showBuckets ? rawRefusedNote(grain === "day" ? "day" : "hour") : null)
     : !fellBack
-    ? usable && coverage?.truncated ? "Only the most recent part of this history is summarised — older data isn't shown." : null
+    ? usable && coverage?.truncated ? "This chart doesn't reach the very start of your history." : null
     : showRawAnyway
       ? clamped ? `Showing every reading from the last ${RAW_ESCAPE_DAYS} days.` : "Showing every reading in this window."
-      : reason ? fallbackNote(reason, RAW_ANALYTICS_DAYS) : null;
+      : reason && (clamped || reason === "mixed-units") ? fallbackNote(reason, RAW_ANALYTICS_DAYS) : null;
   const excluded = selectedRows.filter(m => !measurementForComputation(m)).length;
   const note = [routingNote, excluded ? `${excluded} excluded from calculations — Unit needs review.` : null].filter(Boolean).join(" ") || null;
   return {

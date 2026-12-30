@@ -139,15 +139,16 @@ extension MeasurementOut {
     }
 }
 
-/// One reading figure: a whole number as is ("70", "8210" — never grouped), anything else to
+/// One reading figure: a whole number as is ("70", "8,210"), anything else to
 /// exactly one decimal ("154.3", "100.0"), rounded on the double's EXACT binary value with ties
 /// away from zero — JavaScript's `toFixed(1)`, which web `formatReading` uses. `String(format:)`
-/// breaks an exact tie to even instead (1.25 → "1.2"; web says "1.3"). TWIN: Android
+/// breaks an exact tie to even instead (1.25 → "1.2"; web says "1.3"). Thousands are grouped
+/// (`groupThousands`). TWIN: Android
 /// `fmtReadingValue` (ui/Screens.kt).
 func fmtReadingValue(_ v: Double) -> String {
     guard v.isFinite else { return String(v) }
     if v.truncatingRemainder(dividingBy: 1.0) == 0.0 {
-        return v.magnitude < 1e15 ? String(Int64(v)) : String(format: "%.0f", v)
+        return groupThousands(v.magnitude < 1e15 ? String(Int64(v)) : String(format: "%.0f", v))
     }
     let a = v.magnitude
     let whole = a.rounded(.down)
@@ -160,7 +161,15 @@ func fmtReadingValue(_ v: Double) -> String {
     let t = (p - digit) - 0.5
     let up = t > 0 || (t == 0 && err >= 0)
     let tenths = Int64(whole) * 10 + Int64(digit) + (up ? 1 : 0)
-    return (v < 0 ? "-" : "") + "\(tenths / 10).\(tenths % 10)"
+    return groupThousands((v < 0 ? "-" : "") + "\(tenths / 10).\(tenths % 10)")
+}
+
+/// Commas in a printed number's whole part: "464072" → "464,072". For display only, never an input's
+/// text. TWIN: web `groupThousands` (lib/schedule.ts) ↔ Android `groupThousands`.
+func groupThousands(_ number: String) -> String {
+    let whole = number.prefix { $0 != "." }
+    return whole.replacingOccurrences(of: "(?<=\\d)(?=(\\d{3})+$)", with: ",", options: .regularExpression)
+        + number.dropFirst(whole.count)
 }
 
 /// A reference band as shown: "3.9–7.8", or a blood-pressure pair "90–120/60–80" when the second
@@ -882,9 +891,9 @@ struct MeasurementChart: View {
         .onChange(of: seriesKey) { _, _ in fitTypical = false }
     }
 
-    /// A point's date and time, or its day alone when the points are whole days.
+    /// A point's date and time, or its day alone when the points are whole days or a day's total.
     private func pointWhen(_ p: ChartPt, _ context: FormatContext) -> String {
-        dateOnly ? fmtDay(p.t, context: context) : fmtInstant(p.t, context: context)
+        dateOnly || cumulative ? fmtDay(p.t, context: context) : fmtInstant(p.t, context: context)
     }
 
     private func computeWindow(sorted: [ChartPt], effSel: TimeRangeSel) -> ChartWindow {
@@ -1072,8 +1081,8 @@ struct MeasurementChart: View {
         }
         if let last = pts.last {
             // The last point of a bucketed series is a bucket MEAN (or day total), never a reading.
-            let latestLabel = grain == .raw ? "Latest"
-                : (cumulative ? "Latest daily total" : "Latest \(grainAdjective(grain)) mean")
+            let latestLabel = cumulative ? "Latest daily total"
+                : (grain == .raw ? "Latest" : "Latest \(grainAdjective(grain)) mean")
             MutedText("\(latestLabel) \(readingText(last, paired))\(unit) · \(pointWhen(last, formatContext))")
         }
         ForEach(bandCaptions(refLabel, band, band2, paired, unit, formatValue), id: \.self) { caption in

@@ -215,15 +215,15 @@ export function fallbackNote(reason: FallbackReason, days: number, grain: Grain 
     case "raw-too-large":
       return rawRefusedNote(grain === "day" ? "day" : "hour");
     case "error":
-      return `Couldn't load the summarised history — showing the last ${days} days of readings.`;
+      return `Couldn't load your full history. This chart shows the last ${days} days.`;
     case "mixed-units":
-      return `This series mixes units, so it's charted from raw readings over the last ${days} days.`;
+      return `This series mixes units, so this chart shows the last ${days} days.`;
     case "rebuilding":
-      return `Rebuilding history — showing the last ${days} days of readings while the summary is prepared.`;
+      return `Preparing your full history. Until it's ready, this chart shows the last ${days} days.`;
     case "not-built":
       // Deliberately does NOT promise a rebuild. The readings exist and are reachable; the
       // summary that makes a wide window cheap simply hasn't been built for this account.
-      return `Summarised history isn't built for this metric yet — showing the last ${days} days of readings.`;
+      return `Your full history can't be shown right now. This chart shows the last ${days} days.`;
   }
 }
 

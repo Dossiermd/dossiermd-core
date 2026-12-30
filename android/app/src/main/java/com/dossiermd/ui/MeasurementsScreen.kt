@@ -1371,10 +1371,10 @@ internal fun recentReadingLine(m: MeasurementOut): String =
 /** When a reading was taken. A day's total from a device is stamped at noon, which is no time of day:
  *  it names its day only. TWIN: web `readingWhen` (lib/schedule.ts) ↔ iOS `readingWhen`. */
 internal fun readingWhen(m: MeasurementOut): String = measuredMillis(m.measured_at).let {
-    if (isCumulativeMetric(m.metric_type, m.custom_metric) && !isUserEntered(m.source)) fmtDay(it) else fmtInstant(it)
+    if (isCumulativeMetric(m.metric_type, m.custom_metric) && m.source !in DAY_TOTAL_TYPED_SOURCES) fmtDay(it) else fmtInstant(it)
 }
 
-/** The line under a day's total: "Today so far", or its day. TWIN: web/iOS `dayTotalCaption`. */
+/** The line under a day's total: "Today so far", or its day. TWIN: web `dayTotalCaption`. */
 internal fun dayTotalCaption(measuredAt: String, today: java.time.LocalDate): String {
     val day = localDayOf(measuredAt, displayZone())
     return if (day == today) "Today so far" else fmtDate(day.toString())

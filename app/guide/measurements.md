@@ -243,25 +243,27 @@ to be under 18 (at death for the deceased) gets the average alone. The server su
 (`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
 twin `isKnownMinor` in `web/src/lib/analytics.ts` (web and viewer) and both phone apps), so web, shared reports and the AI connector
 follow it, and the phones pass `minor` to `metricInsightTiles`;
-heart_rate → resting/peak; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
+weight → net change; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
 tile; `bmiCategory(bmi, minor)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
 `UI/Analytics.swift`. The tile card's `whtrCategory`/`whrCategory`/`briCategory` take the same `minor`
-(`isKnownMinor`; phones `minorIfRead`, null while the row is unread: no category and no note) and return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); temperature →
-highest; oxygen_saturation → lowest; inr → share in the person's own range); **custom**
+(`isKnownMinor`; phones `minorIfRead`, null while the row is unread: no category and no note) and return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); heart_rate,
+temperature and oxygen_saturation → none, the average, latest and range say it; inr → share in the person's own range); **custom**
 metrics (and presets without a block) get generic stats + reference-range adherence. **Panel layout is
 progressive-disclosure (all three clients, kept in lockstep; tiered by how many readings the window holds —
-see "Sparse series" below):** it **leads with the plain-language insight**
-(category / % in range / TTR), then a few **key figures** (latest/avg/range + a **semantically-toned recent-trend
+see "Sparse series" below):** it **leads with one figure** (the average; for a cumulative metric the daily
+average), the reading or day count beside the title, then **rows** with the plain-language insight (category / % in
+range / TTR), the latest value and the range, each figure once (`panelFigures`), and a **semantically-toned recent-trend
 pill** via the `metricGoodDirection`/`trendTone` twin — a rise in steps/HRV is sage-good, a rise in resting HR
 ochre-concerning, a direction-neutral metric steel-informational; the chart-header trend pill uses the same
 tone), then the **time-in-range bar** always visible; the **raw statistics** (median/**middle-50% (IQR)**/**spread
-(SD)**/**consistency (CV)**/readings — plainer labels with hover/`title` explanations) collapse under a **"More
+(SD)**/**consistency (CV)** — plainer labels with hover/`title` explanations) collapse under a **"More
 statistics"** disclosure (no CV for a temperature: `isIntervalScale`, since 0° is an arbitrary point and the
-percentage would depend on the unit), and the **value-distribution histogram** + **time-of-day/weekday pattern bars** +
+percentage would depend on the unit), and the **value-distribution histogram** + **time-of-day/weekday pattern bars** (one
+named row per bucket; a cumulative metric shows its weekday averages without a tap) +
 population-percentile block collapse under **"Distribution & patterns"** (web `Disclosure` ↔ Android
-`ExpandSection`, collapsed by default). Charts carry axis labels + a text alternative (histogram/pattern bars set
-`role="img"`/`contentDescription`). Shared math is a twin: web `lib/analytics.ts` +
+`ExpandSection`, collapsed by default). Charts carry axis labels + a text alternative (the histogram sets
+`role="img"`/`contentDescription`; each pattern bar has its value as text). Shared math is a twin: web `lib/analytics.ts` +
 `components/MetricAnalyticsPanel.tsx` ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` (`bpCategory`,
 `bmiCategory`, the `*FromSummary` mappers; `sparseStatsHint` on the phones) wired in `MeasurementsScreen`. **Blood
 pressure is a pair:** paired key figures (Latest "120/80 mmHg" from one reading, and Range;
@@ -382,10 +384,9 @@ fetch, plus one additive filter. The constants are twins — `SPARSE_READINGS = 
   header count, insight block, key figures and the `sparseStatsHint` line; the trend pill, time-in-range
   bar, "More statistics" and "Distribution & patterns" are hidden, and the insight block keeps its
   categories, counts, extremes and ratios but drops every percentage-of-readings share — BP "Below
-  130/80", INR "In range" ("Latest INR" stays) and the generic
+  130/80", INR "In range" and the generic
   "Within range" — because "100% · Within range" of three readings is the claim the hidden time-in-range
-  bar avoids; a block left with nothing renders nothing. Twin: web `MetricAnalyticsPanel` `Insights`
-  (`sparse` prop) ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` `metricInsightTiles`, pinned by
+  bar avoids; a block left with nothing renders nothing. Twin: web `MetricAnalyticsPanel` `metricInsights` ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` `metricInsightTiles`, pinned by
   `MetricAnalyticsPanel.test.tsx` ↔ `AnalyticsPanelTest.kt` ↔ `AnalyticsPanelTests.swift`. `full`: everything.
   The tier is the same whether the chart draws readings or buckets. The clinician report (`ReportView` —
   share link, print, PDF) passes `sparseHint={false}`: the tiers apply there too, but "appear once there

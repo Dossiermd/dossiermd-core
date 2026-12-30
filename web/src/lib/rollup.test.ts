@@ -192,9 +192,9 @@ describe("fallbackReason", () => {
 });
 
 describe("fallbackNote", () => {
-  it("never claims a rebuild is under way unless one is", () => {
-    expect(fallbackNote("not-built", 30)).not.toMatch(/rebuild/i);
-    expect(fallbackNote("rebuilding", 30)).toMatch(/rebuild/i);
+  it("never claims a history is being prepared unless it is", () => {
+    expect(fallbackNote("not-built", 30)).not.toMatch(/preparing/i);
+    expect(fallbackNote("rebuilding", 30)).toMatch(/preparing/i);
   });
 
   it("says how much is shown, so a clamped window is never silent", () => {

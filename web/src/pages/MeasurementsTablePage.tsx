@@ -26,13 +26,13 @@ import { readState, sectionReadError } from "@/lib/readState";
 import { ownWrite } from "@/lib/realtime";
 import { SOURCE_LABEL } from "@/lib/labs";
 import { rangeVerdictLabel } from "@/lib/ranges";
-import { customMetricLabel, measurementSourceLabel, METRICS, metricLabel } from "@/lib/schedule";
+import { customMetricLabel, measurementSourceLabel, METRICS, metricLabel, readingWhen } from "@/lib/schedule";
 import { readingStatus, type SummaryState } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import type { Measurement, MetricType } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
-import { cn, effectiveTimeZone, formatDateTime, today as todayIso } from "@/lib/utils";
+import { cn, effectiveTimeZone, today as todayIso } from "@/lib/utils";
 import { newFileId } from "@/lib/fileSafety";
 
 type SortKey = "measured_at" | "value";
@@ -461,7 +461,7 @@ function MeasurementsTableContent() {
               const label = m.custom_metric ? customMetricLabel(m.custom_metric) : metricLabel(m.metric_type);
               return (
               <TR key={m.id}>
-                <TD className="whitespace-nowrap">{formatDateTime(m.measured_at)}</TD>
+                <TD className="whitespace-nowrap">{readingWhen(m)}</TD>
                 <TD>{label}</TD>
                 <TD align="right" className="tabular-nums">
                   {m.value}
@@ -493,10 +493,10 @@ function MeasurementsTableContent() {
                 <TD className="max-w-40 truncate text-muted-foreground">{m.notes ?? ""}</TD>
                 <TD align="right" className="whitespace-nowrap">
                   <WriteGate>
-                    <Button variant="ghost" size="icon" aria-label="Edit" title={`Edit ${label} reading from ${formatDateTime(m.measured_at)}`} onClick={() => setEditing(m)}>
+                    <Button variant="ghost" size="icon" aria-label="Edit" title={`Edit ${label} reading from ${readingWhen(m)}`} onClick={() => setEditing(m)}>
                       <Pencil className="size-4" aria-hidden="true" />
                     </Button>
-                    <Button variant="ghost" size="icon" aria-label="Delete" title={`Delete ${label} reading from ${formatDateTime(m.measured_at)}`} onClick={() => setToDelete(m)}>
+                    <Button variant="ghost" size="icon" aria-label="Delete" title={`Delete ${label} reading from ${readingWhen(m)}`} onClick={() => setToDelete(m)}>
                       <Trash2 className="size-4" aria-hidden="true" />
                     </Button>
                   </WriteGate>

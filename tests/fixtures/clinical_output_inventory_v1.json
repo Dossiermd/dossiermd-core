@@ -309,14 +309,14 @@
        "path": "web/src/components/GlucoseAnalyticsView.tsx",
        "owner": "GlucoseAnalyticsBody",
        "kind": "call",
-       "callee": "summaryForDisplay",
+       "callee": "drawableBand",
        "ordinal": 1
       },
       {
        "path": "web/src/components/GlucoseAnalyticsView.tsx",
        "owner": "GlucoseAnalyticsBody",
        "kind": "call",
-       "callee": "drawableBand",
+       "callee": "summaryForDisplay",
        "ordinal": 1
       },
       {
@@ -337,14 +337,7 @@
        "path": "web/src/components/MeasurementSparklines.tsx",
        "owner": "MeasurementSparklines",
        "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/components/MeasurementSparklines.tsx",
-       "owner": "MeasurementSparklines",
-       "kind": "field",
-       "callee": "resolved_range",
+       "callee": "classifyRange",
        "ordinal": 1
       },
       {
@@ -358,7 +351,7 @@
        "path": "web/src/components/MeasurementSparklines.tsx",
        "owner": "MeasurementSparklines",
        "kind": "call",
-       "callee": "classifyRange",
+       "callee": "effectiveRange",
        "ordinal": 1
       },
       {
@@ -376,10 +369,17 @@
        "ordinal": 1
       },
       {
+       "path": "web/src/components/MeasurementSparklines.tsx",
+       "owner": "MeasurementSparklines",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
        "path": "web/src/components/MeasurementsCard.tsx",
        "owner": "MeasurementsCard",
        "kind": "call",
-       "callee": "useMeasurementSummary",
+       "callee": "drawableBand",
        "ordinal": 1
       },
       {
@@ -392,6 +392,13 @@
       {
        "path": "web/src/components/MeasurementsCard.tsx",
        "owner": "MeasurementsCard",
+       "kind": "call",
+       "callee": "useMeasurementSummary",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MeasurementsCard.tsx",
+       "owner": "MeasurementsCard",
        "kind": "field",
        "callee": "resolved_range",
        "ordinal": 1
@@ -399,6 +406,20 @@
       {
        "path": "web/src/components/MeasurementsCard.tsx",
        "owner": "MeasurementsCard",
+       "kind": "field",
+       "callee": "suggested_range",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "<file>",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "MetricAnalyticsPanel",
        "kind": "call",
        "callee": "drawableBand",
        "ordinal": 1
@@ -413,20 +434,6 @@
       {
        "path": "web/src/components/MetricAnalyticsPanel.tsx",
        "owner": "MetricAnalyticsPanel",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/components/MetricAnalyticsPanel.tsx",
-       "owner": "MetricAnalyticsPanel",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/components/MetricAnalyticsPanel.tsx",
-       "owner": "MetricAnalyticsPanel",
        "kind": "field",
        "callee": "daily_totals",
        "ordinal": 1
@@ -435,6 +442,13 @@
        "path": "web/src/components/MetricAnalyticsPanel.tsx",
        "owner": "MetricAnalyticsPanel",
        "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "MetricAnalyticsPanel",
+       "kind": "field",
        "callee": "trend",
        "ordinal": 1
       },
@@ -447,9 +461,142 @@
       },
       {
        "path": "web/src/components/MetricAnalyticsPanel.tsx",
-       "owner": "Insights",
+       "owner": "metricInsights",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "metricInsights",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "metricInsights",
        "kind": "field",
        "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/analytics.ts",
+       "owner": "extremeReadings",
+       "kind": "mean",
+       "callee": "reduce/count",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/analytics.ts",
+       "owner": "pearson",
+       "kind": "mean",
+       "callee": "reduce/count",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "captureStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "captureStatus",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "captureStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "classifyRange",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "classifyRange",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 2
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "classifyRange",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 3
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 2
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 3
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 4
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 2
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "readingStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "readingStatus",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/measurementSummary.ts",
+       "owner": "readingStatus",
+       "kind": "field",
+       "callee": "resolved_range",
        "ordinal": 1
       },
       {
@@ -457,27 +604,6 @@
        "owner": "summaryForDisplay",
        "kind": "field",
        "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "summaryForDisplay.out",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "summaryForDisplay.out",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 2
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "summaryForDisplay.out",
-       "kind": "field",
-       "callee": "verdicts",
        "ordinal": 1
       },
       {
@@ -594,101 +720,24 @@
       },
       {
        "path": "web/src/lib/measurementSummary.ts",
-       "owner": "classifyRange",
-       "kind": "call",
-       "callee": "classifyComponent",
+       "owner": "summaryForDisplay.out",
+       "kind": "field",
+       "callee": "trend",
        "ordinal": 1
       },
       {
        "path": "web/src/lib/measurementSummary.ts",
-       "owner": "classifyRange",
-       "kind": "call",
-       "callee": "classifyComponent",
+       "owner": "summaryForDisplay.out",
+       "kind": "field",
+       "callee": "trend",
        "ordinal": 2
       },
       {
        "path": "web/src/lib/measurementSummary.ts",
-       "owner": "readingStatus",
+       "owner": "summaryForDisplay.out",
        "kind": "field",
-       "callee": "daily_totals",
+       "callee": "verdicts",
        "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "readingStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "readingStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "captureStatus",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "captureStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "captureStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 2
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 3
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 4
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 2
       },
       {
        "path": "web/src/lib/rollup.ts",
@@ -722,14 +771,14 @@
        "path": "web/src/pages/MeasurementsPage.tsx",
        "owner": "MeasurementsPage",
        "kind": "call",
-       "callee": "useMeasurementSummary",
+       "callee": "effectiveRange",
        "ordinal": 1
       },
       {
        "path": "web/src/pages/MeasurementsPage.tsx",
        "owner": "MeasurementsPage",
        "kind": "call",
-       "callee": "effectiveRange",
+       "callee": "useMeasurementSummary",
        "ordinal": 1
       },
       {
@@ -741,9 +790,9 @@
       },
       {
        "path": "web/src/pages/MeasurementsPage.tsx",
-       "owner": "MeasurementsPage.eff",
-       "kind": "call",
-       "callee": "drawableBand",
+       "owner": "MeasurementsPage",
+       "kind": "field",
+       "callee": "suggested_range",
        "ordinal": 1
       },
       {
@@ -761,45 +810,17 @@
        "ordinal": 1
       },
       {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage.eff",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
        "path": "web/src/pages/PersonPage.tsx",
        "owner": "PersonProfile",
        "kind": "render",
        "callee": "GlucoseAnalyticsCard",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/components/MeasurementsCard.tsx",
-       "owner": "MeasurementsCard",
-       "kind": "field",
-       "callee": "suggested_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/measurementSummary.ts",
-       "owner": "classifyRange",
-       "kind": "call",
-       "callee": "classifyComponent",
-       "ordinal": 3
-      },
-      {
-       "path": "web/src/pages/MeasurementsPage.tsx",
-       "owner": "MeasurementsPage",
-       "kind": "field",
-       "callee": "suggested_range",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "pearson",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "extremeReadings",
-       "kind": "mean",
-       "callee": "reduce/count",
        "ordinal": 1
       }
      ]
@@ -1016,471 +1037,16 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-       "owner": "measurementSummaryState.rows",
-       "kind": "call",
-       "callee": "measurementSummaries",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
        "owner": "measurementSummaryState",
        "kind": "call",
        "callee": "summaryForScope",
        "ordinal": 1
       },
       {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "pearson",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "pearson",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "dailySeriesMap",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "verdicts",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "classifyRange",
+       "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+       "owner": "measurementSummaryState.rows",
        "kind": "call",
-       "callee": "classifyComponent",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "classifyRange.secondary",
-       "kind": "call",
-       "callee": "classifyComponent",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "readingStatus",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "readingStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "readingStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "captureStatus",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "captureStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "captureStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "compareMeasurementSummaries.days",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "compareMeasurementSummaries.days",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummaryRead.kt",
-       "owner": "rememberSummaryState.read",
-       "kind": "call",
-       "callee": "measurementSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummaryRead.kt",
-       "owner": "<file>",
-       "kind": "call",
-       "callee": "summaryForScope",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummaryRead.kt",
-       "owner": "rememberReadingPolicies.states",
-       "kind": "call",
-       "callee": "rememberSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsRead.kt",
-       "owner": "readOnlineMeasurements.rollup.edges",
-       "kind": "call",
-       "callee": "measurementsSummary",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent",
-       "kind": "call",
-       "callee": "rememberSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent.detail.status",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent.detail.rowPolicy.rowStatus",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent.detail.rowPolicy",
-       "kind": "call",
-       "callee": "measurementRowStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementSparklines.allTiles.count",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementSparklines.allTiles.count",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementSparklines.allTiles.total",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementSparklines.allTiles",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementSparklines.allTiles",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "sparkStatus",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "sparkStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "sparkStatus.verdict",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "sparkStatus",
-       "kind": "call",
-       "callee": "readingStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "sparkStatus",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "rangeUpsert",
-       "kind": "call",
-       "callee": "metricNormalRange2",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "EditRangeDialog",
-       "kind": "call",
-       "callee": "metricNormalRange2",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Metrics.kt",
-       "owner": "bpBandStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "CaregiverSection",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "MeasurementsBody",
-       "kind": "call",
-       "callee": "rememberSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "MeasurementsBody",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "MeasurementsBody",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "MeasurementsBody",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "MeasurementChart",
-       "kind": "call",
-       "callee": "trendInsight",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "trendInsight",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "trendInsight",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Rollup.kt",
-       "owner": "<file>",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
-       "owner": "classifyRange",
-       "kind": "call",
-       "callee": "classifyComponent",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent",
-       "kind": "field",
-       "callee": "suggested_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "suggestedEdges",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "suggestedEdges",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "suggestedEdges",
-       "kind": "call",
-       "callee": "metricNormalRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "suggestedEdges",
-       "kind": "call",
-       "callee": "metricNormalRange2",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "EditRangeDialog",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "MeasurementsBody",
-       "kind": "field",
-       "callee": "suggested_range",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Ranges.kt",
-       "owner": "suggestionBandText",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Ranges.kt",
-       "owner": "hasRangeSuggestion",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Ranges.kt",
-       "owner": "suggestedRangeUpsert",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "PersonGlucoseAnalytics",
-       "kind": "render",
-       "callee": "GlucoseAnalyticsCard",
+       "callee": "measurementSummaries",
        "ordinal": 1
       },
       {
@@ -1527,6 +1093,13 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "dailySeriesMap",
+       "kind": "mean",
+       "callee": "average",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
        "owner": "metricInsightTiles",
        "kind": "call",
        "callee": "drawableBand",
@@ -1545,6 +1118,27 @@
        "kind": "field",
        "callee": "verdicts",
        "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "panelFigures",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "pearson",
+       "kind": "mean",
+       "callee": "average",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "pearson",
+       "kind": "mean",
+       "callee": "average",
+       "ordinal": 2
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
@@ -1589,10 +1183,444 @@
        "ordinal": 2
       },
       {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "captureStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "captureStatus",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "captureStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "classifyRange",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "classifyRange",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 2
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "classifyRange.secondary",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 2
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "compareMeasurementSummaries.days",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "compareMeasurementSummaries.days",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 2
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "readingStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "readingStatus",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "readingStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 2
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummary.kt",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummaryRead.kt",
+       "owner": "<file>",
+       "kind": "call",
+       "callee": "summaryForScope",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummaryRead.kt",
+       "owner": "rememberReadingPolicies.states",
+       "kind": "call",
+       "callee": "rememberSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementSummaryRead.kt",
+       "owner": "rememberSummaryState.read",
+       "kind": "call",
+       "callee": "measurementSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsRead.kt",
+       "owner": "readOnlineMeasurements.rollup.edges",
+       "kind": "call",
+       "callee": "measurementsSummary",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "EditRangeDialog",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "EditRangeDialog",
+       "kind": "call",
+       "callee": "metricNormalRange2",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 2
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles.count",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles.count",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles.total",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
+       "kind": "call",
+       "callee": "rememberSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
+       "kind": "field",
+       "callee": "suggested_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent.detail.rowPolicy",
+       "kind": "call",
+       "callee": "measurementRowStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent.detail.rowPolicy.rowStatus",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent.detail.status",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "rangeUpsert",
+       "kind": "call",
+       "callee": "metricNormalRange2",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "sparkStatus",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "sparkStatus",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "sparkStatus",
+       "kind": "call",
+       "callee": "readingStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "sparkStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "sparkStatus.verdict",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "suggestedEdges",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "suggestedEdges",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "suggestedEdges",
+       "kind": "call",
+       "callee": "metricNormalRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "suggestedEdges",
+       "kind": "call",
+       "callee": "metricNormalRange2",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Metrics.kt",
+       "owner": "bpBandStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "CaregiverSection",
+       "kind": "mean",
+       "callee": "average",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "MeasurementChart",
+       "kind": "call",
+       "callee": "trendInsight",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "MeasurementsBody",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "MeasurementsBody",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "MeasurementsBody",
+       "kind": "call",
+       "callee": "rememberSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "MeasurementsBody",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "MeasurementsBody",
+       "kind": "field",
+       "callee": "suggested_range",
+       "ordinal": 1
+      },
+      {
        "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
        "owner": "PersonGlucoseAnalytics",
        "kind": "call",
        "callee": "rememberSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "PersonGlucoseAnalytics",
+       "kind": "render",
+       "callee": "GlucoseAnalyticsCard",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "trendInsight",
+       "kind": "mean",
+       "callee": "average",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "trendInsight",
+       "kind": "mean",
+       "callee": "average",
+       "ordinal": 2
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Ranges.kt",
+       "owner": "hasRangeSuggestion",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Ranges.kt",
+       "owner": "suggestedRangeUpsert",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Ranges.kt",
+       "owner": "suggestionBandText",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Rollup.kt",
+       "owner": "<file>",
+       "kind": "field",
+       "callee": "daily_totals",
        "ordinal": 1
       },
       {
@@ -1664,13 +1692,6 @@
      "sites": [
       {
        "path": "ios/DossierMD/Data/DossierMDRepository.swift",
-       "owner": "DossierMDRepository.measurementSummaries.fallback",
-       "kind": "call",
-       "callee": "measurementSummaries",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Data/DossierMDRepository.swift",
        "owner": "DossierMDRepository.measurementSummaries",
        "kind": "call",
        "callee": "measurementsSummary",
@@ -1678,9 +1699,9 @@
       },
       {
        "path": "ios/DossierMD/Data/DossierMDRepository.swift",
-       "owner": "DossierMDRepository.memberMeasurementSummaries",
+       "owner": "DossierMDRepository.measurementSummaries.fallback",
        "kind": "call",
-       "callee": "measurementsSummary",
+       "callee": "measurementSummaries",
        "ordinal": 1
       },
       {
@@ -1698,101 +1719,10 @@
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent.iso",
+       "path": "ios/DossierMD/Data/DossierMDRepository.swift",
+       "owner": "DossierMDRepository.memberMeasurementSummaries",
        "kind": "call",
        "callee": "measurementsSummary",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent",
-       "kind": "call",
-       "callee": "measurementSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementSparklines.allTiles.tiles",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementSparklines.allTiles.tiles",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 2
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementSparklines.bucketTile",
-       "kind": "call",
-       "callee": "sparkStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementSparklines.bucketTile",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "sparkStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "sparkStatus",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "sparkStatus.verdict",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "sparkStatus",
-       "kind": "call",
-       "callee": "readingStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "sparkStatus",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "rangeUpsert",
-       "kind": "call",
-       "callee": "metricNormalRange2",
        "ordinal": 1
       },
       {
@@ -1803,269 +1733,52 @@
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "average",
-       "kind": "mean",
-       "callee": "reduce/count",
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementSparklines.allTiles.tiles",
+       "kind": "call",
+       "callee": "sparkStatus",
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay.v",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay.v.t",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay.r",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay.t",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "verdicts",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "verdicts",
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementSparklines.allTiles.tiles",
+       "kind": "call",
+       "callee": "sparkStatus",
        "ordinal": 2
       },
       {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "summaryForDisplay.d",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "classifyRange",
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementSparklines.bucketTile",
        "kind": "call",
-       "callee": "classifyComponent",
+       "callee": "sparkStatus",
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "classifyRange.secondary",
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementSparklines.bucketTile",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementsScreen.resolvedContent",
        "kind": "call",
-       "callee": "classifyComponent",
+       "callee": "drawableBand",
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "readingStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "readingStatus",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "readingStatus",
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementsScreen.resolvedContent",
        "kind": "call",
-       "callee": "classifyRange",
+       "callee": "effectiveRange",
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "captureStatus",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "captureStatus",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "captureStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "compareMeasurementSummaries.b",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "compareMeasurementSummaries.b",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 2
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "compareMeasurementSummaries",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 2
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummaryRead.swift",
-       "owner": "loadReadingPolicies.out",
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementsScreen.resolvedContent",
        "kind": "call",
        "callee": "measurementSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "bpBandStatus",
-       "kind": "call",
-       "callee": "classifyRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Rollup.swift",
-       "owner": "edgeBucket",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "rangeEditorFallback",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "rangeEditorFallback.shown",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "rangeEditorFallback",
-       "kind": "call",
-       "callee": "metricNormalRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "rangeEditorFallback",
-       "kind": "call",
-       "callee": "metricNormalRange2",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "useSuggestedUpsert",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
-       "owner": "classifyRange.isPaired",
-       "kind": "call",
-       "callee": "classifyComponent",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "hasRangeSuggestion",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "hasRangeSuggestion",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "suggestionNoteText",
-       "kind": "call",
-       "callee": "effectiveRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "suggestionNoteText",
-       "kind": "call",
-       "callee": "drawableBand",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "rangeEditorNoteText",
-       "kind": "call",
-       "callee": "metricNormalRange",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Metrics.swift",
-       "owner": "rangeEditorNoteText",
-       "kind": "call",
-       "callee": "metricNormalRange2",
        "ordinal": 1
       },
       {
@@ -2080,6 +1793,90 @@
        "owner": "MeasurementsScreen.resolvedContent",
        "kind": "field",
        "callee": "suggested_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementsScreen.resolvedContent.iso",
+       "kind": "call",
+       "callee": "measurementsSummary",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "rangeEditorFallback",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "rangeEditorFallback",
+       "kind": "call",
+       "callee": "metricNormalRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "rangeEditorFallback",
+       "kind": "call",
+       "callee": "metricNormalRange2",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "rangeEditorFallback.shown",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "rangeUpsert",
+       "kind": "call",
+       "callee": "metricNormalRange2",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "sparkStatus",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "sparkStatus",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "sparkStatus",
+       "kind": "call",
+       "callee": "readingStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "sparkStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "sparkStatus.verdict",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "useSuggestedUpsert",
+       "kind": "call",
+       "callee": "drawableBand",
        "ordinal": 1
       },
       {
@@ -2112,16 +1909,16 @@
       },
       {
        "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.figures.isBp",
+       "owner": "MetricAnalyticsPanel.figures.shown",
        "kind": "field",
-       "callee": "trend",
+       "callee": "daily_totals",
        "ordinal": 1
       },
       {
        "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.keyFigures.u",
+       "owner": "MetricAnalyticsPanel.figures.shown",
        "kind": "field",
-       "callee": "daily_totals",
+       "callee": "trend",
        "ordinal": 1
       },
       {
@@ -2140,13 +1937,6 @@
       },
       {
        "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.patterns",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 3
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
        "owner": "analyticsCountLine",
        "kind": "field",
        "callee": "daily_totals",
@@ -2157,6 +1947,13 @@
        "owner": "analyticsPanelContent",
        "kind": "call",
        "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "average",
+       "kind": "mean",
+       "callee": "reduce/count",
        "ordinal": 1
       },
       {
@@ -2178,6 +1975,13 @@
        "owner": "metricInsightTiles.band",
        "kind": "field",
        "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "panelFigures.u",
+       "kind": "field",
+       "callee": "daily_totals",
        "ordinal": 1
       },
       {
@@ -2221,6 +2025,230 @@
        "kind": "field",
        "callee": "resolved_range",
        "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "captureStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "captureStatus",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "captureStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "classifyRange",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "classifyRange.isPaired",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "classifyRange.secondary",
+       "kind": "call",
+       "callee": "classifyComponent",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "compareMeasurementSummaries",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "compareMeasurementSummaries.b",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "compareMeasurementSummaries.b",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "readingStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "readingStatus",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "readingStatus",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay",
+       "kind": "field",
+       "callee": "verdicts",
+       "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay.d",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay.r",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay.t",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay.v",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummary.swift",
+       "owner": "summaryForDisplay.v.t",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/MeasurementSummaryRead.swift",
+       "owner": "loadReadingPolicies.out",
+       "kind": "call",
+       "callee": "measurementSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "bpBandStatus",
+       "kind": "call",
+       "callee": "classifyRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "hasRangeSuggestion",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "hasRangeSuggestion",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "rangeEditorNoteText",
+       "kind": "call",
+       "callee": "metricNormalRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "rangeEditorNoteText",
+       "kind": "call",
+       "callee": "metricNormalRange2",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "suggestionNoteText",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Metrics.swift",
+       "owner": "suggestionNoteText",
+       "kind": "call",
+       "callee": "effectiveRange",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Rollup.swift",
+       "owner": "edgeBucket",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
       }
      ]
     }

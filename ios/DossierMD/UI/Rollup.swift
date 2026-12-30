@@ -144,6 +144,24 @@ func rawRefusedNote(_ grain: Grain) -> String {
     "Too many readings to chart individually — showing \(grainAdjective(grain)) summaries."
 }
 
+/// The line under a chart whose buckets can't stand in, so it is drawn from raw readings — or nil when
+/// those are every reading of the window: then nothing is missing and there is nothing to say.
+/// `clamped`: cut to the last year. `sampled`: thinned. `rebuilding`: the server gets further with each
+/// read, so the screen asks again and the line goes by itself. Twin: Android `coverageFallbackNote`;
+/// web `fallbackNote` (its fallback is 30 days, with a "Show anyway").
+func coverageFallbackNote(rebuilding: Bool, clamped: Bool, sampled: Bool) -> String? {
+    guard clamped || sampled else { return nil }
+    let shows = clamped ? "the last year" : "a sample of your readings"
+    return rebuilding ? "Preparing your full history. Until it's ready, this chart shows \(shows)."
+        : "Your full history can't be shown right now. This chart shows \(shows)."
+}
+
+/// How long between two reads while the server prepares a history (`RollupCoverage.rebuilding`), and
+/// how many before the screen stops asking. Twin: Android `HISTORY_RETRY_MS`/`HISTORY_RETRIES`; web
+/// polls while open.
+let historyRetrySeconds = 3
+let historyRetries = 60
+
 /// Clamp a fetch window to at most `maxDays`, keeping its END. Used for the server-bounded
 /// bucket fetch. Twin: Android `clampWindowStart` / web `clampWindow` (which returns the whole
 /// window; only the start can move). Civil dates ride as ISO "YYYY-MM-DD" strings here (the LocalDate
