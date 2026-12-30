@@ -250,6 +250,7 @@ private fun HealthConnectContent(
                 else -> {
                     val open = { label: String -> if (isSleepLabel(label)) onOpenSleep() else healthContextMetric(label)?.let(onOpenMetric); Unit }
                     val tiles = shared.mapNotNull { label ->
+                        // Read-safe: a failed or running read never gets here (the branches above).
                         val reading = latestHealthReading(label, history?.getOrNull().orEmpty(), self, src.id)
                         val slept = if (isSleepLabel(label)) night?.getOrNull() else null
                         val unread = receipt?.unread?.contains(label) == true
@@ -324,11 +325,11 @@ private fun HealthConnectContent(
     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 
-/** The packages whose data this phone's last finished sync read. */
+/** The packages whose data this phone's last finished sync read. Null while they are not known. */
 @Composable
-internal fun healthSources(vm: MainViewModel): Set<String> {
+internal fun healthSources(vm: MainViewModel): Set<String>? {
     val stored by load(vm.syncing) { vm.repo.tokens.healthSources() }
-    return stored?.getOrNull().orEmpty()
+    return stored?.getOrNull()
 }
 
 /** Names what the person has not allowed yet, and asks for it. */
@@ -396,7 +397,7 @@ fun SamsungHealthCard(
     val installed = remember { samsungHealthInstalled(context) }
     val hcAvailable = remember { runCatching { repo.health.isAvailable() }.getOrDefault(false) }
     val syncMsg = vm.syncMessage
-    val sources = healthSources(vm)
+    val sources = healthSources(vm).orEmpty()
     val contributing = samsungHealthContributing(sources)
 
     val connect = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError)
@@ -508,10 +509,10 @@ fun SamsungHealthCard(
 internal fun HealthConnectSourcesCard(vm: MainViewModel) {
     val context = LocalContext.current
     val activityAction = remember { ExternalActivityAction() }
-    val apps = healthSources(vm).sortedBy { healthConnectAppLabel(it) }
+    val apps = healthSources(vm)?.sortedBy { healthConnectAppLabel(it) }
     Column {
         activityAction.error?.let { WriteError(it) }
-        RecordListBody(listOf(RecordSection("Apps feeding Health Connect", if (apps.isEmpty()) {
+        if (apps != null) RecordListBody(listOf(RecordSection("Apps feeding Health Connect", if (apps.isEmpty()) {
             listOf(RecordRow("No apps in this phone's last sync", "Connect your health apps in Health Connect, then sync."))
         } else apps.map { pkg ->
             RecordRow(healthConnectAppLabel(pkg), "Contributed data at your last sync")

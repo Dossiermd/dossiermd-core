@@ -284,7 +284,7 @@ private fun IntegrationsContent(
         "Where readings come from",
         eyebrow = "More · Data",
         onBack = onBack,
-        intro = (if (hcEnabled) "${hcSources.size} apps at the last phone sync · " else "") +
+        intro = (if (hcEnabled && hcSources != null) "${hcSources.size} apps at the last phone sync · " else "") +
             (sourceState.data?.let { "${it.size} registered ${if (it.size == 1) "source" else "sources"} for this person" }
                 ?: "Checking sources for this person"),
         footer = if (fileImportEnabled(session) && onOpenImport != null) ({ OutlinedButton(onClick = onOpenImport, modifier = Modifier.fillMaxWidth()) { Text("Import a file instead") } }) else null,
