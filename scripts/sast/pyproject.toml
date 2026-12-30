@@ -11,5 +11,8 @@ dependencies = ["semgrep==1.189.0"]
 package = false
 required-version = "==0.12.12"
 environments = ["sys_platform == 'linux' and python_version == '3.14'"]
+# semgrep asks for wcmatch ~=8.3, which backtracks for minutes on some long paths
+# (CVE-2026-132276, CVE-2026-141598). Remove this once semgrep allows 13.
+override-dependencies = ["wcmatch>=13"]
 # Release cooldown, kept in step with the workspace's by scripts/lock_python.py.
 exclude-newer = "2026-12-15T15:55:13Z"

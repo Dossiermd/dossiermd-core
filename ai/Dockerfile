@@ -32,6 +32,8 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c68
     cd /workspace \
     && UV_PROJECT_ENVIRONMENT=/opt/venv UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never \
         uv sync --frozen --package dossiermd-ai --no-dev --no-build --compile-bytecode
+# Nothing installs at runtime; remove the base interpreter's bundled, unpinned pip.
+RUN /usr/local/bin/python -m pip uninstall --yes pip
 
 # Pre-download the default embedding model at build time so the first request is fast and the
 # running container needs no network (privacy posture: no model fetches at request time).

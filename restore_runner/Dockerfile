@@ -4,6 +4,8 @@ WORKDIR /runner
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
+# Nothing installs at runtime; remove the base interpreter's bundled, unpinned pip.
+RUN /usr/local/bin/python -m pip uninstall --yes pip
 ENV PYTHONDONTWRITEBYTECODE=1
 COPY app/backup/limits.py app/backup/inventory.py /runner/app/backup/
 COPY restore_runner/__init__.py restore_runner/protocol.py restore_runner/graph.py restore_runner/worker.py restore_runner/probe.py restore_runner/sidecar.py /runner/restore_runner/
