@@ -55,13 +55,13 @@
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",
-      "operation_sha256": "1173c832f2061cd0a27fea36dbd954fdd48b1ffe18e2d9df02edc86be4715940",
-      "notes": ["When start, end and limit are absent, returns future events plus the last 366 days. Linked private reminders are excluded; supplement_id and treatment_cycle_id are cleared."],
+      "operation_sha256": "511547d0f4cd6a993d754046edcfecad790e4f7d21d34603c7314c2ccbd5155e",
+      "notes": ["When start, end and limit are absent, returns future events plus the last 366 days. Linked private reminders are excluded; supplement_id and treatment_cycle_id are cleared.", "remind says whether the event's reminder is on. A reminder that is off is left out; an appointment whose reminder is off is returned with remind false."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/events?status=scheduled\""
     },
     {
       "method": "post", "path": "/events", "scope": "events:write", "group": "events",
-      "operation_sha256": "a4f7628e964b611b8cf0040eeabf4f9ed083ce203235d08f22c30e9452dd7684",
+      "operation_sha256": "3cefd38af4277a009259210375fcdfc1554c08c46a8ba03dc4a17fe889ac1f64",
       "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "For event_type screening, screening_key says which screening it is, and only then does the event count on the Screening page. An unknown key gets 422; for any other type it is ignored.", "Supports Idempotency-Key, stored per family in the database for 7 days: the same key again returns 201 with the first event. If that event was deleted since, it is created again."]
     },
     {
