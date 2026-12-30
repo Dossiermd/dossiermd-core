@@ -47,13 +47,13 @@ class DataConnectionsRedesignTest {
     @Test fun healthDark() = health("screen-health-connect-dark", ThemeMode.DARK)
     @Test fun healthLarge() {
         health("screen-health-connect-large-text", scale = 2f)
-        compose.onNodeWithText("Show 13 more types").performScrollTo().performClick()
+        compose.onNodeWithText("No reading in past 7 days (21)", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Blood pressure").performScrollTo().assertIsDisplayed()
     }
     @Test fun healthPartialPermissionIsHonest() {
         health(null, snapshot = access.copy(allPermissions = false, types = access.types.mapIndexed { i, p -> p.first to (i == 0) }))
         compose.shows("SOME PERMISSIONS GRANTED")
-        compose.onAllNodesWithText("Not granted").assertCountEquals(7)
+        compose.onNodeWithText("Not shared: blood pressure,", substring = true).assertExists()
         compose.capture("screen-health-connect-partial")
     }
     @Test fun healthMissingSelfDisablesSync() {
@@ -72,7 +72,7 @@ class DataConnectionsRedesignTest {
         compose.renderScreen(theme = theme, fontScale = scale) {
             VitalsScreen(vm, testSession(role = role, selfMemberId = self), {}, accessReader = { snapshot })
         }
-        compose.awaitText("Steps")
+        compose.awaitText("What we read")
         if (self != null) { compose.awaitText("Total readings encrypted and filed"); compose.onNodeWithText("42").assertExists() }
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Loading recent readings…").fetchSemanticsNodes().isEmpty() }
         name?.let { compose.capture(it) }

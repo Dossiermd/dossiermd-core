@@ -84,18 +84,21 @@ internal fun rememberHealthConnectStart(
     // The access check takes a moment. A screen left meanwhile has no launcher, and using it then ends the app.
     // This scope ends with the screen.
     val scope = rememberCoroutineScope()
-    return HealthConnectStart(nothingShared) {
+    val ask: () -> Unit = {
+        scope.launch {
+            HiddenShell.awaitShown()
+            opener.launch { launcher.launch(vm.repo.health.permissions) }
+        }
+    }
+    return HealthConnectStart(nothingShared, ask) {
         vm.startSync(session, owner, onAuthorizationError) {
-            scope.launch {
-                HiddenShell.awaitShown()
-                opener.launch { launcher.launch(vm.repo.health.permissions) }
-            }
+            ask()
         }
     }
 }
 
-/** [start] asks and syncs. [nothingShared] is true after an answer that allowed no reading, until one is allowed. */
-internal class HealthConnectStart(val nothingShared: Boolean, val start: () -> Unit)
+/** [start] asks, if something is not allowed yet, and syncs. [ask] always asks. [nothingShared] is true after an answer that allowed no reading, until one is allowed. */
+internal class HealthConnectStart(val nothingShared: Boolean, val ask: () -> Unit, val start: () -> Unit)
 
 /** Opens the store page of Health Connect, which phones before Android 14 install as an app. */
 internal fun healthConnectStoreIntent() =

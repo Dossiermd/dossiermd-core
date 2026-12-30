@@ -126,6 +126,8 @@ val CLOUD_ORIGIN_LABELS = setOf("Withings", "Dexcom", "Oura", "Fitbit", "Strava"
  *  the result at the server's 120-char `source_app` limit. Twin: iOS healthConnectAppLabel. */
 fun healthConnectAppLabel(pkg: String): String = KNOWN_APP_LABELS[pkg]
     ?: if (pkg.startsWith("com.dexcom.")) "Dexcom"
+    // Health Connect's own step counter: "android" until June 2026, then a name made up per phone.
+    else if (pkg == "android" || pkg.startsWith("com.android.healthconnect.phone.")) "This phone"
     else pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
 
 /** IDENTITY label an upload stamps as `source_app`: the server's cloud precedence matches it
@@ -192,8 +194,13 @@ data class HcCycleDay(
 data class HealthConnectAccess(
     val available: Boolean,
     val needsUpdate: Boolean,
+    /** All that DossierMD can ask for. [routes] is not: only Health Connect's own settings give it. */
     val allPermissions: Boolean,
     val types: List<Pair<String, Boolean>>,
+    /** False when the person can allow it and has not. */
+    val history: Boolean = true,
+    val background: Boolean = true,
+    val routes: Boolean = true,
 )
 
 class HealthConnectManager(private val context: Context) {
@@ -235,7 +242,7 @@ class HealthConnectManager(private val context: Context) {
             HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND +
             // GPS routes on wearable workouts (ExerciseRouteResult.Data). Without it sessions
             // still import — just route-less (the result reads ConsentRequired/NoData).
-            "android.permission.health.READ_EXERCISE_ROUTES"
+            EXERCISE_ROUTES
 
     /** Reproductive-health record types, for the cycle import (separate from [readableRecords]
      *  so the cycle import requests only these — and the vitals sync isn't forced to ask for
@@ -262,7 +269,16 @@ class HealthConnectManager(private val context: Context) {
         private set
 
     /** A sync reads in several windows; [lastSources] is what all of them found. */
-    fun startSync() { lastSources = emptySet() }
+    fun startSync() { lastSources = emptySet(); lastUnread = emptySet() }
+
+    /** The types ([typeLabel]) that Health Connect failed to hand over in this sync. */
+    @Volatile
+    var lastUnread: Set<String> = emptySet()
+        private set
+
+    private fun unread(type: KClass<out Record>, error: Exception): Exception = error.also {
+        if (it !is CancellationException) lastUnread += typeLabel(type)
+    }
 
     fun sdkStatus(): Int = HealthConnectClient.getSdkStatus(context)
 
@@ -282,16 +298,38 @@ class HealthConnectManager(private val context: Context) {
         val available = isAvailable()
         val granted = if (available) client.permissionController.getGrantedPermissions() else emptySet()
         val types = readableRecords.map { type ->
-            val label = type.simpleName.orEmpty().removeSuffix("Record")
-                .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-                .replace("Rmssd", "RMSSD").replace("Vo2", "VO₂")
-            label to (HealthPermission.getReadPermission(type) in granted)
+            typeLabel(type) to (HealthPermission.getReadPermission(type) in granted)
         }
-        return HealthConnectAccess(available, needsProviderUpdate(), available && granted.containsAll(permissions), types)
+        return HealthConnectAccess(
+            available, needsProviderUpdate(), available && granted.containsAll(askable()), types,
+            history = !available || HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY !in askable() - granted,
+            background = !available || HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND !in askable() - granted,
+            routes = !available || EXERCISE_ROUTES in granted,
+        )
     }
 
+    /** Every type the screen can list, as [HealthConnectAccess.types] names them. */
+    internal fun readTypeLabels(): List<String> = readableRecords.map(::typeLabel)
+
+    private fun typeLabel(type: KClass<out Record>) = type.simpleName.orEmpty().removeSuffix("Record")
+        .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+        .replace("Rmssd", "RMSSD").replace("Vo2", "VO₂")
+
+    /** What the person can allow when asked: Health Connect ignores a request for workout routes, and an
+     *  older one does not know the two features. */
+    private fun askable(): Set<String> = permissions - listOfNotNull(
+        EXERCISE_ROUTES,
+        HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+            .takeUnless { featureAvailable(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) },
+        HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+            .takeUnless { featureAvailable(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) },
+    ).toSet()
+
+    private fun featureAvailable(feature: Int) =
+        client.features.getFeatureStatus(feature) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+
     suspend fun hasAllPermissions(): Boolean =
-        client.permissionController.getGrantedPermissions().containsAll(permissions)
+        client.permissionController.getGrantedPermissions().containsAll(askable())
 
     /** One permission snapshot shared by every phase of a sync. */
     suspend fun getGrantedPermissions(): Set<String> = client.permissionController.getGrantedPermissions()
@@ -303,8 +341,7 @@ class HealthConnectManager(private val context: Context) {
         readableRecords.any { HealthPermission.getReadPermission(it) in granted }
 
     suspend fun canReadInBackground(): Boolean =
-        client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
-            HealthConnectFeatures.FEATURE_STATUS_AVAILABLE &&
+        featureAvailable(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) &&
             HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in
             client.permissionController.getGrantedPermissions()
 
@@ -360,7 +397,10 @@ class HealthConnectManager(private val context: Context) {
                 } catch (e: Exception) {
                     // Ungranted types were skipped. Permission revocation during an attempted read
                     // leaves unread pages, so only an unsupported type can still close this window.
-                    if (e !is UnsupportedOperationException) complete = false
+                    if (e !is UnsupportedOperationException) {
+                        complete = false
+                        lastUnread += typeLabel(type)
+                    }
                     DevLog.w(TAG) { "${type.simpleName} read failed: ${e.message}" }
                     flush()
                     return
@@ -398,7 +438,7 @@ class HealthConnectManager(private val context: Context) {
         // (Google Fit, Samsung Health, the phone sensor) all write — reading the raw records
         // and summing them double/triple-counts. Health Connect's aggregation API
         // de-duplicates across data origins, so we emit one correct total per day instead.
-        if (!aggregateDailyTotals(since, until, out, granted, changedSince)) complete = false
+        if (!aggregateDailyTotals(since, until, out, granted, changedSince, sources)) complete = false
         flush()
 
         // --- vitals with first-class backend metric types ---
@@ -479,8 +519,13 @@ class HealthConnectManager(private val context: Context) {
         }
     }
 
-    /** The names of the granted types, which is what a changes token is for. */
-    fun changeTypes(granted: Set<String>): Set<String> = granted(granted).map { it.simpleName.orEmpty() }.toSet()
+    /** The names of the granted types, which is what a changes token is for, and [HISTORY] when older data is allowed. */
+    fun changeTypes(granted: Set<String>): Set<String> = granted(granted).map { it.simpleName.orEmpty() }.toSet() +
+        listOfNotNull(HISTORY.takeIf { HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in granted })
+
+    /** The read permissions of [types] (names from [changeTypes]) that are in [granted]. */
+    fun permissionsOf(types: Set<String>, granted: Set<String>): Set<String> =
+        granted(granted).filter { it.simpleName in types }.map { HealthPermission.getReadPermission(it) }.toSet()
 
     private fun granted(granted: Set<String>) = readableRecords.filter { HealthPermission.getReadPermission(it) in granted }
 
@@ -636,7 +681,7 @@ class HealthConnectManager(private val context: Context) {
             val page = try {
                 client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range, pageSize = WORKOUT_PAGE, pageToken = token))
             } catch (e: Exception) {
-                if (e !is UnsupportedOperationException) throw e
+                if (e !is UnsupportedOperationException) throw unread(ExerciseSessionRecord::class, e)
                 DevLog.w(TAG, e) { "readExerciseSessions failed" }
                 return
             }
@@ -713,7 +758,7 @@ class HealthConnectManager(private val context: Context) {
                 )
             }
         } catch (e: Exception) {
-            if (e !is UnsupportedOperationException) throw e
+            if (e !is UnsupportedOperationException) throw unread(SleepSessionRecord::class, e)
             DevLog.w(TAG) { "sleep sessions read failed: ${e.message}" }
             emptyList()
         }
@@ -821,6 +866,7 @@ class HealthConnectManager(private val context: Context) {
      *  day, and the first bucket starts where the filter does, so the filter starts at midnight. */
     private suspend fun aggregateDailyTotals(
         since: Instant, until: Instant, out: MutableList<HcSample>, granted: Set<String>, changedSince: Instant?,
+        sources: MutableSet<String>,
     ): Boolean {
         var complete = true
         val zone = ZoneId.systemDefault()
@@ -854,12 +900,16 @@ class HealthConnectManager(private val context: Context) {
                     if (v <= 0.0) return@forEach
                     val day = bucket.startTime.toLocalDate()
                     if (changed != null && day !in changed) return@forEach
+                    bucket.result.dataOrigins.mapTo(sources) { it.packageName }
                     out += HcSample(name, v, null, unit, dayTotalStamp(day, zone, until), custom, totalDay = day)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e !is UnsupportedOperationException) complete = false
+                if (e !is UnsupportedOperationException) {
+                    complete = false
+                    lastUnread += typeLabel(type)
+                }
                 DevLog.w(TAG) { "aggregate $name failed: ${e.message}" }
             }
         }
@@ -887,11 +937,15 @@ class HealthConnectManager(private val context: Context) {
         return complete
     }
 
-    private companion object {
-        const val TAG = "MMHealth"
-        const val MAX_READ_PAGES = 1000
-        const val EMIT_SAMPLES = 2000
-        const val WORKOUT_PAGE = 20
-        const val MAX_RECORD_DAYS = 31L
+    companion object {
+        /** Stands among [changeTypes] for the permission to read data from before the first 30 days. */
+        const val HISTORY = "History"
+        val WORKOUTS = ExerciseSessionRecord::class.simpleName.orEmpty()
+        private const val EXERCISE_ROUTES = "android.permission.health.READ_EXERCISE_ROUTES"
+        private const val TAG = "MMHealth"
+        private const val MAX_READ_PAGES = 1000
+        private const val EMIT_SAMPLES = 2000
+        private const val WORKOUT_PAGE = 20
+        private const val MAX_RECORD_DAYS = 31L
     }
 }

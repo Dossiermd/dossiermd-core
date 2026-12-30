@@ -32,6 +32,8 @@ final class NetworkStatus: @unchecked Sendable {
     /// A new reachable path is only a retry hint; the authenticated API proves server reachability.
     /// Sent once per path, not once per update — see `isNewReachablePath`.
     let available = PassthroughSubject<Void, Never>()
+    /// Whether the phone is on a usable network. Keeps its value: the monitor starts before anyone listens.
+    let connected = CurrentValueSubject<Bool, Never>(false)
 
     private init() {}
 
@@ -97,6 +99,7 @@ final class NetworkStatus: @unchecked Sendable {
             self._isExpensive = expensive
             let hint = self.hintGate.admit(key)
             self.lock.unlock()
+            self.connected.send(key.satisfied)
             if hint { self.available.send(()) }
         }
         monitor.start(queue: queue)

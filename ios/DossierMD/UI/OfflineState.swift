@@ -12,6 +12,10 @@ import SwiftUI
 
     @Published private(set) var offline = false
 
+    /// The phone itself is on a network, so while ``offline`` it is DossierMD that does not answer: its
+    /// server is down, or a VPN it sits behind is off. Set from ``NetworkStatus``. TWIN: Android `hasInternet`.
+    @Published var hasInternet = false
+
     // TWIN: Android OfflineState. A read invalidation, never a draft/view identity.
     @Published private(set) var recoveryVersion = 0
 
@@ -199,6 +203,17 @@ func queuedWrites(_ entries: [OfflineQueue.PendingWrite]) -> QueuedWrites {
         locallyParked: entries.filter { $0.confirmedId == nil && $0.retryBlockedReason != nil }.count)
 }
 
+/// Twins: Android `OfflineState.CANNOT_REACH_SERVER`, web `CANNOT_REACH_SERVER` (components/OfflineBanner.tsx).
+let CANNOT_REACH_SERVER = "Can't reach your DossierMD server"
+
+/// The banner's sentence. Say what it means, not just that it happened: this is a medical record, and
+/// "some of this may be out of date" is the part that changes what a user does with what's on screen.
+func offlineBannerText(hasInternet: Bool, savedAt: String?) -> String {
+    (hasInternet ? CANNOT_REACH_SERVER : "Not connected") + (savedAt
+        .map { " — showing saved data from \($0)" }
+        ?? " — showing saved data, which may not be the latest")
+}
+
 /// Slim banner while reads are served from the vault (shell-owned, at the top of MainShell —
 /// the Android under-the-top-app-bar placement).
 struct OfflineBanner: View {
@@ -212,12 +227,7 @@ struct OfflineBanner: View {
                 Image(systemName: "icloud.slash")
                     .font(.system(size: 13))
                     .accessibilityHidden(true)
-                // Say what it means, not just that it happened: this is a medical record, and
-                // "some of this may be out of date" is the part that changes what a user does
-                // with what's on screen. Twin: Android OfflineBanner.
-                Text("Not connected" + (state.snapshotAt
-                    .map { " — showing saved data from \(fmtInstant($0))" }
-                    ?? " — showing saved data, which may not be the latest"))
+                Text(offlineBannerText(hasInternet: state.hasInternet, savedAt: state.snapshotAt.map { fmtInstant($0) }))
                     .font(.caption.weight(.medium))
                 if writes.waiting > 0 { Text("\(writes.waiting) waiting to sync").font(.caption) }
                 if writes.needsReview > 0 { Text("\(writes.needsReview) need review").font(.caption) }

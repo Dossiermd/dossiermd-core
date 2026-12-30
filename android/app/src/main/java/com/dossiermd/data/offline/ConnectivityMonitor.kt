@@ -85,6 +85,7 @@ internal class ConnectivityMonitor(
         handler.postDelayed(task, delayMs)
         cancel
     },
+    private val onInternet: (Boolean) -> Unit = { OfflineState.hasInternet = it },
 ) {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     private var callback: ConnectivityManager.NetworkCallback? = null
@@ -104,11 +105,14 @@ internal class ConnectivityMonitor(
             override fun onLost(network: Network) {
                 // The one event we can act on instantly: the default network is gone, full stop.
                 clearGrace()
+                onInternet(false)
                 onOffline()
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                onInternet(validated)
+                if (validated) {
                     clearGrace()
                 } else {
                     graceFor(network)

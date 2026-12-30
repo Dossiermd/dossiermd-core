@@ -15,7 +15,7 @@ import java.time.Instant
 internal data class HealthSyncPresentation(
     val account: String, val family: String, val member: String,
     val count: Int, val incremental: Boolean, val completedAt: Instant, val nights: Int = 0,
-    val moreToSend: Boolean = false,
+    val moreToSend: Boolean = false, val unread: Set<String> = emptySet(),
 ) {
     fun matches(session: Session): Boolean = account == session.me.id && family == session.activeFamilyId && member == session.selfMemberId
 }
@@ -104,6 +104,27 @@ internal fun healthRefusedNote(result: com.dossiermd.data.HealthSyncResult): Str
     return " Not accepted: $named$more."
 }
 
+/** Names the types Health Connect failed to hand over, or is empty. The sync keeps its place, so the next one reads them again. */
+internal fun healthUnreadNote(result: com.dossiermd.data.HealthSyncResult): String =
+    if (result.unread.isEmpty()) "" else " Health Connect couldn't hand over ${healthTypeNames(result.unread)} this time. The next sync tries again."
+
+/** Type labels as a sentence names them: "Heart rate, Sleep and Weight". */
+internal fun healthTypeNames(labels: Collection<String>): String {
+    val names = healthCoverageDisplayOrder(labels.map { it to true }).map { (label, _) ->
+        // Inside a sentence: "heart rate", but "SpO₂" and "BMR" as they are.
+        healthCoverageDisplayLabel(label).let { if (it.take(3).drop(1).any(Char::isUpperCase)) it else it.replaceFirstChar(Char::lowercase) }
+    }
+    return if (names.size < 2) names.joinToString() else "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
+}
+
+/** True when [message] only repeats the figure that the hero shows large. */
+internal fun healthMessageRepeats(receipt: HealthSyncPresentation, message: String): Boolean {
+    val figure = healthSyncFigure(com.dossiermd.data.HealthSyncResult(
+        count = receipt.count, incremental = receipt.incremental, sleepImported = if (receipt.count == 0) receipt.nights else 0,
+    ))
+    return message == "Synced $figure." || message == "Synced $figure from Health Connect."
+}
+
 /** Says that the import has not come to its end, or is empty. */
 internal fun healthMoreNote(result: com.dossiermd.data.HealthSyncResult): String =
     if (result.moreToSend) " Older data is still to come with the next sync." else ""
@@ -135,6 +156,7 @@ internal fun healthSyncNothingNew(result: com.dossiermd.data.HealthSyncResult): 
     result.skippedStored == 1 -> "No new readings. 1 was already in your record and was left as it is."
     result.skippedStored > 1 ->
         "No new readings. ${result.skippedStored} were already in your record and were left as they are."
+    result.unread.isNotEmpty() -> "No new readings."
     result.incremental || result.sleepFound -> "Up to date — no new readings since your last sync."
     else -> null
 }

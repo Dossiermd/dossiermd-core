@@ -229,4 +229,12 @@ final class OfflineStateHysteresisTests: XCTestCase {
         XCTAssertFalse(state.retryArmed)
         XCTAssertFalse(state.offline)
     }
+
+    /// Twin: Android OfflineBannerTest `aPhoneWithInternetIsToldThatTheServerDoesNotAnswer`.
+    func testTheBannerBlamesTheServerOnlyWhileThePhoneIsOnANetwork() {
+        XCTAssertEqual(offlineBannerText(hasInternet: true, savedAt: "09:41"),
+                       "Can't reach your DossierMD server — showing saved data from 09:41")
+        XCTAssertEqual(offlineBannerText(hasInternet: false, savedAt: nil),
+                       "Not connected — showing saved data, which may not be the latest")
+    }
 }

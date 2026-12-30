@@ -51,8 +51,34 @@ internal fun healthContextMetric(label: String): String? = when (label.lowercase
         "blood glucose" -> "blood_glucose"
         "oxygen saturation" -> "oxygen_saturation"
         "body temperature" -> "temperature"
+        "heart rate variability rmssd" -> "other:hrv"
+        "height" -> "height"
+        "body fat" -> "other:body_fat"
+        "basal metabolic rate" -> "other:bmr"
+        "respiratory rate" -> "respiratory_rate"
+        "vo₂max" -> "other:vo2max"
+        "exercise session" -> "other:exercise"
+        "distance" -> "other:distance"
+        "total calories burned" -> "other:calories_burned"
+        "active calories burned" -> "other:active_calories"
+        "floors climbed" -> "other:floors"
+        "hydration" -> "other:hydration"
         else -> null
     }
+
+/** Metrics Health Connect stores as one total per day, which grows until the day is over. */
+private val DAY_TOTALS = setOf("steps", "other:distance", "other:calories_burned", "other:active_calories", "other:floors", "other:hydration")
+
+/** What a tile says of its latest reading. A day's total names its day, and today's the sync ([syncedAt]) that counted it. */
+internal fun healthReadingSummary(reading: MeasurementOut, syncedAt: String?, now: Instant, unread: Boolean = false): String {
+    if (unread) return healthReadingSummary(reading, null, now) + ". Couldn't be read in the last sync"
+    if (seriesKeyOf(reading) !in DAY_TOTALS) return listOfNotNull(reading.source_app, reading.display()).joinToString(" · ")
+    val today = now.atZone(displayZone()).toLocalDate()
+    val day = localDayOf(reading.measured_at, displayZone())
+    if (day != today) return "${reading.display()} on ${fmtDate(day.toString())}"
+    val counted = syncedAt?.let(::measurementInstant)?.atZone(displayZone())?.takeIf { it.toLocalDate() == today }
+    return "${reading.display()} today" + (counted?.let { ", as of ${fmtTime(it.toLocalTime())}" } ?: "")
+}
 
 internal fun latestHealthReading(label: String, readings: List<MeasurementOut>, member: String?, sourceId: String?): MeasurementOut? {
     if (member == null || sourceId == null) return null

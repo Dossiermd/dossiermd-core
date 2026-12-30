@@ -57,6 +57,13 @@ class HealthSyncHeroTest {
         compose.onNodeWithText("0").assertDoesNotExist()
     }
 
+    @Test fun aMessageThatRepeatsTheFigureIsKnown() {
+        assertTrue(healthMessageRepeats(receipt, "Synced 42 readings."))
+        assertTrue(healthMessageRepeats(receipt, "Synced 42 readings from Health Connect."))
+        assertFalse(healthMessageRepeats(receipt, "Synced 42 readings (1 workout did not upload)."))
+        assertFalse(healthMessageRepeats(receipt, "Sync cancelled. Everything sent so far is saved."))
+    }
+
     @Test fun freshnessAgoCoarsensAsTheGapGrows() {
         val now = Instant.parse("2026-09-09T10:00:00Z")
         assertEquals("just now", healthFreshnessAgo(now, now))
@@ -121,6 +128,8 @@ class HealthSyncHeroTest {
             healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, true, skippedStored = 1)))
         assertEquals("Up to date — no new readings since your last sync.",
             healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, true)))
+        assertEquals("No new readings.",
+            healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, true, unread = setOf("Steps"))))
         assertEquals(null, healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, false)))
     }
 

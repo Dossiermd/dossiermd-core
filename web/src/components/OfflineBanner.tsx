@@ -1,8 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient, type Query } from "@tanstack/react-query";
 import { CloudOff } from "lucide-react";
 import { api } from "@/lib/api";
 import { useOffline } from "@/lib/offlineState";
+
+/** Twins: Android `OfflineState.CANNOT_REACH_SERVER`, iOS `CANNOT_REACH_SERVER` (UI/OfflineState.swift). */
+const CANNOT_REACH_SERVER = "Can't reach your DossierMD server";
+
+function onNetworkChange(listener: () => void) {
+  window.addEventListener("online", listener);
+  window.addEventListener("offline", listener);
+  return () => {
+    window.removeEventListener("online", listener);
+    window.removeEventListener("offline", listener);
+  };
+}
 
 /** A read with nothing good on screen: never answered, or its last attempt failed. Asking it
  *  again can't make the page worse. A read that HAS its answer is different — a refresh that
@@ -30,6 +42,8 @@ const hasNoAnswer = (q: Query) => q.state.data === undefined || q.state.status =
  */
 export function OfflineBanner() {
   const offline = useOffline();
+  // On a network, it is the server that does not answer: it is down, or a VPN it sits behind is off.
+  const onNetwork = useSyncExternalStore(onNetworkChange, () => navigator.onLine);
   const queryClient = useQueryClient();
   const wasOffline = useRef(offline);
   // The dataUpdateCount each read had when a recovery last re-sent it. A read that can never
@@ -98,7 +112,10 @@ export function OfflineBanner() {
       className="flex items-center gap-2 border-b border-border bg-secondary px-4 py-1.5 text-xs font-medium text-secondary-foreground backdrop-blur"
     >
       <CloudOff className="size-4 shrink-0" aria-hidden="true" />
-      <span>Not connected — anything shown may not be the latest data.</span>
+      <span>
+        {onNetwork ? CANNOT_REACH_SERVER : "Not connected"} — anything shown may not be the latest
+        data.
+      </span>
       {/* Never disabled while the refetch runs: on a slow link a read can take the whole
           request deadline, and the one way out of the banner must not lock itself for that
           long (Android's permanently-disabled "Retrying…"). It does say it is trying,

@@ -533,6 +533,9 @@ final class MainViewModel: ObservableObject {
                 if OfflineState.shared.offline { self?.requestRecovery() }
             }
         }.store(in: &recoverySubscriptions)
+        NetworkStatus.shared.connected.removeDuplicates().sink { connected in
+            Task { @MainActor in OfflineState.shared.hasInternet = connected }
+        }.store(in: &recoverySubscriptions)
         NetworkStatus.shared.start()
         repo.tokens.onRefreshSignInRequired = { [weak self] in
             Task { @MainActor in

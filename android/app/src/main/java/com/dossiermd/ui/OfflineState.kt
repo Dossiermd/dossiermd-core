@@ -46,8 +46,15 @@ import kotlinx.coroutines.withContext
  *  dwell allows ([markReachable]). Same singleton pattern as [SupportRefresh]/[DevicesRefresh];
  *  Compose snapshot state is safe to write from the OkHttp/IO threads the repository runs on. */
 object OfflineState {
+    /** Twins: iOS `CANNOT_REACH_SERVER` (UI/OfflineState.swift), web `CANNOT_REACH_SERVER` (components/OfflineBanner.tsx). */
+    const val CANNOT_REACH_SERVER = "Can't reach your DossierMD server"
+
     var offline by mutableStateOf(false)
         private set
+
+    /** The phone itself has working internet, so while [offline] it is DossierMD that does not answer: its
+     *  server is down, or a VPN it sits behind is off. Set by the connectivity monitor. */
+    var hasInternet by mutableStateOf(false)
 
     /** Invalidate mounted reads/live streams once after a genuine return online, not on
      * every successful request. Draft-owning view identity must never depend on this. */
@@ -478,7 +485,8 @@ fun OfflineBanner(
     }
     val review = if (needsReviewCount > 0) "$needsReviewCount ${if (needsReviewCount == 1) "needs" else "need"} review" else null
     val parked = if (locallyParkedCount > 0) "$locallyParkedCount awaiting history review" else null
-    val headline = listOfNotNull("Offline", waiting, review, parked).joinToString(" · ")
+    val problem = if (OfflineState.hasInternet) OfflineState.CANNOT_REACH_SERVER else "Offline"
+    val headline = listOfNotNull(problem, waiting, review, parked).joinToString(" · ")
     Surface(color = toneTint(Tone.OCHRE)) {
         Row(
             Modifier
