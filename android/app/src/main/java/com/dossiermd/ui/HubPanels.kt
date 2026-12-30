@@ -479,7 +479,8 @@ internal fun TriggersPanel(
     // Is a daily "log your check-in" reminder already set for this person? (One per member —
     // the check-in is one shared row per day, so we don't stack a reminder per condition.)
     val events by load(listOf(fid, memberId, refresh, HubsRefresh.data, "checkin-rem")) {
-        repo.api.events(fid, memberId)
+        // One that was turned off is turned on again, never set up twice.
+        repo.api.events(fid, memberId, includeOff = true)
     }
     val reminder = events?.getOrNull()?.firstOrNull { it.event_type == "checkin" }
     // The switch is a one-tap create keyed on its target — this person's check-in reminder — and
@@ -559,10 +560,12 @@ internal fun TriggersPanel(
                     MutedText("A gentle 8pm nudge — logging is what makes the pattern-finder work.")
                 }
                 Switch(
-                    checked = reminder != null,
+                    checked = reminder?.remind == true,
                     enabled = !reminderWrite.editsLocked && !OfflineState.offline,
                     onCheckedChange = { on ->
-                        if (on) reminderWrite.runKeyed(repo, fid, memberId, "events",
+                        if (on && reminder != null) reminderWrite.run("Couldn't update the reminder.",
+                            write = { repo.api.updateEvent(fid, reminder.id, remindBody(true)) }, onSuccess = { refresh++ })
+                        else if (on) reminderWrite.runKeyed(repo, fid, memberId, "events",
                             EventCreate(member_id = memberId, event_type = "checkin", title = "Daily check-in",
                                 record_id = recordId, scheduled_for = today(), scheduled_time = "20:00",
                                 timezone = eventTimezone("20:00"),

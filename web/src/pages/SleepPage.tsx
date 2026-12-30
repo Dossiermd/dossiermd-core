@@ -56,6 +56,7 @@ import {
   type SleepMetricKey,
 } from "@/lib/sleep";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { TurnOnReminder } from "@/components/TurnOnReminder";
 import {
   DEFAULT_RANGE,
   dayInRange,
@@ -888,8 +889,9 @@ function SleepReminderCard({
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
 
   const events = useQuery({
-    queryKey: ["events", familyId, memberId],
-    queryFn: () => api.listEvents(familyId, { member_id: memberId }),
+    // The ones turned off too: a second one is never offered beside them.
+    queryKey: ["events", familyId, memberId, "with-off"],
+    queryFn: () => api.listEvents(familyId, { member_id: memberId, include_off: true }),
     enabled: !!familyId && !!memberId,
   });
   const reminders = useMemo(
@@ -954,6 +956,7 @@ function SleepReminderCard({
           <span className="truncate text-xs text-muted-foreground">
             {reminders[0].scheduled_time ? `${eventTimeLabel(reminders[0])} · ` : ""}
             {reminderDaysLabel(reminders[0].recurrence_weekdays)}
+            {reminders[0].remind === false ? " · off" : ""}
             {reminders.length > 1 ? ` +${reminders.length - 1}` : ""}
           </span>
         )}
@@ -980,9 +983,10 @@ function SleepReminderCard({
                     <span className="font-medium">{eventTimeLabel(r)}</span>
                   )}
                   <span className="text-muted-foreground">
-                    {r.scheduled_time ? "· " : ""}{reminderDaysLabel(r.recurrence_weekdays)}
+                    {r.scheduled_time ? "· " : ""}{reminderDaysLabel(r.recurrence_weekdays)}{r.remind === false ? " · off" : ""}
                   </span>
                 </div>
+                <span className="ml-auto"><TurnOnReminder familyId={familyId} event={r} /></span>
                 <Button
                   variant="ghost"
                   size="sm"

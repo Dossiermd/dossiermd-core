@@ -14,6 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import Field
 from sqlalchemy import ColumnElement, and_, delete, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -32,8 +33,8 @@ from app.models.share import SharedRecord, ShareStatus
 from app.models.supplement import Supplement, SupplementIntake
 from app.models.treatment import TreatmentCycle
 from app.realtime import publish_change
+from app.schemas import EventCreate as SharedEventCreate
 from app.schemas import (
-    EventCreate,
     EventOut,
     EventResolve,
     EventUpdate,
@@ -107,6 +108,14 @@ _EVENTS_DEFAULT_LOOKBACK_DAYS = 366
 # window so the table itself stays small too.
 _NOTIFICATIONS_LOOKBACK_DAYS = 30
 _NOTIFICATIONS_LIMIT = 200
+
+
+class EventCreate(SharedEventCreate):
+    """What the apps send. The public API can't add an event with its reminder off."""
+
+    remind: bool | None = Field(
+        default=None, description="False adds the event with its reminder off."
+    )
 
 
 def _today() -> datetime.date:
@@ -261,18 +270,21 @@ async def create_calendar_event(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> EventOut:
-    return await _create_calendar_event(family_id, req, request, current, session, redis)
+    return await _create_calendar_event(
+        family_id, req, request, current, session, redis, remind=req.remind is not False
+    )
 
 
 async def _create_calendar_event(
     family_id: uuid.UUID,
-    req: EventCreate,
+    req: SharedEventCreate,
     request: Request,
     current: CurrentUser,
     session: AsyncSession,
     redis: Any,
     *,
     exclude_private: bool = False,
+    remind: bool = True,
 ) -> EventOut:
     # Read before the reservation: losing it may expire the loaded user.
     zone = current.user.timezone
@@ -339,6 +351,7 @@ async def _create_calendar_event(
         recurrence_until=req.recurrence_until,
         recurrence_count=req.recurrence_count,
         is_reminder=bool(req.is_reminder),
+        remind=remind,
         reminder_days_before=req.reminder_days_before,
         record_id=req.record_id,
         metric_type=req.metric_type,

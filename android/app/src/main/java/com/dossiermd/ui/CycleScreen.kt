@@ -769,7 +769,8 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
         if (memberId == null) emptyList() else repo.cycleLogs(fid, memberId).also { lastList = memberId to it; listRead = asked }
     }
     val eventsState by load(Triple(fid, memberId, reminderRefresh)) {
-        if (memberId == null) emptyList() else repo.api.events(fid, memberId)
+        // The ones turned off too: a second one is never offered beside them.
+        if (memberId == null) emptyList() else repo.api.events(fid, memberId, includeOff = true)
     }
     // An active pregnancy suspends predictions; the expected lengths (Tier-0) seed predictions
     // before enough cycles are logged to measure the real averages.
@@ -1143,6 +1144,10 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 onCreate = { frozen -> repo.api.createEvent(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                 onClear = { event ->
                     repo.api.deleteEvent(fid, event.id)
+                    reminderRefresh++
+                },
+                onTurnOn = { event ->
+                    repo.api.updateEvent(fid, event.id, remindBody(true))
                     reminderRefresh++
                 },
                 memberId = memberId,
@@ -2124,6 +2129,7 @@ private fun CycleReminderCard(
     /** Creates the reminder under the card's Idempotency-Key. */
     onCreate: suspend (WriteSnapshot) -> EventOut,
     onClear: suspend (EventOut) -> Unit,
+    onTurnOn: suspend (EventOut) -> Unit,
     memberId: String,
     currentDay: String,
 ) {
@@ -2145,10 +2151,13 @@ private fun CycleReminderCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Daily${eventTimeLabel(e)?.let { " at $it" } ?: ""} — “Log your cycle”",
+                            "Daily${eventTimeLabel(e)?.let { " at $it" } ?: ""} — “Log your cycle”${if (e.remind) "" else " · Off"}",
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.weight(1f),
                         )
+                        TurnOnReminder(e, enabled = !write.editsLocked && !OfflineState.offline) {
+                            write.run("Couldn't turn this reminder on.", write = { onTurnOn(e) }, onSuccess = {})
+                        }
                         TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = {
                             write.run("Couldn't remove this reminder.", write = { onClear(e) }, onSuccess = { createKey = newCreateKey() })
                         }) { Text("Clear") }

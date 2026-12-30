@@ -80,8 +80,9 @@ export function AssessmentReminderDialog({
   // Existing recurring reminders for this member, keyed by questionnaire — so a questionnaire
   // that's already scheduled is greyed out (never stacked) and instead offers "Edit schedule".
   const events = useQuery({
-    queryKey: ["events", familyId, memberId],
-    queryFn: () => api.listEvents(familyId, { member_id: memberId }),
+    // The ones turned off too: a second one is never offered beside them.
+    queryKey: ["events", familyId, memberId, "with-off"],
+    queryFn: () => api.listEvents(familyId, { member_id: memberId, include_off: true }),
     enabled: !!familyId && !!memberId && open,
   });
   // These reads decide a write: a failed refresh also blocks a new series.
@@ -108,7 +109,7 @@ export function AssessmentReminderDialog({
   });
   const schedule = useMutation({
     mutationFn: (c: RetakeCadence) => api.updateEvent(familyId, editing!.id, {
-      recurrence_interval: c.interval, recurrence_unit: c.unit, scheduled_for: addMonthsIso(today(), c.months),
+      recurrence_interval: c.interval, recurrence_unit: c.unit, scheduled_for: addMonthsIso(today(), c.months), remind: true,
     }),
     onSuccess: () => { invalidate(); toast.success("Reminder updated"); setOpen(false); setKey(""); },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not schedule a reminder."),
@@ -199,7 +200,7 @@ export function AssessmentReminderDialog({
                     <div className="min-w-0 opacity-70">
                       <p className="truncate text-sm font-medium">{d.name}</p>
                       <p className="text-[11px] font-medium text-primary">
-                        Reminder set · {cadenceLabel(existing)}
+                        Reminder {existing.remind === false ? "off" : "set"} · {cadenceLabel(existing)}
                       </p>
                     </div>
                     <Button

@@ -107,6 +107,17 @@ describe("ReminderSchedules", () => {
     await waitFor(() => expect(state.disarmTreatmentReminders).toHaveBeenCalledWith("family-1", "t1"));
   });
 
+  it("offers no switch for a course the server can't remind about", async () => {
+    state.listTreatmentCycles.mockResolvedValue([
+      course(false, "paused"),
+      { ...course(false), id: "t2", regimen: "Past course", started_on: "2020-01-01", cycles_planned: 2 },
+    ]);
+    show();
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect(screen.getByText("No upcoming day")).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
   it("goes back and says why when it is refused", async () => {
     state.listEvents.mockResolvedValue([sleep(false)]);
     state.updateEvent.mockRejectedValue(new Error("This questionnaire is no longer offered."));

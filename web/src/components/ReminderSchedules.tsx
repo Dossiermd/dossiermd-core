@@ -15,7 +15,7 @@ import { eventTimeLabel } from "@/lib/eventActions";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { isReminderEvent, recurrenceLabel, showsInReminders } from "@/lib/schedule";
-import { FINISHED_STATUSES, type TreatmentCycleItem } from "@/lib/treatment";
+import { FINISHED_STATUSES, nextInfusion, STATUS_LABEL, type TreatmentCycleItem } from "@/lib/treatment";
 import type { CalendarEvent, Supplement } from "@/lib/types";
 import { effectiveTimeZone, formatClock, formatDate, today } from "@/lib/utils";
 
@@ -104,12 +104,12 @@ export function ReminderSchedules({ familyId, events, memberId, nameOf, onOpen, 
   });
   const readsTreatments = flag("treatments");
   const treatments = useQuery({
-    queryKey: ["treatment-cycles", familyId, "reminders"],
+    queryKey: ["treatments", familyId, "reminders"],
     queryFn: () => api.listTreatmentCycles(familyId),
     enabled: readsTreatments,
   });
   const saved = () => {
-    for (const key of ["supplements", "treatment-cycles", "events", "notifications"]) void qc.invalidateQueries({ queryKey: [key, familyId] });
+    for (const key of ["supplements", "treatments", "events", "notifications"]) void qc.invalidateQueries({ queryKey: [key, familyId] });
   };
   const todayIso = today();
   const mine = (row: { member_id: string }) => !memberId || row.member_id === memberId;
@@ -155,15 +155,17 @@ export function ReminderSchedules({ familyId, events, memberId, nameOf, onOpen, 
   const treatmentRow = (course: TreatmentCycleItem): Row => {
     const on = !!course.reminders_event_id;
     const finished = (FINISHED_STATUSES as readonly string[]).includes(course.status);
+    // The server turns reminders on only for an active course with a treatment day still ahead.
+    const canTurnOn = course.status === "active" && !!nextInfusion(course, todayIso);
     return {
       id: `treatment/${course.id}`,
       source: course,
       title: course.regimen,
       subtitle: join(nameOf(course.member_id), `${course.cycle_length_days}-day cycles`),
-      state: finished ? "Finished" : on ? "On" : "Off",
+      state: finished ? "Finished" : on ? "On" : canTurnOn ? "Off" : course.status === "active" ? "No upcoming day" : STATUS_LABEL[course.status] ?? "Off",
       on,
       onOpen: () => navigate(`/treatments/${course.member_id}`),
-      write: finished ? undefined : (next) => (next ? api.armTreatmentReminders : api.disarmTreatmentReminders)(familyId, course.id),
+      write: finished || !(on || canTurnOn) ? undefined : (next) => (next ? api.armTreatmentReminders : api.disarmTreatmentReminders)(familyId, course.id),
     };
   };
 

@@ -2369,6 +2369,7 @@ data class EventCreate(
     val member_id: String,
     val event_type: String = "appointment",
     val is_reminder: Boolean? = null,
+    val remind: Boolean? = null, // false: its reminder is off
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null, // HH:MM
     val timezone: String? = null, // IANA zone of scheduled_time

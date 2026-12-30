@@ -348,9 +348,9 @@ internal fun AddEventDialog(
     // TWIN: web AddEventDialog.tsx ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
     var screeningKey by rememberSaveable { mutableStateOf(existing?.screening_key ?: "") }
     var date by rememberSaveable { mutableStateOf(existing?.scheduled_for ?: draft?.scheduled_for ?: defaultDate) }
-    var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: if (sleep) "22:00" else "") }
+    var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: if (sleep && existing == null) "22:00" else "") }
     var adoptZone by rememberSaveable { mutableStateOf(false) }
-    var title by rememberSaveable { mutableStateOf(existing?.title ?: draft?.title ?: if (sleep) "Log your sleep" else "") }
+    var title by rememberSaveable { mutableStateOf(existing?.title ?: draft?.title ?: if (sleep && existing == null) "Log your sleep" else "") }
     var notes by rememberSaveable { mutableStateOf(existing?.notes ?: draft?.notes ?: "") }
     var location by rememberSaveable { mutableStateOf(existing?.location ?: draft?.location ?: "") }
     var reminder by rememberSaveable { mutableStateOf((existing?.reminder_days_before ?: 7).toString()) }

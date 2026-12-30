@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Beside a reminder that was turned off, on the page it belongs to: turns that one on again, so
+/// nobody has to set up a second. Nothing for one that is on.
+/// TWIN: web components/TurnOnReminder.tsx ↔ Android ui/ReminderSchedules.kt.
+struct TurnOnReminder: View {
+    let event: EventOut
+    let onTurnOn: (EventOut) -> Void
+
+    var body: some View {
+        if !event.remind { Button("Turn on") { onTurnOn(event) }.font(.subheadline) }
+    }
+}
+
 /// Every reminder the unit has, each with a switch where it can be turned on or off here.
 /// TWIN: web components/ReminderSchedules.tsx ↔ Android ui/ReminderSchedules.kt.
 struct ReminderSchedules: View {
@@ -174,14 +186,19 @@ struct ReminderSchedules: View {
     private func treatmentRow(_ course: TreatmentCycleOut) -> Row {
         let on = course.reminders_event_id != nil
         let finished = TREATMENT_FINISHED_STATUSES.contains(course.status)
+        // The server turns reminders on only for an active course with a treatment day still ahead.
+        let canTurnOn = course.status == "active"
+            && nextInfusion(course.started_on, course.cycle_length_days, course.cycles_planned, todayIso) != nil
+        let state = finished ? "Finished" : on ? "On" : canTurnOn ? "Off"
+            : course.status == "active" ? "No upcoming day" : TREATMENT_STATUS_LABEL[course.status] ?? "Off"
         let id = "treatment/\(course.id)", fid = self.fid
         return Row(
             id: id, title: course.regimen,
             subtitle: line(on && blocked ? REMINDER_BLOCKED : nil, name(course.member_id), "\(course.cycle_length_days)-day cycles"),
-            state: finished ? "Finished" : on ? "On" : "Off",
+            state: state,
             on: on,
             open: { onNavigate("treatments") },
-            set: finished ? nil : { next in
+            set: finished || !(on || canTurnOn) ? nil : { next in
                 switchTo(id, course.regimen, next) { [repo] in
                     if next { _ = try await repo.api.armTreatmentReminders(fid, course.id) }
                     else { try await repo.api.disarmTreatmentReminders(fid, course.id) }

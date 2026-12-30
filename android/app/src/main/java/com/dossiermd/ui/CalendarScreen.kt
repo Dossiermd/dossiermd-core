@@ -96,6 +96,7 @@ internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate 
         member_id = event.member_id,
         event_type = event.event_type,
         is_reminder = event.is_reminder.takeIf { it },
+        remind = event.remind.takeIf { !it },
         title = event.title,
         notes = event.notes,
         location = event.location,
@@ -625,7 +626,7 @@ private fun EventAgendaContent(
         retainOnRefreshFailure = true,
     ) {
         try {
-            calendarOwnedRequest(onAuthorizationError) { repo.api.events(fid, includeOff = reminderLayout.takeIf { it }) }
+            calendarOwnedRequest(onAuthorizationError) { repo.api.events(fid, includeOff = true) }
         } finally {
             retryingEvents = false
         }
@@ -680,6 +681,8 @@ private fun EventAgendaContent(
         }
     }
     val events = calendarResult(eventsState)
+    // Read with the reminders that are off, so one can be opened by its id. Only Reminders lists them.
+    val listed: (EventOut) -> Boolean = { filter(it) && (reminderLayout || !isReminderOff(it)) }
     // Default on (matches the server default) — keeps the agenda forward-looking by
     // dropping past occurrences of recurring "do this" reminders.
     val hidePast = usageState.data?.hide_past_reminders ?: true
@@ -718,7 +721,7 @@ private fun EventAgendaContent(
         }
     }
 
-    val visibleEvents = eventsState.data.orEmpty().filter(filter)
+    val visibleEvents = eventsState.data.orEmpty().filter(listed)
         .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && reminderLapses(it) }
     val overdueCount = visibleEvents.count { it.status == "scheduled" && it.scheduled_for < today }
     val eventWrite = rememberCreateFormWrite(repo, fid, "calendar-event", memory = createMemory)
@@ -753,7 +756,7 @@ private fun EventAgendaContent(
             }
             if (!calendarLayout) headerAction?.invoke(membersState.data.orEmpty())
             topContent?.let { top ->
-                val ev = eventsState.data
+                val ev = eventsState.data?.filter { reminderLayout || !isReminderOff(it) }
                 val mem = membersState.data
                 if (ev != null && mem != null) {
                     top(
@@ -819,7 +822,7 @@ private fun EventAgendaContent(
                 ) { all ->
                     if (reminderLayout && !showAgenda) return@ListState
                     if (calendarLayout && monthView) return@ListState
-                    val shown = all.filter(filter)
+                    val shown = all.filter(listed)
                     if (shown.isEmpty()) {
                         MutedText(emptyText)
                         return@ListState

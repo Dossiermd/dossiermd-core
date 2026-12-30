@@ -94,6 +94,7 @@ struct EventCreate: Codable, Hashable {
     var member_id: String
     @DefaultEmptyString var event_type: String = "appointment"
     var is_reminder: Bool? // true makes an "other" event a custom reminder
+    var remind: Bool? // false: its reminder is off
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String? // HH:MM
     var timezone: String? // IANA zone of scheduled_time

@@ -9865,6 +9865,7 @@
         "type": "object"
       },
       "EventCreate": {
+        "description": "What the apps send. The public API can't add an event with its reminder off.",
         "properties": {
           "custom_metric": {
             "anyOf": [
@@ -10016,6 +10017,18 @@
               }
             ],
             "title": "Recurrence Weekdays"
+          },
+          "remind": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "False adds the event with its reminder off.",
+            "title": "Remind"
           },
           "reminder_days_before": {
             "default": 7,

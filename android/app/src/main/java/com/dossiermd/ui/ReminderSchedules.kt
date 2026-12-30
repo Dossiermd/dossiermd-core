@@ -20,8 +20,16 @@ internal fun isReminderScheduleSourceEvent(event: EventOut, todayIso: String): B
     event.status == "scheduled" && showsInReminders(event, todayIso) && event.event_type != "supplement"
 
 /** The PATCH that turns one event's reminder on or off. */
-private fun remindBody(on: Boolean) = JsonObject().apply { addProperty("remind", on) }.toString()
+internal fun remindBody(on: Boolean) = JsonObject().apply { addProperty("remind", on) }.toString()
     .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+/** Beside a reminder that was turned off, on the page it belongs to: turns that one on again, so
+ *  nobody has to set up a second. Nothing for one that is on.
+ *  TWIN: web components/TurnOnReminder.tsx ↔ iOS Screens/ReminderSchedules.swift. */
+@Composable
+internal fun TurnOnReminder(event: EventOut, enabled: Boolean, onClick: () -> Unit) {
+    if (!event.remind) TextButton(enabled = enabled, onClick = onClick) { Text("Turn on") }
+}
 
 /** Every reminder the unit has, each with a switch where it can be turned on or off here.
  * TWIN: web components/ReminderSchedules.tsx ↔ iOS Screens/ReminderSchedules.swift.
@@ -175,13 +183,23 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
     val care = eventRows { !isReminderEvent(it) } + treatments?.getOrNull().orEmpty().map { treatment ->
         val on = treatment.reminders_event_id != null
         val finished = treatment.status in TREATMENT_FINISHED_STATUSES
+        // The server turns reminders on only for an active course with a treatment day still ahead.
+        val canTurnOn = treatment.status == "active" &&
+            nextInfusion(treatment.started_on, treatment.cycle_length_days, treatment.cycles_planned, todayIso) != null
+        val state = when {
+            finished -> "Finished"
+            on -> "On"
+            canTurnOn -> "Off"
+            treatment.status == "active" -> "No upcoming day"
+            else -> TREATMENT_STATUS_LABEL[treatment.status] ?: "Off"
+        }
         val id = "treatment/${treatment.id}"
         val subtitle = listOfNotNull(
             listOfNotNull(REMINDER_BLOCKED.takeIf { on && blocked.others }, names[treatment.member_id], "${treatment.cycle_length_days}-day cycles").joinToString(" · ").takeIf { it.isNotBlank() },
             preview(eventId = treatment.reminders_event_id),
         ).joinToString("\n")
         RecordRow(treatment.regimen, subtitle,
-            trail(id, treatment.regimen, if (finished) "Finished" else if (on) "On" else "Off", on, canSwitch = !finished) { next ->
+            trail(id, treatment.regimen, state, on, canSwitch = !finished && (on || canTurnOn)) { next ->
                 switchTo(id, treatment.regimen, next, {
                     if (next) repo.api.armTreatmentReminders(fid, treatment.id) else repo.api.disarmTreatmentReminders(fid, treatment.id)
                 }) { treatmentRefresh++; onChanged() }

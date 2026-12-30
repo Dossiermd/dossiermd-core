@@ -105,6 +105,26 @@ class ReminderSwitchTest {
         switchFor("Log your sleep").assertIsOff()
     }
 
+    @Test fun aCourseTheServerCantRemindAboutHasNoSwitch() {
+        val past = """{"id":"t2","member_id":"mem-1","started_on":"2020-01-01","cycle_length_days":21,"cycles_planned":2,"status":"active","regimen":"Past course"}"""
+        api.on("$base/treatment-cycles", "[${course(false, "paused")},$past]")
+        open()
+        compose.awaitText("Paused")
+        compose.awaitText("No upcoming day")
+        assertFalse(compose.onAllNodes(isToggleable()).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun theCalendarOpensAnOffReminderByIdButDoesNotListIt() {
+        api.on("$base/events", "[${sleep(false)}]")
+        var resolved: String? = null
+        compose.renderScreen(heightDp = 1600) {
+            CalendarScreen(api.repository(), testSession(), onOpenReminders = {}, initialEventId = "e1",
+                onInitialEventResolved = { resolved = it.id }, today = LocalDate.of(2026, 6, 22))
+        }
+        compose.waitUntilShowing(10_000) { resolved == "e1" }
+        compose.awaitText("0 events · 0 overdue")
+    }
+
     @Test fun noSwitchWhereAReminderCantBeChanged() {
         api.on("$base/supplements", """[{"id":"s1","member_id":"mem-1","kind":"medication","name":"Ibuprofen","frequency":"as_needed","active":true}]""")
             .on("$base/treatment-cycles", "[${course(false, "completed")}]")

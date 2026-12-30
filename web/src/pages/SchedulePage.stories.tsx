@@ -149,7 +149,7 @@ export const Reminders: Story = {
         { ...demoSupplements[0], id: "med_1", kind: "medication", name: "Verapamil", reminder_times: [], reminder_event_id: null },
         { ...demoSupplements[0], reminder_times: ["08:00"] },
       ]);
-      qc.setQueryData(["treatment-cycles", "fam_demo", "reminders"], []);
+      qc.setQueryData(["treatments", "fam_demo", "reminders"], []);
     }),
   ],
   play: async ({ canvasElement }) => {

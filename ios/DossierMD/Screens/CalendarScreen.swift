@@ -42,6 +42,7 @@ func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
         member_id: event.member_id,
         event_type: event.event_type,
         is_reminder: event.is_reminder ? true : nil,
+        remind: event.remind ? nil : false,
         scheduled_for: date,
         scheduled_time: event.scheduled_time,
         timezone: event.timezone,
@@ -514,13 +515,13 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             // Month grid (when supplied) sits above the agenda, sharing the same loaded
             // events/members and the agenda's detail dialog (tap an event → `detail`).
             if let topContent, let ev = events.value, let mem = members.value {
-                topContent(ev, mem, hidePast, { openDetail($0) }, monthRead(monthIdentity))
+                topContent(ev.filter { !isReminderOff($0) }, mem, hidePast, { openDetail($0) }, monthRead(monthIdentity))
             }
             if dueBuckets {
                 reminders(hidePast: hidePast)
             } else {
                 ListState(state: events, empty: emptyText, onRetry: { refresh += 1 }) { all in
-                    let list = all.filter(filter)
+                    let list = all.filter { filter($0) && !isReminderOff($0) }
                     if list.isEmpty {
                         MutedText(emptyText)
                     } else {
@@ -532,7 +533,8 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 }
             }
         }
-        .loadTask(id: "\(fid)|\(refresh)", into: $events) { try await repo.api.events(fid, includeOff: dueBuckets) }
+        // With the reminders that are off, so one can be opened by its id. Only Reminders lists them.
+        .loadTask(id: "\(fid)|\(refresh)", into: $events) { try await repo.api.events(fid, includeOff: true) }
         .onChange(of: events.value) { _, read in if let read { lastEvents = read } }
         .retainedLoadTask(
             identity: monthIdentity,

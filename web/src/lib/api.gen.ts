@@ -12959,7 +12959,10 @@ export interface components {
             serving_unit: string;
             source: components["schemas"]["FoodEntrySource"];
         };
-        /** EventCreate */
+        /**
+         * EventCreate
+         * @description What the apps send. The public API can't add an event with its reminder off.
+         */
         EventCreate: {
             /** Custom Metric */
             custom_metric?: string | null;
@@ -12993,6 +12996,11 @@ export interface components {
             recurrence_until?: string | null;
             /** Recurrence Weekdays */
             recurrence_weekdays?: string | null;
+            /**
+             * Remind
+             * @description False adds the event with its reminder off.
+             */
+            remind?: boolean | null;
             /**
              * Reminder Days Before
              * @default 7

@@ -63,7 +63,8 @@ export function TriggersPanel({
   // the check-in is one shared row per day, so we don't stack a reminder per condition.)
   const events = useQuery({
     queryKey: ["events", familyId, member.id, "checkin"],
-    queryFn: () => api.listEvents(familyId, { member_id: member.id }),
+    // One that was turned off is turned on again, never set up twice.
+    queryFn: () => api.listEvents(familyId, { member_id: member.id, include_off: true }),
     enabled: !!familyId && !!member.id,
   });
   const reminder = (events.data ?? []).find((e) => e.event_type === "checkin");
@@ -78,12 +79,15 @@ export function TriggersPanel({
     onAcknowledged: refreshReminder,
   });
   const toggleReminder = useMutation({
-    mutationFn: () => api.deleteEvent(familyId, reminder!.id),
+    mutationFn: async (on: boolean) => {
+      if (on) await api.updateEvent(familyId, reminder!.id, { remind: true });
+      else await api.deleteEvent(familyId, reminder!.id);
+    },
     onSuccess: refreshReminder,
     onError: () => toast.error("Couldn't update the reminder."),
   });
   const setReminder = (on: boolean) => {
-    if (!on) { if (reminder) toggleReminder.mutate(); return; }
+    if (!on || reminder) { if (reminder) toggleReminder.mutate(on); return; }
     const body: Schemas["EventCreate"] = { member_id: member.id, event_type: "checkin", title: "Daily check-in",
       record_id: recordId, scheduled_for: todayIso(), scheduled_time: "20:00", timezone: eventTimezone("20:00"), recurrence_interval: 1,
       recurrence_unit: "day", reminder_days_before: 0 };
@@ -148,7 +152,7 @@ export function TriggersPanel({
           </span>
         </span>
         <Switch
-          checked={!!reminder}
+          checked={!!reminder && reminder.remind !== false}
           disabled={events.data === undefined || toggleReminder.isPending || reminderWrite.editsLocked} aria-describedby="checkin-reminder-error"
           onCheckedChange={setReminder}
           aria-label="Remind me to check in daily"

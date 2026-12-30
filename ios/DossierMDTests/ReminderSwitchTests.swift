@@ -16,7 +16,7 @@ import XCTest
     override func setUp() async throws { try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh")) }
     override func tearDown() async throws { tokens.clear(); RepoStubURLProtocol.reset() }
 
-    private func screen(role: String = "owner", events: String = "[]", supplements: String = "[]", failing: String? = nil,
+    private func screen(role: String = "owner", events: String = "[]", supplements: String = "[]", courses: String = "[]", failing: String? = nil,
                         patchStatus: Int = 200) -> DecimalFormHost<RemindersScreen> {
         RepoStubURLProtocol.reset()
         RepoStubURLProtocol.respond { request in
@@ -29,6 +29,7 @@ import XCTest
             let body = path.hasSuffix("/members") ? #"[{"id":"mem-1","display_name":"Maya","is_self":true}]"#
                 : path.hasSuffix("/events") ? events
                 : path.hasSuffix("/supplements") ? supplements
+                : path.hasSuffix("/treatment-cycles") ? courses
                 : path.hasSuffix("/usage") ? "{}" : "[]"
             return .init(status: 200, contentType: "application/json", body: body)
         }
@@ -66,6 +67,24 @@ import XCTest
         let schedule = try XCTUnwrap(body["schedule"] as? [String: Any])
         XCTAssertEqual(schedule["remind"] as? Bool, false)
         XCTAssertEqual((schedule["slots"] as? [[String: Any]])?.first?["time"] as? String, "08:00")
+    }
+
+    func testACourseTheServerCantRemindAboutHasNoSwitch() async throws {
+        let host = screen(courses: #"[{"id":"t1","member_id":"mem-1","started_on":"2026-01-01","cycle_length_days":21,"status":"paused","regimen":"Infusion course"},{"id":"t2","member_id":"mem-1","started_on":"2020-01-01","cycle_length_days":21,"cycles_planned":2,"status":"active","regimen":"Past course"}]"#)
+        defer { host.close() }
+        try await host.waitFor { self.says(host, "Paused") && self.says(host, "No upcoming day") }
+        XCTAssertFalse(says(host, "Remind about"))
+    }
+
+    func testAnOffSleepReminderIsTurnedOnFromItsCard() async throws {
+        let off = try JSONDecoder().decode([EventOut].self, from: Data(event.utf8))
+        var turned: [String] = []
+        let host = DecimalFormHost(SleepReminderCard(existing: off, write: nil, onCreate: { _ in }, onClear: { _ in },
+                                                     onTurnOn: { turned.append($0.id) }, memberId: "mem-1"))
+        defer { host.close() }
+        try await host.waitFor { self.says(host, "Turn on") }
+        try await host.activate("Turn on")
+        XCTAssertEqual(turned, ["e1"])
     }
 
     func testARefusedChangeSaysSo() async throws {

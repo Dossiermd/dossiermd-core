@@ -77,3 +77,12 @@ async def test_a_dose_reminder_is_switched_on_its_schedule(client):
     )
     assert r.status_code == 422
     assert "dose schedule" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_an_event_can_be_added_with_its_reminder_off(client):
+    """What moving an off appointment to another day does."""
+    h, unit, me = await _ctx(client, "off-create@example.com")
+    made = await _custom(client, h, unit, me, _today() + DAY, remind=False)
+    assert made["remind"] is False
+    assert await _titles(client, h, unit) == {}

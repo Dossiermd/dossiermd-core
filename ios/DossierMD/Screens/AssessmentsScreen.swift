@@ -365,7 +365,7 @@ struct AssessmentsScreen: View {
         }
         .loadTask(id: "events|\(fid)|\(memberId ?? "")|\(entry.canRead)|\(refresh)", into: $eventsState, inFlight: $eventsInFlight) {
             guard entry.canRead, let memberId else { return [] }
-            return try await repo.api.events(fid, memberId: memberId)
+            return try await repo.api.events(fid, memberId: memberId, includeOff: true)
         }
         // A "re-take this questionnaire" notification deep-links here; open the take flow.
         .onChange(of: entry, initial: true) { _, policy in
@@ -470,6 +470,7 @@ struct AssessmentsScreen: View {
                             EventCreate(
                                 member_id: memberId,
                                 event_type: "assessment",
+                                remind: true,
                                 scheduled_for: retakeDate(c.months),
                                 title: "Take \(sn)",
                                 recurrence_interval: c.interval,
@@ -696,7 +697,7 @@ private struct AssessmentReminderDialog: View {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(d.name)
-                                                Text("Reminder set · \(cadenceLabel(existing))")
+                                                Text("Reminder \(existing.remind ? "set" : "off") · \(cadenceLabel(existing))")
                                                     .font(.caption2)
                                                     .foregroundStyle(Color.brandPrimary)
                                             }

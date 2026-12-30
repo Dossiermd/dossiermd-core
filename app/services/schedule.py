@@ -584,6 +584,7 @@ async def create_event(
     recurrence_until: datetime.date | None = None,
     recurrence_count: int | None = None,
     is_reminder: bool = False,
+    remind: bool = True,
     principal: Principal,
     cipher: FamilyCipher | None = None,
 ) -> CalendarEvent:
@@ -619,7 +620,7 @@ async def create_event(
         custom_metric=raw_cm,
         supplement_id=supplement_id,
         questionnaire_key=raw_qk,
-        schedule_active=sched_active,
+        schedule_active=sched_active and remind,
         title_ciphertext=b"",
         # Set up front (the AAD binds to it): the row is added only once its keys are blinded
         # and its text sealed, so a self-keyed family's first INSERT carries no plaintext.

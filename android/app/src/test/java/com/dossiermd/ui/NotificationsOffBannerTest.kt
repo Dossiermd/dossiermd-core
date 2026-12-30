@@ -55,9 +55,7 @@ class NotificationsOffBannerTest {
         shadowOf(manager).setNotificationsEnabled(false)
         reminders()
         compose.onNodeWithText("Notifications are off for DossierMD, so reminders won't appear.").assertExists()
-        compose.onAllNodesWithText("Blocked").assertCountEquals(2)
-        compose.onNodeWithText("Off").assertExists()
-        compose.onNodeWithText("On").assertDoesNotExist()
+        compose.onAllNodesWithText("Blocked · ", substring = true).assertCountEquals(2)
         compose.onNodeWithText("Open notification settings").performClick()
         val opened = shadowOf(context).nextStartedActivity
         assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, opened.action)
@@ -66,7 +64,7 @@ class NotificationsOffBannerTest {
         shadowOf(manager).setNotificationsEnabled(true)
         comeBack()
         compose.onNodeWithText(NOTIFICATIONS_OFF).assertDoesNotExist()
-        compose.onAllNodesWithText("On").assertCountEquals(2)
+        compose.onNodeWithText("Blocked · ", substring = true).assertDoesNotExist()
     }
 
     @Test fun oneBlockedChannelBlocksOnlyItsReminders() {
@@ -75,8 +73,7 @@ class NotificationsOffBannerTest {
         assertEquals(BlockedReminders(doses = true, others = false), blockedReminders(context))
         reminders()
         compose.onNodeWithText(NOTIFICATIONS_OFF).assertExists()
-        compose.onAllNodesWithText("Blocked").assertCountEquals(1)
-        compose.onAllNodesWithText("On").assertCountEquals(1)
+        compose.onAllNodesWithText("Blocked · ", substring = true).assertCountEquals(1)
         manager.deleteNotificationChannel(CHANNEL_REMINDERS)
         assertFalse("a channel not made yet is not blocked", blockedReminders(context).others)
     }
