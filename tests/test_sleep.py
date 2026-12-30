@@ -1081,7 +1081,7 @@ def test_assistant_sleep_text_states_only_eligible_asleep_time():
     import json as _json
     from types import SimpleNamespace
 
-    from app.rag.structured import _sleep_text
+    from app.rag.structured import _sleep_lines
 
     class Cipher:
         def decrypt_str(self, blob, context):
@@ -1107,7 +1107,7 @@ def test_assistant_sleep_text_states_only_eligible_asleep_time():
             },
         ),
     ]
-    text = _sleep_text(Cipher(), nights)
+    text = "; ".join(_sleep_lines(Cipher(), nights))
     assert "2026-10-01 7h00m, quality 4/5" in text
     assert "2026-10-02 quality 3/5" in text and "8h00m" not in text
     assert "2026-10-03 quality 2/5" in text

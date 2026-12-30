@@ -11,6 +11,8 @@ struct VitalsScreen: View {
     @ObservedObject var vm: MainViewModel
     let session: Session
     let onOpenReminders: () -> Void
+    /// Opens the history of one of the login's own series.
+    let onOpenMetric: (String) -> Void
 
     @State private var readings: LoadState<[MeasurementOut]> = .loading
     @State private var retry = 0
@@ -31,7 +33,8 @@ struct VitalsScreen: View {
                         ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
                             RowItem(
                                 title: prettyMetric(m.metric_type, m.custom_metric),
-                                subtitle: "\(m.display()) · \(fmtDate(m.measured_at)) · \(sourceLabel(m.source, m.source_label, m.source_app))" + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
+                                subtitle: "\(m.display()) · \(fmtDate(m.measured_at)) · \(sourceLabel(m.source, m.source_label, m.source_app))" + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : ""),
+                                onClick: { onOpenMetric(seriesKeyOf(m)) }
                             )
                         }
                     }

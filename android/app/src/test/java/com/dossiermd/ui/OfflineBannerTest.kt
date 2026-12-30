@@ -48,7 +48,16 @@ class OfflineBannerTest {
     )
 
     @Before fun setup() { OfflineState.markOnline() }
-    @After fun teardown() { OfflineState.markOnline() }
+    @After fun teardown() { OfflineState.markOnline(); OfflineState.hasInternet = false }
+
+    @Test fun aPhoneWithInternetIsToldThatTheServerDoesNotAnswer() {
+        OfflineState.markOffline(savedAt)
+        OfflineState.hasInternet = true
+        compose.renderScreen { OfflineBanner() }
+        compose.onNodeWithText("Can't reach your DossierMD server · saved ", substring = true).assertExists()
+        compose.onNodeWithText("Offline", substring = true).assertDoesNotExist()
+        compose.capture("offline-banner-server-light")
+    }
 
     @Test fun anEmptyQueueKeepsTheSavedTimeLine() {
         OfflineState.markOffline(savedAt)

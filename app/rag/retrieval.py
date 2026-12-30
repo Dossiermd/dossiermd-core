@@ -41,15 +41,24 @@ from app.services.private_egress import (
 WORKER_NAME = "rag-retriever"
 
 
+@dataclass(frozen=True)
+class Fact:
+    """One line of a list, such as one lab result."""
+
+    text: str
+    in_range: bool | None = None  # a lab result against its own range; None = nothing to judge
+
+
 @dataclass
 class RetrievedChunk:
-    text: str
-    source: str  # human label, e.g. "Record: Lipid panel"
+    text: str  # what a model reads
+    source: str  # human label, e.g. "Condition: Asthma"
     kind: str  # "record" | "document"
     source_id: uuid.UUID
     distance: float
     subject_member_ids: tuple[uuid.UUID, ...] = ()
     sources: tuple[SourceRef, ...] = ()
+    facts: tuple[Fact, ...] = ()  # the same content line by line, for an answer without a model
 
 
 @dataclass(frozen=True)
@@ -286,7 +295,7 @@ async def retrieve_prepared(
                 title = cipher.decrypt_str(
                     rec.title_ciphertext, context=rec.aad_context("title_ciphertext")
                 )
-                label = f"Record: {title}"
+                label = f"{rec.record_type.value.replace('_', ' ').capitalize()}: {title}"
                 if rec.occurred_on:
                     label += f" ({rec.occurred_on})"
                 out.append(

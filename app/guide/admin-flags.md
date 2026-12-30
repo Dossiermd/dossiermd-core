@@ -60,7 +60,7 @@ share no table, no token, and no code path.
   live (the LLM **API key stays in the `ai/` service env — never stored in the DB or sent from the
   API**). The admin console surfaces it on **Data sources → AI assistant** (live health + provider
   toggle). Patients see read-only status via `GET /families/{id}/assistant/status` (web/Android
-  show a "grounded excerpts / AI answers / service offline" line). Secrets never go in
+  show whether an AI model writes the answers). Secrets never go in
   `instance_settings`.
   Chat checks the sidecar and any console-saved forwarding host with the shared fail-closed
   `app/services/ai_egress.py` classifier. External hosts require `DM_AI_EXTERNAL_ENABLED`

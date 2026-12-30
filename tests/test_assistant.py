@@ -6,31 +6,8 @@ cover the graceful-degradation paths that must hold when the AI service is absen
 
 from __future__ import annotations
 
-from app.api.assistant import _extractive
 from app.rag.embeddings import RemoteEmbedder, StubEmbedder, get_embedder
-from app.rag.retrieval import RetrievedChunk
 from tests.account_acceptance import valid_acceptance
-
-
-def test_extractive_empty():
-    msg = _extractive("anything", [])
-    assert "couldn't find" in msg.lower()
-
-
-def test_extractive_surfaces_sources():
-    chunks = [
-        RetrievedChunk(
-            text="HbA1c 6.1%",
-            source="Record: Lab (2025-01-02)",
-            kind="record",
-            source_id=__import__("uuid").uuid4(),
-            distance=0.1,
-        ),
-    ]
-    out = _extractive("a1c?", chunks)
-    assert "Record: Lab" in out
-    assert "HbA1c" in out
-    assert "clinician" in out.lower()  # the safety reminder
 
 
 def test_remote_embedder_falls_back_when_unreachable():
@@ -756,7 +733,7 @@ async def test_snapshot_excludes_vaccinations_linked_to_private_records(client, 
         assert event.status_code == 201, event.text
         event_ids[private] = event.json()["id"]
     # The newer private event must be removed in SQL before the snapshot's row cap.
-    monkeypatch.setattr(structured, "_PER_DOMAIN", 1)
+    monkeypatch.setattr(structured, "_LIST_ROWS", 1)
     blob = _texts(await _snapshot(client, token, unit))
     assert "Public vaccination" in blob
     assert "Private vaccination" not in blob
@@ -913,7 +890,7 @@ async def test_every_carried_panel_keeps_all_its_analytes(client):
     panels = [c for c in chunks if c.kind == "lab_panel"]
     assert len(panels) == 6
     for chunk in panels:
-        missing = [a for a in analytes if a not in chunk.text]
+        missing = [a for a in analytes if a not in chunk.text.lower()]
         assert not missing, f"{chunk.source} lost {missing}"
     # …and every analyte therefore trends across all six draws.
     trends = [c for c in chunks if c.kind == "lab_trend"]

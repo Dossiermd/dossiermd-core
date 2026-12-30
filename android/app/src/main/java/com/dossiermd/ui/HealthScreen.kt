@@ -16,7 +16,10 @@ import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.tabular
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,8 +56,10 @@ internal fun healthCoverageDisplayLabel(label: String): String = when (label.low
     "sleep session" -> "Sleep"
     "blood glucose" -> "Blood glucose"
     "oxygen saturation" -> "SpO₂"
-    "body temperature" -> "Body temperature"
-    else -> label
+    "vo₂max", "vo₂ max" -> "VO₂ max"
+    "heart rate variability rmssd" -> "HRV"
+    "exercise session" -> "Workouts"
+    else -> label.lowercase().replaceFirstChar { it.uppercase() }
 }
 
 /** Coarse "how long ago" for the hero's combined freshness verdict — minute granularity near
@@ -87,8 +92,11 @@ fun VitalsScreen(
     accessReader: (suspend () -> com.dossiermd.health.HealthConnectAccess)? = null,
     now: java.time.Instant? = null,
     onBack: (() -> Unit)? = null,
+    onOpenMetric: (String) -> Unit = {},
+    onOpenSleep: () -> Unit = {},
 ) = HealthConnectPanel(
     vm, session, true, onOpenReminders, accessReader ?: { vm.repo.health.presentationAccess() }, now, onBack = onBack,
+    onOpenMetric = onOpenMetric, onOpenSleep = onOpenSleep,
 )
 
 /** Canonical sync surface, reused by the full Health screen and the Integrations disclosure. */
@@ -116,11 +124,13 @@ private fun HealthConnectPanel(
     integrationsOwner: IntegrationsUiOwner? = null,
     onAuthorizationError: (Throwable) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onOpenMetric: (String) -> Unit = {},
+    onOpenSleep: () -> Unit = {},
 ) = key(vm.repo, session.me.id, session.activeFamilyId, session.selfMemberId,
     session.flag("measurements"), integrationsOwner) {
     HealthConnectContent(
         vm, session, fullScreen, onOpenReminders, accessReader, now,
-        integrationsOwner, onAuthorizationError, onBack,
+        integrationsOwner, onAuthorizationError, onBack, onOpenMetric, onOpenSleep,
     )
 }
 
@@ -129,7 +139,7 @@ private fun HealthConnectContent(
     vm: MainViewModel, session: Session, fullScreen: Boolean, onOpenReminders: () -> Unit,
     accessReader: suspend () -> com.dossiermd.health.HealthConnectAccess, now: java.time.Instant?,
     integrationsOwner: IntegrationsUiOwner?, onAuthorizationError: (Throwable) -> Unit,
-    onBack: (() -> Unit)? = null,
+    onBack: (() -> Unit)?, onOpenMetric: (String) -> Unit, onOpenSleep: () -> Unit,
 ) {
     val repo = vm.repo
     val context = LocalContext.current
@@ -139,7 +149,6 @@ private fun HealthConnectContent(
     var refresh by remember(fid, self) { mutableStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { refresh++ }
     var details by remember(fid, self) { mutableStateOf(false) }
-    var allTypes by remember(fid, self) { mutableStateOf(false) }
     val access by load(listOf(fid, self, vm.syncMessage, refresh)) { accessReader() }
     val source by load(listOf(fid, self, vm.syncMessage, refresh)) {
         if (self == null) null else integrationsOwnedRequest(onAuthorizationError) {
@@ -212,58 +221,62 @@ private fun HealthConnectContent(
     }
     val content: @Composable () -> Unit = {
         activityAction.error?.let { WriteError(it) }
-        HealthSyncHero(statusLine, status?.allPermissions == true,
-            vm.lastHealthSync?.takeIf { it.matches(session) }, src?.reading_count,
+        val receipt = vm.lastHealthSync?.takeIf { it.matches(session) }
+        HealthSyncHero(statusLine, status?.allPermissions == true, receipt, src?.reading_count,
             if (fullScreen) null else src?.last_synced_at, source == null, freshnessNote) {
             if (source?.isFailure == true) {
                 MutedText("Source history couldn't be loaded.")
                 TextButton(onClick = { refresh++ }) { Text("Retry source history") }
             }
             if (self == null) MutedText("Link your login to your own profile before syncing this phone.")
-            (if (connect.nothingShared) HEALTH_CONNECT_NOTHING_SHARED else vm.syncMessage)?.let { MutedText(it) }
+            (if (connect.nothingShared) HEALTH_CONNECT_NOTHING_SHARED else vm.syncMessage)
+                ?.takeUnless { receipt != null && healthMessageRepeats(receipt, it) }?.let { MutedText(it) }
         }
+        if (editable && status?.available == true && status.types.any { it.second }) HealthMissingAccess(status, connect.ask)
         if (status != null) {
             SectionLabel("What we read")
             if (showContext && (history?.isFailure == true || night?.isFailure == true)) {
                 WriteError("Recent readings couldn't be loaded.")
                 TextButton(onClick = { if (!historyRetrying) { historyRetrying = true; historyRefresh++ } }, enabled = !historyRetrying) { Text("Retry recent readings") }
             }
-            val ordered = healthCoverageDisplayOrder(status.types)
-            val visible = if (allTypes) ordered else ordered.take(8)
-            visible.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { (label, granted) ->
-                        Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(healthCoverageDisplayLabel(label), modifier = Modifier.semantics { contentDescription = label },
-                                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                // Read-safe: the row says "Recent data unavailable" on a failed read.
-                                val reading = if (showContext && granted) latestHealthReading(label, history?.getOrNull().orEmpty(), self, src?.id) else null
-                                val isSleep = isSleepLabel(label)
-                                val read = if (isSleep) night else history
-                                val sleptNight = if (isSleep && granted) night?.getOrNull() else null
-                                val savedAt = reading?.measured_at ?: sleptNight?.sleep_end
-                                val summary = when {
-                                    !status.available -> "Requires Health Connect"
-                                    !granted -> "Not granted"
-                                    !(if (isSleep) showSleep else showContext && healthContextMetric(label) != null) -> "Access granted"
-                                    read == null || source == null -> "Loading recent readings…"
-                                    read.isFailure || source?.isFailure == true -> "Recent data unavailable"
-                                    src == null -> "No linked source"
-                                    reading != null -> "${reading.source_app ?: src?.label ?: "Health Connect"} · ${reading.display()}"
-                                    sleptNight != null -> "${sleptNight.source_app ?: "Health Connect"} · ${sleepDurationText(sleptNight)}"
-                                    else -> "No reading in past 7 days"
-                                }
-                                Text(summary,
-                                    modifier = Modifier.semantics { if (savedAt != null) contentDescription = "$summary · ${fmtDateTime(savedAt)} · saved ${if (isSleep) "night" else "reading"}" },
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+            val shared = healthCoverageDisplayOrder(status.types).filter { it.second }.map { it.first }
+            when {
+                !status.available || shared.isEmpty() -> Unit
+                // After a failed read the error is above, or in the hero.
+                !showContext || history?.isFailure == true || source?.isFailure == true ->
+                    MutedText(healthTypeNames(shared).replaceFirstChar { it.uppercase() })
+                history == null || source == null || (showSleep && night == null) -> MutedText("Loading recent readings…")
+                src == null -> MutedText("Nothing is synced from this phone yet.")
+                else -> {
+                    val open = { label: String -> if (isSleepLabel(label)) onOpenSleep() else healthContextMetric(label)?.let(onOpenMetric); Unit }
+                    val tiles = shared.mapNotNull { label ->
+                        // Read-safe: a failed or running read never gets here (the branches above).
+                        val reading = latestHealthReading(label, history?.getOrNull().orEmpty(), self, src.id)
+                        val slept = if (isSleepLabel(label)) night?.getOrNull() else null
+                        val unread = receipt?.unread?.contains(label) == true
+                        val summary = when {
+                            reading != null -> healthReadingSummary(reading, src.last_synced_at, windowEnd, unread)
+                            slept != null -> "${slept.source_app ?: "Health Connect"} · ${sleepDurationText(slept)}"
+                            isSleepLabel(label) && showSleep && night?.isFailure == true -> "Recent data unavailable"
+                            unread -> "Couldn't be read in the last sync"
+                            else -> return@mapNotNull null
                         }
+                        Triple(label, summary, reading?.measured_at ?: slept?.sleep_end)
+                    }
+                    tiles.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { (label, summary, savedAt) ->
+                                HealthTile(label, summary, savedAt, isSleepLabel(label), Modifier.weight(1f).fillMaxHeight()) { open(label) }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    val quiet = shared - tiles.map { it.first }.toSet() - shared.filter { isSleepLabel(it) && !showSleep }.toSet()
+                    if (quiet.isNotEmpty()) ExpandSection("No reading in past 7 days (${quiet.size})") {
+                        Column { quiet.forEach { label -> RowItem(healthCoverageDisplayLabel(label), null, onClick = { open(label) }) } }
                     }
                 }
             }
-            if (status.types.size > 8) TextButton(onClick = { allTypes = !allTypes }) { Text(if (allTypes) "Show fewer types" else "Show ${status.types.size - 8} more ${if (status.types.size - 8 == 1) "type" else "types"}") }
         }
         Text(if (showContext) "Latest saved values · past 7 days · encrypted storage" else "Readings encrypted in storage",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -272,7 +285,7 @@ private fun HealthConnectContent(
         // measurements"/"Unit options" and TreatmentScreen's past-regimens disclosure — one
         // shared component rather than a bespoke toggle with its own accessible affordance.
         ExpandSection("Sync tools", open = details, onOpenChange = { details = it }) {
-            if (status?.available == true && !status.allPermissions) MutedText("Only permitted types are synced. Automatic sync works with partial access. Background sync also needs background access; otherwise readings sync when you open the app.")
+            if (status?.available == true && !status.routes) MutedText("Workout routes aren't shared. You can allow them for DossierMD in Health Connect, under Permissions.")
             MutedText("Read on this phone, sent through your secure connection and encrypted in storage. Source labels stay with the readings.")
             HealthConnectSourcesCard(vm)
             if (editable && status?.available == true) TextButton(
@@ -299,16 +312,56 @@ private fun HealthConnectContent(
                         },
                     ) { list ->
                         list.filter { it.member_id == self && it.source_id == src?.id && src != null }.sortedByDescending { it.measured_at }.take(30).forEach { m ->
-                            RowItem(prettyMetric(m.metric_type, m.custom_metric), "${m.display()} · ${fmtDate(m.measured_at)} · ${sourceLabel(m.source, m.source_label, m.source_app)}")
+                            RowItem(prettyMetric(m.metric_type, m.custom_metric), "${m.display()} · ${fmtDate(m.measured_at)} · ${sourceLabel(m.source, m.source_label, m.source_app)}",
+                                onClick = { onOpenMetric(seriesKeyOf(m)) })
                         }
                     }
                 }
             }
         }
     }
-    val syncIntro = src?.last_synced_at?.let { "Last synced ${fmtDateTime(it)}" } ?: statusLine
+    val syncIntro = src?.last_synced_at?.let { "Last synced ${fmtDateTime(it)}" }
     if (fullScreen) ScreenColumn("Health Connect", eyebrow = "More · Data", onBack = onBack, intro = syncIntro, titleVariant = ScreenTitleVariant.PROMINENT, footer = { actions() }) { content() }
     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+}
+
+/** The packages whose data this phone's last finished sync read. Null while they are not known. */
+@Composable
+internal fun healthSources(vm: MainViewModel): Set<String>? {
+    val stored by load(vm.syncing) { vm.repo.tokens.healthSources() }
+    return stored?.getOrNull()
+}
+
+/** Names what the person has not allowed yet, and asks for it. */
+@Composable
+private fun HealthMissingAccess(access: com.dossiermd.health.HealthConnectAccess, onAllow: () -> Unit) {
+    val types = access.types.filterNot { it.second }.map { it.first }
+    val lines = listOfNotNull(
+        types.takeIf { it.isNotEmpty() }?.let { "Not shared: ${healthTypeNames(it)}." },
+        "Data from more than 30 days before you connected isn't shared.".takeUnless { access.history },
+        "Background sync isn't allowed, so readings sync when you open the app.".takeUnless { access.background },
+    )
+    if (lines.isEmpty()) return
+    SectionCard("Not allowed yet") {
+        lines.forEach { MutedText(it) }
+        OutlinedButton(onClick = onAllow, modifier = Modifier.fillMaxWidth()) { Text("Allow access") }
+        MutedText("If nothing opens, use Permissions instead.")
+    }
+}
+
+/** One type with something to say. A tap opens its history. */
+@Composable
+private fun HealthTile(label: String, summary: String, savedAt: String?, isSleep: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+    Surface(onClick = onOpen, modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(healthCoverageDisplayLabel(label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface)
+            Text(summary,
+                modifier = Modifier.semantics { if (savedAt != null) contentDescription = "$summary · ${fmtDateTime(savedAt)} · saved ${if (isSleep) "night" else "reading"}" },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 private fun samsungHealthInstalled(context: Context): Boolean =
@@ -343,10 +396,8 @@ fun SamsungHealthCard(
     val activityAction = remember { ExternalActivityAction() }
     val installed = remember { samsungHealthInstalled(context) }
     val hcAvailable = remember { runCatching { repo.health.isAvailable() }.getOrDefault(false) }
-    // Reading vm.syncMessage registers a snapshot read → recompose after a sync, when we re-read
-    // lastSources (which app origins contributed) below.
     val syncMsg = vm.syncMessage
-    val sources = repo.health.lastSources
+    val sources = healthSources(vm).orEmpty()
     val contributing = samsungHealthContributing(sources)
 
     val connect = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError)
@@ -458,10 +509,10 @@ fun SamsungHealthCard(
 internal fun HealthConnectSourcesCard(vm: MainViewModel) {
     val context = LocalContext.current
     val activityAction = remember { ExternalActivityAction() }
-    val apps = vm.repo.health.lastSources.sortedBy { healthConnectAppLabel(it) }
+    val apps = healthSources(vm)?.sortedBy { healthConnectAppLabel(it) }
     Column {
         activityAction.error?.let { WriteError(it) }
-        RecordListBody(listOf(RecordSection("Apps feeding Health Connect", if (apps.isEmpty()) {
+        if (apps != null) RecordListBody(listOf(RecordSection("Apps feeding Health Connect", if (apps.isEmpty()) {
             listOf(RecordRow("No apps in this phone's last sync", "Connect your health apps in Health Connect, then sync."))
         } else apps.map { pkg ->
             RecordRow(healthConnectAppLabel(pkg), "Contributed data at your last sync")

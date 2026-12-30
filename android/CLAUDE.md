@@ -704,6 +704,12 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   corrected or deleted it. It goes up like the first import, so nothing stored is replaced but a day's total.
   The feed's token and the pending days are saved in one edit. An expired or missing token leaves the three-day
   window. A deletion in Health Connect deletes nothing here.
+- **Types allowed later.** `changeTypes` is compared with the types of the last look. A new one gets a pending
+  year of its own (`PendingHealthDays.types`); one that was taken back and is allowed again
+  (`TokenStore.healthTypesGone`) sends only what was written since. Access to data older than 30 days counts as
+  a type (`HISTORY`): without it Health Connect hands over nothing older and does not say so. Workout routes
+  can't be asked for, so `hasAllPermissions` leaves them out. Twin iOS: an anchor per type.
+- **A type that could not be read is named** (`HealthSyncResult.unread`), in the sync's message and on its tile.
 - **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
   one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the

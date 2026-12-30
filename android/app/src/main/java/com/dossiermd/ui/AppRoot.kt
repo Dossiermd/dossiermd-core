@@ -1976,7 +1976,9 @@ private fun MainShellContent(
                 )
             }
             appComposable(Dest.Health.route) {
-                VitalsScreen(vm, state.session, onOpenReminders = { nav.navigate("reminders") }, onBack = { nav.popBackStack() })
+                VitalsScreen(vm, state.session, onOpenReminders = { nav.navigate("reminders") }, onBack = { nav.popBackStack() },
+                    onOpenMetric = { metric -> state.session.selfMemberId?.let { nav.navigate(personMetricRoute(it, metric)) } },
+                    onOpenSleep = { nav.navigate(Dest.Sleep.route) })
             }
             appComposable(Dest.People.route) {
                 // Solo declutter: a 1-seat unit holding just one person has no list/tree to

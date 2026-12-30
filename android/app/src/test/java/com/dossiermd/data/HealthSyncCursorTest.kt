@@ -804,7 +804,7 @@ class HealthSyncCursorTest {
             val result = AggregationResult::class.java.getConstructor(Map::class.java, Map::class.java, Set::class.java)
                 .newInstance(
                     mapOf(StepsRecord.COUNT_TOTAL.metricKey to Duration.between(start, stop).toHours() * stepsPerHour),
-                    emptyMap<String, Double>(), emptySet<DataOrigin>(),
+                    emptyMap<String, Double>(), setOf(DataOrigin("com.watch.totals")),
                 )
             AggregationResultGroupedByPeriod::class.java.declaredConstructors.first { it.parameterCount == 4 }
                 .newInstance(result, start, stop, false) as AggregationResultGroupedByPeriod
@@ -1207,6 +1207,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { repo.health.readSleepSessions(nightStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals(setOf("Sleep Session"), repo.health.lastUnread)
         assertStillToSend()
     }
 
@@ -1215,6 +1216,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals(setOf("Exercise Session"), repo.health.lastUnread)
         assertStillToSend()
     }
 
@@ -1672,7 +1674,7 @@ class HealthSyncCursorTest {
 
     private fun pendingDays(from: Long, to: Long, zone: String = java.time.ZoneId.systemDefault().id, family: String = session.activeFamilyId): String {
         val today = java.time.LocalDate.now()
-        return "${today.minusDays(from)}|${today.minusDays(to)}||false|$zone|$family"
+        return "${today.minusDays(from)}|${today.minusDays(to)}||false|$zone|$family|"
     }
 
     /** The person switched to another family before the first import was done. */
@@ -1947,6 +1949,106 @@ class HealthSyncCursorTest {
         repo.syncHealth(session)
         assertEquals(setOf("HeartRateRecord", "WeightRecord"), repo.tokens.healthChangesTypes())
         assertEquals("token-${before + 1}", repo.tokens.healthChangesToken())
+    }
+
+    private fun readOf(type: kotlin.reflect.KClass<out Record>) = HealthPermission.getReadPermission(type)
+
+    @Test fun aTypeAllowedLaterGetsItsWholeYear() = runBlocking {
+        grantedPermissions = setOf(readOf(WeightRecord::class), HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(100), heartRateAt(300)))
+        assertTrue(repo.syncHealth(session).complete)
+        assertTrue(sentHeartRates().isEmpty())
+        batches.clear()
+        grantedPermissions += readOf(HeartRateRecord::class)
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals(3, sentHeartRates().map { it.measured_at }.distinct().size)
+        assertTrue("the weights were sent before", batches.flatMap { it.measurements }
+            .none { it.metric_type == "weight" && Instant.parse(it.measured_at!!) < Instant.now().minus(Duration.ofDays(5)) })
+        batches.clear()
+        repo.syncHealth(session)
+        assertEquals("and once", 1, sentHeartRates().size)
+    }
+
+    /** What was there before it was taken back was sent, and may have been corrected or deleted since. */
+    @Test fun aTypeAllowedAgainSendsOnlyWhatWasWrittenSince() = runBlocking {
+        val hr = readOf(HeartRateRecord::class)
+        val sentBefore = heartRateAt(40)
+        heartRatePages = listOf(listOf(sentBefore))
+        grantedPermissions = setOf(readOf(WeightRecord::class), hr)
+        repo.syncHealth(session)
+        grantedPermissions -= hr
+        repo.syncHealth(session)
+        assertEquals(setOf("HeartRateRecord"), repo.tokens.healthTypesGone().keys)
+        val missed = heartRateAt(20).writtenNow()
+        heartRatePages = listOf(listOf(sentBefore, missed))
+        grantedPermissions += hr
+        batches.clear()
+        repo.syncHealth(session)
+        assertEquals(listOf("${missed.startTime}"), sentHeartRates().map { it.measured_at })
+        assertTrue(repo.tokens.healthTypesGone().isEmpty())
+    }
+
+    /** Another type's year that is still to send says nothing about this one. */
+    @Test fun aTypeTakenBackIsRememberedWhileAnotherIsStillToSend() = runBlocking {
+        grantedPermissions = setOf(readOf(WeightRecord::class), readOf(HeartRateRecord::class))
+        repo.syncHealth(session)
+        val theirs = pendingDays(365, 30, family = "another-family")
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs + "WeightRecord"))
+        grantedPermissions -= readOf(HeartRateRecord::class)
+        repo.syncHealth(session)
+        assertEquals(setOf("HeartRateRecord"), repo.tokens.healthTypesGone().keys)
+        // This family still waits for days of every type, so that one starts again from nothing.
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs))
+        grantedPermissions = setOf(readOf(HeartRateRecord::class))
+        repo.syncHealth(session)
+        assertTrue(repo.tokens.healthTypesGone().isEmpty())
+    }
+
+    @Test fun olderDataAllowedLaterIsFetchedOnce() = runBlocking {
+        grantedPermissions = setOf(readOf(HeartRateRecord::class))
+        heartRatePages = listOf(listOf(heartRateAt(1)))
+        repo.syncHealth(session)
+        // Without the permission Health Connect hands over nothing older than 30 days, and says nothing of it.
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(20), heartRateAt(200)))
+        grantedPermissions += HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+        batches.clear()
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals("day 20 was within reach before", 2, sentHeartRates().map { it.measured_at }.distinct().size)
+        batches.clear()
+        repo.syncHealth(session)
+        assertEquals(1, sentHeartRates().size)
+    }
+
+    @Test fun aTypeThatCouldNotBeReadIsNamed() = runBlocking {
+        heartRateReadFailure = SocketTimeoutException("Health Connect timeout")
+        val result = repo.syncHealth(session)
+        assertEquals(setOf("Heart Rate"), result.unread)
+        assertEquals(" Health Connect couldn't hand over heart rate this time. The next sync tries again.",
+            com.dossiermd.ui.healthUnreadNote(result))
+        heartRateReadFailure = null
+        assertTrue(repo.syncHealth(session).unread.isEmpty())
+    }
+
+    /** An app that shares nothing but day totals is one of the sources too. */
+    @Test fun theAppsBehindDayTotalsAreKeptAsSources() = runBlocking {
+        grantedPermissions = setOf(readOf(StepsRecord::class))
+        stepsPerHour = 100
+        stepRecords = listOf(StepsRecord(weighedAt, null, weighedAt.plusSeconds(60), null, 50, originMetadata("com.watch.totals")))
+        repo.syncHealth(session)
+        assertEquals(setOf("com.watch.totals"), repo.tokens.healthSources())
+    }
+
+    /** Health Connect ignores a request for workout routes, so they can't stand between a person and "Connected". */
+    @Test fun allThatCanBeAskedForIsAllThatIsNeeded() = runBlocking {
+        grantedPermissions = repo.health.permissions - "android.permission.health.READ_EXERCISE_ROUTES"
+        assertTrue(repo.health.hasAllPermissions())
+        grantedPermissions -= HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+        assertFalse(repo.health.hasAllPermissions())
+    }
+
+    @Test fun thePhonesOwnStepCounterHasAName() {
+        assertEquals("This phone", com.dossiermd.health.healthConnectAppLabel("android"))
+        assertEquals("This phone", com.dossiermd.health.healthConnectAppLabel("com.android.healthconnect.phone.a1b2"))
     }
 
     /** A record deleted in Health Connect stays on the DossierMD record. */

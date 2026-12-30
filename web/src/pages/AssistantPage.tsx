@@ -1,6 +1,7 @@
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   BadgeCheck,
   ClipboardList,
   Download,
@@ -27,7 +28,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
-import { Dot, IconTile, SectionCard, SectionLabel, type Tone } from "@/components/ui/section";
+import { Dot, IconTile, SectionCard, SectionLabel } from "@/components/ui/section";
 import { ASSISTANT_UNAVAILABLE_MESSAGE, NetworkError, api, assistantChatStream, assistantConversationUnavailable } from "@/lib/api";
 import { useUnitRole } from "@/lib/roles";
 import type { AssistantCitation, AssistantThreadSummary, Member } from "@/lib/types";
@@ -35,7 +36,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 import { cn, downloadGeneratedFile, formatDate } from "@/lib/utils";
 import { newFileId } from "@/lib/fileSafety";
-import { AI_ANSWER_DISCLOSURE, showsAiDisclosure } from "@/lib/assistantDisclosure";
+import { AI_ANSWER_DISCLOSURE, answerSourceNote, followUpQuestions, showsAiDisclosure, sourcesToList } from "@/lib/assistantDisclosure";
 
 interface Msg {
   role: "user" | "assistant";
@@ -52,16 +53,13 @@ const ASSISTANT_DISCLAIMER =
   "Answers come only from your records and cite their sources. Not a doctor — confirm anything important with your clinician.";
 
 /**
- * The "what you can ask" panel shown on an empty conversation — grouped by the kind of record
- * it draws on, so the first screen teaches the feature's reach instead of showing four flat
- * chips. Picking one is exactly the same code path as typing it (`send`), and NOTHING is sent
- * until the user picks: the page never auto-fires a question (that would cost tokens and open
- * the crypto boundary on every page load).
- *
- * The FIRST question of each of the first four groups is the Android twin's `SUGGESTIONS` list
- * (`ui/AssistantScreen.kt`) — keep those four in sync there.
+ * The "what you can ask" panel shown on an empty conversation — `ASSISTANT_QUESTIONS` grouped by
+ * the kind of record each draws on, so the first screen teaches the feature's reach instead of
+ * showing flat chips. Picking one is exactly the same code path as typing it (`send`), and NOTHING
+ * is sent until the user picks: the page never auto-fires a question (that would cost tokens and
+ * open the crypto boundary on every page load).
  */
-const ASK_TOPICS: { label: string; icon: LucideIcon; questions: string[] }[] = [
+export const ASK_TOPICS: { label: string; icon: LucideIcon; questions: string[] }[] = [
   {
     label: "Lab & test results",
     icon: FlaskConical,
@@ -73,25 +71,22 @@ const ASK_TOPICS: { label: string; icon: LucideIcon; questions: string[] }[] = [
   {
     label: "Medications & supplements",
     icon: Pill,
-    questions: ["What medications am I taking?", "What am I meant to take in the morning?"],
+    questions: ["What medications am I taking?", "Which supplements am I taking?"],
   },
   {
     label: "Vaccinations",
     icon: Syringe,
-    questions: ["When was my last tetanus shot?", "Which vaccinations are on record?"],
+    questions: ["Which vaccinations are on record?"],
   },
   {
     label: "Allergies & conditions",
     icon: ShieldAlert,
-    questions: ["What allergies are on record?", "What conditions have been diagnosed?"],
+    questions: ["What allergies are on record?", "What conditions are on record?"],
   },
   {
-    label: "Visits & documents",
-    icon: FileText,
-    questions: [
-      "What did my last appointment cover?",
-      "Summarise my most recent letter from a clinician.",
-    ],
+    label: "Measurements & sleep",
+    icon: Activity,
+    questions: ["What are my latest measurements?", "How have I been sleeping?"],
   },
 ];
 
@@ -133,20 +128,6 @@ const EVERYONE_MEMBER: Member = {
   has_photo: false,
   linked_unit_name: null,
 };
-
-// Contextual next questions derived from what the last answer cited (Tier-C). Client-only —
-// keep in sync with the Android `followUps` in AssistantScreen.kt.
-function followUpsFor(citations?: AssistantCitation[]): string[] {
-  const kinds = new Set((citations ?? []).map((c) => c.kind));
-  const out: string[] = [];
-  if (kinds.has("medication")) out.push("Are there interactions between my medications?");
-  if (kinds.has("lab_panel")) out.push("Which of my lab results are abnormal?");
-  if (kinds.has("allergy")) out.push("What should I avoid given my allergies?");
-  if (kinds.has("measurement")) out.push("Are my recent measurements in a healthy range?");
-  if (kinds.has("immunization")) out.push("Which vaccinations am I due for?");
-  out.push("What should I discuss with my doctor?");
-  return out.slice(0, 3);
-}
 
 /**
  * "Ask your records" — a chat grounded ONLY in the user's own records/documents via local RAG
@@ -470,8 +451,9 @@ function AssistantConversation({ userId }: { userId?: string }) {
     const body = messages
       .map((m) => {
         const who = m.role === "user" ? "You" : "Assistant";
-        const cites = m.citations?.length
-          ? `\n_Sources: ${m.citations.map((c) => c.source).join("; ")}_`
+        const sources = sourcesToList(m.content, m.citations);
+        const cites = sources.length
+          ? `\n_Sources: ${sources.map((c) => c.source).join("; ")}_`
           : "";
         return `**${who}:** ${m.content}${cites}`;
       })
@@ -485,15 +467,8 @@ function AssistantConversation({ userId }: { userId?: string }) {
   const last = messages[messages.length - 1];
   const waitingFirstToken = streaming && last?.role === "assistant" && !last.content;
 
-  // The grounding banner's status pill — provider availability, coloured by mode.
   const s = status.data;
-  const statusPill: { dot: Tone; cls: string; label: string } | null = !s
-    ? null
-    : !s.reachable
-      ? { dot: "clay", cls: "text-clay", label: "Service offline" }
-      : s.chat_provider === "extractive"
-        ? { dot: "steel", cls: "text-steel", label: "Grounded excerpts" }
-        : { dot: "sage", cls: "text-sage", label: `AI answers (${s.chat_provider})` };
+  const sourceNote = answerSourceNote(s);
 
   return (
     <div className="mx-auto flex h-[calc(100vh-8rem)] w-full max-w-[760px] flex-col">
@@ -524,17 +499,17 @@ function AssistantConversation({ userId }: { userId?: string }) {
           </span>
           <p className="text-sm font-semibold text-primary">Grounded in your records</p>
           <span className="flex-1" />
-          {statusPill && (
-            <span className={cn("flex items-center gap-1.5 text-[11px] font-semibold", statusPill.cls)}>
-              <Dot tone={statusPill.dot} /> {statusPill.label}
+          {s && showsAiDisclosure(s) && (
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-sage">
+              <Dot tone="sage" /> {`AI answers (${s.chat_provider})`}
             </span>
           )}
         </div>
         <p className="mt-2.5 text-[12px] leading-relaxed text-muted-foreground">
           {ASSISTANT_DISCLAIMER}
         </p>
-        {showsAiDisclosure(s) && (
-          <p className="mt-1.5 text-[12px] font-medium leading-relaxed text-foreground">{AI_ANSWER_DISCLOSURE}</p>
+        {sourceNote && (
+          <p className="mt-1.5 text-[12px] font-medium leading-relaxed text-foreground">{sourceNote}</p>
         )}
       </div>
 
@@ -655,7 +630,7 @@ function AssistantConversation({ userId }: { userId?: string }) {
         {/* Contextual follow-ups after the latest answer. */}
         {canEdit && !streaming && last?.role === "assistant" && last.content && !last.failed && (
           <div className="flex flex-wrap gap-2 pt-1">
-            {followUpsFor(last.citations).map((suggestion) => (
+            {followUpQuestions(messages.filter((m) => m.role === "user").map((m) => m.content)).map((suggestion) => (
               <button
                 key={suggestion}
                 type="button"
@@ -793,6 +768,7 @@ function MessageBubble({ msg, onRetry }: { msg: Msg; onRetry?: () => void }) {
   // While streaming, the assistant bubble starts empty — the "Searching…" indicator covers
   // that gap, so don't draw an empty card until the first token lands.
   if (!isUser && !msg.content && !msg.citations?.length) return null;
+  const sources = sourcesToList(msg.content, msg.citations);
   return (
     <div className={cn("flex flex-col gap-2", isUser ? "items-end" : "items-start")}>
       <div
@@ -814,9 +790,9 @@ function MessageBubble({ msg, onRetry }: { msg: Msg; onRetry?: () => void }) {
           </div>
         )}
       </div>
-      {msg.citations && msg.citations.length > 0 && (
+      {sources.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {msg.citations.map((c) => (
+          {sources.map((c) => (
             <CitationChip key={`${c.kind}-${c.source_id}`} citation={c} />
           ))}
         </div>

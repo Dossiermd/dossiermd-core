@@ -685,6 +685,12 @@ class TokenStore(
     private val healthChangesToken = stringPreferencesKey("health_changes_token")
     private val healthChangesTypes = stringSetPreferencesKey("health_changes_types")
     private val healthChangesAt = stringPreferencesKey("health_changes_at")
+    // Types the person allowed once and then took back, with the time their data was last read ("Name|instant").
+    private val healthTypesGone = stringSetPreferencesKey("health_types_gone")
+    // The last day that was out of reach at the first import, when older data was not allowed.
+    private val healthHistoryTo = stringPreferencesKey("health_history_to")
+    // The packages of the apps whose data the last finished sync read.
+    private val healthSources = stringSetPreferencesKey("health_sources")
     private val healthGranted = stringPreferencesKey("health_access_granted")
     private val theme = stringPreferencesKey("theme_mode")
     private val accent = stringPreferencesKey("accent")
@@ -1761,8 +1767,8 @@ class TokenStore(
     suspend fun healthPending(): Set<String> = context.dataStore.data.first()[healthPending].orEmpty()
 
     suspend fun clearLastSync() = editPrefs {
-        listOf(lastSync, healthChangesToken, healthChangesAt).forEach { key -> it.remove(key) }
-        listOf(healthChangesTypes, healthPending).forEach { key -> it.remove(key) }
+        listOf(lastSync, healthChangesToken, healthChangesAt, healthHistoryTo).forEach { key -> it.remove(key) }
+        listOf(healthChangesTypes, healthPending, healthTypesGone, healthSources).forEach { key -> it.remove(key) }
     }.let { }
 
     suspend fun healthChangesToken(): String? = context.dataStore.data.first()[healthChangesToken]
@@ -1771,12 +1777,27 @@ class TokenStore(
         context.dataStore.data.first()[healthChangesAt]?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
 
     /** In one edit: once the feed has moved on, only [pending] still names what it reported. */
-    suspend fun setHealthChanges(token: String, types: Set<String>, at: java.time.Instant, pending: Set<String>) = editPrefs {
+    suspend fun setHealthChanges(
+        token: String, types: Set<String>, at: java.time.Instant, pending: Set<String>, gone: Map<String, java.time.Instant>,
+    ) = editPrefs {
+        it[healthTypesGone] = gone.map { (type, last) -> "$type|$last" }.toSet()
         it[healthChangesToken] = token
         it[healthChangesTypes] = types
         it[healthChangesAt] = at.toString()
         it[healthPending] = pending
     }.let { }
+
+    suspend fun healthTypesGone(): Map<String, java.time.Instant> =
+        context.dataStore.data.first()[healthTypesGone].orEmpty().associate {
+            it.substringBefore('|') to java.time.Instant.parse(it.substringAfter('|'))
+        }
+
+    suspend fun healthHistoryTo(): java.time.LocalDate? =
+        context.dataStore.data.first()[healthHistoryTo]?.let(java.time.LocalDate::parse)
+    suspend fun setHealthHistoryTo(day: java.time.LocalDate) = editPrefs { it[healthHistoryTo] = day.toString() }.let { }
+
+    suspend fun healthSources(): Set<String> = context.dataStore.data.first()[healthSources].orEmpty()
+    suspend fun setHealthSources(packages: Set<String>) = editPrefs { it[healthSources] = packages }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we
      *  hold access, so a later loss (revoked in system settings, or reset by an OS/app update)

@@ -92,6 +92,12 @@ final class MeasurementBackEntryLogicTests: XCTestCase {
         XCTAssertEqual([60, 0, 345, -420, -570].map(utcOffsetLabel), ["UTC+01:00", "UTC+00:00", "UTC+05:45", "UTC-07:00", "UTC-09:30"])
     }
 
+    func testASeriesRouteKeepsAnAmpersandInItsName() {
+        let route = parseRoute(personMetricRoute("m1", "other:Glucose & ketones"))
+        XCTAssertEqual(route.args, ["m1"])
+        XCTAssertEqual(route.query["metric"], "other:Glucose & ketones")
+    }
+
     func testImportContextDecodesToTheSameValues() {
         let path = measurementImportPath(memberId: "m1", seriesKey: "other:Ketones & AM")
         let items = URLComponents(string: path)?.queryItems ?? []
