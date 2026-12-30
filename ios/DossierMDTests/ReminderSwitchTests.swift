@@ -8,7 +8,8 @@ import XCTest
     private let tokens = TokenStore()
     private func session(_ role: String = "owner") -> Session {
         Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"),
-                activeFamilyId: "family-1", selfMemberId: "mem-1", role: role, flagResolution: .resolved)
+                activeFamilyId: "family-1", selfMemberId: "mem-1",
+                featureFlags: ["medications": true, "supplements": true, "treatments": true], role: role, flagResolution: .resolved)
     }
     private let event = #"[{"id":"e1","member_id":"mem-1","event_type":"measurement","title":"Weigh in","scheduled_for":"2099-09-08","status":"scheduled","remind":false}]"#
     private let dose = #"[{"id":"s1","member_id":"mem-1","kind":"supplement","name":"Vitamin D","frequency":"daily","active":true,"reminder_times":["08:00"],"schedule":{"pattern":"daily","every":1,"anchor_date":"2026-09-01","slots":[{"time":"08:00"}],"remind":true,"tz":"Europe/Zurich"}}]"#
