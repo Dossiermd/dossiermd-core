@@ -122,6 +122,7 @@ class ReminderSwitchTest {
                 onInitialEventResolved = { resolved = it.id }, today = LocalDate.of(2026, 6, 22))
         }
         compose.waitUntilShowing(10_000) { resolved == "e1" }
+        compose.awaitText("Reminder: Off")
         compose.awaitText("0 events · 0 overdue")
     }
 

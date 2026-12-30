@@ -33,6 +33,7 @@ from app.models.sleep import SleepEntry
 from app.schemas import DataQualityOut, DomainFreshness, MemberDataQuality
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
 from app.services.measurement import listed_once
+from app.services.schedule import off_reminder_sql
 from app.services.tree import EdgeGuard
 
 router = APIRouter(prefix="/families/{family_id}", tags=["data-quality"])
@@ -160,6 +161,7 @@ async def data_quality(
                 CalendarEvent.family_id == family_id,
                 CalendarEvent.status == EventStatus.scheduled,
                 CalendarEvent.scheduled_for < datetime.date.today(),
+                ~off_reminder_sql(),
             )
         )
     ).scalar_one()

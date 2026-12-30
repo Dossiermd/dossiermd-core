@@ -502,6 +502,16 @@ def reminder_event_sql() -> ColumnElement[bool]:
     )
 
 
+def off_reminder_sql() -> ColumnElement[bool]:
+    """A reminder that is turned off: no plan for its day. An appointment stays one, since only
+    its notice is off."""
+    return and_(
+        CalendarEvent.schedule_active.is_(False),
+        CalendarEvent.status == EventStatus.scheduled,
+        reminder_event_sql(),
+    )
+
+
 def lapsing_reminder_sql() -> ColumnElement[bool]:
     """Reminders whose unanswered day is over once it passes. A one-off custom reminder has no
     next day to move to, so it stays open until someone answers it."""

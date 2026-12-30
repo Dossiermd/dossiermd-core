@@ -71,11 +71,11 @@ from app.services.schedule import (
     is_reminder_event,
     is_stale_handover_nudge,
     lock_event,
+    off_reminder_sql,
     public_event_filters,
     questionnaire_dormant,
     recurs_from,
     reminder_due,
-    reminder_event_sql,
     reminder_series_name,
     resolve_event,
     roll_reminder_forward,
@@ -427,14 +427,7 @@ async def read_calendar_events(
     if event_status is not None:
         stmt = stmt.where(CalendarEvent.status == event_status)
     if not include_off:
-        # An off reminder is no plan for the day. An appointment stays: only its notice is off.
-        stmt = stmt.where(
-            or_(
-                CalendarEvent.schedule_active.is_(True),
-                CalendarEvent.status != EventStatus.scheduled,
-                ~reminder_event_sql(),
-            )
-        )
+        stmt = stmt.where(~off_reminder_sql())
     if start is None and end is None and limit is None:
         # Bounded default: all future events + ~the last year, so listing (and the
         # decrypt loop below) doesn't grow forever with calendar history.

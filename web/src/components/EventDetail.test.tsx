@@ -353,6 +353,12 @@ describe("EventDetailBody reschedule links", () => {
     });
   });
 
+  it("says when its reminder is off", () => {
+    renderBody(event({ event_type: "appointment", supplement_id: null, reminder_days_before: 7, remind: false }));
+    expect(screen.getByText("Off")).toBeTruthy();
+    expect(screen.queryByText(/day\(s\) before/)).toBeNull();
+  });
+
   it("leaves supplement dates to the regimen schedule", () => {
     renderBody(event({ scheduled_for: addDaysIso(today(), -1) }));
     expect(screen.queryByRole("button", { name: /reschedule/i })).toBeNull();

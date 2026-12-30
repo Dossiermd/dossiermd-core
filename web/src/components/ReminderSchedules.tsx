@@ -95,7 +95,8 @@ export function ReminderSchedules({ familyId, events, memberId, nameOf, onOpen, 
   else if (ownRows) kept.current = { owner, rows: ownRows };
   const own = ownRows ?? (kept.current?.owner === owner ? kept.current.rows : null);
   const [settled, setSettled] = useState(false);
-  useEffect(() => { if (ownRows) setSettled(true); }, [ownRows]);
+  // A failed private read says so itself; everyone's other doses are still listed.
+  useEffect(() => { if (ownRows || feedback) setSettled(true); }, [ownRows, feedback]);
   const doses = useQuery({
     queryKey: ["supplements", familyId, "reminders"],
     // Only what isn't private is cached.

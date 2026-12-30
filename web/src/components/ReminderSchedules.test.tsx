@@ -142,6 +142,15 @@ describe("ReminderSchedules", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
+  it("still lists the doses that aren't private when the person's own private ones can't be read", async () => {
+    state.listSupplements.mockImplementation(async (_family: string, ...rest: unknown[]) => {
+      if (rest.length > 0) throw new Error("down");
+      return [dose(true)];
+    });
+    show();
+    await settles("Verapamil", true);
+  });
+
   it("says there are none only when every list was read", async () => {
     state.listTreatmentCycles.mockRejectedValue(new Error("down"));
     show();

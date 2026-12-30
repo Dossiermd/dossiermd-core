@@ -94,8 +94,9 @@ struct ReminderSchedules: View {
             [repo, fid, reads = session.flag("treatments")] in
             try await reads ? repo.api.treatmentCycles(fid) : []
         }
-        .onChange(of: doseRead.loading) { _, loading in if !loading { settle("dose/") } }
-        .onChange(of: treatmentRead.loading) { _, loading in if !loading { settle("treatment/") } }
+        // Only a read that landed: a failed one still shows the rows from before the change.
+        .onChange(of: doseRead.loading) { _, loading in if !loading, doseRead.failure == nil { settle("dose/") } }
+        .onChange(of: treatmentRead.loading) { _, loading in if !loading, treatmentRead.failure == nil { settle("treatment/") } }
         .onChange(of: events) { _, _ in settle("event/") }
         .onChange(of: owner) { _, _ in chosen = [:]; busy = []; switchError = nil }
     }

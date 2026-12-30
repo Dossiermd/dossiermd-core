@@ -86,3 +86,20 @@ async def test_an_event_can_be_added_with_its_reminder_off(client):
     made = await _custom(client, h, unit, me, _today() + DAY, remind=False)
     assert made["remind"] is False
     assert await _titles(client, h, unit) == {}
+
+
+@pytest.mark.asyncio
+async def test_a_past_reminder_that_is_off_is_not_past_due(client):
+    h, unit, me = await _ctx(client, "off-quality@example.com")
+    made = await _custom(
+        client, h, unit, me, _today() - 3 * DAY, recurrence_interval=None, recurrence_unit=None
+    )
+
+    async def past_due():
+        return (await client.get(f"/families/{unit}/data-quality", headers=h)).json()[
+            "overdue_events"
+        ]
+
+    assert await past_due() == 1
+    await _switch(client, h, unit, made["id"], False)
+    assert await past_due() == 0
