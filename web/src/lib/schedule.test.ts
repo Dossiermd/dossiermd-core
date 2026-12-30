@@ -39,7 +39,7 @@ import {
   trendTone,
   readingWhen,
 } from "./schedule";
-import { formatDate, formatDateTime } from "./utils";
+import { formatDate, formatDateTime, setUserTimeZone } from "./utils";
 import type { Measurement, MetricRange } from "./types";
 import { resolvedBand } from "@/test/measurementSummaryFixtures";
 import readingFormatVectors from "../../../tests/fixtures/measurement_reading_format_v1.json";
@@ -1265,6 +1265,16 @@ describe("readingWhen", () => {
     ["steps", "manual", formatDateTime(at)],
     ["weight", "health_app", formatDateTime(at)],
   ] as const)("of %s from %s", (metric_type, source, expected) => {
+    setUserTimeZone("UTC");
     expect(readingWhen({ metric_type, custom_metric: null, source, measured_at: at })).toBe(expected);
+    setUserTimeZone(undefined);
+  });
+
+  it("knows a connector's stamp, and keeps the time of an imported sample", () => {
+    setUserTimeZone("Asia/Tokyo");
+    const of = (measured_at: string) => readingWhen({ metric_type: "steps", custom_metric: null, source: "health_app", measured_at });
+    expect(of("2026-08-29T10:00:00Z")).toBe(formatDate("2026-08-29T10:00:00Z"));
+    expect(of("2026-08-29T08:10:00Z")).toBe(formatDateTime("2026-08-29T08:10:00Z"));
+    setUserTimeZone(undefined);
   });
 });

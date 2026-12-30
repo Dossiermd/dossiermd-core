@@ -312,7 +312,7 @@ class SparseSeriesTest {
             chartDescription(Grain.HOUR, false, 1, null, false, 5.2, 6.8, null),
         )
         assertEquals(
-            "Measurement chart, 14 days — daily total, range 0–12000",
+            "Measurement chart, 14 days — daily total, range 0–12,000",
             chartDescription(Grain.DAY, true, 14, null, false, 0.0, 12000.0, null),
         )
     }

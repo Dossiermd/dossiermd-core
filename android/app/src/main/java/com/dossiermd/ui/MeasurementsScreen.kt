@@ -436,12 +436,16 @@ private fun MeasurementsContent(
         if (coverage?.rebuilding != true || cached) return@LaunchedEffect
         repeat(HISTORY_RETRIES) {
             kotlinx.coroutines.delay(HISTORY_RETRY_MS)
-            val answer = measurementAttempt {
+            val answer = try {
                 repo.rawApi.measurementsDaily(fid, memberId, activeMetric, activeCustom, bucketGrain.param,
                     start = plan.start, end = plan.end).coverage
-            }.getOrNull() ?: return@LaunchedEffect
-            if (!answer.rebuilding) {
-                if (answer.complete) refresh++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // No answer: the next read may have one.
+            }
+            if (answer?.rebuilding == false) {
+                refresh++
                 return@LaunchedEffect
             }
         }
@@ -548,8 +552,15 @@ private fun MeasurementsContent(
     var notesOpen by remember(memberId) { mutableStateOf(false) }
     val largeText = LocalDensity.current.fontScale > 1.3f
     val hubTabs = LocalScreenBelow.current
-    val latestReading = (if (cumulative) dayTotals(series, displayZone()).maxByOrNull { measuredMillis(it.measured_at) } else null)
-        ?: recentReadings.lastOrNull()?.let { measurementForDisplay(it,computationUnit) }
+    // A day's total is the server's own sum: the readings on the phone may be a sample of the day.
+    // Twin: web MeasurementsPage `latestDay`.
+    val latestReading = if (cumulative) (policy as? SummaryState.Ready)?.summary?.let { summaryForDisplay(it, unit) }?.let { s ->
+        val total = s.daily_totals?.last
+        val at = s.latest?.measured_at
+        if (total == null || at == null) null
+        else MeasurementOut(id = "day-total", member_id = memberId, metric_type = activeMetric, custom_metric = activeCustom,
+            unit = s.unit, measured_at = at, value = total)
+    } else recentReadings.lastOrNull()?.let { measurementForDisplay(it,computationUnit) }
     // Readings captured offline, for this person and this series: Recent holds this metric only.
     val pending = rememberPendingWrites(repo, fid, session.me.id)
     val queuedRows = queuedMeasurements(pending, fid, memberId)
@@ -1368,10 +1379,14 @@ internal fun recentReadingLine(m: MeasurementOut): String =
     listOf(readingWhen(m), sourceLabel(m.source, m.source_label, m.source_app))
         .filter { it.isNotBlank() }.joinToString(" · ")
 
-/** When a reading was taken. A day's total from a device is stamped at noon, which is no time of day:
- *  it names its day only. TWIN: web `readingWhen` (lib/schedule.ts) ↔ iOS `readingWhen`. */
-internal fun readingWhen(m: MeasurementOut): String = measuredMillis(m.measured_at).let {
-    if (isCumulativeMetric(m.metric_type, m.custom_metric) && m.source !in DAY_TOTAL_TYPED_SOURCES) fmtDay(it) else fmtInstant(it)
+/** When a reading was taken. A day's total from a device carries a stamp that is no time of day (the
+ *  phones' `dayTotalStamp`, noon; the connectors' `day_stamp`, 10:00 UTC), so it names its day only. TWIN: web `readingWhen` (lib/schedule.ts) ↔ iOS `readingWhen`. */
+internal fun readingWhen(m: MeasurementOut): String {
+    val at = java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at))
+    val stamped = at.atZone(displayZone()).toLocalTime() == java.time.LocalTime.NOON ||
+        at.atZone(java.time.ZoneOffset.UTC).toLocalTime() == java.time.LocalTime.of(10, 0)
+    return if (stamped && isCumulativeMetric(m.metric_type, m.custom_metric) && m.source !in DAY_TOTAL_TYPED_SOURCES) fmtDay(at.toEpochMilli())
+    else fmtInstant(at.toEpochMilli())
 }
 
 /** The line under a day's total: "Today so far", or its day. TWIN: web `dayTotalCaption`. */

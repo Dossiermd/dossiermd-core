@@ -327,7 +327,10 @@ export function useMeasurementSeries({
     ? usable && coverage?.truncated ? "This chart doesn't reach the very start of your history." : null
     : showRawAnyway
       ? clamped ? `Showing every reading from the last ${RAW_ESCAPE_DAYS} days.` : "Showing every reading in this window."
-      : reason && (clamped || reason === "mixed-units") ? fallbackNote(reason, RAW_ANALYTICS_DAYS) : null;
+      : !reason ? null
+        : clamped || reason === "mixed-units" ? fallbackNote(reason, RAW_ANALYTICS_DAYS)
+        // Every day of the window, but thinned by the server.
+        : (raw.data?.length ?? 0) >= RAW_PROMOTE_MAX_READINGS ? fallbackNote(reason, null) : null;
   const excluded = selectedRows.filter(m => !measurementForComputation(m)).length;
   const note = [routingNote, excluded ? `${excluded} excluded from calculations — Unit needs review.` : null].filter(Boolean).join(" ") || null;
   return {

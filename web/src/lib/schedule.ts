@@ -11,7 +11,7 @@ import type {
 } from "./types";
 import { metricValueOrNull, metricDefinition } from "./units";
 import { classifyRange, type ResolvedRange as ResolvedBand } from "./measurementSummary";
-import { formatDate, formatDateTime, today, userMeasurementPrefs, userTempUnit } from "./utils";
+import { formatDate, formatDateTime, today, userMeasurementPrefs, userTempUnit, zonedHhmm } from "./utils";
 
 export const EVENT_TYPES: { value: EventType; label: string }[] = [
   { value: "appointment", label: "Appointment" },
@@ -496,14 +496,15 @@ export function formatReadingValue(n: number): string {
  *  text. TWIN: Android/iOS `groupThousands`. */
 export function groupThousands(number: string): string {
   const [whole, ...rest] = number.split(".");
-  return [whole.replace(/(?<=\d)(?=(\d{3})+$)/g, ","), ...rest].join(".");
+  return [whole.replace(/\B(?=(\d{3})+$)/g, ","), ...rest].join(".");
 }
 
-/** When a reading was taken. A day's total from a device is stamped at noon, which is no time of day:
- *  it names its day only. TWIN: Android/iOS `readingWhen`. */
+/** When a reading was taken. A day's total from a device carries a stamp that is no time of day (the
+ *  phones' `dayTotalStamp`, noon; the connectors' `day_stamp`, 10:00 UTC), so it names its day only. TWIN: Android/iOS `readingWhen`. */
 export function readingWhen(m: Pick<Measurement, "metric_type" | "custom_metric" | "source" | "measured_at">): string {
-  const synced = isCumulativeMetric(m.metric_type, m.custom_metric) && !TYPED_SOURCES.includes(m.source ?? "");
-  return synced ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
+  const at = Date.parse(m.measured_at);
+  const stamped = at % 60_000 === 0 && (zonedHhmm(m.measured_at) === "12:00" || at % 86_400_000 === 36_000_000);
+  return stamped && isCumulativeMetric(m.metric_type, m.custom_metric) && !TYPED_SOURCES.includes(m.source ?? "") ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
 }
 
 /** The line under a day's total: "Today so far", or its day. TWIN: Android `dayTotalCaption`. */

@@ -209,21 +209,23 @@ export function rawRefusedNote(grain: "hour" | "day"): string {
 }
 
 /** The one-line caveat under a fallen-back chart. Says what happened and how much is shown.
- *  `grain` is the bucket grain a `raw-too-large` chart is drawn at (ignored otherwise). */
-export function fallbackNote(reason: FallbackReason, days: number, grain: Grain = "hour"): string {
+ *  `days` null: every day of the window, but the server thinned the readings. `grain` is the bucket
+ *  grain a `raw-too-large` chart is drawn at (ignored otherwise). */
+export function fallbackNote(reason: FallbackReason, days: number | null, grain: Grain = "hour"): string {
+  const shown = days === null ? "a sample of your readings" : `the last ${days} days`;
   switch (reason) {
     case "raw-too-large":
       return rawRefusedNote(grain === "day" ? "day" : "hour");
     case "error":
-      return `Couldn't load your full history. This chart shows the last ${days} days.`;
+      return `Couldn't load your full history. This chart shows ${shown}.`;
     case "mixed-units":
-      return `This series mixes units, so this chart shows the last ${days} days.`;
+      return `This series mixes units, so this chart shows ${shown}.`;
     case "rebuilding":
-      return `Preparing your full history. Until it's ready, this chart shows the last ${days} days.`;
+      return `Preparing your full history. Until it's ready, this chart shows ${shown}.`;
     case "not-built":
       // Deliberately does NOT promise a rebuild. The readings exist and are reachable; the
       // summary that makes a wide window cheap simply hasn't been built for this account.
-      return `Your full history can't be shown right now. This chart shows the last ${days} days.`;
+      return `Your full history can't be shown right now. This chart shows ${shown}.`;
   }
 }
 

@@ -52,6 +52,7 @@ import {
 } from "@/lib/timeRange";
 import { SPARSE_READINGS, sparseNudge } from "@/lib/rollup";
 import { measurementIndexQuery, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { summaryForDisplay } from "@/lib/measurementSummary";
 import { SUMMARY_AGP_SLOTS, summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
@@ -78,9 +79,9 @@ import {
   readingWhen,
 } from "@/lib/schedule";
 import { ageInYears } from "@/lib/age";
-import { dailyTotals, isKnownMinor } from "@/lib/analytics";
+import { isKnownMinor } from "@/lib/analytics";
 import type { Measurement, MeasurementAnnotation, Member, MetricType } from "@/lib/types";
-import { effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm, zonedIso } from "@/lib/utils";
+import { effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -424,9 +425,11 @@ export function MeasurementsPage() {
     latest && (!recentNewest || Date.parse(latest.measured_at) >= Date.parse(recentNewest.measured_at))
       ? latest : recentNewest;
   const newest = newestOriginal ? shown(newestOriginal) : null;
-  // A day's metric leads with its latest day's total, not with one reading of that day.
-  const latestDay = cumulative
-    ? dailyTotals([...all, ...recent].filter((m, i, rows) => seriesKey(m) === activeKey && rows.findIndex((r) => r.id === m.id) === i).flatMap((m) => shown(m) ?? [])).slice(-1)[0] ?? null
+  // A day's metric leads with its latest day's total: the server's own sum, for the readings here may
+  // be a few of that day's. Twin: Android MeasurementsScreen `latestReading`.
+  const daySummary = cumulative && activeSummary ? (displayUnit ? summaryForDisplay(activeSummary, displayUnit) : activeSummary) : null;
+  const latestDay = daySummary?.daily_totals && daySummary.latest
+    ? { total: daySummary.daily_totals.last, day: isoDateInZone(daySummary.latest.measured_at, zone) ?? "" }
     : null;
   const newestMs = newestOriginal ? Date.parse(newestOriginal.measured_at) : null;
 
@@ -706,13 +709,13 @@ export function MeasurementsPage() {
             </div>
           </div>
 
-          {newest && (
+          {newest && (latestDay || !cumulative) && (
             <div>
               <p className="font-serif text-[34px] font-semibold leading-none tabular-nums">
                 {formatReading(latestDay ? { ...newest, value: latestDay.total } : newest)}
               </p>
               <p className="mt-1.5 text-[12px] font-medium text-ink-3">
-                {latestDay ? dayTotalCaption(latestDay.date) : `Latest · ${readingWhen(newest)}`}
+                {latestDay ? dayTotalCaption(latestDay.day) : `Latest · ${readingWhen(newest)}`}
               </p>
             </div>
           )}

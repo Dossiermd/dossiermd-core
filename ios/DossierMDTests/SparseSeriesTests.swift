@@ -486,10 +486,13 @@ final class SparseSeriesTests: XCTestCase {
         XCTAssertEqual("2026-09-25 07:05 · Manual", recentReadingLine(morning))
         XCTAssertEqual("2026-09-25 20:40 · Manual", recentReadingLine(evening))
         XCTAssertEqual("82.4 kg on 2026-09-25 20:40 will be removed.", deleteReadingPrompt(evening))
-        // A synced day's total is stamped at noon, which is no time of day.
+        // A synced day's total carries a noon stamp, which is no time of day; an imported sample keeps its time.
         evening.metric_type = "steps"
-        XCTAssertEqual("2026-09-25 20:40", readingWhen(evening))
         evening.source = "health_app"
+        XCTAssertEqual("2026-09-25 20:40", readingWhen(evening))
+        evening.measured_at = "2026-09-25T11:00:00Z"
+        XCTAssertEqual("2026-09-25", readingWhen(evening))
+        evening.measured_at = "2026-09-25T10:00:00Z"
         XCTAssertEqual("2026-09-25", readingWhen(evening))
     }
 

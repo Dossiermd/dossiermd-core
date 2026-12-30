@@ -203,6 +203,10 @@ describe("fallbackNote", () => {
     }
   });
 
+  it("says when every day is shown but the readings are thinned", () => {
+    expect(fallbackNote("not-built", null)).toBe("Your full history can't be shown right now. This chart shows a sample of your readings.");
+  });
+
   it("explains mixed units in terms the user can act on", () => {
     expect(fallbackNote("mixed-units", 30)).toMatch(/unit/i);
   });

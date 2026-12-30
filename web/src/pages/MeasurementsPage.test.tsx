@@ -34,7 +34,7 @@ import { metricDefinition, metricValueOrNull } from "@/lib/units";
 import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, setUserTimeZone, today, zonedHhmm } from "@/lib/utils";
 import { MeasurementsPage, weightGoalGate } from "./MeasurementsPage";
 import type { ResolvedRange } from "@/lib/measurementSummary";
-import { resolvedBand, summaryResponseFor } from "@/test/measurementSummaryFixtures";
+import { resolvedBand, summaryCase, summaryResponseFor } from "@/test/measurementSummaryFixtures";
 import type { SeriesSummary } from "@/lib/types";
 
 // The delivered server policies the summaries carry.
@@ -1463,10 +1463,13 @@ describe("MeasurementsPage chart + panel wiring", () => {
     const steps = [1, 2, 3, 4, 5, 6].map((d) =>
       reading(d, d, { id: `s${d}`, metric_type: "steps", custom_metric: null, value: 8000 + d, unit: "steps", source: "health_app" }),
     );
-    serve(steps, { policies: {} });
+    // The server's own sum: the readings on the page may be a few of that day's.
+    const { daily_totals, latest } = summaryCase("cumulative_steps");
+    serve(steps, { policies: {}, summaryExtra: {
+      daily_totals: { ...daily_totals!, last: 9400 }, latest: { ...latest!, measured_at: steps[0].measured_at } } });
     renderSeries(steps, { metric: "steps" });
     const chart = await screen.findByRole("img", { name: /^Steps over time/ });
-    expect(screen.getByText("8,001 steps").nextElementSibling?.textContent).toBe(formatDate(steps[0].measured_at));
+    expect((await screen.findByText("9,400 steps")).nextElementSibling?.textContent).toBe(formatDate(steps[0].measured_at));
     const several = await screen.findByRole("button", { name: "Enter several readings" });
     expect(chart.compareDocumentPosition(several) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText(/general guidance, not a diagnosis/)).toBeNull();

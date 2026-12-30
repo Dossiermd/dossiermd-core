@@ -112,11 +112,16 @@ func recentReadingLine(_ m: MeasurementOut) -> String {
         .filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
-/// When a reading was taken. A day's total from a device is stamped at noon, which is no time of day:
-/// it names its day only. TWIN: web `readingWhen` (lib/schedule.ts) ↔ Android `readingWhen`.
+/// When a reading was taken. A day's total from a device carries a stamp that is no time of day (the
+/// phones' `dayTotalStamp`, noon; the connectors' `day_stamp`, 10:00 UTC), so it names its day only.
+/// TWIN: web `readingWhen` (lib/schedule.ts) ↔ Android `readingWhen`.
 func readingWhen(_ m: MeasurementOut) -> String {
     let at = measuredMillis(m.measured_at)
-    return isCumulativeMetric(m.metric_type, m.custom_metric) && !DAY_TOTAL_TYPED_SOURCES.contains(m.source)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = displayZone()
+    let clock = calendar.dateComponents([.hour, .minute, .second], from: Date(timeIntervalSince1970: Double(at) / 1000))
+    let stamped = (clock.hour == 12 && clock.minute == 0 && clock.second == 0) || at % 86_400_000 == 36_000_000
+    return stamped && isCumulativeMetric(m.metric_type, m.custom_metric) && !DAY_TOTAL_TYPED_SOURCES.contains(m.source)
         ? fmtDay(at) : fmtInstant(at)
 }
 
@@ -972,12 +977,13 @@ struct MeasurementsScreen: View {
         .task(id: "\(measurementsTask)|\(activeKey)|\(coverage?.rebuilding == true)|ready") {
             guard coverage?.rebuilding == true, !OfflineState.shared.offline else { return }
             for _ in 0..<historyRetries {
-                guard (try? await Task.sleep(for: .seconds(historyRetrySeconds))) != nil,
-                      let answer = try? await vm.repo.api.measurementsDaily(
+                guard (try? await Task.sleep(for: .seconds(historyRetrySeconds))) != nil else { return }
+                // A failed read is no answer: the next one may be.
+                guard let answer = try? await vm.repo.api.measurementsDaily(
                         fid, memberId: memberId, metricType: activeMetric, customMetric: activeCustom,
-                        grain: wantGrain.rawValue, start: bucketStart, end: bucketEnd).coverage else { return }
+                        grain: wantGrain.rawValue, start: bucketStart, end: bucketEnd).coverage else { continue }
                 if !answer.rebuilding {
-                    if answer.complete { refresh += 1 }
+                    if !Task.isCancelled { refresh += 1 }
                     return
                 }
             }
@@ -1190,8 +1196,9 @@ struct MeasurementsScreen: View {
                     // A day's total has no normal range to miss.
                     let rangeText: String? = rangeCaptionText(eff, unit: unit)
                         ?? (isCumulativeMetric(activeMetric, activeCustom) ? nil : "No reference range")
-                    let caption = [rangeText, eff.target.map { "target \(fmtReadingValue($0))" }].compactMap { $0 }.joined(separator: " · ")
-                    if !caption.isEmpty { MutedText(caption.replaceFirstCharUppercase()) }
+                    let target = eff.target.map { "\(rangeText == nil ? "Target" : "target") \(fmtReadingValue($0))" }
+                    let caption = [rangeText, target].compactMap { $0 }.joined(separator: " · ")
+                    if !caption.isEmpty { MutedText(caption) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if editable {

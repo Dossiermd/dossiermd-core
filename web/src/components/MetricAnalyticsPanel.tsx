@@ -414,7 +414,7 @@ function PatternBars({ title, buckets }: { title: string; buckets: Bucket[] }) {
         {shown.map((b) => (
           <li key={b.label} className="contents">
             <span className="text-muted-foreground">{b.label}</span>
-            <span aria-hidden="true" className="h-3 rounded-r bg-primary/60" style={{ width: `${(b.mean / max) * 100}%` }} />
+            <span aria-hidden="true" className="h-3 rounded-r bg-primary/60" style={{ width: `${Math.max(0, (b.mean / max) * 100)}%` }} />
             <span className="text-right tabular-nums">{num(b.mean, dp)}</span>
           </li>
         ))}
