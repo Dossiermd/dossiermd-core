@@ -69,7 +69,7 @@ describe("rollup.ts, through the docs alias (vectors from rollup.test.ts)", () =
     expect(fallbackReason({ coverage: coverageOf("not-built"), isError: true, mixedUnits: false })).toBe("error");
     expect(fallbackReason({ coverage: coverageOf("complete"), isError: false, mixedUnits: true })).toBe("mixed-units");
     expect(fallbackNote("not-built", RAW_ANALYTICS_DAYS)).not.toMatch(/rebuild/i);
-    expect(fallbackNote("rebuilding", RAW_ANALYTICS_DAYS)).toMatch(/rebuild/i);
+    expect(fallbackNote("rebuilding", RAW_ANALYTICS_DAYS)).toMatch(/^Preparing your full history\./);
     expect(fallbackIsRecoverable("not-built")).toBe(true);
     expect(fallbackIsRecoverable("error")).toBe(true);
     expect(fallbackIsRecoverable("rebuilding")).toBe(false);
