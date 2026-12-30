@@ -292,15 +292,16 @@ two commands that differ.
    sudo rm restore/family-backup.zip
    ```
 
-If the restore runner cannot be reached, the command stops with `error: backup restore failed.`
-It never checks a backup anywhere else. Outside Compose, the command starts the runner as a
+If the restore runner cannot be reached, the command stops with `error: the isolated
+process that checks a backup did not run`. It never checks a backup anywhere else. Outside Compose, the command starts the runner as a
 container of its own: see `DM_RESTORE_RUNNER_IMAGE` in [Configuration
 settings](../../reference/configuration.md#backup-and-restore).
 
 What the command does, and refuses:
 
 - It checks the file in the restore runner first, before any key work. A mistyped or wrong phrase
-  ends with `error: backup restore failed.`
+  ends with `error: backup restore failed.` A damaged file, a file over the size limits and a
+  family that is already here each have a message of their own.
 - It refuses a family that was erased on this installation. There is no override.
 - It never merges into an existing family. A family with the same id must not exist.
 - The restored family gets this installation's default limits, and is refused if it does not fit

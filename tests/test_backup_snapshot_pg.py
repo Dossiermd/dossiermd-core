@@ -1,8 +1,6 @@
 """Snapshot/key coherence; holder staged before the observed-edge watchdog."""
 
 import base64
-import json
-import zipfile
 
 import pytest
 from sqlalchemy import select
@@ -14,6 +12,7 @@ from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock
 from tests.crypto_write_cases import PRINCIPAL
 from tests.key_change_helpers import backup_cipher, change_family_keys
+from tests.restore_helpers import unpack_backup
 from tests.test_backup_restore_pg import prepare_case
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
@@ -63,29 +62,26 @@ async def test_backup_refreshes_cached_key_and_rows_in_one_snapshot(
                 spool, _ = await create_backup_archive(cached, seed.family_id, PRINCIPAL)
                 await cached.commit()
         try:
-            with zipfile.ZipFile(spool) as archive:
-                manifest = json.loads(archive.read("manifest.json"))
-                cipher = backup_cipher(
-                    manifest,
-                    seed.family_id,
-                    seed.phrase if snapshot_before_commit else new_phrase,
-                )
-                try:
-                    for cell in cells:
-                        if cell.model.__tablename__ == "documents":
-                            value = archive.read(f"documents/{cell.row_id}.bin")
-                        else:
-                            row = next(
-                                row
-                                for row in manifest["tables"][cell.model.__tablename__]
-                                if row["id"] == str(cell.row_id)
-                            )
-                            value = base64.b64decode(row[cell.column])
-                        assert (
-                            cipher.decrypt(value, context=cell.context) == cell.expected_plaintext
+            manifest, files = unpack_backup(spool.read())
+            cipher = backup_cipher(
+                manifest,
+                seed.family_id,
+                seed.phrase if snapshot_before_commit else new_phrase,
+            )
+            try:
+                for cell in cells:
+                    if cell.model.__tablename__ == "documents":
+                        value = files[f"documents/{cell.row_id}.bin"]
+                    else:
+                        row = next(
+                            row
+                            for row in manifest["tables"][cell.model.__tablename__]
+                            if row["id"] == str(cell.row_id)
                         )
-                finally:
-                    cipher.close()
+                        value = base64.b64decode(row[cell.column])
+                    assert cipher.decrypt(value, context=cell.context) == cell.expected_plaintext
+            finally:
+                cipher.close()
         finally:
             if spool is not None:
                 spool.close()
@@ -155,8 +151,7 @@ async def test_backup_snapshot_has_exactly_one_copy_across_compaction(
                 spool, _ = await create_backup_archive(cached, seed.family_id, PRINCIPAL)
                 await cached.commit()
         try:
-            with zipfile.ZipFile(spool) as archive:
-                manifest = json.loads(archive.read("manifest.json"))
+            manifest, _ = unpack_backup(spool.read())
             cipher = backup_cipher(manifest, seed.family_id, seed.phrase)
             try:
                 tables = manifest["tables"]

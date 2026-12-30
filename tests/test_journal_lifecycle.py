@@ -26,6 +26,7 @@ from tests.account_acceptance import valid_acceptance
 from tests.claim_helpers import authorize_claim
 from tests.invitation_helpers import complete_invite_accept, complete_invite_signup
 from tests.recent_auth_cases import proof_headers
+from tests.restore_helpers import unpack_backup
 from tests.test_journal_visibility import (
     PASSWORD,
     _add_managed,
@@ -575,9 +576,6 @@ async def test_encrypted_backup_keeps_every_journal_but_not_the_author_column(cl
     restored onto a fresh instance it would seal every adult's journal for good and 409
     every re-link. The journal rows themselves still ride the backup (it is the only
     complete copy)."""
-    import io
-    import json
-    import zipfile
 
     owner, unit_id, self_id = await _ctx(client, "life-backup@example.com")
     await _write(client, owner, unit_id, self_id, "owner own")
@@ -586,8 +584,7 @@ async def test_encrypted_backup_keeps_every_journal_but_not_the_author_column(cl
         f"/families/{unit_id}/backup", headers=await proof_headers(client, _auth(owner), unit_id)
     )
     assert dl.status_code == 200, dl.text
-    with zipfile.ZipFile(io.BytesIO(dl.content)) as z:
-        tables = json.loads(z.read("manifest.json").decode())["tables"]
+    tables = unpack_backup(dl.content)[0]["tables"]
     people = tables["family_members"]
     assert people and all("journal_author_user_id" not in row for row in people)
     assert all("user_id" not in row for row in people)

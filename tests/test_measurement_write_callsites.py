@@ -119,7 +119,7 @@ REFERENCES = {
     "app.services.exercise:list_workout_sessions",
     "app.services.nutrition:list_food_entries",
     "app.services.pregnancy:list_pregnancy_logs",
-    "app.backup.validation:_normalize",
+    "app.backup.validation:_decode_row",
     "app.services.measurement:delete_chunk_reading",
     # Reads packed days to tell which readings are stored.
     "app.services.measurement:stored_already",
@@ -144,7 +144,6 @@ REFERENCES = {
     "app.api.treatment:_decrypt",
     "app.api.treatment:update_cycle",
     "app.backup.archive:<module>",
-    "app.backup.archive:apply_validated_backup",
     "app.export.portable:_collect",
     "app.export.portable:apply_portable_import",
     "app.export.record_explanations:collect_explanations",

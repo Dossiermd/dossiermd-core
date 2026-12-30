@@ -19,17 +19,22 @@ import sys
 import tempfile
 import time
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from app.backup.inventory import canonical_name, read_bounded_json
+from app.backup.inventory import RowLines, read_bounded_json, table_member
 from app.backup.limits import BackupLimits, BackupValidationError, DecodeBudget
-from app.backup.validation import ValidatedBackup, normalize_backup, restore_descriptor
+from app.backup.validation import (
+    BackupAdmission,
+    ValidatedBackup,
+    read_envelope,
+    restore_descriptor,
+)
 from parser_runner.contract import ParserFailure
 from parser_runner.runtime import _ENV, DOCKER, ContainerRuntime
-from restore_runner.graph import check_graph
 from restore_runner.protocol import OPERATION, frame
 
 logger = logging.getLogger("dossiermd.restore")
@@ -37,12 +42,11 @@ logger = logging.getLogger("dossiermd.restore")
 
 @dataclass(frozen=True)
 class RestoreProfile:
-    wall_seconds: int = 600
-    cpu_seconds: int = 300
+    wall_seconds: int = 1800
+    cpu_seconds: int = 900
     memory_bytes: int = 2_147_483_648
     temporary_bytes: int = 268_435_456
     frame_bytes: int = 1_048_576
-    manifest_bytes: int = 67_108_864
     spool_bytes: int = 10_737_418_240
     pids: int = 32
     native_threads: int = 1
@@ -160,6 +164,7 @@ class PreparedRestore:
 
     async def __aexit__(self, *args: Any) -> None:
         try:
+            self.backup.index.close()
             self.spool.close()
         finally:
             await self.runner.close()
@@ -176,137 +181,153 @@ def _identity(source: BinaryIO) -> tuple[Any, ...]:
         return id(source), source.tell()
 
 
+@dataclass
+class _Member:
+    name: str
+    table: str | None
+    offset: int
+    budget: DecodeBudget
+    lines: RowLines
+    digest: Any = field(default_factory=hashlib.sha256)
+
+
 async def receive_inventory(
     source: BinaryIO,
     sink: RestoreSpool,
     receive: Callable[[], Awaitable[tuple[bytes, bytes]]],
     send: Callable[[bytes, bytes], Awaitable[None]],
-    *,
-    descriptor: dict[str, Any],
 ) -> ValidatedInventoryResult:
     limits = BackupLimits()
     identity = _identity(source)
     source.seek(0, 2)
     size = source.tell()
-    manifest = DecodeBudget(limits.max_manifest_bytes)
+    manifest = bytearray()
     aggregate = DecodeBudget(limits.max_decoded_bytes)
     digest = hashlib.sha256()
     extents: dict[str, tuple[int, int]] = {}
-    current: tuple[str, int, int, DecodeBudget, Any] | None = None
-    admitted: ValidatedBackup | None = None
-    manifest_done = False
-    expected_paths: frozenset[str] = frozenset()
-    while True:
-        kind, raw = await receive()
-        if len(raw) + 1 > limits.max_frame_bytes:
-            raise BackupValidationError("input_limit_exceeded")
-        if kind == b"R":
-            if len(raw) != 16:
-                raise BackupValidationError()
-            offset, count = struct.unpack("!QQ", raw)
-            if not 0 < count <= 65536 or offset > size or count > size - offset:
-                raise BackupValidationError()
-            source.seek(offset)
-            chunk = source.read(count)
-            if len(chunk) != count:
-                raise BackupValidationError()
-            await send(b"D", chunk)
-        elif kind == b"M":
-            if manifest_done or not raw:
-                raise BackupValidationError()
-            manifest.consume(len(raw))
-            aggregate.consume(len(raw))
-            sink.write(raw)
-            digest.update(raw)
-        elif kind in {b"B", b"F"}:
-            if not manifest.used or current is not None:
-                raise BackupValidationError()
-            if not manifest_done:
+    current: _Member | None = None
+    envelope: dict[str, Any] | None = None
+    admission: BackupAdmission | None = None
+    # The tables that have rows, in the order they must come; then the files the rows name.
+    tables: deque[str] = deque()
 
-                def chunks() -> Iterator[bytes]:
-                    for at in range(0, manifest.used, 65536):
-                        yield os.pread(sink.handle.fileno(), min(65536, manifest.used - at), at)
-
-                data = read_bounded_json(
-                    chunks(), max_bytes=limits.max_manifest_bytes, max_depth=64
-                )
-                try:
-                    tables = data.get("tables", {})
-                    names = {
-                        row["content_path"]
-                        for row in tables.get("documents", [])
-                        if "content_path" in row
-                    }
-                except (AttributeError, KeyError, TypeError):
-                    raise BackupValidationError() from None
-                check_graph(data, names, descriptor)
-                admitted = normalize_backup(data, member_names=frozenset(names))
-                expected_paths = frozenset(admitted.document_paths.values())
-                manifest_done = True
-            if admitted is None:
+    def read(table: str) -> Iterator[dict[str, Any]]:
+        lines = RowLines(limits)
+        offset, left = extents.get(table_member(table), (0, 0))
+        while left:
+            raw = os.pread(sink.handle.fileno(), min(65536, left), offset)
+            if not raw:
                 raise BackupValidationError()
-            control = read_bounded_json([raw], max_bytes=4096, max_depth=4)
-            if kind == b"F":
+            offset, left = offset + len(raw), left - len(raw)
+            yield from lines.feed(raw)
+
+    try:
+        while True:
+            kind, raw = await receive()
+            if len(raw) + 1 > limits.max_frame_bytes:
+                raise BackupValidationError("input_limit_exceeded")
+            if kind == b"R":
+                if len(raw) != 16:
+                    raise BackupValidationError()
+                offset, count = struct.unpack("!QQ", raw)
+                if not 0 < count <= 65536 or offset > size or count > size - offset:
+                    raise BackupValidationError()
+                source.seek(offset)
+                chunk = source.read(count)
+                if len(chunk) != count:
+                    raise BackupValidationError()
+                await send(b"D", chunk)
+            elif kind == b"M":
+                if envelope is not None or not raw:
+                    raise BackupValidationError()
+                if len(manifest) + len(raw) > limits.max_manifest_bytes:
+                    raise BackupValidationError("input_limit_exceeded")
+                aggregate.consume(len(raw))
+                manifest += raw
+                digest.update(raw)
+            elif kind in {b"B", b"F"}:
+                if not manifest or current is not None:
+                    raise BackupValidationError()
+                if envelope is None or admission is None:
+                    envelope = read_bounded_json(
+                        [bytes(manifest)],
+                        max_bytes=limits.max_manifest_bytes,
+                        max_depth=limits.max_json_depth,
+                    )
+                    family_id, counts, _ = read_envelope(envelope)
+                    admission = BackupAdmission(family_id, limits, directory=sink.path.parent)
+                    tables.extend(table for table in admission.counts if counts[table])
+                control = read_bounded_json([raw], max_bytes=4096, max_depth=4)
+                if kind == b"F":
+                    if (
+                        set(control) != {"sha256", "members"}
+                        or control["sha256"] != digest.hexdigest()
+                        or type(control["members"]) is not int
+                        or control["members"] != len(extents)
+                        or tables
+                    ):
+                        raise BackupValidationError()
+                    backup = admission.finish(envelope, read)
+                    files = {name: extents[name] for name in extents.keys() & backup.files}
+                    if len(files) != len(backup.files) or _identity(source) != identity:
+                        raise BackupValidationError()
+                    await send(b"A", b"")
+                    return ValidatedInventoryResult(backup, files)
+                if set(control) != {"name", "size"}:
+                    raise BackupValidationError()
+                name, declared = control["name"], control["size"]
+                table = tables.popleft() if tables else None
                 if (
-                    set(control) != {"sha256", "members"}
-                    or control["sha256"] != digest.hexdigest()
-                    or type(control["members"]) is not int
-                    or control["members"] != len(extents)
-                    or set(extents) != set(admitted.document_paths.values())
+                    not isinstance(name, str)
+                    or name in extents
+                    or (
+                        name != table_member(table)
+                        if table is not None
+                        else name not in admission.files
+                    )
+                    or type(declared) is not int
+                    or declared < 1
                 ):
                     raise BackupValidationError()
-                if _identity(source) != identity:
+                # Every file is named by an admitted row, and those are counted.
+                if table is None and declared > limits.max_member_bytes:
+                    raise BackupValidationError("input_limit_exceeded")
+                current = _Member(name, table, sink.used, DecodeBudget(declared), RowLines(limits))
+            elif kind == b"D":
+                if current is None or admission is None or not raw:
                     raise BackupValidationError()
-                await send(b"A", b"")
-                return ValidatedInventoryResult(admitted, extents)
-            if set(control) != {"name", "size"}:
+                aggregate.consume(len(raw))
+                current.budget.consume(len(raw))
+                sink.write(raw)
+                current.digest.update(raw)
+                digest.update(raw)
+                if current.table is not None:
+                    for row in current.lines.feed(raw):
+                        admission.add(current.table, row)
+            elif kind == b"E":
+                if (
+                    current is None
+                    or len(raw) != 32
+                    or current.digest.digest() != raw
+                    or current.budget.used != current.budget.max_bytes
+                ):
+                    raise BackupValidationError()
+                current.lines.finish()
+                extents[current.name] = current.offset, current.budget.used
+                current = None
+            elif kind == b"X":
+                raise BackupValidationError(
+                    raw.decode("ascii")
+                    if raw in {b"invalid_backup", b"input_limit_exceeded"}
+                    else "runner_unavailable"
+                )
+            else:
                 raise BackupValidationError()
-            name, declared = control["name"], control["size"]
-            if (
-                not isinstance(name, str)
-                or not canonical_name(name)
-                or name == "manifest.json"
-                or name in extents
-                or name not in expected_paths
-                or type(declared) is not int
-                or declared < 0
-            ):
-                raise BackupValidationError()
-            if len(extents) + 2 > limits.max_members or declared > limits.max_member_bytes:
-                raise BackupValidationError("input_limit_exceeded")
-            current = (
-                name,
-                declared,
-                sink.used,
-                DecodeBudget(limits.max_member_bytes),
-                hashlib.sha256(),
-            )
-        elif kind == b"D":
-            if current is None or not raw:
-                raise BackupValidationError()
-            aggregate.consume(len(raw))
-            current[3].consume(len(raw))
-            sink.write(raw)
-            current[4].update(raw)
-            digest.update(raw)
-        elif kind == b"E":
-            if (
-                current is None
-                or len(raw) != 32
-                or current[4].digest() != raw
-                or current[3].used != current[1]
-            ):
-                raise BackupValidationError()
-            extents[current[0]] = current[2], current[1]
-            current = None
-        elif kind == b"X":
-            raise BackupValidationError(
-                raw.decode("ascii")
-                if raw in {b"invalid_backup", b"input_limit_exceeded"}
-                else "runner_unavailable"
-            )
-        else:
-            raise BackupValidationError()
+
+    except BaseException:
+        if admission is not None:
+            admission.index.close()
+        raise
 
 
 class _RestoreRuntime(ContainerRuntime):
@@ -314,7 +335,7 @@ class _RestoreRuntime(ContainerRuntime):
 
     def __init__(self, image: str, lock_path: str):
         super().__init__(image, lock_path=lock_path)
-        self.cpu_limit_usec = 299_000_000
+        self.cpu_limit_usec = 899_000_000
         # Per docker command. Cleanup as a whole stays bounded by run()'s 5 s timeout; 1 s per
         # command turned a correct refusal into runner_unavailable when one cleanup command of a
         # spool-heavy case ran long on a busy CI runner (runtime.py:133).
@@ -326,7 +347,7 @@ class _RestoreRuntime(ContainerRuntime):
         # Docker has no `as` ulimit type (`docker create` refuses it). The 2 GiB address-space
         # bound is the worker's own setrlimit(RLIMIT_AS) in restore_runner/worker.py main(),
         # beside the cgroup's --memory=2g/--memory-swap=2g from the shared profile.
-        return (*super().create_arguments(job_id)[:-1], "--ulimit=cpu=300", self.image)
+        return (*super().create_arguments(job_id)[:-1], "--ulimit=cpu=900", self.image)
 
 
 class OperatorRestoreRunner:
@@ -425,9 +446,7 @@ class OperatorRestoreRunner:
                     separators=(",", ":"),
                 ).encode(),
             )
-            transport = asyncio.create_task(
-                receive_inventory(source, sink, receive, send, descriptor=descriptor)
-            )
+            transport = asyncio.create_task(receive_inventory(source, sink, receive, send))
             watch = asyncio.create_task(self.runtime._watch(state))
             tasks = [transport, watch]
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -576,7 +595,7 @@ class SocketRestoreRunner:
                     separators=(",", ":"),
                 ).encode(),
             )
-            result = await receive_inventory(source, sink, receive, send, descriptor=descriptor)
+            result = await receive_inventory(source, sink, receive, send)
             # The worker exits once it has the acknowledgement: anything more is a failure.
             if await reader.read(1):
                 raise BackupValidationError("runner_unavailable")

@@ -9,13 +9,12 @@ from sqlalchemy import select
 
 from app import db
 from app.backup.archive import create_backup_archive, preflight_backup
-from app.backup.inventory import inventory_zip, iter_decoded_member, read_bounded_json
-from app.backup.limits import BackupLimits, BackupValidationError, DecodeBudget
-from app.backup.validation import normalize_backup
+from app.backup.inventory import inventory_zip, read_bounded_json
+from app.backup.limits import BackupLimits, BackupValidationError
 from app.models.family_key import FamilyKey
 from app.security.principal import Principal
 from app.services.feature_flags import PolicyActor
-from tests.restore_helpers import replay_restored, restore_in_scope
+from tests.restore_helpers import admit, replay_restored, restore_in_scope, unpack_backup
 from tests.test_backup_restore import _seed
 
 pytestmark = pytest.mark.usefixtures("host_restore_runner")
@@ -86,17 +85,12 @@ async def test_backup_emission_is_ciphertext_only_and_paired_reader_accepts(clie
     async with db.SessionLocal() as session:
         spool, _ = await create_backup_archive(session, family_id, Principal.worker("backup-test"))
     try:
-        inventory = inventory_zip(spool, BackupLimits())
-        budget = DecodeBudget(10737418240)
-        entry = next(e for e in inventory.entries if e.name == "manifest.json")
-        manifest = read_bounded_json(
-            iter_decoded_member(spool, entry, budget), max_bytes=67108864, max_depth=64
-        )
-        backup = normalize_backup(
-            manifest, member_names=frozenset(e.name for e in inventory.entries) - {"manifest.json"}
-        )
+        inventory_zip(spool, BackupLimits())
+        spool.seek(0)
+        manifest, files = unpack_backup(spool.read())
+        backup = admit(manifest, member_names=files)
         records = next(t for t in backup.tables if t.model.__tablename__ == "medical_records")
-        assert records.rows[0]["id"] == record_id
+        assert next(records.rows)["id"] == record_id
         assert "BACKUPTESTsecretDiagnosis" not in json.dumps(manifest)
         assert opens.call_count == 0
     finally:
@@ -116,12 +110,12 @@ async def test_preflight_exact_manifest_cap_and_one_less(client):
     family_id, _, _ = await _seed(client, "exact-writer@example.com")
     async with db.SessionLocal() as session:
         with await preflight_backup(session, family_id, limits=BackupLimits()) as first:
-            size = first.manifest_bytes
+            size = first.extents["manifest.json"][2]
         for delta in [0, 1]:
             with await preflight_backup(
                 session, family_id, limits=replace(BackupLimits(), max_manifest_bytes=size + delta)
             ) as plan:
-                assert plan.manifest_bytes == size
+                assert plan.extents["manifest.json"][2] == size
         with pytest.raises(BackupValidationError, match="input_limit_exceeded"):
             await preflight_backup(
                 session, family_id, limits=replace(BackupLimits(), max_manifest_bytes=size - 1)
@@ -136,6 +130,7 @@ async def test_key_selection_refreshes_presnapshot_identity_map(client):
         # An old identity-map image is not the snapshot's authoritative envelope.
         key.__dict__["recovery_wrapped_dek"] = b"stale-key-image!"
         with await preflight_backup(session, family_id, limits=BackupLimits()) as plan:
+            plan.manifest.seek(0)
             manifest = read_bounded_json(
                 iter(lambda: plan.manifest.read(65536), b""), max_bytes=67108864, max_depth=64
             )
@@ -221,11 +216,11 @@ async def test_preflight_document_caps_are_paired_and_exact(backup_case, field):
     # there is no dependency on the retired master key.
     async with db.SessionLocal() as session:
         with await preflight_backup(session, backup_case.family_id, limits=BackupLimits()) as plan:
-            member = next(iter(plan.extents.values()))[1]
+            sizes = {name: size for name, (_, _, size) in plan.extents.items()}
             value = {
-                "max_members": 2,
-                "max_member_bytes": member,
-                "max_decoded_bytes": plan.manifest_bytes + member,
+                "max_members": len(sizes),
+                "max_member_bytes": max(n for name, n in sizes.items() if name.endswith(".bin")),
+                "max_decoded_bytes": sum(sizes.values()),
             }[field]
         for delta in [0, 1]:
             with await preflight_backup(

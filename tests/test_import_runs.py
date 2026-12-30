@@ -151,7 +151,12 @@ def test_no_value_aggregate_ever_becomes_a_tier0_column() -> None:
 import re  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from tests.restore_helpers import replay_restored, restore_in_scope  # noqa: E402
+from tests.restore_helpers import (  # noqa: E402
+    admit,
+    replay_restored,
+    restore_in_scope,
+    unpack_backup,
+)
 
 _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 
@@ -196,7 +201,6 @@ from sqlalchemy.orm import undefer  # noqa: E402
 from app.backup.archive import (  # noqa: E402
     BACKUP_TABLES,
     _dump_row,
-    _fixup_cross_refs,
     _table_select,
 )
 from app.export.portable import ARCHIVE_EXCLUDED_TABLES, ARCHIVE_TABLES  # noqa: E402
@@ -316,8 +320,7 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
         await session.commit()
     archive = spool.read()
     spool.close()
-    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-        manifest = json.loads(zipped.read("manifest.json"))
+    manifest, _ = unpack_backup(archive)
     assert ROW_8_ISSUE["message"] not in json.dumps(manifest)
     assert manifest["tables"]["import_runs"][0]["id"] == str(ident)
     assert "requested_by" not in manifest["tables"]["import_runs"][0]
@@ -415,20 +418,32 @@ def test_import_runs_is_dumped_after_its_parents() -> None:
 
 
 def test_restore_nulls_import_run_sources_that_cannot_resolve() -> None:
-    tables = {
-        "health_data_sources": [{"id": "src-kept"}],
-        "import_runs": [
-            {"id": "run-1", "source_id": "src-kept"},
-            {"id": "run-2", "source_id": "src-gone"},
-        ],
+    from tests.test_backup_validation import minimal_manifest
+
+    manifest = minimal_manifest()
+    owned = {
+        "family_id": manifest["family"]["id"],
+        "member_id": manifest["tables"]["family_members"][0]["id"],
     }
-    _fixup_cross_refs(tables)
+    kept, gone = str(uuid.UUID(int=10)), str(uuid.UUID(int=11))
+    run = {
+        **owned,
+        "format": "fitbit",
+        "filename": "export.zip",
+        "status": "committed",
+        "expires_at": "2026-01-15T12:00:00+00:00",
+    }
+    manifest["tables"]["health_data_sources"] = [
+        {**owned, "id": kept, "kind": "apple_health", "label": "Phone"}
+    ]
+    manifest["tables"]["import_runs"] = [
+        {**run, "id": str(uuid.UUID(int=12)), "source_id": kept},
+        {**run, "id": str(uuid.UUID(int=13)), "source_id": gone},
+    ]
+    admitted = admit(manifest)
+    rows = list(next(t.rows for t in admitted.tables if t.model is ImportRun))
     # A source that DID travel keeps its link.
-    assert tables["import_runs"][0]["source_id"] == "src-kept"
-    assert tables["import_runs"][1]["source_id"] is None
-    # `requested_by` is deliberately NOT this function's problem: BACKUP_TABLES excludes it
-    # at dump time (the FamilyMember precedent), so it never reaches the restore payload.
-    assert "requested_by" not in tables["import_runs"][0]
+    assert [row["source_id"] for row in rows] == [uuid.UUID(kept), None]
 
 
 def test_import_runs_is_archive_excluded_with_the_reason() -> None:

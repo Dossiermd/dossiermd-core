@@ -174,7 +174,7 @@ If someone asks the optional assistant about recent readings, the latest reading
 <Key wrapped>the family's keys, recovery-wrapped</Key>
 </Carries>
 
-`create_backup_archive` copies the row column by column into the backup's `manifest.json`. Ciphertext stays ciphertext, written as base64, and Tier 0 stays plaintext. The builder never opens the encryption boundary, so making a backup decrypts nothing and writes no `key_unwrap` row. Packed chunks are included; rollups are left out and rebuilt after a restore. The backup carries the family's standard and private keys wrapped by the recovery key, and its public keys, so it restores on any DossierMD server, with the family's 24-word recovery phrase.
+`create_backup_archive` copies the row column by column into the backup's `tables/measurements.jsonl`. Ciphertext stays ciphertext, written as base64, and Tier 0 stays plaintext. The builder never opens the encryption boundary, so making a backup decrypts nothing and writes no `key_unwrap` row. Packed chunks are included; rollups are left out and rebuilt after a restore. The backup carries the family's standard and private keys wrapped by the recovery key, and its public keys, so it restores on any DossierMD server, with the family's 24-word recovery phrase.
 
 <Facts>
 

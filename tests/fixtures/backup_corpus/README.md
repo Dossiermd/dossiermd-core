@@ -18,7 +18,7 @@ The generator emits `backup.zip` and `expected.json` for **exactly 10,737,418,24
 bytes**, including the manifest, with **268,435,456-byte** full encrypted members and a final
 partial member. It uses the current writer's seed graph and real family-bound encryption for
 additional synthetic documents; it streams ZIP output, never retaining the document corpus in RAM.
-`expected.json` records the production-profile ceilings (100,000 entries, 67,108,864 manifest bytes,
+`expected.json` records the production-profile ceilings (100,000 entries, 1,048,576 manifest bytes,
 268,435,456 bytes/member, 10 GiB decoded), the actual inventory sizes, the expected row IDs and the
 fictional medical plaintexts. Host controls scale this same accounting down; the loader refuses a
 downsized control as largest-family proof. The source-only `source-blobs/` directory is disposable

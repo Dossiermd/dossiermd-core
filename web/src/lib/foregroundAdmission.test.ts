@@ -142,6 +142,7 @@ describe("foreground admission retries", () => {
     ["archive_too_large", "This archive is too large to import here. Ask your operator to raise the limit."],
     ["archive_source_gone", "The uploaded archive is no longer available. Upload it again."],
     ["export_too_large", "This is too large to prepare in the background. Download it directly, or ask your operator to raise the limit."],
+    ["backup_too_large", "This family has more data than one backup can hold. Ask your operator for help."],
     [
       "member_limit_reached",
       "This family has reached its person limit. Remove a person you no longer track, or ask your operator to raise the limit.",

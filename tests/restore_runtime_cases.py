@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import BinaryIO
 
 from tests.backup_inventory_cases import blob_name, decoded_chunks, zip_fixture
+from tests.restore_helpers import split_manifest
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ def minimal_manifest(document_sizes=()):
     import base64
 
     return {
-        "format": "dossiermd.backup.v3",
+        "format": "dossiermd.backup.v4",
         "encrypted": True,
         "family": {"id": family, "name": "Synthetic runtime fixture"},
         "key": {
@@ -61,13 +62,18 @@ def minimal_manifest(document_sizes=()):
 
 def large_zip(sizes=(), *, manifest_size=None, forged=False):
     source = tempfile.TemporaryFile()
+    header, tables = split_manifest(minimal_manifest(sizes))
     with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
         with archive.open("manifest.json", "w", force_zip64=True) as entry:
             if manifest_size is None:
-                entry.write(json.dumps(minimal_manifest(sizes)).encode())
+                entry.write(json.dumps(header).encode())
             else:
                 for chunk in decoded_chunks(manifest_size):
                     entry.write(chunk)
+        for table, rows in tables.items():
+            if manifest_size is None and rows:
+                lines = "".join(json.dumps(row) + "\n" for row in rows)
+                archive.writestr(f"tables/{table}.jsonl", lines)
         for i, size in enumerate(sizes):
             with archive.open(blob_name(i + 1), "w", force_zip64=True) as entry:
                 for chunk in decoded_chunks(size):
@@ -101,13 +107,13 @@ def large_zip(sizes=(), *, manifest_size=None, forged=False):
 
 ADVERSARIAL_RESTORE_CASES = (
     AdversarialRestoreCase(
-        "compressed-manifest-over-64MiB",
-        lambda: large_zip(manifest_size=67108865),
+        "compressed-manifest-over-1MiB",
+        lambda: large_zip(manifest_size=1048577),
         "input_limit_exceeded",
     ),
     AdversarialRestoreCase(
-        "forged-manifest-over-64MiB",
-        lambda: large_zip(manifest_size=67108865, forged=True),
+        "forged-manifest-over-1MiB",
+        lambda: large_zip(manifest_size=1048577, forged=True),
         "input_limit_exceeded",
     ),
     AdversarialRestoreCase(
@@ -136,8 +142,9 @@ ADVERSARIAL_RESTORE_CASES = (
         "input_limit_exceeded",
     ),
     AdversarialRestoreCase(
-        "flat-json-over-64MiB", lambda: large_flat_json(), "input_limit_exceeded"
+        "flat-json-over-1MiB", lambda: large_flat_json(), "input_limit_exceeded"
     ),
+    AdversarialRestoreCase("row-over-64MiB", lambda: large_row(), "input_limit_exceeded"),
     AdversarialRestoreCase(
         "json-not-zip", lambda: io.BytesIO(b'{"format":"dossiermd.backup.v1"}'), "invalid_backup"
     ),
@@ -160,6 +167,20 @@ ADVERSARIAL_RESTORE_CASES = (
         "input_limit_exceeded",
     ),
 )
+
+
+def large_row():
+    """One line of a table that never ends within the limit for a row."""
+    source = tempfile.TemporaryFile()
+    header, _ = split_manifest(minimal_manifest())
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", json.dumps(header))
+        with archive.open("tables/family_members.jsonl", "w", force_zip64=True) as entry:
+            entry.write(b'{"id":"')
+            for _ in range(1025):
+                entry.write(b"a" * 65536)
+    source.seek(0)
+    return source
 
 
 def large_flat_json():

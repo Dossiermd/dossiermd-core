@@ -2,8 +2,12 @@
 
 from dataclasses import dataclass
 
+BACKUP_FORMAT = "dossiermd.backup.v4"
 MAX_ZIP_MEMBERS = 100_000
-MAX_MANIFEST_BYTES = 64 * 1024 * 1024
+MAX_MANIFEST_BYTES = 1024 * 1024
+# One row: a document's text or a waiting import can be tens of megabytes.
+MAX_ROW_BYTES = 64 * 1024 * 1024
+MAX_ROWS = 5_000_000
 MAX_MEMBER_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 10 * 1024 * 1024 * 1024
 MAX_JSON_DEPTH = 64
@@ -31,6 +35,8 @@ class BackupValidationError(ValueError):
 class BackupLimits:
     max_members: int = MAX_ZIP_MEMBERS
     max_manifest_bytes: int = MAX_MANIFEST_BYTES
+    max_row_bytes: int = MAX_ROW_BYTES
+    max_rows: int = MAX_ROWS
     max_member_bytes: int = MAX_MEMBER_BYTES
     max_decoded_bytes: int = MAX_DECODED_BYTES
     max_json_depth: int = MAX_JSON_DEPTH

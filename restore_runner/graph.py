@@ -1,4 +1,7 @@
-"""Pure graph admission using a parent-reviewed serialized schema, not models."""
+"""Field checks against a parent-reviewed serialized schema, not models.
+
+How rows relate (ids, links, unique keys, counts, files) is checked by the parent alone, in
+app/backup/validation.py: it must never take the child's word for it."""
 
 import base64
 import datetime
@@ -6,7 +9,7 @@ import math
 import uuid
 from typing import Any
 
-from app.backup.limits import BackupValidationError
+from app.backup.limits import BACKUP_FORMAT, BackupValidationError
 
 
 def _value(value: Any, rule: dict[str, Any]) -> None:
@@ -58,165 +61,71 @@ def _value(value: Any, rule: dict[str, Any]) -> None:
         raise BackupValidationError()
 
 
-def check_graph(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]) -> None:
+ENVELOPE = {"format", "encrypted", "family", "key", "created_at", "counts"}
+KEY_FIELDS = {
+    "custody_mode",
+    "key_epoch",
+    "pub_vault",
+    "pub_vault_sig",
+    "pub_vault_private",
+    "pub_vault_private_sig",
+    "recovery_salt",
+    "recovery_wrapped_dek",
+    "strict_tno",
+    "kc_std",
+    "kc_priv",
+}
+
+
+def check_manifest(manifest: dict[str, Any], descriptor: dict[str, Any]) -> list[str]:
+    """The tables that have rows, in the parent's order."""
     try:
-        _check(manifest, names, descriptor)
-    except BackupValidationError:
-        raise
+        return _check_manifest(manifest, descriptor)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
         raise BackupValidationError() from None
 
 
-def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]) -> None:
-    if manifest.get("format") != "dossiermd.backup.v3" or manifest.get("encrypted") is not True:
-        raise BackupValidationError()
-    allowed = {"format", "encrypted", "family", "key", "created_at", "counts", "tables"}
+def _check_manifest(manifest: dict[str, Any], descriptor: dict[str, Any]) -> list[str]:
     if (
-        manifest.keys() - allowed
-        or set(manifest["family"]) != {"id", "name"}
-        or not isinstance(manifest["key"], dict)
+        set(manifest) != ENVELOPE
+        or manifest["format"] != BACKUP_FORMAT
+        or manifest["encrypted"] is not True
     ):
         raise BackupValidationError()
-    family = manifest["family"]["id"]
-    uuid.UUID(family)
+    family, key, counts = manifest["family"], manifest["key"], manifest["counts"]
+    if set(family) != {"id", "name"} or str(uuid.UUID(family["id"])) != family["id"]:
+        raise BackupValidationError()
     if (
-        not isinstance(manifest["family"]["name"], str)
-        or len(manifest["family"]["name"]) > 200
-        or "\x00" in manifest["family"]["name"]
+        not isinstance(family["name"], str)
+        or len(family["name"]) > 200
+        or "\x00" in family["name"]
+        or set(key) != KEY_FIELDS
+        or key["custody_mode"] != "tno_v3"
+        or type(key["key_epoch"]) is not int
+        or key["key_epoch"] < 1
+        or type(key["strict_tno"]) is not bool
     ):
         raise BackupValidationError()
-    v3_keys = {
-        "custody_mode",
-        "key_epoch",
-        "pub_vault",
-        "pub_vault_sig",
-        "pub_vault_private",
-        "pub_vault_private_sig",
-        "recovery_salt",
-        "recovery_wrapped_dek",
-        "strict_tno",
-    }
-    key_obj = manifest["key"]
-    # The key commitments are absent from backups made before they existed.
-    if (
-        not v3_keys <= set(key_obj) <= v3_keys | {"kc_std", "kc_priv"}
-        or key_obj["custody_mode"] != "tno_v3"
-        or type(key_obj["key_epoch"]) is not int
-        or key_obj["key_epoch"] < 1
-        or type(key_obj["strict_tno"]) is not bool
-    ):
+    for field in KEY_FIELDS - {"custody_mode", "key_epoch", "strict_tno"}:
+        if key[field] is not None:
+            decoded = base64.b64decode(key[field], validate=True)
+            if field.startswith("kc_") and len(decoded) != 32:
+                raise BackupValidationError()
+    datetime.datetime.fromisoformat(manifest["created_at"])
+    if set(counts) != set(descriptor) or any(type(n) is not int or n < 0 for n in counts.values()):
         raise BackupValidationError()
-    for bkey in (
-        "pub_vault",
-        "pub_vault_sig",
-        "pub_vault_private",
-        "pub_vault_private_sig",
-        "recovery_salt",
-        "recovery_wrapped_dek",
-    ):
-        if key_obj[bkey] is not None:
-            base64.b64decode(key_obj[bkey], validate=True)
-    for kc in ("kc_std", "kc_priv"):
-        raw = key_obj.get(kc)
-        if raw is not None and (
-            not isinstance(raw, str) or len(base64.b64decode(raw, validate=True)) != 32
-        ):
+    return [table for table in descriptor if counts[table]]
+
+
+def check_row(row: dict[str, Any], schema: dict[str, Any]) -> None:
+    try:
+        permitted = schema["fields"].keys() | ({"content_path"} if schema["file"] else set())
+        if row.keys() - permitted:
             raise BackupValidationError()
-    if "created_at" in manifest:
-        datetime.datetime.fromisoformat(manifest["created_at"])
-    tables = manifest["tables"]
-    if not isinstance(tables, dict) or tables.keys() - descriptor.keys():
-        raise BackupValidationError()
-    ids = {"families": {family}}
-    paths = set()
-    for table, schema in descriptor.items():
-        values = tables.get(table, [])
-        if not isinstance(values, list):
-            raise BackupValidationError()
-        seen = ids[table] = set()
-        for row in values:
-            if not isinstance(row, dict):
+        for field, rule in schema["fields"].items():
+            if field in row:
+                _value(row[field], rule)
+            elif rule["required"]:
                 raise BackupValidationError()
-            permitted = set(schema["fields"])
-            if table == "documents":
-                permitted.discard("content_ciphertext")
-                permitted.add("content_path")
-            if row.keys() - permitted:
-                raise BackupValidationError()
-            for field, rule in schema["fields"].items():
-                if field in row:
-                    _value(row[field], rule)
-                elif rule["required"] and not (
-                    table == "documents" and field == "content_ciphertext"
-                ):
-                    raise BackupValidationError()
-            if "family_id" in schema["fields"] and row.get("family_id") != family:
-                raise BackupValidationError()
-            row_id = row.get("id")
-            if row_id is not None:
-                if row_id in seen:
-                    raise BackupValidationError()
-                seen.add(row_id)
-            if table == "documents" and "content_path" in row:
-                path = row["content_path"]
-                if path != f"documents/{row_id}.bin" or path not in names or path in paths:
-                    raise BackupValidationError()
-                paths.add(path)
-    if names != paths:
-        raise BackupValidationError()
-    for table, rows in tables.items():
-        for rule in descriptor[table]["unique"]:
-            seen_unique = set()
-            for supplied in rows:
-                row = descriptor[table]["defaults"] | supplied
-                if rule[
-                    "predicate"
-                ] == "treatment_cycle_id IS NOT NULL AND status = 'scheduled'" and (
-                    row.get("treatment_cycle_id") is None or row.get("status") != "scheduled"
-                ):
-                    continue
-                key = tuple(row.get(field) for field in rule["fields"])
-                if any(value is None for value in key):
-                    continue
-                if key in seen_unique:
-                    raise BackupValidationError()
-                seen_unique.add(key)
-        for row in rows:
-            if table == "record_document_links" and (row.get("document_id") is None) == (
-                row.get("collection_id") is None
-            ):
-                raise BackupValidationError()
-            if table == "member_relationships" and row["from_member_id"] == row["to_member_id"]:
-                raise BackupValidationError()
-            if table == "record_explanations" and (
-                row.get("state", "queued")
-                not in {"queued", "working", "ready", "basic", "historical", "stale", "failed"}
-                or not 0 <= row.get("inference_attempts", 0) <= 2
-            ):
-                raise BackupValidationError()
-            if table == "record_explanation_sources":
-                target = {
-                    "record": "medical_records",
-                    "document": "documents",
-                    "lab_panel": "lab_panels",
-                    "supplement": "supplements",
-                }.get(row["kind"])
-                if target is None or row["source_id"] not in ids[target]:
-                    raise BackupValidationError()
-    counts = manifest.get("counts", {})
-    if (
-        not isinstance(counts, dict)
-        or counts.keys() - descriptor.keys()
-        or any(type(n) is not int or n != len(tables.get(t, [])) for t, n in counts.items())
-    ):
-        raise BackupValidationError()
-    for table, rows in tables.items():
-        for row in rows:
-            for field, target in descriptor[table]["foreign_keys"].items():
-                value = row.get(field)
-                if (
-                    value is not None
-                    and value not in ids[target]
-                    and field not in descriptor[table]["fixups"]
-                ):
-                    raise BackupValidationError()
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        raise BackupValidationError() from None

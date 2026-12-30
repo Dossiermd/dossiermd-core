@@ -124,9 +124,12 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   family/member/record ids (field AAD is bound to `record:<id>|<column>`) and opens the family's
   keys with the recovery phrase for the length of the restore. Use this for same-version disaster recovery; use the
   portable archive for cross-version migration and human-readable export.
-  **The format is `dossiermd.backup.v3`**, the only one restore reads: a **streamed ZIP**
-  (`manifest.json` + raw `documents/<id>.bin` ciphertext members, built one document at a time
-  so it never buffers the corpus in RAM). It **covers ~all family-scoped domains**
+  **The format is `dossiermd.backup.v4`** (ADR-0092), the only one restore reads: a **streamed ZIP**
+  of `manifest.json` (family, wrapped keys, row counts), `tables/<table>.jsonl` (one row a line) and
+  `<table>/<row id>.bin` (the ciphertext of documents, profile photos, meal photos and routes, named
+  by the row's `content_path`). Builder, runner and restore hold one row at a time. **Never collect
+  the rows of a backup in a list or dict**; what a check needs across rows goes in `BackupIndex`, a
+  temporary SQLite file. A new model with a file column needs an entry in `FILE_COLUMNS`. It **covers ~all family-scoped domains**
   (measurements/labs/events/supplements/workouts/sleep/doses/assessments/nutrition/
   relationships/genetics/photos/collections/…); a coverage test fails when a new
   family-scoped model is neither backed up nor explicitly excluded, so DR can't
@@ -135,14 +138,14 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   backup), so a restored journal is tied to no login and reads as a never-claimed
   person's — every journal ROW still rides.
   Restore permission is explicit in `app/backup/validation.py`: every covered
-  model, column and FK has a pinned policy and drift gate. Normalize the manifest into
-  detached typed rows before KDF/unwrap; reject supplied login authority,
+  model, column and FK has a pinned policy and drift gate. Admit every row (`BackupAdmission`)
+  before KDF/unwrap; reject supplied login authority,
   foreign ownership/FKs, duplicate/destination IDs and unknown fields. Only the
   documented origin/source/global-catalog reference fixups survive. Both wrappers
   and the CLI use `apply_validated_backup`: prepare KDF outside locks, acquire
   the family lock outside an owned savepoint, recheck erasure/existence/PKs,
   flush Family/FamilyKey, then apply dependency-ordered batches with delayed
-  nullable FKs. Failure/cancellation removes all restore writes without ending
+  nullable FKs, read again from the sealed spool. Failure/cancellation removes all restore writes without ending
   the caller's root transaction. Documents flush one member at a time.
   Connector credentials are omitted on dump; admitted legacy credential bytes
   and installation actor/registration/attempt/error state are discarded.
@@ -152,8 +155,8 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   explanation jobs cancel, private reminder titles repair and rollups go stale.
   Bounded input uses stdlib-only `limits.py`/`inventory.py` in `restore_runner/`;
   `runner.py` reuses the parser runner's staged `parser_runner/runtime.py` isolation controls,
-  reserves ciphertext spool capacity and independently revalidates the child's
-  graph before the same atomic apply. CLI admission precedes the destination
+  reserves ciphertext spool capacity, decodes the child's rows again and alone checks
+  what holds across rows, before the same atomic apply. CLI admission precedes the destination
   Session and whole-restore timeout; no same-UID production fallback exists,
   except the Compose `restore-runner` (ADR-0072): `SocketRestoreRunner` speaks the
   same frames over a Unix socket to `restore_runner/sidecar.py`, a network-less,

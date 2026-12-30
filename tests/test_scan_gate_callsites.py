@@ -65,10 +65,8 @@ ALLOWED: dict[str, str] = {
         "Meal photos have no scan state: sanitised on upload, warm-scanned per "
         "photo on import"
     ),
-    "app.backup.archive:_inline_blob": "internal: bounded ciphertext reader over _blob_chunks",
     "app.backup.archive:preflight_backup": (
-        "internal: shared v1/v2 encrypted copy of record, bounded ciphertext streams "
-        "inside the backup snapshot"
+        "internal: encrypted copy of record, bounded ciphertext streams inside the backup snapshot"
     ),
 }
 

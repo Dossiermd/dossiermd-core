@@ -7,12 +7,14 @@ import struct
 import sys
 
 from app.backup.inventory import (
+    RowLines,
     inventory_zip,
     iter_decoded_member,
     read_bounded_json,
+    table_member,
 )
 from app.backup.limits import BackupLimits, BackupValidationError, DecodeBudget
-from restore_runner.graph import check_graph
+from restore_runner.graph import check_manifest, check_row
 from restore_runner.protocol import OPERATION, read_frame, write_frame
 
 
@@ -64,34 +66,42 @@ def run(receive, send):
     source = RangeSource(config["size"], receive, send)
     budget = DecodeBudget(limits.max_decoded_bytes)
     inventory = inventory_zip(source, limits)
-    names = {entry.name for entry in inventory.entries} - {"manifest.json"}
-    entry = next(e for e in inventory.entries if e.name == "manifest.json")
-    chunks = iter_decoded_member(source, entry, budget)
-    manifest = read_bounded_json(
-        chunks, max_bytes=limits.max_manifest_bytes, max_depth=limits.max_json_depth
+    entries = {entry.name: entry for entry in inventory.entries}
+    raw = b"".join(iter_decoded_member(source, entries.pop("manifest.json"), budget))
+    descriptor = config["descriptor"]
+    tables = check_manifest(
+        read_bounded_json(
+            [raw], max_bytes=limits.max_manifest_bytes, max_depth=limits.max_json_depth
+        ),
+        descriptor,
     )
-    check_graph(manifest, names, config["descriptor"])
     digest = hashlib.sha256()
-    manifest_budget = DecodeBudget(limits.max_manifest_bytes)
-    for fragment in json.JSONEncoder(separators=(",", ":"), allow_nan=False).iterencode(manifest):
-        raw = fragment.encode("utf-8")
-        manifest_budget.consume(len(raw))
-        for offset in range(0, len(raw), 65536):
-            chunk = raw[offset : offset + 65536]
-            digest.update(chunk)
-            send(b"M", chunk)
-    count = 0
-    for entry in inventory.entries:
-        if entry.name == "manifest.json":
-            continue
+    for offset in range(0, len(raw), 65536):
+        digest.update(raw[offset : offset + 65536])
+        send(b"M", raw[offset : offset + 65536])
+    count = len(entries)
+
+    def forward(entry, schema=None):
         send(b"B", json.dumps({"name": entry.name, "size": entry.decoded_bytes}).encode())
         member_hash = hashlib.sha256()
-        for raw in iter_decoded_member(source, entry, budget):
-            member_hash.update(raw)
-            digest.update(raw)
-            send(b"D", raw)
+        lines = RowLines(limits)
+        for chunk in iter_decoded_member(source, entry, budget):
+            if schema is not None:
+                for row in lines.feed(chunk):
+                    check_row(row, schema)
+            member_hash.update(chunk)
+            digest.update(chunk)
+            send(b"D", chunk)
+        lines.finish()
         send(b"E", member_hash.digest())
-        count += 1
+
+    # The parent admits rows as they arrive, so parents come before children, then files.
+    for table in tables:
+        if (entry := entries.pop(table_member(table), None)) is None:
+            raise BackupValidationError()
+        forward(entry, descriptor[table])
+    for entry in entries.values():
+        forward(entry)
     send(b"F", json.dumps({"sha256": digest.hexdigest(), "members": count}).encode())
     kind, data = receive()
     if kind != b"A" or data:
@@ -100,7 +110,7 @@ def run(receive, send):
 
 def main():
     resource.setrlimit(resource.RLIMIT_AS, (2147483648, 2147483648))
-    resource.setrlimit(resource.RLIMIT_CPU, (300, 300))
+    resource.setrlimit(resource.RLIMIT_CPU, (900, 900))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (268435456, 268435456))
 

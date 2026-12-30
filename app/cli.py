@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import operator_cli, secops_cli, selfhost_cli
 from app.backup.archive import create_backup_archive
+from app.backup.limits import BackupValidationError
 from app.db import SessionLocal
 from app.export.exporter import export_family
 from app.export.portable import build_portable_archive, import_portable_archive
@@ -79,6 +80,16 @@ _RESTORE_OVER_LIMIT = {
         "error: the backup holds more files than the restored family may store; "
         "set a higher limit with --storage-mb"
     ),
+}
+# By BackupValidationError.code.
+_RESTORE_REFUSALS = {
+    "invalid_backup": "error: this file is damaged, or is not a backup this version can restore",
+    "input_limit_exceeded": "error: the backup holds more than a restore accepts",
+    "restore_unavailable": (
+        "error: this database already holds the family, or rows with the same ids"
+    ),
+    "runner_unavailable": "error: the isolated process that checks a backup did not run",
+    "runner_busy": "error: another restore is running; try again when it has finished",
 }
 _LEDGER_INDEX_UNAVAILABLE = "error: erasure ledger index is unavailable; check its storage"
 
@@ -177,7 +188,21 @@ def _write_spool(spool: IO[bytes], out: str) -> int:
 
 async def _backup(args: argparse.Namespace) -> None:
     async with SessionLocal() as session:
-        spool, filename = await create_backup_archive(session, uuid.UUID(args.family), _OPERATOR)
+        try:
+            spool, filename = await create_backup_archive(
+                session, uuid.UUID(args.family), _OPERATOR
+            )
+        except BackupValidationError as exc:
+            print(
+                "error: no backup was written; "
+                + (
+                    "the family has more data than one backup can hold"
+                    if exc.code == "input_limit_exceeded"
+                    else "a stored row fails the check that a restore makes"
+                ),
+                file=sys.stderr,
+            )
+            raise SystemExit(1) from None
         await session.commit()
     out = args.out or filename
     size = _write_spool(spool, out)
@@ -235,8 +260,7 @@ async def _restore(args: argparse.Namespace) -> None:
     from sqlalchemy.exc import SQLAlchemyError
 
     from app.backup.archive import _restore_validated
-    from app.backup.limits import BackupValidationError
-    from app.backup.runner import RestoreProfile, prepare_backup_restore
+    from app.backup.runner import prepare_backup_restore
     from app.services.erasure.restore import (
         RestoreGateBusyError,
         SQLiteRecoveryRefusedError,
@@ -248,30 +272,29 @@ async def _restore(args: argparse.Namespace) -> None:
     try:
         async with contextlib.AsyncExitStack() as stack:
             try:
-                async with asyncio.timeout(RestoreProfile().wall_seconds):
-                    fh = stack.enter_context(open(getattr(args, "in"), "rb"))
-                    # Bounded admission first (no database), then exclusive recovery BEFORE
-                    # the working session, held through the row+marker commit, every replay
-                    # commit and the final verification.
-                    prepared = await stack.enter_async_context(await prepare_backup_restore(fh))
-                    await stack.enter_async_context(recovery_scope())
-                    # Inside the scope: outside it a pending replay refuses every session.
-                    await _extension_guard()
-                    async with SessionLocal() as session:
-                        try:
-                            family_id = await _restore_validated(
-                                session,
-                                prepared.backup,
-                                prepared.blobs,
-                                args.recovery_code,
-                                _OPERATOR,
-                                member_seats=args.member_seats,
-                                storage_mb=args.storage_mb,
-                            )
-                            await session.commit()
-                        except BaseException:
-                            await session.rollback()
-                            raise
+                fh = stack.enter_context(open(getattr(args, "in"), "rb"))
+                # Bounded admission first (no database), then exclusive recovery BEFORE
+                # the working session, held through the row+marker commit, every replay
+                # commit and the final verification.
+                prepared = await stack.enter_async_context(await prepare_backup_restore(fh))
+                await stack.enter_async_context(recovery_scope())
+                # Inside the scope: outside it a pending replay refuses every session.
+                await _extension_guard()
+                async with SessionLocal() as session:
+                    try:
+                        family_id = await _restore_validated(
+                            session,
+                            prepared.backup,
+                            prepared.blobs,
+                            args.recovery_code,
+                            _OPERATOR,
+                            member_seats=args.member_seats,
+                            storage_mb=args.storage_mb,
+                        )
+                        await session.commit()
+                    except BaseException:
+                        await session.rollback()
+                        raise
             except (SQLiteRecoveryRefusedError, RestoreGateBusyError):
                 raise
             except ErasedFamilyError as exc:
@@ -285,7 +308,10 @@ async def _restore(args: argparse.Namespace) -> None:
                     file=sys.stderr,
                 )
                 raise SystemExit(1) from None
-            except (BackupValidationError, InvalidTag, OSError, TimeoutError, SQLAlchemyError):
+            except BackupValidationError as exc:
+                print(_RESTORE_REFUSALS[exc.code], file=sys.stderr)
+                raise SystemExit(1) from None
+            except (InvalidTag, OSError, TimeoutError, SQLAlchemyError):
                 print("error: backup restore failed.", file=sys.stderr)
                 raise SystemExit(1) from None
             # The working session is closed: replay opens its own, one at a time.
