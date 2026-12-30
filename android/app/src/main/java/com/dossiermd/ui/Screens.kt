@@ -1471,6 +1471,13 @@ internal fun importSummary(counts: Map<String, Int>): String {
     return importLeftOut(counts)?.let { "$added. $it" } ?: added
 }
 
+/** What a failed backup download says. TWIN: iOS `syncBuildFailureMessage`. */
+internal fun backupFailureMessage(e: Throwable): String = when {
+    e is RecentAuthCancelled -> RECENT_AUTH_ACTION_CANCELLED
+    e is retrofit2.HttpException && httpDetailCode(e) == "backup_too_large" -> EXPORT_JOB_BACKUP_TOO_LARGE_MESSAGE
+    else -> e.message?.takeIf { it.startsWith("You can export") || it == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup."
+}
+
 /** Download a complete, browsable, re-importable portable archive (.zip), or import
  *  one back into this unit. Mirrors the web DataExportPage. */
 @Composable
@@ -1782,9 +1789,7 @@ private fun DataPortabilityCard(
                         }
                         busy = false
                         r.onSuccess { backupReady = it }
-                        backupMessage = r.exceptionOrNull()?.let {
-                            if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup."
-                        }
+                        backupMessage = r.exceptionOrNull()?.let(::backupFailureMessage)
                     }
                 }
             },

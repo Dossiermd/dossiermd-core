@@ -220,6 +220,15 @@ class ForegroundAdmissionTest {
         for ((stored, copy) in vectors) assertEquals(stored, copy, exportJobErrorMessage(stored))
     }
 
+    @Test
+    fun a_backup_over_the_limit_says_so() {
+        val tooLarge = refusal(413, """{"detail":{"code":"backup_too_large","message":"Too much."}}""")
+        assertEquals("This family has more data than one backup can hold. Ask your operator for help.", backupFailureMessage(tooLarge))
+        assertEquals("Could not build the backup.", backupFailureMessage(refusal(500, "{}")))
+        assertEquals("You can export up to 6 times", backupFailureMessage(IllegalStateException("You can export up to 6 times")))
+        assertEquals(RECENT_AUTH_ACTION_CANCELLED, backupFailureMessage(RecentAuthCancelled()))
+    }
+
     // TWIN vectors: web useFormWrite.uploadRefusal.test.ts ↔ iOS ForegroundAdmissionTests.swift.
     @Test
     fun an_upload_refused_by_the_parser_lane_is_definite() {

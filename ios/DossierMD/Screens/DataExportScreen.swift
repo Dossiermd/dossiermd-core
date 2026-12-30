@@ -536,6 +536,7 @@ func syncBuildFailureMessage(_ error: Error, _ artifact: String, canPrepare: Boo
     let m = friendlyError(error)
     if m == RECENT_AUTH_UNAVAILABLE {return m}
     if m.hasPrefix("You can export") { return m }
+    if let api = error as? ApiError, errorDetailCode(api) == "backup_too_large" { return EXPORT_JOB_BACKUP_TOO_LARGE_MESSAGE }
     if let api = error as? ApiError, api.status == 409 && api.detail == "export_authority_changed" {
         return friendlyWriteError(error, "Could not build the \(artifact).")
     }

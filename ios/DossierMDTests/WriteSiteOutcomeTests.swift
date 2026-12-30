@@ -284,6 +284,15 @@ final class WriteSiteOutcomeTests: XCTestCase {
         )
     }
 
+    func testABackupOverTheLimitSaysSo() {
+        let refusal = ApiError.http(status: 413, body: #"{"detail":{"code":"backup_too_large","message":"Too much."}}"#,
+                                    contentType: "application/json")
+        XCTAssertEqual(
+            "This family has more data than one backup can hold. Ask your operator for help.",
+            syncBuildFailureMessage(refusal, "backup", canPrepare: true, passphraseSet: false)
+        )
+    }
+
     /// The background route draws on the same hourly budget, so pointing there would not help.
     func testTheRateLimitMessagePassesThrough() {
         let limited = RepositoryError("You can export up to 6 times per hour — try again shortly.")
