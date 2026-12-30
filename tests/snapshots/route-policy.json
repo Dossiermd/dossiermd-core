@@ -274,11 +274,11 @@
       ],
       "direct_calls": [
         "app.api.assistant.AssistantResponse",
-        "app.api.assistant._Excerpts",
         "app.api.assistant._ai_chat",
         "app.api.assistant._chat_preflight",
         "app.api.assistant._dedupe_citations",
         "app.api.assistant._discard_reservation",
+        "app.api.assistant._excerpts",
         "app.api.assistant._finish_exchange",
         "app.api.assistant._index_changed_records",
         "app.api.assistant._prepare_exchange",
@@ -314,10 +314,10 @@
         "app.api.assistant.chat_stream > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.assistant._Excerpts",
         "app.api.assistant._chat_preflight",
         "app.api.assistant._dedupe_citations",
         "app.api.assistant._discard_reservation",
+        "app.api.assistant._excerpts",
         "app.api.assistant._finish_exchange",
         "app.api.assistant._index_changed_records",
         "app.api.assistant._prepare_exchange",

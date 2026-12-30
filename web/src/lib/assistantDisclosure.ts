@@ -19,12 +19,13 @@ export function showsAiDisclosure(
 /** Shown whenever no model writes the answers: a normal way to run, so never worded as a fault. */
 export const NO_AI_MODEL_NOTE = "Answers quote your records directly. No AI model is used.";
 
-/** The one line that says who writes the answers, or null before the status has been read. */
+/** The one line that says who writes the answers, or null while that isn't known. */
 export function answerSourceNote(
-  status: { reachable: boolean; chat_provider: string } | null | undefined,
+  status: { configured: boolean; reachable: boolean; chat_provider: string } | null | undefined,
 ): string | null {
   if (!status) return null;
-  return showsAiDisclosure(status) ? AI_ANSWER_DISCLOSURE : NO_AI_MODEL_NOTE;
+  if (showsAiDisclosure(status)) return AI_ANSWER_DISCLOSURE;
+  return status.configured && !status.reachable ? null : NO_AI_MODEL_NOTE;
 }
 
 /** Each one is answered well with and without a model (server app/rag/excerpts.py). The phones

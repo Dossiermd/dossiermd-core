@@ -13,13 +13,22 @@ import re
 from dataclasses import dataclass, replace
 
 from app.rag.retrieval import Fact, RetrievedChunk
+from app.rag.structured import LAB_PANELS
 from app.schemas import RenderPreferencesOut
 from app.services.render_preferences import render_dates
 
 #: Shown above the excerpts when a model is set up but did not answer.
 MODEL_DID_NOT_ANSWER = "The AI model didn't answer, so this comes straight from your records."
+#: Ends an answer that the model broke off.
+MODEL_STOPPED = "The AI model stopped here, so this answer is not complete."
+#: Ends an answer in a conversation about everyone, in a family of several people.
+OWN_LISTS = (
+    "Lists and lab results here are your own. Documents and notes can be about anyone in the "
+    "family. To see one person's records, start a new conversation and choose them under "
+    '"Ask about".'
+)
 
-_MAX_FACTS = 20
+_MAX_FACTS = 50
 _MAX_PANELS = 3
 _MAX_PASSAGES = 3
 _MAX_PASSAGE = 320
@@ -49,13 +58,13 @@ _TOPICS = (
         "lab result",
     ),
     _topic(
-        "medications",
+        "current medications",
         "medication",
         r"medications?|medicines?|meds|drugs?|prescriptions?",
         "medication",
     ),
-    _topic("supplements", "supplement", r"supplements?"),
-    _topic("treatments or medications", "treatment medication", r"treatments?|chemo\w*"),
+    _topic("current supplements", "supplement", r"supplements?"),
+    _topic("current treatments or medications", "treatment medication", r"treatments?|chemo\w*"),
     _topic("allergies", "allergy", r"allerg\w*|intoleran\w*"),
     _topic("vaccinations", "immunization", r"vaccin\w*|immuni[sz]\w*|shots?|jabs?|boosters?"),
     _topic("conditions", "condition", r"conditions?|diagnos\w*|illness\w*|diseases?"),
@@ -70,7 +79,19 @@ _TOPICS = (
     ),
 )
 # Words that fit two kinds: they count only when the question names neither.
-_TAKING = _topic("medications or supplements", "medication supplement", r"tak(?:e|ing)|doses?")
+_TAKING = _topic(
+    "current medications or supplements", "medication supplement", r"tak(?:e|ing)|doses?"
+)
+
+# What people type for a name that is written differently on record.
+_SHORT_FOR = {
+    "bp": "blood pressure",
+    "hr": "heart rate",
+    "temp": "temperature",
+    "a1c": "hba1c",
+    "blood sugar": "glucose",
+}
+_SHORT = re.compile(rf"\b(?:{'|'.join(_SHORT_FOR)})\b", re.IGNORECASE)
 
 _JUDGEMENT = re.compile(
     r"\b(?:should|interact\w*|safe|healthy|unhealthy|normal|worr\w+|risks?|avoid|due|mean|means|"
@@ -112,6 +133,9 @@ def _words(text: str) -> set[str]:
 
 
 _IGNORED = _COMMON | _words(" ".join(_COMMON))
+# Too common to look for alone, but a question may hold nothing else ("What is my blood type?"):
+# then every one of them has to be there.
+_WEAK = frozenset("blood type family history health level rate range".split())
 
 
 def _subject(question: str) -> set[str]:
@@ -126,14 +150,29 @@ def _is_passage(chunk: RetrievedChunk) -> bool:
     return chunk.kind in ("record", "document")
 
 
-def _matching(chunks: list[RetrievedChunk], subject: set[str]) -> list[RetrievedChunk]:
+def _asked_words(question: str, subject: set[str]) -> str:
+    """The subject as the person wrote it: '"penicillin" or "amoxicillin"'."""
+    written = [w for w in re.findall(r"[^\W_]+", question) if _words(w) & subject]
+    return " or ".join(f'"{w}"' for w in dict.fromkeys(written))
+
+
+def _matching(
+    chunks: list[RetrievedChunk], subject: set[str], *, every_word: bool = False
+) -> list[RetrievedChunk]:
     """The chunks that mention the subject, each cut down to the lines that do."""
+
+    def about(text: str) -> bool:
+        found = subject & _words(text)
+        return found == subject if every_word else bool(found)
+
+    if not subject:
+        return []
     out = []
     for chunk in chunks:
         if _is_passage(chunk):
-            if subject & _words(f"{chunk.source} {chunk.text}"):
+            if about(f"{chunk.source} {chunk.text}"):
                 out.append(chunk)
-        elif facts := tuple(f for f in chunk.facts if subject & _words(f.text)):
+        elif facts := tuple(f for f in chunk.facts if about(f.text)):
             out.append(replace(chunk, facts=facts))
     return out
 
@@ -164,7 +203,7 @@ def _passage(chunk: RetrievedChunk, subject: set[str]) -> str:
 def _section(chunk: RetrievedChunk, subject: set[str]) -> str:
     if _is_passage(chunk):
         return f"**{chunk.source}**\n{_passage(chunk, subject)}".strip()
-    lines = [f"- {fact.text}" for fact in chunk.facts[:_MAX_FACTS]]
+    lines = [f"- {fact.text}" for fact in chunk.facts[:_MAX_FACTS]] or ["- No results to show"]
     if len(chunk.facts) > _MAX_FACTS:
         lines.append(f"- and {len(chunk.facts) - _MAX_FACTS} more")
     return "\n".join([f"**{chunk.source}**", *lines])
@@ -175,7 +214,10 @@ def _plural(n: int, noun: str) -> str:
 
 
 def _out_of_range(panels: list[RetrievedChunk]) -> tuple[str, list[RetrievedChunk]]:
+    panels = [p for p in panels if p.facts] or panels
     facts: list[Fact] = [f for p in panels for f in p.facts]
+    if not facts:
+        return "Your latest lab panels have no results to compare.", panels
     outside = [
         replace(p, facts=kept)
         for p in panels
@@ -195,8 +237,17 @@ def _out_of_range(panels: list[RetrievedChunk]) -> tuple[str, list[RetrievedChun
     return intro, outside or panels
 
 
-def _none_found(what: str, chunks: list[RetrievedChunk]) -> str:
-    found = f"I found no {what} on record." if what else "I found nothing on record about that."
+def _none_found(what: str, chunks: list[RetrievedChunk], *, understood: bool) -> str:
+    if what:
+        found = f"I found no {what} on record."
+    elif understood:
+        # Not "nothing on record": older panels and stopped medications are not looked at.
+        found = (
+            "I found nothing about that. I look at current medications and treatments, the "
+            f"latest {LAB_PANELS} lab panels, recent entries, and matching documents and notes."
+        )
+    else:
+        found = "I couldn't tell which records you mean. Try naming one, such as a medication."
     text = f"{found} Anything marked private is left out here."
     kinds = {c.kind for c in chunks}
     has = [t.name for t in _TOPICS if len(t.kinds) == 1 and t.kinds & kinds]
@@ -206,10 +257,25 @@ def _none_found(what: str, chunks: list[RetrievedChunk]) -> str:
 
 
 def excerpt_answer(
-    question: str, chunks: list[RetrievedChunk], preferences: RenderPreferencesOut
+    question: str,
+    chunks: list[RetrievedChunk],
+    preferences: RenderPreferencesOut,
+    *,
+    own_lists: bool = False,
 ) -> tuple[str, list[RetrievedChunk]]:
-    """The answer, and the chunks it quotes."""
+    """The answer, and the chunks it quotes. ``own_lists``: the question is about a family of
+    several people, and the lists are only the asker's."""
+    text, used = _answer(question, chunks)
+    if own_lists:
+        text += f"\n\n{OWN_LISTS}"
+    return render_dates(text, preferences), used
+
+
+def _answer(question: str, chunks: list[RetrievedChunk]) -> tuple[str, list[RetrievedChunk]]:
+    question = _SHORT.sub(lambda m: _SHORT_FOR[m.group().lower()], question)
     subject = _subject(question)
+    weak: set[str] = set()
+    unmatched = ""  # the kinds asked about that never mention the subject
     named = [t for t in _TOPICS if t.pattern.search(question)]
     if not named and _TAKING.pattern.search(question):
         named = [_TAKING]
@@ -226,18 +292,34 @@ def excerpt_answer(
             ]
             if not own:
                 missing.append(topic.name)
-            own = _matching(own, subject) or own
             shown += [c for c in own if c not in shown]
-        if not shown:
-            # Results can sit in an uploaded letter that nobody typed in.
-            shown = [c for c in chunks if c.kind == "document" and c.distance < _NEAR]
+        about = _matching(shown, subject)
+        if shown and subject and not about:
+            unmatched = " or ".join(t.name for t in named if t.name not in missing)
+        elif about:
+            shown = about
+        if not about:
+            # It can sit in a letter that nobody typed in, or be another kind of record.
+            others = [c for c in chunks if c not in shown]
+            found = _matching(others, subject)
+            if not shown:
+                found += [
+                    c
+                    for c in others
+                    if c.kind == "document" and c.distance < _NEAR and c not in found
+                ]
+            shown = found + shown
     else:
         missing = []
-        shown = _matching(chunks, subject)
+        weak = _words(question) & _WEAK
+        about = shown = _matching(chunks, subject or weak, every_word=not subject)
         shown += [c for c in chunks if _is_passage(c) and c.distance < _NEAR and c not in shown]
 
     # The snapshot lists panels oldest first, for a model to follow; a person wants the newest.
-    panels = [c for c in shown if c.kind == "lab_panel"][::-1][:_MAX_PANELS]
+    panels = [c for c in shown if c.kind == "lab_panel"][::-1]
+    total = len(panels)
+    if not about:
+        panels = panels[:_MAX_PANELS]
     lists = [c for c in shown if c.kind not in ("lab_panel", "lab_trend") and not _is_passage(c)]
     listed = {ref for c in lists for ref in c.sources}
     passages = [
@@ -247,7 +329,9 @@ def excerpt_answer(
     ][:_MAX_PASSAGES]
 
     if not (panels or lists or passages):
-        return _none_found(" or ".join(missing), chunks), []
+        return _none_found(
+            " or ".join(missing), chunks, understood=bool(subject or named or weak)
+        ), []
 
     intro = "Here's what I found on record:"
     if panels and _OUT_OF_RANGE.search(question):
@@ -258,8 +342,13 @@ def excerpt_answer(
             "I can show what's on record but not judge it, so ask your clinician about that. "
             f"{intro}"
         )
+    if unmatched:
+        words = _asked_words(question, subject)
+        intro = f"I found no {unmatched} on record that mention {words}. {intro}"
     if missing:
         intro = f"I found no {' or '.join(missing)} on record. {intro}"
-    used = [*panels, *lists, *passages]
-    body = "\n\n".join([intro, *(_section(c, subject) for c in used)])
-    return render_dates(body, preferences), used
+    used = [*passages, *panels, *lists] if unmatched else [*panels, *lists, *passages]
+    parts = [intro, *(_section(c, subject) for c in used)]
+    if len(panels) < total or total == LAB_PANELS:
+        parts.append("Older lab panels are under Lab results.")
+    return "\n\n".join(parts), used

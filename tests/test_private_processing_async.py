@@ -411,7 +411,7 @@ async def test_processing_source_locks_respect_existing_read_caps(client, monkey
             )
         await session.commit()
     monkeypatch.setattr(get_settings(), "search_cache_per_type_limit", 1)
-    monkeypatch.setattr(structured, "_PER_DOMAIN", 1)
+    monkeypatch.setattr(structured, "_LIST_ROWS", 1)
     module = search_index if operation == "search_build" else structured
     real = module.eligible_processing_sources
     checked = []

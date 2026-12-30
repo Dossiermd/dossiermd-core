@@ -86,9 +86,9 @@ function hangingStream(): { signal: () => AbortSignal | undefined } {
 
 function renderPage(
   threads: Awaited<ReturnType<typeof api.listAssistantThreads>> = [],
-  status: { reachable: boolean; chat_provider: string } = { reachable: true, chat_provider: "extractive" },
+  status: { configured?: boolean; reachable: boolean; chat_provider: string } = { reachable: true, chat_provider: "extractive" },
 ) {
-  vi.mocked(api.assistantStatus).mockResolvedValue(status as Awaited<ReturnType<typeof api.assistantStatus>>);
+  vi.mocked(api.assistantStatus).mockResolvedValue({ configured: true, ...status } as Awaited<ReturnType<typeof api.assistantStatus>>);
   vi.mocked(api.listAssistantThreads).mockResolvedValue(threads);
   vi.mocked(api.listMembers).mockResolvedValue([]);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -647,16 +647,19 @@ describe("AssistantPage — AI answer disclosure", () => {
     expect(screen.queryByText(AI_ANSWER_DISCLOSURE)).toBeNull();
     cleanup();
     renderPage([], { reachable: false, chat_provider: "openai" });
-    await screen.findByText(NO_AI_MODEL_NOTE);
+    await waitFor(() => expect(api.assistantStatus).toHaveBeenCalledTimes(2));
+    await screen.findByText(/^Answers come only from your records/);
+    expect(screen.queryByText(NO_AI_MODEL_NOTE)).toBeNull();
     expect(screen.queryByText(AI_ANSWER_DISCLOSURE)).toBeNull();
   });
 
   it("says so when no model writes the answers, without calling it a fault", () => {
     expect(NO_AI_MODEL_NOTE).toBe("Answers quote your records directly. No AI model is used.");
     expect(answerSourceNote(undefined)).toBeNull();
-    expect(answerSourceNote({ reachable: true, chat_provider: "openai" })).toBe(AI_ANSWER_DISCLOSURE);
-    expect(answerSourceNote({ reachable: true, chat_provider: "extractive" })).toBe(NO_AI_MODEL_NOTE);
-    expect(answerSourceNote({ reachable: false, chat_provider: "openai" })).toBe(NO_AI_MODEL_NOTE);
+    expect(answerSourceNote({ configured: true, reachable: true, chat_provider: "openai" })).toBe(AI_ANSWER_DISCLOSURE);
+    expect(answerSourceNote({ configured: true, reachable: true, chat_provider: "extractive" })).toBe(NO_AI_MODEL_NOTE);
+    expect(answerSourceNote({ configured: true, reachable: false, chat_provider: "openai" })).toBeNull();
+    expect(answerSourceNote({ configured: false, reachable: false, chat_provider: "extractive" })).toBe(NO_AI_MODEL_NOTE);
   });
 
   // TWIN: Android AssistantDisclosureTest.kt ↔ iOS AssistantDisclosureTests.swift.

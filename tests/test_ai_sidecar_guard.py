@@ -112,17 +112,11 @@ async def test_a_provider_error_is_not_reflected(monkeypatch):
     async def fail(req):
         raise httpx.ConnectError("connect to 10.0.0.9:80 refused: internal detail")
 
-    async def fail_stream(req):
-        await fail(req)
-        yield ""
-
     monkeypatch.setattr(sidecar, "_openai_answer", fail)
-    monkeypatch.setattr(sidecar, "_openai_stream", fail_stream)
     async with _client(sidecar) as client:
-        for path in ("/chat", "/chat/stream"):
-            response = await client.post(path, json=_CHAT)
-            assert response.status_code == 502, path
-            assert "10.0.0.9" not in response.text and "internal detail" not in response.text
+        response = await client.post("/chat", json=_CHAT)
+    assert response.status_code == 502
+    assert "10.0.0.9" not in response.text and "internal detail" not in response.text
 
 
 async def test_a_streamed_answer_arrives_whole(monkeypatch):

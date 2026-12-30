@@ -1264,20 +1264,9 @@ async def ocr(req: OcrRequest) -> dict:
 @app.post("/chat/stream")
 async def chat_stream(req: ChatRequest) -> StreamingResponse:
     """Streaming variant: yields the answer as plain-text deltas (chunked). The caller (the
-    main API) re-frames these into its own client protocol. The first delta is awaited before the
-    response starts, so a backend that fails is a 502 and not an empty answer; one that fails
-    later breaks the connection, which the API sees."""
+    main API) re-frames these into its own client protocol. A backend that fails breaks the
+    connection, which the API sees. Its first word is not awaited here: only a response that has
+    started notices the caller's Stop and cancels the generation."""
     if (req.provider or CHAT_PROVIDER) != "openai":
         raise _no_chat_model()
-    deltas = _openai_stream(req)
-    try:
-        first = await anext(deltas, "")
-    except Exception as exc:  # noqa: BLE001 — the API falls back on any error
-        raise HTTPException(502, "chat backend error") from exc
-
-    async def gen() -> AsyncIterator[str]:
-        yield first
-        async for delta in deltas:
-            yield delta
-
-    return StreamingResponse(gen(), media_type="text/plain")
+    return StreamingResponse(_openai_stream(req), media_type="text/plain")

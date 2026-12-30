@@ -18,10 +18,11 @@ struct ChatTurn: Hashable {
 /// same names. Pinned by AssistantDisclosureTests.
 let NO_AI_MODEL_NOTE = "Answers quote your records directly. No AI model is used."
 
-/// The one line that says who writes the answers, or nil before the status has been read.
+/// The one line that says who writes the answers, or nil while that isn't known.
 func answerSourceNote(_ status: AssistantStatus?) -> String? {
     guard let status else { return nil }
-    return showsAiDisclosure(status) ? AI_ANSWER_DISCLOSURE : NO_AI_MODEL_NOTE
+    if showsAiDisclosure(status) { return AI_ANSWER_DISCLOSURE }
+    return status.configured && !status.reachable ? nil : NO_AI_MODEL_NOTE
 }
 
 /// Each one is answered well with and without a model (server app/rag/excerpts.py). An empty

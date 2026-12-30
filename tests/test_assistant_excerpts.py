@@ -14,7 +14,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from app.rag.excerpts import MODEL_DID_NOT_ANSWER, excerpt_answer
+from app.rag.excerpts import MODEL_DID_NOT_ANSWER, MODEL_STOPPED, OWN_LISTS, excerpt_answer
 from app.rag.retrieval import Fact, RetrievedChunk
 from app.services.private_egress import SourceRef
 from app.services.render_preferences import render_dates, resolve_render_preferences
@@ -64,7 +64,7 @@ def test_a_question_about_lab_results_never_gets_other_records():
         "Summarise my recent lab results", [MEDS, READINGS, CONDITIONS, DIABETES], GB
     )
     assert answer.startswith("I found no lab results on record.")
-    assert "medications, conditions, measurements" in answer  # what can be asked instead
+    assert "current medications, conditions, measurements" in answer  # what can be asked instead
     for other in ("Verapamil", "115", "diabetes"):
         assert other not in answer
     assert cited == []
@@ -102,6 +102,49 @@ def test_out_of_range_results_are_counted_never_guessed():
     assert "None of the 1 result in your latest 1 panel is marked outside" in answer
 
 
+def test_a_panel_without_results_is_not_counted():
+    empty = _list("lab_panel", "Bloods (2026-11-01)")
+    question = "Which results were outside their reference range?"
+    answer, _ = excerpt_answer(question, [NEW_PANEL, empty], GB)
+    assert "1 of the 3 results in your latest 1 panel is marked outside" in answer
+    answer, _ = excerpt_answer(question, [empty], GB)
+    assert "no results to compare" in answer and "None of" not in answer
+
+
+def test_a_name_that_is_missing_from_the_list_is_said_and_looked_for_elsewhere():
+    allergies = _list("allergy", "Allergies & intolerances", "Peanuts")
+    letter = _passage("Document: Letter", "Penicillin allergy, anaphylaxis", 0.9, "document")
+    answer, cited = excerpt_answer("Am I allergic to penicillin?", [allergies, letter], GB)
+    assert 'I found no allergies on record that mention "penicillin".' in answer
+    assert cited == [letter, allergies]
+    scan = _passage("Document: MRI knee", "No tear seen.", 0.9, "document")
+    answer, cited = excerpt_answer("What were the results of my MRI?", [NEW_PANEL, scan], GB)
+    assert cited[0] == scan and 'that mention "MRI"' in answer
+
+
+def test_short_and_common_words_are_understood():
+    assert "110/80" in excerpt_answer("What is my BP?", EVERYTHING, GB)[0]
+    note = _passage("Note: Blood type O negative", "note: Blood type O negative", 0.9)
+    note = replace(note, sources=(SourceRef("medical_records", uuid.uuid4(), None),))
+    answer, cited = excerpt_answer("What is my blood type?", [*EVERYTHING, note], GB)
+    assert cited == [note] and "O negative" in answer
+    assert "couldn't tell which records" in excerpt_answer("Tell me more", EVERYTHING, GB)[0]
+
+
+def test_every_panel_that_has_the_named_result_is_shown():
+    panels = [
+        _list("lab_panel", f"Lipids (2026-0{m}-01)", f"LDL cholesterol {m} mmol/L")
+        for m in range(1, 7)
+    ]
+    answer, cited = excerpt_answer("Show my LDL history", panels, GB)
+    assert cited == panels[::-1]
+    assert "Older lab panels are under Lab results." in answer
+    answer, cited = excerpt_answer("Summarise my recent lab results", panels, GB)
+    assert cited == panels[:2:-1]
+    assert "Older lab panels are under Lab results." in answer
+    assert "Older" not in excerpt_answer("Show my lab results", [NEW_PANEL], GB)[0]
+
+
 def test_a_medicine_time_never_drops_the_others():
     """A dose shown as "08:00" does not say "morning": the whole list is the safe answer."""
     meds = _list("medication", "Current medications", "A (in the morning)", "B (08:00)")
@@ -122,7 +165,7 @@ def test_a_word_question_finds_records_and_unrelated_ones_stay_out():
     assert cited == [letter]
     assert "Your asthma is stable." in answer and len(answer) < 600
     answer, cited = excerpt_answer("Do I have migraines?", EVERYTHING, GB)
-    assert cited == [] and "I found nothing on record about that." in answer
+    assert cited == [] and "I found nothing about that." in answer
 
 
 def test_results_in_an_uploaded_document_are_offered_when_none_were_entered():
@@ -133,9 +176,9 @@ def test_results_in_an_uploaded_document_are_offered_when_none_were_entered():
 
 
 def test_long_lists_say_how_much_is_left():
-    many = _list("allergy", "Allergies & intolerances", *(f"Thing {i}" for i in range(23)))
+    many = _list("allergy", "Allergies & intolerances", *(f"Thing {i}" for i in range(53)))
     answer, _ = excerpt_answer("What allergies are on record?", [many], GB)
-    assert "Thing 19" in answer and "Thing 20" not in answer and "- and 3 more" in answer
+    assert "Thing 49" in answer and "Thing 50" not in answer and "- and 3 more" in answer
 
 
 def test_dates_follow_the_account():
@@ -296,6 +339,7 @@ async def test_readings_come_in_the_units_the_account_uses(client):
         (502, None, True),
         ("unreachable", None, False),  # nobody can tell whether it has one
         ("unreachable", "openai", True),
+        ("slow", None, True),  # without a model it would have said so at once
     ],
 )
 async def test_the_answer_says_when_a_model_that_is_set_up_did_not_write_it(
@@ -315,6 +359,8 @@ async def test_the_answer_says_when_a_model_that_is_set_up_did_not_write_it(
     def handle(request):
         if status == "unreachable":
             raise httpx.ConnectError("down", request=request)
+        if status == "slow":
+            raise httpx.ReadTimeout("slow", request=request)
         return httpx.Response(status)
 
     async def sidecar(_timeout):
@@ -324,7 +370,7 @@ async def test_the_answer_says_when_a_model_that_is_set_up_did_not_write_it(
     monkeypatch.setattr(assistant, "ai_service_client", sidecar)
     answer, _ = await _ask(client, token, unit, "What medications am I taking?", endpoint)
     assert answer.startswith(MODEL_DID_NOT_ANSWER) is note
-    assert "I found no medications on record." in answer
+    assert "I found no current medications on record." in answer
 
 
 @pytest.mark.asyncio
@@ -345,4 +391,97 @@ async def test_nothing_is_sent_to_the_sidecar_when_the_console_chose_no_model(cl
     monkeypatch.setattr(get_settings(), "ai_service_url", "http://127.0.0.1:8001")
     monkeypatch.setattr(assistant, "ai_service_client", forbidden)
     answer, _ = await _ask(client, token, unit, "What medications am I taking?")
-    assert "I found no medications on record." in answer
+    assert "I found no current medications on record." in answer
+
+
+@pytest.mark.asyncio
+async def test_an_answer_the_model_breaks_off_keeps_its_sources(client, monkeypatch, ai_hosts):
+    from app.api import assistant
+    from app.config import get_settings
+
+    token, unit, me = await _ctx(client, "excerpts-broken-off@example.com")
+    await _add(
+        client, token, unit, "records", member_id=me, record_type="condition", title="Asthma"
+    )
+
+    async def body():
+        yield b"Your asthma"
+        raise httpx.ReadError("gone")
+
+    async def sidecar(_timeout):
+        handler = lambda _request: httpx.Response(200, content=body())  # noqa: E731
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(get_settings(), "ai_service_url", "http://127.0.0.1:8001")
+    monkeypatch.setattr(assistant, "ai_service_client", sidecar)
+    answer, citations = await _ask(client, token, unit, "Any migraines?", "chat/stream")
+    assert answer == f"Your asthma\n\n{MODEL_STOPPED}"
+    assert "Conditions" in [c["source"] for c in citations]
+
+
+@pytest.mark.asyncio
+async def test_a_question_about_everyone_says_whose_lists_these_are(client):
+    token, unit, me = await _ctx(client, "excerpts-family@example.com")
+    question = "Summarise my recent lab results"
+    assert OWN_LISTS not in (await _ask(client, token, unit, question))[0]
+    await _add(client, token, unit, "members", display_name="Kim")
+    assert OWN_LISTS in (await _ask(client, token, unit, question))[0]
+    response = await client.post(
+        f"/families/{unit}/assistant/chat",
+        headers=_auth(token),
+        json={"question": question, "member_id": me},
+    )
+    assert OWN_LISTS not in response.json()["answer"]
+
+
+@pytest.mark.asyncio
+async def test_no_allergy_is_left_out_and_a_reading_has_the_accounts_date(client):
+    token, unit, me = await _ctx(client, "excerpts-complete@example.com")
+    changed = await client.patch(
+        "/me", headers=_auth(token), json={"country": "US", "timezone": "America/Los_Angeles"}
+    )
+    assert changed.status_code == 200, changed.text
+    for i in range(23):
+        await _add(
+            client, token, unit, "records", member_id=me, record_type="allergy", title=f"Thing {i}"
+        )
+    answer, _ = await _ask(client, token, unit, "What allergies are on record?")
+    assert all(f"- Thing {i}\n" in f"{answer}\n" for i in range(23))
+    await _add(
+        client,
+        token,
+        unit,
+        "measurements",
+        member_id=me,
+        metric_type="weight",
+        value=100,
+        unit="kg",
+        measured_at="2026-01-24T02:00:00Z",
+    )
+    answer, _ = await _ask(client, token, unit, "What is my weight?")
+    assert "(01/23/2026)" in answer
+
+
+@pytest.mark.asyncio
+async def test_every_result_of_a_long_panel_is_compared(client):
+    token, unit, me = await _ctx(client, "excerpts-long-panel@example.com")
+    results = [
+        {"analyte": f"custom_{i}", "value": 5, "unit": "u", "ref_low": 1, "ref_high": 9}
+        for i in range(31)
+    ]
+    results.append({**results[0], "analyte": "potassium", "value": 99})
+    await _add(
+        client,
+        token,
+        unit,
+        "lab-panels",
+        member_id=me,
+        panel_type="custom",
+        panel_name="Everything",
+        collected_on="2026-01-05",
+        results=results,
+    )
+    question = "Which results were outside their reference range?"
+    answer, _ = await _ask(client, token, unit, question)
+    assert "1 of the 32 results in your latest 1 panel is marked outside" in answer
+    assert "Potassium 99" in answer

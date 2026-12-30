@@ -56,7 +56,7 @@ from app.models.family import FamilyMember
 from app.models.family_key import FamilyKey
 from app.models.user import User
 from app.observability.metrics import METRICS
-from app.rag.excerpts import MODEL_DID_NOT_ANSWER, excerpt_answer
+from app.rag.excerpts import MODEL_DID_NOT_ANSWER, MODEL_STOPPED, excerpt_answer
 from app.rag.indexer import refresh_records
 from app.rag.retrieval import (
     PreparedRetrievalQuery,
@@ -170,18 +170,54 @@ class _Excerpts:
     """The answer for this question without a model, and the chunks the answer in hand cites:
     all that were retrieved, or only the quoted ones once the excerpts are used."""
 
-    def __init__(self, question: str, chunks: list[RetrievedChunk], user: User) -> None:
+    def __init__(
+        self, question: str, chunks: list[RetrievedChunk], user: User, *, own_lists: bool
+    ) -> None:
         self.cited = chunks
         self._question = question
         self._chunks = chunks
+        self._own_lists = own_lists
         self.preferences = render_preferences_for_user(user)
 
-    def answer(self, *, model_failed: bool = False) -> str:
-        text, self.cited = excerpt_answer(self._question, self._chunks, self.preferences)
-        if not model_failed:
-            return text
+    def answer(self) -> str:
+        """The normal answer where no model is set up."""
+        text, self.cited = excerpt_answer(
+            self._question, self._chunks, self.preferences, own_lists=self._own_lists
+        )
+        return text
+
+    def fallback(self, *, model_failed: bool) -> str:
+        """The answer when the sidecar gave none, counted so the operator can see it.
+        ``model_failed``: a model is known to be set up, so the person is told as well."""
         METRICS.incr("assistant_fallback_total")
-        return f"{MODEL_DID_NOT_ANSWER}\n\n{text}"
+        return f"{MODEL_DID_NOT_ANSWER}\n\n{self.answer()}" if model_failed else self.answer()
+
+
+#: Nobody answered, so whether the sidecar has a model of its own is unknown. A slow answer is
+#: not among these: without a model the sidecar says so at once.
+_NOT_REACHED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+async def _excerpts(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    tid: uuid.UUID,
+    question: str,
+    chunks: list[RetrievedChunk],
+    user: User,
+) -> _Excerpts:
+    subject = await session.scalar(
+        select(AssistantThread.member_id).where(AssistantThread.id == tid)
+    )
+    people: int | None = 1
+    if subject is None:
+        people = await session.scalar(
+            select(func.count())
+            .select_from(FamilyMember)
+            .where(FamilyMember.family_id == family_id)
+        )
+    await session.commit()  # nothing stays open while a model writes
+    return _Excerpts(question, chunks, user, own_lists=(people or 0) > 1)
 
 
 def _model_chosen(ai_config: dict[str, str | None]) -> bool:
@@ -265,14 +301,14 @@ async def _ai_chat(
         return excerpts.answer()
     allowed = await _allow_ai_chat(ai_config, session, family_id, principal)
     if allowed is None:
-        return excerpts.answer(model_failed=_model_chosen(ai_config))
+        return excerpts.fallback(model_failed=_model_chosen(ai_config))
     if authorize is not None:
         await authorize()
     payload = _ai_payload(question, chunks, history, ai_config, pinned=allowed.pinned)
     t0 = time.perf_counter()
     client = await ai_service_client(settings.ai_request_timeout)
     if client is None:
-        return excerpts.answer(model_failed=_model_chosen(ai_config))
+        return excerpts.fallback(model_failed=_model_chosen(ai_config))
     try:
         async with client:
             resp = await client.post(f"{settings.ai_service_url.rstrip('/')}/chat", json=payload)
@@ -282,13 +318,12 @@ async def _ai_chat(
             answer = resp.json()["answer"]
         METRICS.observe("assistant_latency_ms", (time.perf_counter() - t0) * 1000)
         return answer
-    except httpx.TransportError:
-        # Nobody answered, so whether the sidecar has a model of its own is unknown.
-        return excerpts.answer(model_failed=_model_chosen(ai_config))
+    except _NOT_REACHED:
+        return excerpts.fallback(model_failed=_model_chosen(ai_config))
     except Exception:  # noqa: BLE001 — degrade to excerpts rather than 5xx the user
         # The failure is counted, so the operator can SEE silent degradation (an unawaited
         # bug once kept this path failing unnoticed).
-        return excerpts.answer(model_failed=True)
+        return excerpts.fallback(model_failed=True)
 
 
 def _ai_payload(
@@ -336,7 +371,7 @@ async def _stream_answer(
         return
     allowed = await _allow_ai_chat(ai_config, session, family_id, principal)
     if allowed is None:
-        yield excerpts.answer(model_failed=_model_chosen(ai_config))
+        yield excerpts.fallback(model_failed=_model_chosen(ai_config))
         return
     if authorize is not None:
         await authorize()
@@ -345,7 +380,7 @@ async def _stream_answer(
     t0 = time.perf_counter()
     client = await ai_service_client(120.0)
     if client is None:
-        yield excerpts.answer(model_failed=_model_chosen(ai_config))
+        yield excerpts.fallback(model_failed=_model_chosen(ai_config))
         return
     got = False
     try:
@@ -360,14 +395,16 @@ async def _stream_answer(
                         got = True
                         yield text
         if not got:
-            yield excerpts.answer(model_failed=True)
+            yield excerpts.fallback(model_failed=True)
         else:
             METRICS.observe("assistant_latency_ms", (time.perf_counter() - t0) * 1000)
     except Exception as exc:  # noqa: BLE001 — degrade to excerpts rather than break the stream
-        # As in `_ai_chat`: only a sidecar that answered is known to have a model.
-        unknown = isinstance(exc, httpx.TransportError) and not got
-        yield ("\n\n" if got else "") + excerpts.answer(
-            model_failed=not unknown or _model_chosen(ai_config)
+        if got:
+            METRICS.incr("assistant_fallback_total")
+            yield f"\n\n{MODEL_STOPPED}"
+            return
+        yield excerpts.fallback(
+            model_failed=not isinstance(exc, _NOT_REACHED) or _model_chosen(ai_config)
         )
 
 
@@ -1041,7 +1078,7 @@ async def chat(
             session, family_id, current, req, thread, query
         )
         await _release_check(session, family_id, tid, current)
-        excerpts = _Excerpts(req.question, chunks, current.user)
+        excerpts = await _excerpts(session, family_id, tid, req.question, chunks, current.user)
         answer = await _ai_chat(
             req.question,
             chunks,
@@ -1131,7 +1168,9 @@ async def chat_stream(
             async with db.request_session() as stream_session:
                 try:
                     parts = []
-                    excerpts = _Excerpts(req.question, chunks, current.user)
+                    excerpts = await _excerpts(
+                        stream_session, family_id, tid, req.question, chunks, current.user
+                    )
                     async for delta in _stream_answer(
                         req.question,
                         chunks,

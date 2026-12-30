@@ -95,7 +95,7 @@ class AssistantSearchCaregiverRedesignTest {
     @Test fun assistantDarkHighContrast() = assistant("assistant-dark-high-contrast", ThemeMode.DARK, contrast = true)
     @Test fun assistantLargeHighContrast() {
         assistant("assistant-large-high-contrast", scale = 2f, contrast = true)
-        compose.onNodeWithText("Summarise my recent lab results", substring = false).performScrollTo()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Summarise my recent lab results"))
         settleAssistantChrome()
         compose.capture("assistant-large-high-contrast-question")
     }
@@ -120,7 +120,7 @@ class AssistantSearchCaregiverRedesignTest {
     }
     /** An answer without a model names its sources as headings, so they aren't listed again. */
     @Test fun assistantAnswersFromRecordsWithoutAModel() {
-        api.on("families/$FAMILY_ID/assistant/status", """{"configured":true,"reachable":false,"chat_provider":"extractive"}""")
+        api.on("families/$FAMILY_ID/assistant/status", """{"configured":true,"reachable":true,"chat_provider":"extractive"}""")
         api.on(streamPath, "data: {\"type\":\"token\",\"text\":\"Here's what I found on record:\\n\\n**Diabetes review (12/10/2026)**\\n- HbA1c 52 mmol/mol (high)\\n- LDL cholesterol 2.1 mmol/L\\n\\n**Lipids (05/01/2026)**\\n- LDL cholesterol 2.9 mmol/L\"}\n\ndata: {\"type\":\"done\",\"thread_id\":\"thread-1\",\"citations\":[{\"kind\":\"lab_panel\",\"source_id\":\"p-1\",\"source\":\"Diabetes review (12/10/2026)\"},{\"kind\":\"lab_panel\",\"source_id\":\"p-2\",\"source\":\"Lipids (05/01/2026)\"}]}\n\n")
         compose.renderScreen(theme = ThemeMode.DARK) {
             AssistantScreen(api.repository(), testSession(), initialMemberId = "mem-1")
@@ -138,7 +138,7 @@ class AssistantSearchCaregiverRedesignTest {
     @Test fun assistantDark() = assistant("screen-assistant-redesign-dark", ThemeMode.DARK)
     @Test fun assistantEnlarged() {
         assistant("screen-assistant-redesign-large-text", scale = 2f)
-        compose.onNodeWithText("Summarise my recent lab results", substring = false).performScrollTo()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Summarise my recent lab results"))
         settleAssistantChrome()
         compose.capture("screen-assistant-redesign-large-text-question")
     }

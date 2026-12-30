@@ -733,7 +733,7 @@ async def test_snapshot_excludes_vaccinations_linked_to_private_records(client, 
         assert event.status_code == 201, event.text
         event_ids[private] = event.json()["id"]
     # The newer private event must be removed in SQL before the snapshot's row cap.
-    monkeypatch.setattr(structured, "_PER_DOMAIN", 1)
+    monkeypatch.setattr(structured, "_LIST_ROWS", 1)
     blob = _texts(await _snapshot(client, token, unit))
     assert "Public vaccination" in blob
     assert "Private vaccination" not in blob

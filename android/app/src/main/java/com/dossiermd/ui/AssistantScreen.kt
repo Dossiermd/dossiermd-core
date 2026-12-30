@@ -187,10 +187,11 @@ private class AssistantOwnerLease {
  *  `Screens/AssistantScreen.swift`, same names. Pinned by AssistantDisclosureTest. */
 internal const val NO_AI_MODEL_NOTE = "Answers quote your records directly. No AI model is used."
 
-/** The one line that says who writes the answers, or null before the status has been read. */
+/** The one line that says who writes the answers, or null while that isn't known. */
 internal fun answerSourceNote(status: AssistantStatus?): String? = when {
     status == null -> null
     showsAiDisclosure(status) -> AI_ANSWER_DISCLOSURE
+    status.configured && !status.reachable -> null
     else -> NO_AI_MODEL_NOTE
 }
 

@@ -58,7 +58,8 @@ class AssistantDisclosureTest {
         assertEquals(null, answerSourceNote(null))
         assertEquals(AI_ANSWER_DISCLOSURE, answerSourceNote(AssistantStatus(true, true, "openai")))
         assertEquals(NO_AI_MODEL_NOTE, answerSourceNote(AssistantStatus(true, true, "extractive")))
-        assertEquals(NO_AI_MODEL_NOTE, answerSourceNote(AssistantStatus(true, false, "openai")))
+        assertEquals(null, answerSourceNote(AssistantStatus(true, false, "openai")))
+        assertEquals(NO_AI_MODEL_NOTE, answerSourceNote(AssistantStatus(false, false, "extractive")))
     }
 
     @Test fun `the suggested questions are the web and iOS ones, and none is offered twice`() {

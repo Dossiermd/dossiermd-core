@@ -30,7 +30,8 @@ final class AssistantDisclosureTests: XCTestCase {
         XCTAssertNil(answerSourceNote(nil))
         XCTAssertEqual(answerSourceNote(try status(#"{"configured":true,"reachable":true,"chat_provider":"openai"}"#)), AI_ANSWER_DISCLOSURE)
         XCTAssertEqual(answerSourceNote(try status(#"{"configured":true,"reachable":true,"chat_provider":"extractive"}"#)), NO_AI_MODEL_NOTE)
-        XCTAssertEqual(answerSourceNote(try status(#"{"configured":true,"reachable":false,"chat_provider":"openai"}"#)), NO_AI_MODEL_NOTE)
+        XCTAssertNil(answerSourceNote(try status(#"{"configured":true,"reachable":false,"chat_provider":"openai"}"#)))
+        XCTAssertEqual(answerSourceNote(try status(#"{"configured":false,"reachable":false,"chat_provider":"extractive"}"#)), NO_AI_MODEL_NOTE)
     }
 
     func testTheSuggestedQuestionsAreTheSharedOnesAndNoneIsOfferedTwice() {

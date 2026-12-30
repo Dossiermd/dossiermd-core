@@ -22,6 +22,7 @@ import datetime
 import json
 import re
 import uuid
+import zoneinfo
 from collections import Counter
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -66,8 +67,11 @@ from app.services.schedule import public_event_filters
 from app.services.sleep import eligible_asleep_minutes, sleep_payload_for_read
 from app.services.treatment import cycle_position
 
-_PER_DOMAIN = 20  # cap rows per domain so the snapshot stays compact
-_LAB_PANELS = 6  # panels carried per snapshot — enough to show a year of quarterly tests
+_PER_DOMAIN = 20  # cap rows per diary-style domain so the snapshot stays compact
+# Lists a person expects to be complete (allergies, medications, conditions, vaccinations): the
+# answer without a model says how many it leaves out, so it has to see them all.
+_LIST_ROWS = 200
+LAB_PANELS = 6  # panels carried per snapshot — enough to show a year of quarterly tests
 _MAX_TEXT = 700  # cap each chunk's text length
 
 # Lookback windows for the diary-style domains. Each is the shortest window that still
@@ -150,7 +154,7 @@ async def gather_structured_context(
                     # Tier-2 "keep private" meds are excluded from the assistant, like records.
                     Supplement.exclude_from_processing.is_(False),
                 )
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 Supplement,
             )
         )
@@ -172,7 +176,7 @@ async def gather_structured_context(
                     Supplement.kind == "supplement",
                     Supplement.exclude_from_processing.is_(False),
                 )
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 Supplement,
             )
         )
@@ -199,7 +203,7 @@ async def gather_structured_context(
                     TreatmentCycle.exclude_from_processing.is_(False),
                 )
                 .order_by(TreatmentCycle.started_on.desc())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 TreatmentCycle,
             )
         )
@@ -220,7 +224,7 @@ async def gather_structured_context(
                     MedicalRecord.exclude_from_processing.is_(False),
                     MedicalRecord.record_type.in_([RecordType.allergy, RecordType.intolerance]),
                 )
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 MedicalRecord,
             )
         )
@@ -242,7 +246,7 @@ async def gather_structured_context(
                     MedicalRecord.record_type == RecordType.condition,
                 )
                 .order_by(MedicalRecord.occurred_on.desc().nullslast())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 MedicalRecord,
             )
         )
@@ -264,7 +268,7 @@ async def gather_structured_context(
                     MedicalRecord.record_type == RecordType.immunization,
                 )
                 .order_by(MedicalRecord.occurred_on.desc().nullslast())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 MedicalRecord,
             )
         )
@@ -286,7 +290,7 @@ async def gather_structured_context(
                     *public_event_filters(),
                 )
                 .order_by(CalendarEvent.scheduled_for.desc())
-                .limit(_PER_DOMAIN),
+                .limit(_LIST_ROWS),
                 CalendarEvent,
             )
         )
@@ -309,7 +313,7 @@ async def gather_structured_context(
                     LabPanel.exclude_from_processing.is_(False),
                 )
                 .order_by(LabPanel.collected_on.desc())
-                .limit(_LAB_PANELS),
+                .limit(LAB_PANELS),
                 LabPanel,
             )
         )
@@ -327,10 +331,10 @@ async def gather_structured_context(
                     )
                     .execution_options(populate_existing=True)
                     .where(LabResult.panel_id.in_([p.id for p in panels]))
-                    # Budgeted per carried panel — this batch is unordered, so a budget left
-                    # behind at the old panel count drops rows arbitrarily and a whole panel
-                    # reads "no results".
-                    .limit(_PER_DOMAIN * _LAB_PANELS),
+                    # Budgeted per carried panel — this batch is unordered, so a budget that is
+                    # too small drops rows arbitrarily, and "none out of range" would be said
+                    # of results nobody looked at.
+                    .limit(_LIST_ROWS * LAB_PANELS),
                     LabResult,
                 )
             )
@@ -543,15 +547,17 @@ async def gather_structured_context(
         kind: str,
         sid: uuid.UUID,
         rows: Sequence[Any],
+        *,
+        empty: str = "",
     ) -> None:
         lines = tuple(Fact(f) if isinstance(f, str) else f for f in facts)
-        if not lines:
+        if not lines and not empty:
             return
         sources = tuple(
             dict.fromkeys(ref for row in rows for ref in dependencies[(row.__tablename__, row.id)])
         )
         subjects = tuple(sorted({ref.member_id for ref in sources if ref.member_id is not None}))
-        text = _clip(f"{label}: {'; '.join(line.text for line in lines)}")
+        text = _clip(f"{label}: {'; '.join(line.text for line in lines) or empty}")
         out.append(RetrievedChunk(text, source, kind, sid, 0.0, subjects, sources, lines))
 
     user = await session.get(User, user_id)
@@ -614,11 +620,12 @@ async def gather_structured_context(
             name, facts = _panel_facts(cipher, p, panel_results.get(p.id, []))
             snap(
                 f"{name} ({p.collected_on})",
-                facts or ["no results"],
+                facts,
                 f"{name} ({p.collected_on})",
                 "lab_panel",
                 p.id,
                 [p, *panel_results.get(p.id, [])],
+                empty="no results",
             )
             for r in panel_results.get(p.id, []):
                 try:
@@ -657,7 +664,7 @@ async def gather_structured_context(
         )
         snap(
             "Latest measurements",
-            _measurement_lines(latest, user),
+            _measurement_lines(latest, user, preferences.timezone),
             "Latest measurements",
             "measurement",
             target,
@@ -833,12 +840,13 @@ def _panel_facts(
     # decrypt_panel unwraps a self-keyed family's {panel_name, panel_type} envelope.
     name = decrypt_panel(cipher, panel, hydrate_orm=False).panel_name
     facts: list[Fact] = []
-    for r in results[:_PER_DOMAIN]:
+    for r in results:
         try:
             d = json.loads(
                 cipher.decrypt_str(r.data_ciphertext, context=r.aad_context("data_ciphertext"))
             )
-        except Exception:  # noqa: BLE001, S112
+        except Exception:  # noqa: BLE001
+            facts.append(Fact("A result that can't be read", None))
             continue
         value = d.get("value")
         if value is None:
@@ -895,13 +903,15 @@ def _metric_label(metric: MetricType, custom: str | None) -> str:
     return " ".join([words[0][:1].upper() + words[0][1:], *words[1:]])
 
 
-def _measurement_lines(measurements: Sequence[Any], user: User | None) -> list[str]:
+def _measurement_lines(measurements: Sequence[Any], user: User | None, timezone: str) -> list[str]:
     """The newest reading of each series, newest first, in the unit the account reads it in."""
+    zone = zoneinfo.ZoneInfo(timezone)
     lines = []
     for m, reading in reversed(measurements):
         custom = getattr(m, "_raw_custom_metric", None) or m.custom_metric
         label = _metric_label(m.metric_type, custom)
-        on = m.measured_at.date()
+        at = m.measured_at
+        on = (at if at.tzinfo else at.replace(tzinfo=datetime.UTC)).astimezone(zone).date()
         p = measurement_computation(m, reading)
         if p is None:
             lines.append(f"{label} can't be shown, its unit needs a review ({on})")
