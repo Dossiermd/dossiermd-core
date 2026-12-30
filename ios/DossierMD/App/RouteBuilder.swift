@@ -153,7 +153,11 @@ struct RouteView: View {
                 onOpenNotifications: { navigate("reminders") }
             )
         case "health":
-            VitalsScreen(vm: vm, session: session, onOpenReminders: { navigate("reminders") })
+            VitalsScreen(vm: vm, session: session, onOpenReminders: { navigate("reminders") }, onOpenMetric: { metric in
+                guard let own = session.selfMemberId else { return }
+                let encoded = metric.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? metric
+                navigate("measurements/\(own)?metric=\(encoded)")
+            })
         case "people":
             // Solo declutter: a 1-seat unit holding just one person has no list/tree to
             // manage — People IS that person's page (the menu entry reads "My profile").

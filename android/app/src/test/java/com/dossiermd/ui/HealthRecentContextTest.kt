@@ -51,7 +51,9 @@ class HealthRecentContextTest {
         compose.onNodeWithText("101 bpm", substring = true).assertDoesNotExist()
         compose.onNodeWithText("120 bpm", substring = true).assertDoesNotExist()
         compose.awaitText("Fitbit · Recorded asleep 6h 48m")
-        compose.onNodeWithText("Not granted").assertExists()
+        compose.onNodeWithText("Not shared: body temperature.").assertExists()
+        compose.onNodeWithText("No reading in past 7 days (1)", substring = true).assertExists()
+        compose.onNodeWithText("8240 steps today, as of", substring = true).assertExists()
         compose.onNodeWithText("Sync now").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Permissions").assertIsDisplayed().assertIsEnabled()
         compose.capture(if (large) "health-recent-context-dark-large" else "health-recent-context-light")
@@ -59,6 +61,58 @@ class HealthRecentContextTest {
         compose.onNodeWithContentDescription("Fitbit · 58 bpm", substring = true).assertExists()
         assertTrue(api.requestUrls.any { it.contains("member_id=mem-1") && it.contains("limit=500") && it.contains("start=") && it.contains("end=") })
         assertFalse(api.requests.any { it.startsWith("POST ") })
+    }
+    @Test fun aTapOnATypeOpensItsHistory() {
+        val opened = mutableListOf<String>()
+        val vm = testViewModel(api.repository())
+        compose.renderScreen {
+            VitalsScreen(vm, testSession(), {}, accessReader = { access }, now = now, onOpenMetric = { opened += it }, onOpenSleep = { opened += "sleep" })
+        }
+        compose.awaitText("Fitbit · 58 bpm")
+        compose.awaitText("Fitbit · Recorded asleep 6h 48m")
+        compose.onNodeWithText("8240 steps today, as of", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Fitbit · 58 bpm").performScrollTo().performClick()
+        compose.onNodeWithText("Fitbit · Recorded asleep 6h 48m").performScrollTo().performClick()
+        compose.onNodeWithText("No reading in past 7 days (1)", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("SpO₂").performScrollTo().performClick()
+        assertEquals(listOf("steps", "other:resting_heart_rate", "sleep", "oxygen_saturation"), opened)
+    }
+    @Test fun aTypeThatCouldNotBeReadIsNotCalledEmpty() {
+        val vm = testViewModel(api.repository())
+        MainViewModel::class.java.getDeclaredMethod("setAuth", AuthState::class.java).apply { isAccessible = true }
+            .invoke(vm, AuthState.LoggedIn(testSession()))
+        vm.recordHealthSync(testSession(), 4, true, unread = setOf("Oxygen Saturation"))
+        compose.renderScreen { VitalsScreen(vm, testSession(), {}, accessReader = { access }, now = now) }
+        compose.awaitText("Couldn't be read in the last sync")
+        compose.onNodeWithText("No reading in past 7 days", substring = true).assertDoesNotExist()
+    }
+    @Test fun aDayTotalNamesItsDayAndTodaysTheTimeItWasCounted() {
+        val oldZone = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.timeZone = "UTC"
+            val steps = com.dossiermd.data.MeasurementOut("s", "mem-1", "steps", "steps", "2026-09-09T12:00:00Z", 198.0)
+            val summary = healthReadingSummary(steps, "2026-09-09T09:20:00Z", now)
+            assertEquals("198 steps today, as of ${fmtTime(java.time.LocalTime.of(9, 20))}", summary)
+            assertEquals("198 steps today", healthReadingSummary(steps, null, now))
+            assertEquals("198 steps on ${fmtDate("2026-09-08")}",
+                healthReadingSummary(steps.copy(measured_at = "2026-09-08T12:00:00Z"), "2026-09-09T09:20:00Z", now))
+        } finally { DateFormatPrefs.timeZone = oldZone }
+    }
+    @Test fun everyTypeOpensAHistory() {
+        testViewModel(api.repository()).repo.health.readTypeLabels().filterNot(::isSleepLabel).forEach {
+            assertNotNull(it, healthContextMetric(it))
+        }
+    }
+    @Test fun whatIsNotAllowedIsNamedAndCanBeAllowed() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen {
+            VitalsScreen(vm, testSession(), {}, accessReader = { access.copy(history = false, background = false, routes = false) }, now = now)
+        }
+        compose.awaitText("Not shared: body temperature.")
+        compose.onNodeWithText("Data from more than 30 days before you connected isn't shared.").assertExists()
+        compose.onNodeWithText("Background sync isn't allowed, so readings sync when you open the app.").assertExists()
+        compose.onNodeWithText("Allow access").performScrollTo().assertIsEnabled()
+        compose.capture("health-missing-access-light")
     }
     @Test fun failedContextStaysUnknownAndRetryFetchesWithoutWriting() {
         api.on(path, "{}", statusCode = 503)
@@ -68,7 +122,7 @@ class HealthRecentContextTest {
         compose.awaitText("Total readings encrypted and filed")
         compose.onNodeWithText("18772").assertExists()
         compose.onNodeWithText("Source history couldn't be loaded.").assertDoesNotExist()
-        compose.onAllNodesWithText("No reading in past 7 days").assertCountEquals(0)
+        compose.onAllNodesWithText("No reading in past 7 days", substring = true).assertCountEquals(0)
         compose.capture("health-recent-context-error-light")
         val readsBeforeRetry = api.requests.count { it == "GET $path" }
         api.on(path, "[${row("retried")}]")
@@ -94,7 +148,7 @@ class HealthRecentContextTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { VitalsScreen(vm, testSession().copy(featureFlags = TEST_FEATURE_FLAGS + ("sleep" to false)), {}, accessReader = { access }, now = now) }
         compose.awaitText("Fitbit · 58 bpm")
-        compose.awaitText("Access granted")
+        compose.onNodeWithText("Sleep").assertDoesNotExist()
         assertFalse(api.requests.any { it == "GET $nightsPath" })
     }
     @Test fun paginationKeepsTheInitialZoneWhenPreferencesChangeBetweenPages() = runBlocking {
@@ -169,7 +223,7 @@ class HealthRecentContextTest {
         val connected = access.copy(allPermissions = true)
         val vm = testViewModel(api.repository())
         compose.renderScreen { VitalsScreen(vm, testSession(), {}, accessReader = { connected }, now = now) }
-        compose.awaitText("No reading in past 7 days")
+        compose.awaitText("No reading in past 7 days (7)")
         compose.awaitText("CONNECTED · nothing filed in 7 days")
     }
     @Test fun accountSwitchDropsOldContextAndFailedSourceCannotRevealIt() {
@@ -184,6 +238,6 @@ class HealthRecentContextTest {
         compose.onNodeWithText("Fitbit · 58 bpm").assertDoesNotExist()
         compose.onNodeWithText("18772").assertDoesNotExist()
         compose.onNodeWithText("Total readings encrypted and filed").assertDoesNotExist()
-        compose.onAllNodesWithText("No reading in past 7 days").assertCountEquals(0)
+        compose.onAllNodesWithText("No reading in past 7 days", substring = true).assertCountEquals(0)
     }
 }

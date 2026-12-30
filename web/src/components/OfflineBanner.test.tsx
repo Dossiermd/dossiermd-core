@@ -88,6 +88,17 @@ describe("OfflineBanner", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("names the server only while this device is on a network", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    renderShell([]);
+    act(() => markOffline());
+    expect(screen.getByRole("status").textContent).toContain("Can't reach your DossierMD server — ");
+    onLine.mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    expect(screen.getByRole("status").textContent).toContain("Not connected — ");
+    onLine.mockRestore();
+  });
+
   it("theTryAgainButtonRefetchesTheReadsThatHaveNoAnswer", async () => {
     const people = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue("ok");
     const flags = vi.fn().mockResolvedValue("ok");
