@@ -1207,6 +1207,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { repo.health.readSleepSessions(nightStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals(setOf("Sleep Session"), repo.health.lastUnread)
         assertStillToSend()
     }
 
@@ -1215,6 +1216,7 @@ class HealthSyncCursorTest {
         val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals(setOf("Exercise Session"), repo.health.lastUnread)
         assertStillToSend()
     }
 
@@ -1983,6 +1985,22 @@ class HealthSyncCursorTest {
         batches.clear()
         repo.syncHealth(session)
         assertEquals(listOf("${missed.startTime}"), sentHeartRates().map { it.measured_at })
+        assertTrue(repo.tokens.healthTypesGone().isEmpty())
+    }
+
+    /** Another type's year that is still to send says nothing about this one. */
+    @Test fun aTypeTakenBackIsRememberedWhileAnotherIsStillToSend() = runBlocking {
+        grantedPermissions = setOf(readOf(WeightRecord::class), readOf(HeartRateRecord::class))
+        repo.syncHealth(session)
+        val theirs = pendingDays(365, 30, family = "another-family")
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs + "WeightRecord"))
+        grantedPermissions -= readOf(HeartRateRecord::class)
+        repo.syncHealth(session)
+        assertEquals(setOf("HeartRateRecord"), repo.tokens.healthTypesGone().keys)
+        // This family still waits for days of every type, so that one starts again from nothing.
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs))
+        grantedPermissions = setOf(readOf(HeartRateRecord::class))
+        repo.syncHealth(session)
         assertTrue(repo.tokens.healthTypesGone().isEmpty())
     }
 

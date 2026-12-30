@@ -3531,7 +3531,8 @@ class DossierMDRepository(
             if (HealthConnectManager.HISTORY !in types) tokens.setHealthHistoryTo(today.minusDays(30))
         } else {
             // A type that still had days to send when it was taken back starts again from nothing.
-            if (pending.isEmpty()) (before - types).forEach { gone[it] = since }
+            val unsent = (pending + elsewhere).filter { it.changedSince == null }
+            (before - types).filter { type -> unsent.none { it.types.isEmpty() || type in it.types } }.forEach { gone[it] = since }
             // Allowed after the others: its whole year is still to send, or what was written since it was taken back.
             val yearStart = today.minusDays(365)
             (types - before - HealthConnectManager.HISTORY).groupBy { gone.remove(it) }.forEach { (last, added) ->
@@ -3540,8 +3541,8 @@ class DossierMDRepository(
             if (HealthConnectManager.HISTORY in types - before) {
                 val last = gone.remove(HealthConnectManager.HISTORY)
                 // Later days were sent, and the person may have deleted some of them since.
-                val to = if (last != null) today else tokens.healthHistoryTo()
-                if (to != null && to >= yearStart) pending += PendingHealthDays(run.familyId, yearStart, to, changedSince = last)
+                val to = if (last != null) today else tokens.healthHistoryTo() ?: today.minusDays(30)
+                if (to >= yearStart) pending += PendingHealthDays(run.familyId, yearStart, to, changedSince = last)
             }
         }
         val days = changes.days.filterTo(java.util.TreeSet()) { day ->

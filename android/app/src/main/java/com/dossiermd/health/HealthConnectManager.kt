@@ -276,6 +276,10 @@ class HealthConnectManager(private val context: Context) {
     var lastUnread: Set<String> = emptySet()
         private set
 
+    private fun unread(type: KClass<out Record>, error: Exception): Exception = error.also {
+        if (it !is CancellationException) lastUnread += typeLabel(type)
+    }
+
     fun sdkStatus(): Int = HealthConnectClient.getSdkStatus(context)
 
     fun isAvailable(): Boolean = sdkStatus() == HealthConnectClient.SDK_AVAILABLE
@@ -677,7 +681,7 @@ class HealthConnectManager(private val context: Context) {
             val page = try {
                 client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range, pageSize = WORKOUT_PAGE, pageToken = token))
             } catch (e: Exception) {
-                if (e !is UnsupportedOperationException) throw e
+                if (e !is UnsupportedOperationException) throw unread(ExerciseSessionRecord::class, e)
                 DevLog.w(TAG, e) { "readExerciseSessions failed" }
                 return
             }
@@ -754,7 +758,7 @@ class HealthConnectManager(private val context: Context) {
                 )
             }
         } catch (e: Exception) {
-            if (e !is UnsupportedOperationException) throw e
+            if (e !is UnsupportedOperationException) throw unread(SleepSessionRecord::class, e)
             DevLog.w(TAG) { "sleep sessions read failed: ${e.message}" }
             emptyList()
         }

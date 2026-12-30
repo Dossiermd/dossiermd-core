@@ -70,7 +70,8 @@ internal fun healthContextMetric(label: String): String? = when (label.lowercase
 private val DAY_TOTALS = setOf("steps", "other:distance", "other:calories_burned", "other:active_calories", "other:floors", "other:hydration")
 
 /** What a tile says of its latest reading. A day's total names its day, and today's the sync ([syncedAt]) that counted it. */
-internal fun healthReadingSummary(reading: MeasurementOut, syncedAt: String?, now: Instant): String {
+internal fun healthReadingSummary(reading: MeasurementOut, syncedAt: String?, now: Instant, unread: Boolean = false): String {
+    if (unread) return healthReadingSummary(reading, null, now) + ". Couldn't be read in the last sync"
     if (seriesKeyOf(reading) !in DAY_TOTALS) return listOfNotNull(reading.source_app, reading.display()).joinToString(" · ")
     val today = now.atZone(displayZone()).toLocalDate()
     val day = localDayOf(reading.measured_at, displayZone())

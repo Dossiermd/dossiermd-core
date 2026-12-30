@@ -94,6 +94,8 @@ class HealthRecentContextTest {
             val summary = healthReadingSummary(steps, "2026-09-09T09:20:00Z", now)
             assertEquals("198 steps today, as of ${fmtTime(java.time.LocalTime.of(9, 20))}", summary)
             assertEquals("198 steps today", healthReadingSummary(steps, null, now))
+            assertEquals("198 steps today. Couldn't be read in the last sync",
+                healthReadingSummary(steps, "2026-09-09T09:20:00Z", now, unread = true))
             assertEquals("198 steps on ${fmtDate("2026-09-08")}",
                 healthReadingSummary(steps.copy(measured_at = "2026-09-08T12:00:00Z"), "2026-09-09T09:20:00Z", now))
         } finally { DateFormatPrefs.timeZone = oldZone }

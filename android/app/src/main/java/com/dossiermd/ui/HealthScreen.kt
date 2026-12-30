@@ -252,11 +252,12 @@ private fun HealthConnectContent(
                     val tiles = shared.mapNotNull { label ->
                         val reading = latestHealthReading(label, history?.getOrNull().orEmpty(), self, src.id)
                         val slept = if (isSleepLabel(label)) night?.getOrNull() else null
+                        val unread = receipt?.unread?.contains(label) == true
                         val summary = when {
-                            reading != null -> healthReadingSummary(reading, src.last_synced_at, windowEnd)
+                            reading != null -> healthReadingSummary(reading, src.last_synced_at, windowEnd, unread)
                             slept != null -> "${slept.source_app ?: "Health Connect"} · ${sleepDurationText(slept)}"
                             isSleepLabel(label) && showSleep && night?.isFailure == true -> "Recent data unavailable"
-                            receipt?.unread?.contains(label) == true -> "Couldn't be read in the last sync"
+                            unread -> "Couldn't be read in the last sync"
                             else -> return@mapNotNull null
                         }
                         Triple(label, summary, reading?.measured_at ?: slept?.sleep_end)
