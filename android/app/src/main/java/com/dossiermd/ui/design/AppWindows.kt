@@ -2,6 +2,7 @@ package com.dossiermd.ui.design
 
 import android.view.View
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -132,7 +133,10 @@ fun ModalBottomSheet(
     val lifecycle = LocalLifecycleOwner.current
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        // Keeps the whole sheet below the status bar. Left to itself Material pads the content by the
+        // part of the bar the sheet covers, so a sheet nearly as tall as the screen changes height as it
+        // moves, which moves the place it settles at, and it bounces for ever.
+        modifier = Modifier.statusBarsPadding().then(modifier),
         sheetState = sheetState,
         shape = shape,
         containerColor = containerColor,
