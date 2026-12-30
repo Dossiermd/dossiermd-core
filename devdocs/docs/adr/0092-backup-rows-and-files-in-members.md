@@ -69,7 +69,10 @@ The format is `dossiermd.backup.v4`, and restore reads only that
 - A restore reads its input twice from the disk: once to check it and once to write it. Nothing is
   written to the database before the whole file has passed.
 - The restore runner may work for 30 minutes instead of 10, because it reads more.
-- Backups in the earlier format can't be restored.
+- Backups in the earlier format can't be restored. ADR-0081 asked for this choice to be recorded:
+  before version 1.0 nobody keeps real records in one, and a second reader would be more code that
+  handles untrusted files. After an upgrade, make a new backup.
+- A table added later needs no new format. A backup made before it counts as having no rows of it.
 - A hostile file can make the restore command check more cross-row facts than before, but only
   after the runner has accepted the form of every row, and within the limits above.
 

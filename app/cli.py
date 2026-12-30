@@ -88,7 +88,10 @@ _RESTORE_REFUSALS = {
     "restore_unavailable": (
         "error: this database already holds the family, or rows with the same ids"
     ),
-    "runner_unavailable": "error: the isolated process that checks a backup did not run",
+    "runner_unavailable": (
+        "error: the isolated process that checks a backup did not run or did not finish; "
+        "check it, and the free disk space"
+    ),
     "runner_busy": "error: another restore is running; try again when it has finished",
 }
 _LEDGER_INDEX_UNAVAILABLE = "error: erasure ledger index is unavailable; check its storage"

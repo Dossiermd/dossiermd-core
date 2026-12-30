@@ -283,7 +283,7 @@ two commands that differ.
 
    The command asks for the family's recovery phrase without echoing it. In a script, add `-T`
    after `run` and pass `--recovery-code -` with the phrase on standard input: a phrase typed on
-   the command line lands in shell history and in the process list. Restore needs 10 GiB free
+   the command line lands in shell history and in the process list. Restore needs 12 GiB free
    on the disk that holds Docker's volumes.
 
 4. When it prints `restored family <id>`, delete the backup from the folder:
@@ -293,7 +293,7 @@ two commands that differ.
    ```
 
 If the restore runner cannot be reached, the command stops with `error: the isolated
-process that checks a backup did not run`. It never checks a backup anywhere else. Outside Compose, the command starts the runner as a
+process that checks a backup did not run or did not finish`. It never checks a backup anywhere else. Outside Compose, the command starts the runner as a
 container of its own: see `DM_RESTORE_RUNNER_IMAGE` in [Configuration
 settings](../../reference/configuration.md#backup-and-restore).
 

@@ -1,5 +1,5 @@
-# 39 PG / runtime / corpus nodes. Collection is not execution.
-# All 39 match -m 'pg_race or foundation_redis or security_foundation'.
+# 41 PG / runtime / corpus nodes. Collection is not execution.
+# All 41 match -m 'pg_race or foundation_redis or security_foundation'.
 # Provision the largest input with scripts/generate_backup_corpus.py using the
 # README.md (this folder). The generator's
 # host controls are not full-size acceptance evidence.
@@ -15,10 +15,10 @@ tests/test_backup_snapshot_pg.py::test_backup_refreshes_cached_key_and_rows_in_o
 tests/test_backup_snapshot_pg.py::test_backup_refreshes_cached_key_and_rows_in_one_snapshot[False]
 tests/test_backup_snapshot_pg.py::test_backup_snapshot_has_exactly_one_copy_across_compaction[True]
 tests/test_backup_snapshot_pg.py::test_backup_snapshot_has_exactly_one_copy_across_compaction[False]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[compressed-manifest-over-64MiB-runner]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[compressed-manifest-over-64MiB-cli]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[forged-manifest-over-64MiB-runner]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[forged-manifest-over-64MiB-cli]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[compressed-manifest-over-1MiB-runner]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[compressed-manifest-over-1MiB-cli]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[forged-manifest-over-1MiB-runner]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[forged-manifest-over-1MiB-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[duplicate-manifest-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[duplicate-manifest-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[traversal-runner]
@@ -29,8 +29,10 @@ tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[forged-deflate-over-256MiB-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-depth-65-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-depth-65-cli]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[flat-json-over-64MiB-runner]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[flat-json-over-64MiB-cli]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[flat-json-over-1MiB-runner]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[flat-json-over-1MiB-cli]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[row-over-64MiB-runner]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[row-over-64MiB-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-not-zip-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-not-zip-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[late-forged-blob-runner]

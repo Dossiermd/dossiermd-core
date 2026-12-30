@@ -1069,3 +1069,31 @@ async def test_restore_never_admits_report_capability_or_schedule_authority(
         await case.restore(manifest)
     no_kdf.assert_not_called()
     await case.rollback_and_assert_unchanged(before)
+
+
+def test_backup_made_before_a_table_existed_is_admitted():
+    from app.backup.validation import read_envelope, restore_descriptor
+    from restore_runner.graph import check_manifest
+    from tests.restore_helpers import split_manifest
+
+    header, _ = split_manifest(minimal_manifest())
+    expected = header["counts"].copy()
+    assert header["counts"].pop("hubs") == 0
+    assert "hubs" not in check_manifest(header, restore_descriptor())
+    assert read_envelope(header)[1] == expected
+
+
+def test_full_disk_while_indexing_is_an_ordinary_write_failure(tmp_path):
+    import uuid
+
+    from app.backup.validation import BackupIndex
+
+    index = BackupIndex(tmp_path)
+    try:
+        index._db.execute("PRAGMA max_page_count = 8")  # the file can't grow
+        with pytest.raises(OSError, match="could not be written"):
+            for _ in range(5000):
+                index.add(0, uuid.uuid4(), private=False)
+    finally:
+        index.close()
+    assert not list(tmp_path.iterdir())

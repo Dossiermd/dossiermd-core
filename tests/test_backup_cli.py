@@ -23,7 +23,8 @@ from app.security.recovery import generate_recovery_code
         ),
         (
             BackupValidationError("runner_unavailable"),
-            "the isolated process that checks a backup did not run",
+            "the isolated process that checks a backup did not run or did not finish; "
+            "check it, and the free disk space",
         ),
         (
             BackupValidationError("runner_busy"),

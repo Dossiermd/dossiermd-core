@@ -112,9 +112,9 @@ def _check_manifest(manifest: dict[str, Any], descriptor: dict[str, Any]) -> lis
             if field.startswith("kc_") and len(decoded) != 32:
                 raise BackupValidationError()
     datetime.datetime.fromisoformat(manifest["created_at"])
-    if set(counts) != set(descriptor) or any(type(n) is not int or n < 0 for n in counts.values()):
+    if set(counts) - set(descriptor) or any(type(n) is not int or n < 0 for n in counts.values()):
         raise BackupValidationError()
-    return [table for table in descriptor if counts[table]]
+    return [table for table in descriptor if counts.get(table)]
 
 
 def check_row(row: dict[str, Any], schema: dict[str, Any]) -> None:

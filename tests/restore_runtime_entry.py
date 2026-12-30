@@ -55,10 +55,10 @@ def main():
             and name == "receive_inventory"
         ):
             local = frame.f_locals
-            for budget_name in ("manifest", "aggregate"):
-                budget = local.get(budget_name)
-                if budget is not None:
-                    observation["parent_" + budget_name + "_output_bytes"] = budget.used
+            if "manifest" in local:
+                observation["parent_manifest_output_bytes"] = len(local["manifest"])
+            if "aggregate" in local:
+                observation["parent_aggregate_output_bytes"] = local["aggregate"].used
             extents = local.get("extents", {})
             observation["completed_blob_members"] = len(extents)
             publish()

@@ -642,37 +642,43 @@ class BackupIndex:
                 " value BLOB)",
                 "BEGIN",
             ):
-                self._db.execute(statement)
+                self._run(statement)
         finally:
             if name is not None:
                 Path(name).unlink()
 
-    def add(self, place: int, row_id: uuid.UUID, *, private: bool) -> None:
+    def _run(self, statement: str, *values: Any) -> sqlite3.Cursor:
         try:
-            self._db.execute("INSERT INTO ids VALUES (?, ?, ?)", (place, row_id.bytes, private))
+            return self._db.execute(statement, values)
         except sqlite3.IntegrityError:
             raise BackupValidationError() from None
+        except sqlite3.Error as exc:  # a full disk, like any other failed write
+            raise OSError("the index of a backup could not be written") from exc
+
+    def add(self, place: int, row_id: uuid.UUID, *, private: bool) -> None:
+        self._run("INSERT INTO ids VALUES (?, ?, ?)", place, row_id.bytes, private)
 
     def add_key(self, key: tuple[Any, ...]) -> None:
         digest = hashlib.blake2b(repr(key).encode(), digest_size=16).digest()
-        try:
-            self._db.execute("INSERT INTO keys VALUES (?)", (digest,))
-        except sqlite3.IntegrityError:
-            raise BackupValidationError() from None
+        self._run("INSERT INTO keys VALUES (?)", digest)
 
     def private(self, place: int, row_id: uuid.UUID) -> bool | None:
         """Whether an admitted row is private; None for a row that is not in the backup."""
-        found = self._db.execute(
-            "SELECT private FROM ids WHERE place = ? AND id = ?", (place, row_id.bytes)
+        found = self._run(
+            "SELECT private FROM ids WHERE place = ? AND id = ?", place, row_id.bytes
         ).fetchone()
         return None if found is None else bool(found[0])
 
     def add_later(
         self, place: int, row_id: uuid.UUID, field: str, target: int, value: uuid.UUID
     ) -> None:
-        self._db.execute(
+        self._run(
             "INSERT INTO later VALUES (?, ?, ?, ?, ?)",
-            (place, row_id.bytes, field, target, value.bytes),
+            place,
+            row_id.bytes,
+            field,
+            target,
+            value.bytes,
         )
 
     def settle(self, optional: Set[tuple[int, str]]) -> None:
@@ -681,21 +687,19 @@ class BackupIndex:
             "FROM later WHERE NOT EXISTS"
             " (SELECT 1 FROM ids WHERE ids.place = later.target AND ids.id = later.value)"
         )
-        found = set(self._db.execute(f"SELECT DISTINCT place, field {missing}"))  # noqa: S608
+        found = set(self._run(f"SELECT DISTINCT place, field {missing}"))  # noqa: S608
         if found - optional:
             raise BackupValidationError()
         if found:
-            self._db.execute(f"DELETE {missing}")  # noqa: S608
+            self._run(f"DELETE {missing}")  # noqa: S608
 
     def ids(self, place: int) -> Iterator[uuid.UUID]:
-        for (value,) in self._db.execute("SELECT id FROM ids WHERE place = ?", (place,)):
+        for (value,) in self._run("SELECT id FROM ids WHERE place = ?", place):
             yield uuid.UUID(bytes=value)
 
     def later(self) -> Iterator[tuple[int, uuid.UUID, str, uuid.UUID]]:
         """The links to set once every row is there: table, row, field and the row it names."""
-        for place, row_id, field, value in self._db.execute(
-            "SELECT place, id, field, value FROM later"
-        ):
+        for place, row_id, field, value in self._run("SELECT place, id, field, value FROM later"):
             yield place, uuid.UUID(bytes=row_id), field, uuid.UUID(bytes=value)
 
     def close(self) -> None:
@@ -903,13 +907,14 @@ def _read_envelope(
     )
     datetime.datetime.fromisoformat(manifest["created_at"])
     counts = manifest["counts"]
-    if counts.keys() != RESTORE_POLICIES.keys() or any(
+    if counts.keys() - RESTORE_POLICIES.keys() or any(
         type(count) is not int or count < 0 for count in counts.values()
     ):
         raise BackupValidationError()
     return (
         family_id,
-        counts,
+        # A backup made before a table existed has no rows of it.
+        dict.fromkeys(RESTORE_POLICIES, 0) | counts,
         partial(
             ValidatedBackup,
             family_id=family_id,
