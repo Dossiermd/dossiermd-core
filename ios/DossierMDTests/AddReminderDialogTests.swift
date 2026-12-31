@@ -104,9 +104,10 @@ import XCTest
         defer { host.close() }
         try await host.activate("Supplement, Set when to take it")
         try await host.waitFor { self.says(host, "Which supplement?") && self.says(host, "Add supplement") }
-        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/supplements").contains {
+        // The page shows before its list has been asked for.
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/supplements").contains {
             $0.request.url?.query?.contains("kind=supplement") == true
-        })
+        } }
         XCTAssertFalse(RepoStubURLProtocol.requests.contains { $0.request.httpMethod == "POST" })
     }
 
