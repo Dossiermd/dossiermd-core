@@ -562,7 +562,8 @@ private fun MeasurementsContent(
         else MeasurementOut(id = "day-total", member_id = memberId, metric_type = activeMetric, custom_metric = activeCustom,
             unit = s.unit, measured_at = at, value = total)
     }
-    val dayTotalPending = cumulative && (policy as? SummaryState.Unavailable)?.pending == true
+    // A refresh asks for the sum again once the readings are in: until then a lone reading must not pass for the day.
+    val dayTotalPending = cumulative && (primary.loading || (policy as? SummaryState.Unavailable)?.pending == true)
     val latestReading = dayTotal ?: recentReadings.lastOrNull()?.takeUnless { dayTotalPending }?.let { measurementForDisplay(it,computationUnit) }
     // Readings captured offline, for this person and this series: Recent holds this metric only.
     val pending = rememberPendingWrites(repo, fid, session.me.id)

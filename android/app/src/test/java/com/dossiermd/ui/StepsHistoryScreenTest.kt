@@ -3,6 +3,8 @@ package com.dossiermd.ui
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.ui.theme.ThemeMode
 import java.time.Instant
@@ -83,6 +85,18 @@ class StepsHistoryScreenTest {
         compose.shows("1,988")
         assertEquals(0, compose.countOf("Today so far"))
         assertEquals(0, compose.countOf("Unit needs review"))
+    }
+
+    @Test fun `a refresh never shows a lone reading for the day's total`() {
+        render()
+        val held = ControlledResponse()
+        api.onMethodResponse("families/$FAMILY_ID/measurements", "GET") { held.respond(canonicalReadingsJson(rows.joinToString(prefix = "[", postfix = "]"))) }
+        compose.onNodeWithText("Refresh readings").performScrollTo().performClick()
+        compose.waitUntilShowing(5_000) { held.isPending }
+        compose.awaitText("Refreshing…")
+        assertEquals(0, compose.countOf("Latest ·"))
+        held.release()
+        compose.awaitText("Today so far")
     }
 
     @Test fun `dark and large text`() {
