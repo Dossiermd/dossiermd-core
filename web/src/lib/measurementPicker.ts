@@ -99,7 +99,7 @@ export function latestReadingHints(readings: readonly Measurement[], user: UnitA
     const shown = unit === null ? measurementForComputation(m) : measurementForDisplay(m, unit);
     if (!shown) continue;
     const taken = today(new Date(m.measured_at));
-    const label = taken === day ? "Today" : taken === addDaysIso(day, -1) ? "Yesterday" : formatDate(taken, { day: "numeric", month: "short" });
+    const label = taken === day ? "Today" : taken === addDaysIso(day, -1) ? "Yesterday" : formatDate(taken, { day: "numeric", month: "short", ...(taken.slice(0, 4) !== day.slice(0, 4) ? { year: "numeric" } : {}) });
     hints[series] = `${formatReading(shown)} · ${label}`;
   }
   return hints;

@@ -127,13 +127,34 @@ class ManualReadingAllMetricsTest {
 
     @Test fun anOwnSeriesLastLoggedLongAgoIsInTheListWithItsUnit() {
         api.on("$base/measurements/index", """{"complete":true,"readings":[]}""")
-        api.on("$base/measurements", """[{"id":"k0","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","value":1.4,"source":"manual","measured_at":"2026-01-08T08:12:00Z"}]""")
+        api.on("$base/measurements/latest", """[{"id":"k0","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","value":1.4,"source":"manual","measured_at":"2026-01-08T08:12:00Z"}]""")
         render()
         compose.awaitText("Ketones")
         compose.pickMeasurement("Ketones")
         compose.onNodeWithContentDescription("Ketones value").assertExists()
         compose.onNodeWithText("Unit options", substring = true).performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("mmol/L")).assertExists()
+    }
+
+    @Test fun aRefusedIndexStillListsThePersonsOwnSeries() {
+        api.on("$base/measurements/index", """{"detail":"busy"}""", 429)
+        api.on("$base/measurements/latest", """[{"id":"k0","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","value":1.4,"source":"manual","measured_at":"2026-01-08T08:12:00Z"}]""")
+        render()
+        compose.awaitText("Ketones")
+    }
+
+    @Test fun switchingThePersonNeverShowsTheLastPersonsReadings() {
+        val row = """[{"id":"k0","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","value":1.4,"source":"manual","measured_at":"2026-01-08T08:12:00Z"}]"""
+        api.on("$base/measurements/latest", row)
+        render()
+        compose.awaitText("Ketones")
+        api.onMethod("$base/measurements/latest", "GET", "[]", bodyDelayMs = 4_000)
+        compose.onNodeWithText("Robert ▾", substring = false).performClick()
+        compose.onNodeWithText("Maya Ellison", substring = false).performClick()
+        compose.awaitText("Maya ▾")
+        compose.onNodeWithText("Ketones").assertDoesNotExist()
+        compose.onNodeWithContentDescription("All measurements").performClick()
+        compose.onNodeWithText("Ketones", substring = true).assertDoesNotExist()
     }
 
     @Test fun tappingTheTileOfANewSeriesAgainKeepsWhatWasTyped() {

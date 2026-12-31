@@ -74,6 +74,11 @@ class MeasurementPickerTest {
         assertTrue(measurementSections().none { it.title == "Recent" })
     }
 
+    @Test fun anOldReadingShowsItsYear() {
+        val hint = latestReadingHints(listOf(reading("other", "2024-01-08T09:00:00Z", 1.4, custom = "Ketones").copy(canonical_status = "custom", canonical_version = 1)), null, LocalDate.of(2026, 12, 31)).values.single()
+        assertTrue(hint, hint.contains("2024"))
+    }
+
     @Test fun aMetricThePhonesDoNotListKeepsItsName() {
         assertEquals("BMI", metricFieldSections("bmi").first().options.single().second)
         assertEquals(measurementSections(other = "Other"), metricFieldSections("weight"))

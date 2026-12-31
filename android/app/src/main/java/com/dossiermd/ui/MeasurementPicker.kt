@@ -83,6 +83,22 @@ internal val METRIC_KEYWORDS: Map<String, List<String>> = mapOf(
 private val DEFAULT_SHORTCUTS = listOf("blood_pressure", "weight", "blood_glucose")
 private const val SHORTCUTS = 3
 
+/** What the person measured lately, and the newest reading of every series over ten years, so an old
+ *  series of their own is still listed. A read that fails leaves out only its own part. */
+internal suspend fun pickerReadings(api: com.dossiermd.data.ApiService, familyId: String, memberId: String): List<MeasurementOut> {
+    suspend fun orNone(read: suspend () -> List<MeasurementOut>) = try {
+        read()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+    return (orNone { api.measurementIndex(familyId, memberId).readings } + orNone { api.latestMeasurements(familyId, memberId, SERIES_DAYS) })
+        .distinctBy { it.id }
+}
+
+private const val SERIES_DAYS = 3650
+
 /** The series the person enters themselves, newest first: a synced step count never takes a shortcut. */
 internal fun recentTypedSeries(readings: List<MeasurementOut>): List<String> {
     val listed = METRIC_GROUPS.flatMapTo(mutableSetOf()) { it.second }
@@ -118,7 +134,12 @@ internal fun latestReadingHints(
 ): Map<String, String> = readings.groupBy(::seriesKeyOf).mapNotNull { (series, rows) ->
     val newest = rows.maxBy { measuredMillis(it.measured_at) }
     val shown = if (isCumulativeMetric(newest.metric_type, newest.custom_metric)) null else measurementForAccount(newest, me)
-    shown?.let { series to "${it.display()} · ${latestDayLabel(localDayOf(newest.measured_at, displayZone()).toString(), today)}" }
+    shown?.let {
+        val day = localDayOf(newest.measured_at, displayZone())
+        val label = if (day >= today.minusDays(1)) latestDayLabel(day.toString(), today)
+            else fmtShortDay(day.toString(), nowMs = today.atStartOfDay(displayZone()).toInstant().toEpochMilli())
+        series to "${it.display()} · $label"
+    }
 }.toMap()
 
 private fun seriesIcon(series: String): ImageVector = when (METRIC_GROUPS.indexOfFirst { series in it.second }) {

@@ -9,6 +9,7 @@ import { AddMeasurementDialog } from "./AddMeasurementDialog";
 const state = vi.hoisted(() => ({
   createMeasurement: vi.fn(),
   listMeasurements: vi.fn(),
+  listLatestMeasurements: vi.fn(),
   navigate: vi.fn(),
   epoch: 1,
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     createMeasurement: state.createMeasurement,
     listMeasurements: state.listMeasurements,
+    listLatestMeasurements: state.listLatestMeasurements,
     getMeasurementBounds: async () => [],
   },
 }));
@@ -80,7 +82,8 @@ beforeEach(() => {
     id: "new",
     ...body,
   }));
-  state.listMeasurements.mockImplementation(async (_f: string, p: { member_id: string }) =>
+  state.listMeasurements.mockResolvedValue([]);
+  state.listLatestMeasurements.mockImplementation(async (_f: string, p: { member_id: string }) =>
     p.member_id === "m2" ? [reading("m2", "Peak flow")] : [reading("m1", "keytones")],
   );
 });
@@ -90,6 +93,7 @@ afterEach(() => {
   localStorage.clear();
   state.createMeasurement.mockReset();
   state.listMeasurements.mockReset();
+  state.listLatestMeasurements.mockReset();
   state.navigate.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
@@ -137,11 +141,7 @@ describe("AddMeasurementDialog", () => {
     const name = within(dialog).getByLabelText("Measurement name");
     fireEvent.change(name, { target: { value: "ke" } });
     expect(await screen.findByRole("option", { name: "keytones" })).toBeTruthy();
-    expect(state.listMeasurements).toHaveBeenCalledWith("f1", {
-      member_id: "m1",
-      metric_type: "other",
-      limit: 200,
-    });
+    expect(state.listLatestMeasurements).toHaveBeenCalledWith("f1", { member_id: "m1", active_days: 3650 });
 
     fireEvent.change(person(), { target: { value: "m2" } });
     fireEvent.change(name, { target: { value: "pe" } });

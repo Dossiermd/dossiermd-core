@@ -48,6 +48,17 @@ private func distinct(_ series: [String]) -> [String] {
     return series.filter { seen.insert($0).inserted }
 }
 
+/// What the person measured lately, and the newest reading of every series over ten years, so an old
+/// series of their own is still listed. A read that fails leaves out only its own part.
+func pickerReadings(_ api: ApiService, _ familyId: String, _ memberId: String) async throws -> [MeasurementOut] {
+    let index = try? await api.measurementIndex(familyId, memberId: memberId).readings
+    try Task.checkCancellation()
+    let newest = try? await api.latestMeasurements(familyId, memberId: memberId, activeDays: 3650)
+    try Task.checkCancellation()
+    let known = Set((index ?? []).map(\.id))
+    return (index ?? []) + (newest ?? []).filter { !known.contains($0.id) }
+}
+
 /// The series the person enters themselves, newest first: a synced step count never takes a shortcut.
 func recentTypedSeries(_ readings: [MeasurementOut]) -> [String] {
     let listed = Set(METRIC_GROUPS.flatMap(\.1))
@@ -83,7 +94,7 @@ func latestReadingHints(_ readings: [MeasurementOut], _ me: Me?, today: String) 
               !isCumulativeMetric(newest.metric_type, newest.custom_metric),
               let shown = measurementForAccount(newest, me) else { return nil }
         let day = todayAt(measuredMillis(newest.measured_at), context: DateFormatPrefs.context)
-        let label = day == today ? "Today" : day == addDaysW(today, -1) ? "Yesterday" : fmtShortDate(day)
+        let label = day == today ? "Today" : day == addDaysW(today, -1) ? "Yesterday" : fmtShortDay(day)
         return "\(shown.display()) · \(label)"
     }
 }

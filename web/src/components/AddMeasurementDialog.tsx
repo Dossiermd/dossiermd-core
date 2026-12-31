@@ -211,19 +211,18 @@ export function AddMeasurementDialog({
   // Local "today" (YYYY-MM-DD) — caps the date picker so no future date is selectable.
   const today = todayIso();
 
-  // The person's own series over all time (a limit alone lifts the 90-day default): reusing a name
-  // keeps the series whole instead of starting "keytones" beside "Ketones".
-  const ownReadings = useQuery({
-    queryKey: ["measurements", familyId, subject.id, "own-series"],
-    queryFn: () =>
-      api.listMeasurements(familyId, { member_id: subject.id, metric_type: "other", limit: 200 }),
+  // The newest reading of every series over ten years: the person's own ones stay listed, and reusing
+  // a name keeps the series whole instead of starting "keytones" beside "Ketones".
+  const newestReadings = useQuery({
+    queryKey: ["measurements", familyId, subject.id, "newest-of-each"],
+    queryFn: () => api.listLatestMeasurements(familyId, { member_id: subject.id, active_days: 3650 }),
     enabled: open,
   });
   // A failed read leaves the usual three tiles.
-  const readings = useMemo(() => recent90.isPending || ownReadings.isPending ? undefined
-    : [...new Map([...(recent90.data?.readings ?? []), ...(ownReadings.data ?? [])].map((m) => [m.id, m])).values()],
-  [recent90.isPending, recent90.data, ownReadings.isPending, ownReadings.data]);
-  const suggestions = members ? customMetricNames(ownReadings.data ?? []) : knownCustom;
+  const readings = useMemo(() => recent90.isPending || newestReadings.isPending ? undefined
+    : [...new Map([...(recent90.data?.readings ?? []), ...(newestReadings.data ?? [])].map((m) => [m.id, m])).values()],
+  [recent90.isPending, recent90.data, newestReadings.isPending, newestReadings.data]);
+  const suggestions = members ? customMetricNames(newestReadings.data ?? []) : knownCustom;
 
   // The account zone every typed wall time is read in (strict, gap-refusing candidates).
   const zone = effectiveTimeZone();

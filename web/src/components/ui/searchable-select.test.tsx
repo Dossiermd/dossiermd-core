@@ -32,6 +32,17 @@ describe("SearchableSelect", () => {
 
   // Chromium makes a scrollable box a Tab stop, and this one closes as the field loses focus:
   // Tab landed on the vanishing list and the keyboard position was lost.
+  it("options that arrive during a search leave the typed words alone", () => {
+    const ui = (options: typeof OPTIONS) => <SearchableSelect value="DE" onChange={vi.fn()} options={options} aria-label="Country" />;
+    const view = render(ui(OPTIONS));
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "unit" } });
+    view.rerender(ui([{ value: "FR", label: "France", hint: "FR" }, ...OPTIONS]));
+    expect(input.value).toBe("unit");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([expect.stringContaining("United States")]);
+  });
+
   it("keeps its scrolling list out of the Tab order", () => {
     const { input } = setup("DE");
     fireEvent.focus(input);

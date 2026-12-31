@@ -31,6 +31,7 @@ beforeEach(() => {
 const state = vi.hoisted(() => ({
   createMeasurement: vi.fn(),
   listMeasurements: vi.fn(),
+  listLatestMeasurements: vi.fn(),
   getMeasurementsSummary: vi.fn(),
   setMetricRange: vi.fn(),
   // When the series' previous reading was taken (the dialog's own limit=1 fetch).
@@ -48,6 +49,7 @@ vi.mock("@/lib/api", () => ({
   LOCAL_PHI_CLEARED_EVENT: "dm-local-phi-cleared",
   api: {
     createMeasurement: state.createMeasurement, listMeasurements: state.listMeasurements,
+    listLatestMeasurements: state.listLatestMeasurements,
     getMeasurementsSummary: state.getMeasurementsSummary, setMetricRange: state.setMetricRange,
   },
 }));
@@ -103,6 +105,8 @@ beforeEach(() => {
   state.createMeasurement.mockReset();
   state.createMeasurement.mockResolvedValue({ id: "new" });
   state.listMeasurements.mockReset();
+  state.listLatestMeasurements.mockReset();
+  state.listLatestMeasurements.mockResolvedValue([]);
   state.listMeasurements.mockImplementation(serveHistory);
   state.getMeasurementsSummary.mockReset();
   state.getMeasurementsSummary.mockRejectedValue(new Error("no summary"));
@@ -388,8 +392,7 @@ describe("AddMeasurementDialog retries", () => {
   });
 
   it("an own series last logged long ago is in the list, with its unit", async () => {
-    state.listMeasurements.mockImplementation(async (_f: string, q: { metric_type?: string }) => q.metric_type === "other"
-      ? [{ id: "k", member_id: "m1", metric_type: "other", custom_metric: "Ketones", value: 1.4, unit: "mmol/L", source: "home_test", measured_at: "2026-01-02T08:00:00Z" }] : []);
+    state.listLatestMeasurements.mockResolvedValue([{ id: "k", member_id: "m1", metric_type: "other", custom_metric: "Ketones", value: 1.4, unit: "mmol/L", source: "home_test", measured_at: "2026-01-02T08:00:00Z" }]);
     open();
     await screen.findByRole("radio", { name: "Ketones" });
     pickMeasurement("other:Ketones");

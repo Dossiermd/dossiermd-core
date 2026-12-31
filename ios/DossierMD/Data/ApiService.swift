@@ -1980,6 +1980,11 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/measurements/index", query: [("member_id", memberId)])
     }
 
+    /// The newest reading of each series with a reading in the last `activeDays`.
+    func latestMeasurements(_ familyId: String, memberId: String, activeDays: Int) async throws -> [MeasurementOut] {
+        try await request("GET", "families/\(p(familyId))/measurements/latest", query: [("member_id", memberId), ("active_days", String(activeDays))])
+    }
+
     /// Rollup aggregates — one point per bucket per series, no raw-row decrypt (wide chart
     /// windows). `grain` is "day" or "hour" (an hour grain lets a 90-day chart render at
     /// bucket resolution with the exact per-bucket extremes). Answers an ENVELOPE: the buckets

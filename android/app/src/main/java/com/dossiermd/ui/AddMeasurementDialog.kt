@@ -311,10 +311,12 @@ fun AddMeasurementDialog(
     var confirmedSoft by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id, value, value2, unit, metric, customName, date, time, memberId) { mutableStateOf(false) }
     // What the person measured lately names the shortcut tiles. A failed read leaves the usual three.
     val recentReadings = if (!metricLocked && repo != null && familyId != null) {
-        load(listOf(listOf(repo, familyId, memberId, "recent-series"), displayZone().id)) {
-            // The person's own series over all time: a limit alone lifts the server's 90-day default.
-            (repo.api.measurementIndex(familyId, memberId).readings + repo.api.measurements(familyId, memberId, "other", limit = 200)).distinctBy { it.id }
-        }.value?.getOrDefault(emptyList())
+        // Keyed on the person: `load` keeps its last answer until the next one, and these are shown.
+        key(memberId) {
+            load(listOf(listOf(repo, familyId, memberId, "recent-series"), displayZone().id)) {
+                pickerReadings(repo.api, familyId, memberId)
+            }.value?.getOrDefault(emptyList())
+        }
     } else {
         emptyList()
     }

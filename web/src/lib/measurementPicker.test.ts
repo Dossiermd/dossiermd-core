@@ -49,4 +49,9 @@ describe("measurement picker", () => {
     ], { unit_system: "metric" }, "2026-12-31");
     expect(hints).toEqual({ weight: "71.4 kg · Yesterday" });
   });
+
+  it("an old reading shows its year", () => {
+    const hints = latestReadingHints([reading("weight", "2024-01-08T09:00:00Z")], { unit_system: "metric" }, "2026-12-31");
+    expect(hints.weight).toContain("2024");
+  });
 });

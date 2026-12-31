@@ -398,12 +398,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
     // TWIN: Android TreatmentActionRetryTest / web ClinicalFormWriteRetry control-lock cases.
     @MainActor func testClinicalClaimLocksAmountsDatesAndSelectorsAfterResponseLoss() async throws {
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == "/insurance-claims" })
-        spec.fill += [.text("Billed (optional)", "6.2"), .date("Service date (optional)"), .tap("Approved")]
+        spec.fill += [.text("Billed (optional)", "6.2"), .date("Service date (optional)")]
         try await runCase(journey: { window, _, site in
             site.lossAfterCommit(); try await site.submit()
             site.assertFieldsLocked()
             let editor = try XCTUnwrap(window.rootViewController?.presentedViewController?.view)
-            for label in ["Approved", "Denied", "Whole family", "Add claim"] {
+            for label in ["Status", "Whole family", "Add claim"] {
                 let control = try XCTUnwrap(self.accessible(editor).first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) })
                 XCTAssertTrue(control.accessibilityTraits.contains(.notEnabled), label)
             }

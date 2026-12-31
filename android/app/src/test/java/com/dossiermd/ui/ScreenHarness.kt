@@ -285,6 +285,11 @@ class FakeApi {
                     val body = response.getBody()?.readUtf8().orEmpty()
                     return response.setBody(if (body.startsWith("[")) """{"complete":true,"readings":$body}""" else body)
                 }
+                // The newest reading of each series: the picker takes a whole small history as well.
+                if (path.endsWith("/measurements/latest") && !routes.containsKey(path) &&
+                    !methodHandlers.containsKey("GET" to path) && !methodRoutes.containsKey("GET" to path)) {
+                    return respond(request, path.removeSuffix("/latest"))
+                }
                 return respond(request, path)
             }
 

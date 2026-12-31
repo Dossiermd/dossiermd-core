@@ -81,9 +81,13 @@ export function SearchableSelect({
   useEffect(() => {
     setQuery(selectedLabel);
     setSearching(false);
+  }, [value, selectedLabel]);
+  // Options that arrive during a search leave the typed words and their results alone.
+  useEffect(() => {
+    if (searching) return;
     setActive(valueIndex);
     scrollRequested.current = true;
-  }, [selectedLabel, valueIndex]);
+  }, [searching, valueIndex]);
 
   // Opening offers the full browse list; typing ranks labels, aliases and exact codes,
   // even when the typed query happens to equal the current selection's label.

@@ -1254,7 +1254,7 @@ struct AddMeasurementDialog: View {
                                 onPick: { selectSeries($0) },
                                 onCreate: { selectSeries("other", name: $0) })
                         }
-                        if pickedSeries == "other" && lockedMetric == nil && editing == nil {
+                        if pickedSeries == "other" && editing == nil {
                             Field("Measurement name", text: $customName, placeholder: "e.g. Ketones, Cravings, Mood (AM)")
                             if !customSuggestions.isEmpty {
                                 ChipRow(
@@ -1367,11 +1367,7 @@ struct AddMeasurementDialog: View {
         }
         .loadTask(id: "\(familyId ?? "")|\(memberId)|recent-series", into: $recentReadings) {
             guard editing == nil, lockedMetric == nil, let repo, let familyId else { return [] }
-            // The person's own series over all time: a limit alone lifts the server's 90-day default.
-            let index = try await repo.api.measurementIndex(familyId, memberId: memberId).readings
-            let own = try await repo.api.measurements(familyId, memberId: memberId, metricType: "other", limit: 200)
-            let known = Set(index.map(\.id))
-            return index + own.filter { !known.contains($0.id) }
+            return try await pickerReadings(repo.api, familyId, memberId)
         }
         .loadTask(id: ("\(memberId)|\(metric)|prev") + "|\(displayZone().identifier)", into: $prevRows) {
             guard editing == nil, let repo, let familyId, hasJumpRule(metric) else { return [] }
