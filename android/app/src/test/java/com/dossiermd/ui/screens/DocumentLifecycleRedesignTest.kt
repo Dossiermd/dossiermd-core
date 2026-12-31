@@ -167,7 +167,7 @@ class DocumentLifecycleRedesignTest {
         library()
         compose.awaitText("Nothing filed yet")
         compose.onNodeWithContentDescription("Document filters and actions").performClick()
-        compose.onNodeWithText("Lab report").performScrollTo().performClick()
+        compose.pickFrom("Type", "Lab report")
         compose.awaitText("No documents match these filters")
         compose.onNodeWithText("Nothing filed yet").assertDoesNotExist()
         api.on("$base/documents", "[$document]")

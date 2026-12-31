@@ -74,6 +74,11 @@ class MeasurementPickerTest {
         assertTrue(measurementSections().none { it.title == "Recent" })
     }
 
+    @Test fun aMetricThePhonesDoNotListKeepsItsName() {
+        assertEquals("BMI", metricFieldSections("bmi").first().options.single().second)
+        assertEquals(measurementSections(other = "Other"), metricFieldSections("weight"))
+    }
+
     private var picked by mutableStateOf("blood_pressure")
     private var created by mutableStateOf<String?>(null)
     private var readings by mutableStateOf<List<MeasurementOut>?>(null)

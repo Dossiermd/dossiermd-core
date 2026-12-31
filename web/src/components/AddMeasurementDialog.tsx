@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { CaptureRangeContext } from "@/components/CaptureRangeContext";
@@ -74,7 +74,7 @@ import {
   seriesLabel,
 } from "@/lib/schedule";
 import { CLOCK_AHEAD, refusedAsFuture } from "@/lib/readingClock";
-import { newestFirst } from "@/lib/measurementPicker";
+import { customMetricNames, newestFirst } from "@/lib/measurementPicker";
 import { measurementIndexQuery } from "@/lib/useMeasurementSeries";
 import { useMeasurementBounds } from "@/lib/useMeasurementBounds";
 import type { Measurement, Member, MetricType } from "@/lib/types";
@@ -207,23 +207,23 @@ export function AddMeasurementDialog({
   const isOther = metric === "other";
   const pickedSeries = !isOther ? metric : naming || !customName ? "other" : `other:${customName}`;
   const [openedSeries, setOpenedSeries] = useState<string>(pickedSeries);
-  const recentReadings = useQuery({ ...measurementIndexQuery(familyId, subject.id), enabled: open });
+  const recent90 = useQuery({ ...measurementIndexQuery(familyId, subject.id), enabled: open });
   // Local "today" (YYYY-MM-DD) — caps the date picker so no future date is selectable.
   const today = todayIso();
 
-  // With a person picker there is no page-supplied `knownCustom` for whoever is picked, so
-  // ask for that person's own custom series names (a Tier-0 field) — reusing one keeps the
-  // series whole instead of starting "keytones" beside "Ketones".
-  const customNames = useQuery({
-    queryKey: ["measurements", familyId, subject.id, "custom-names"],
+  // The person's own series over all time (a limit alone lifts the 90-day default): reusing a name
+  // keeps the series whole instead of starting "keytones" beside "Ketones".
+  const ownReadings = useQuery({
+    queryKey: ["measurements", familyId, subject.id, "own-series"],
     queryFn: () =>
       api.listMeasurements(familyId, { member_id: subject.id, metric_type: "other", limit: 200 }),
-    enabled: open && !!members && isOther,
-    select: (rows) => [
-      ...new Set(rows.map((m) => m.custom_metric).filter((n): n is string => !!n)),
-    ],
+    enabled: open,
   });
-  const suggestions = members ? (customNames.data ?? []) : knownCustom;
+  // A failed read leaves the usual three tiles.
+  const readings = useMemo(() => recent90.isPending || ownReadings.isPending ? undefined
+    : [...new Map([...(recent90.data?.readings ?? []), ...(ownReadings.data ?? [])].map((m) => [m.id, m])).values()],
+  [recent90.isPending, recent90.data, ownReadings.isPending, ownReadings.data]);
+  const suggestions = members ? customMetricNames(ownReadings.data ?? []) : knownCustom;
 
   // The account zone every typed wall time is read in (strict, gap-refusing candidates).
   const zone = effectiveTimeZone();
@@ -268,12 +268,12 @@ export function AddMeasurementDialog({
   const pickSeries = (series: string, newName?: string) => {
     const m = (series.startsWith("other:") ? "other" : series) as MetricType;
     const name = newName ?? (m === "other" ? series.slice(6) : "");
-    if (series === pickedSeries && name === customName) return;
+    if (series === pickedSeries && (newName === undefined || name === customName)) return;
     setMetric(m);
     setNaming(series === "other");
     setCustomName(name);
     // A custom series keeps the unit it was last logged in.
-    const last = m === "other" ? newestFirst(recentReadings.data?.readings ?? []).find((r) => measurementSeriesKey(r) === series) : undefined;
+    const last = m === "other" ? newestFirst(readings ?? []).find((r) => measurementSeriesKey(r) === series) : undefined;
     setUnit(last?.unit ?? rememberedUnit(m, unitSystem, country));
     setValue("");
     setValue2("");
@@ -365,6 +365,9 @@ export function AddMeasurementDialog({
     setTime("");
     setNotes("");
     setCustomName("");
+    setNaming(false);
+    // A series of the previous person's own is never offered to the next one.
+    setOpenedSeries((s) => s.startsWith("other:") ? "other" : s);
     setFormError(null);
     setConfirmLeave(false);
     setReviewed(false);
@@ -704,7 +707,7 @@ export function AddMeasurementDialog({
       )}
       <DeceasedNotice person={subject} />
       <MeasurementPicker opened={openedSeries} picked={pickedSeries} user={user}
-        readings={recentReadings.isPending ? undefined : recentReadings.data?.readings ?? []}
+        readings={readings}
         disabled={mode === "day" ? dayStarted : write.editsLocked}
         onPick={(series) => pickSeries(series)} onCreate={(name) => pickSeries("other", name)} />
       {pickedSeries === "other" && (

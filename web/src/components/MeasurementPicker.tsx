@@ -1,7 +1,7 @@
 import { Activity, Droplet, Footprints, PenLine, Scale, Search, Wind, type LucideIcon } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { latestReadingHints, measurementOptions, METRIC_GROUPS, recentTypedSeries, shortcutSeries, type UnitAccount } from "@/lib/measurementPicker";
+import { customMetricNames, latestReadingHints, measurementOptions, METRIC_GROUPS, recentTypedSeries, shortcutSeries, type UnitAccount } from "@/lib/measurementPicker";
 import { seriesLabel } from "@/lib/schedule";
 import type { Measurement, MetricType } from "@/lib/types";
 import { cn, today } from "@/lib/utils";
@@ -33,10 +33,8 @@ export function MeasurementPicker({ opened, picked, readings, user, disabled, on
   const [listOpen, setListOpen] = useState(false);
   const recent = useMemo(() => recentTypedSeries(readings ?? []), [readings]);
   const day = today();
-  const options = useMemo(() => {
-    const own = [...new Set((readings ?? []).flatMap((m) => m.metric_type === "other" && m.custom_metric?.trim() ? [m.custom_metric] : []))];
-    return measurementOptions(recent, own.sort((a, b) => a.localeCompare(b)), latestReadingHints(readings ?? [], user, day));
-  }, [recent, readings, user, day]);
+  const options = useMemo(() => measurementOptions(recent, customMetricNames(readings ?? []), latestReadingHints(readings ?? [], user, day)),
+    [recent, readings, user, day]);
   const tiles: (string | null)[] = readings ? shortcutSeries(opened, picked, recent) : [picked, null, null];
   const close = () => {
     setListOpen(false);
@@ -61,21 +59,26 @@ export function MeasurementPicker({ opened, picked, readings, user, disabled, on
           })}
         </div>
         <button type="button" className={cn(TILE, "focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50")} aria-label="All measurements" aria-expanded={listOpen}
+          // Keeps the focus in the open search box, so its blur doesn't close the list just before this reopens it.
+          onMouseDown={(e) => { if (listOpen) e.preventDefault(); }}
           disabled={disabled} onClick={() => setListOpen((o) => !o)}>
           <Search aria-hidden="true" className="size-5 text-muted-foreground" />
           <span>All</span>
         </button>
       </div>
       {listOpen && !disabled && (
-        <SearchableSelect
-          aria-label="Search measurements"
-          autoFocus
-          value={picked}
-          options={options}
-          onChange={(series) => { onPick(series); close(); }}
-          onCreate={(typed) => { onCreate(typed); close(); }}
-          createLabel={(typed) => `Add “${typed}” as your own measurement`}
-        />
+        <div onBlur={() => setListOpen(false)}>
+          <SearchableSelect
+            aria-label="Search measurements"
+            autoFocus
+            value={picked}
+            options={options}
+            onChange={onPick}
+            onCreate={onCreate}
+            onClose={close}
+            createLabel={(typed) => `Add “${typed}” as your own measurement`}
+          />
+        </div>
       )}
     </div>
   );

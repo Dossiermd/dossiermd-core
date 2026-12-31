@@ -181,7 +181,14 @@ internal fun MeasurementPicker(
 /** The same list as a form field, for a reminder or a spoken entry. */
 @Composable
 internal fun MetricPickerField(label: String, metric: String, enabled: Boolean, onPick: (String) -> Unit) =
-    SearchablePickerField(label, metric, measurementSections(other = "Other"), onPick, enabled = enabled, keywords = METRIC_KEYWORDS)
+    SearchablePickerField(label, metric, metricFieldSections(metric), onPick, enabled = enabled, keywords = METRIC_KEYWORDS)
+
+/** A reminder made on the web can be for a [metric] the phones don't list (BMI): it keeps its name. */
+internal fun metricFieldSections(metric: String): List<PickerSection> {
+    val sections = measurementSections(other = "Other")
+    if (metric.isBlank() || sections.any { s -> s.options.any { it.first == metric } }) return sections
+    return listOf(PickerSection("Chosen now", listOf(metric to prettyMetric(metric, null)))) + sections
+}
 
 /** [selected] null is a button; otherwise the tile is one choice of the group. */
 @Composable

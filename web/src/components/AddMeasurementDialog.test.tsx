@@ -375,6 +375,36 @@ describe("AddMeasurementDialog retries", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
+  it("another person never gets a tile for this person's own series", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (m: Member) => <QueryClientProvider client={qc}>
+      <AddMeasurementDialog familyId="fam1" member={m} open hideTrigger defaultMetric="other" defaultCustom="Ketones" />
+    </QueryClientProvider>;
+    const view = render(ui(member));
+    expect(pickedMeasurement()).toBe("other:Ketones");
+    view.rerender(ui({ ...member, id: "m2", display_name: "Maya" }));
+    expect(screen.queryByRole("radio", { name: "Ketones" })).toBeNull();
+    expect(pickedMeasurement()).toBe("other");
+  });
+
+  it("an own series last logged long ago is in the list, with its unit", async () => {
+    state.listMeasurements.mockImplementation(async (_f: string, q: { metric_type?: string }) => q.metric_type === "other"
+      ? [{ id: "k", member_id: "m1", metric_type: "other", custom_metric: "Ketones", value: 1.4, unit: "mmol/L", source: "home_test", measured_at: "2026-01-02T08:00:00Z" }] : []);
+    open();
+    await screen.findByRole("radio", { name: "Ketones" });
+    pickMeasurement("other:Ketones");
+    expect(screen.getByLabelText(/^Unit/)).toHaveProperty("value", "mmol/L");
+  });
+
+  it("choosing the measurement already chosen closes the list and keeps the value", () => {
+    open();
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "82" } });
+    pickMeasurement("weight");
+    expect(screen.queryByRole("combobox", { name: "Search measurements" })).toBeNull();
+    expect(screen.getByLabelText("Value")).toHaveProperty("value", "82");
+    expect(document.activeElement).toBe(screen.getByRole("radio", { checked: true }));
+  });
+
   it("double_submit_before_rerender sends once", async () => {
     let finish!: (v: unknown) => void;
     state.createMeasurement.mockImplementationOnce(() => new Promise((r) => { finish = r; }));

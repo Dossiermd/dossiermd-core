@@ -153,7 +153,7 @@ class EpisodeCardHierarchyTest {
         compose.onNodeWithText("Shaky after a run", substring = true).performScrollTo().performClick()
         compose.awaitText("Delete episode"); tapText("Edit"); compose.awaitText("Save changes")
         api.on("$base/episodes", gson.toJson(listOf(earlier)))
-        compose.onNode(hasText("Migraine") and hasAnyAncestor(isDialog())).performClick()
+        compose.pickFrom("What kind", "Migraine")
         tapText("Save changes")
         compose.waitUntil(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("All").performScrollTo().performClick()

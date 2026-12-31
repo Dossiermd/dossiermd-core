@@ -268,7 +268,7 @@ class DocumentsRedesignTest {
         compose.awaitText("Nothing filed yet")
         api.onMethod("$base/documents", "GET", "[]", bodyDelayMs = 2_000)
         compose.onNodeWithContentDescription("Document filters and actions").performClick()
-        compose.onNodeWithText("Lab report").performScrollTo().performClick()
+        compose.pickFrom("Type", "Lab report")
         compose.waitUntil(timeoutMillis = 20_000) {
             api.requestBodies.count { it.first == "GET" && it.second == "$base/documents" } >= 2
         }

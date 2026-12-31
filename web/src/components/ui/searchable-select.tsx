@@ -30,6 +30,8 @@ interface SearchableSelectProps {
   /** With `createLabel`, a last row that takes the typed words as a new choice. */
   onCreate?: (typed: string) => void;
   createLabel?: (typed: string) => string;
+  /** After every pick (the current value too) and after Escape. */
+  onClose?: () => void;
 }
 
 const CREATE = "\u0000create";
@@ -53,6 +55,7 @@ export function SearchableSelect({
   autoFocus,
   onCreate,
   createLabel,
+  onClose,
 }: SearchableSelectProps) {
   const selectedLabel = useMemo(
     () => options.find((o) => o.value === value)?.label ?? "",
@@ -126,13 +129,15 @@ export function SearchableSelect({
     setOpen(false);
     revert();
     selectOnMouseUp.current = false;
+    onClose?.();
   });
   const pick = (opt: SelectOption) => {
-    if (opt.value === CREATE) { onCreate?.(typed); setOpen(false); return; }
+    if (opt.value === CREATE) { onCreate?.(typed); setOpen(false); onClose?.(); return; }
     if (opt.value !== value) onChange(opt.value);
     setQuery(opt.label);
     setSearching(false);
     setOpen(false);
+    onClose?.();
   };
 
   return (

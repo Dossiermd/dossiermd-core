@@ -125,6 +125,27 @@ class ManualReadingAllMetricsTest {
         Assert.assertEquals("Ketones", body["custom_metric"].asString)
     }
 
+    @Test fun anOwnSeriesLastLoggedLongAgoIsInTheListWithItsUnit() {
+        api.on("$base/measurements/index", """{"complete":true,"readings":[]}""")
+        api.on("$base/measurements", """[{"id":"k0","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","value":1.4,"source":"manual","measured_at":"2026-01-08T08:12:00Z"}]""")
+        render()
+        compose.awaitText("Ketones")
+        compose.pickMeasurement("Ketones")
+        compose.onNodeWithContentDescription("Ketones value").assertExists()
+        compose.onNodeWithText("Unit options", substring = true).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("mmol/L")).assertExists()
+    }
+
+    @Test fun tappingTheTileOfANewSeriesAgainKeepsWhatWasTyped() {
+        render()
+        compose.onNodeWithContentDescription("All measurements").performClick()
+        compose.onNodeWithText("Search measurements").performTextInput("Mood")
+        compose.onNodeWithText("Add “Mood” as your own measurement").performClick()
+        compose.onNodeWithContentDescription("Mood value").performTextInput("7")
+        compose.onNode(hasText("Other") and isSelected()).performClick()
+        compose.onNodeWithContentDescription("Mood value").assertTextContains("7")
+    }
+
     @Test fun aCustomSeriesRouteArrivesPreNamedSoSaveCanEnable() {
         api.onMethod("$base/measurements", "POST", """{"id":"k1","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","value":1.4,"source":"manual","measured_at":"${stamp}"}""")
         // `?metric=other:Ketones` — the FULL series key, as the chart hands it over.

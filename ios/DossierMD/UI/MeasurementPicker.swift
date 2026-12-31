@@ -176,6 +176,13 @@ struct MeasurementPicker: View {
     }
 }
 
+/// A reminder made on the web can be for a `metric` the phones don't list (BMI): it keeps its name.
+func metricFieldSections(_ metric: String) -> [PickerSection] {
+    let sections = measurementSections(other: "Other")
+    if metric.isEmpty || sections.contains(where: { $0.options.contains { $0.0 == metric } }) { return sections }
+    return [PickerSection(title: "Chosen now", options: [(metric, prettyMetric(metric, nil))])] + sections
+}
+
 /// The same list as a form field, for a reminder or a spoken entry.
 struct MetricPickerField: View {
     let label: String
@@ -183,7 +190,7 @@ struct MetricPickerField: View {
     let onPick: (String) -> Void
 
     var body: some View {
-        SearchablePickerField(label: label, value: metric, sections: measurementSections(other: "Other"), onPick: onPick,
+        SearchablePickerField(label: label, value: metric, sections: metricFieldSections(metric), onPick: onPick,
                               keywords: METRIC_KEYWORDS)
     }
 }

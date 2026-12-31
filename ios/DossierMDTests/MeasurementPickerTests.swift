@@ -41,4 +41,9 @@ final class MeasurementPickerTests: XCTestCase {
         XCTAssertEqual(Set(listed).count, listed.count)
         XCTAssertFalse(measurementSections().contains { $0.title == "Recent" })
     }
+
+    func testAMetricThePhonesDoNotListKeepsItsName() {
+        XCTAssertEqual(metricFieldSections("bmi").first?.options.first?.1, "BMI")
+        XCTAssertEqual(metricFieldSections("weight").count, measurementSections().count)
+    }
 }

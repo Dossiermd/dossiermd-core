@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.ui.pickFrom
 import com.dossiermd.data.AppGson
 import com.dossiermd.ui.performClick
 import com.dossiermd.ui.performScrollTo
@@ -1829,7 +1830,7 @@ class InboxScreenTest {
         compose.onNodeWithText("Another person's fixture clinic").assertDoesNotExist()
         compose.onNodeWithText("Fixture Hospital").performClick()
         compose.awaitText("Edit claim")
-        compose.onNodeWithText("Paid").performScrollTo().performClick()
+        compose.pickFrom("Status", "Paid")
         compose.onNodeWithText("Save changes").performClick()
         compose.awaitText("Fixture Hospital · Paid")
         compose.onNodeWithContentDescription(draftEditLabel("Insurance claim update")).assertExists()
@@ -1966,7 +1967,7 @@ class InboxScreenTest {
         compose.awaitText(provider)
         compose.onNodeWithText(provider).performClick()
         compose.awaitText("Edit claim")
-        compose.onNodeWithText("Paid").performScrollTo().performClick()
+        compose.pickFrom("Status", "Paid")
         compose.onNodeWithText("Save changes").performClick()
         compose.awaitText("$provider · Paid")
     }
@@ -2110,7 +2111,7 @@ class InboxScreenTest {
         updateClaimToPaid("Fixture Hospital")
         compose.onNodeWithContentDescription(draftEditLabel("Insurance claim update")).performScrollTo().performClick()
         compose.awaitText("Edit claim")
-        compose.onNodeWithText("Paid").performScrollTo().assertIsSelected()
+        compose.onNode(hasText("Status") and hasText("Paid")).performScrollTo().assertExists()
         compose.onNode(hasSetTextAction() and hasText("Claim # (optional)")).performScrollTo().performTextInput("CLM-7")
         compose.onNodeWithText("Save changes").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Edit claim").fetchSemanticsNodes().isEmpty() }
@@ -2245,7 +2246,7 @@ class InboxScreenTest {
         // A change makes it fileable, and only the change goes.
         compose.onNodeWithContentDescription(draftEditLabel("Insurance claim update")).performScrollTo().performClick()
         compose.awaitText("Edit claim")
-        compose.onNodeWithText("Paid").performScrollTo().performClick()
+        compose.pickFrom("Status", "Paid")
         compose.onNodeWithText("Save changes").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Edit claim").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText(com.dossiermd.ui.NOTHING_TO_CHANGE).assertDoesNotExist()

@@ -3,7 +3,7 @@
 // the search words and the wording change together. BMI and head circumference are in the web list only.
 import type { SelectOption } from "@/components/ui/searchable-select";
 import { TYPED_SOURCES } from "./dayTotals";
-import { accountDisplayUnit, formatReading, isCumulativeMetric, measurementSeriesKey, seriesLabel } from "./schedule";
+import { accountDisplayUnit, formatReading, isCumulativeMetric, measurementSeriesKey, promotedMetricFor, seriesLabel } from "./schedule";
 import type { Measurement, MetricType } from "./types";
 import { measurementForComputation, measurementForDisplay } from "./units";
 import { addDaysIso, formatDate, today } from "./utils";
@@ -52,6 +52,19 @@ export function recentTypedSeries(readings: readonly Measurement[]): string[] {
     .filter((m) => TYPED_SOURCES.includes(m.source ?? ""))
     .filter((m) => LISTED.has(m.metric_type) || (m.metric_type === "other" && !!m.custom_metric?.trim()))
     .map(measurementSeriesKey))];
+}
+
+/** The person's existing custom series names, one spelling per series (trim, collapse spaces, ignore
+ *  case, as the server does). Names now tracked as a first-class metric are left out. */
+export function customMetricNames(readings: readonly Measurement[]): string[] {
+  const names = new Map<string, string>();
+  for (const m of readings) {
+    const name = m.custom_metric?.trim();
+    if (m.metric_type !== "other" || !name || promotedMetricFor(name)) continue;
+    const key = name.replace(/\s+/g, " ").toLowerCase();
+    if (!names.has(key)) names.set(key, name);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
 /** The three shortcut tiles. The series the page `opened` on comes first and no tile moves when one is

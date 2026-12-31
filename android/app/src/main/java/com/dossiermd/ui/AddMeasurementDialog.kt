@@ -309,32 +309,20 @@ fun AddMeasurementDialog(
     )
     // Any edit that could change the answer asks again.
     var confirmedSoft by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id, value, value2, unit, metric, customName, date, time, memberId) { mutableStateOf(false) }
-    // "Other" suggestions: the caller's, else the person's own custom series, read only once the
-    // editable name field is showing (a locked series has none). A failed read shows no chips — it
-    // never claims there are none.
-    val suggestionsLoad = if (
-        isOther && !metricLocked && customSuggestions.isEmpty() && repo != null && familyId != null
-    ) {
-        load(listOf(listOf(repo, familyId, memberId, "custom-suggestions"), displayZone().id)) {
-            customMetricNames(repo.api.measurements(familyId, memberId, "other"))
-        }.value
-    } else {
-        null
-    }
-    val suggestions = customSuggestions.ifEmpty {
-        (suggestionsLoad.readFact() as? ReadFact.Known)?.value ?: customSuggestions
-    }
-
     // What the person measured lately names the shortcut tiles. A failed read leaves the usual three.
     val recentReadings = if (!metricLocked && repo != null && familyId != null) {
         load(listOf(listOf(repo, familyId, memberId, "recent-series"), displayZone().id)) {
-            repo.api.measurementIndex(familyId, memberId).readings
+            // The person's own series over all time: a limit alone lifts the server's 90-day default.
+            (repo.api.measurementIndex(familyId, memberId).readings + repo.api.measurements(familyId, memberId, "other", limit = 200)).distinctBy { it.id }
         }.value?.getOrDefault(emptyList())
     } else {
         emptyList()
     }
-    fun selectSeries(series: String, name: String = readingSeriesCustom(series)) {
-        if (locked || (series == pickedSeries && name == customName)) return
+    // "Other" suggestions: the caller's, else the person's own series.
+    val suggestions = customSuggestions.ifEmpty { customMetricNames(recentReadings.orEmpty()) }
+    fun selectSeries(series: String, newName: String? = null) {
+        val name = newName ?: readingSeriesCustom(series)
+        if (locked || (series == pickedSeries && (newName == null || name == customName))) return
         pickedSeries = series
         metric = readingSeriesMetric(series)
         customName = name
@@ -353,7 +341,7 @@ fun AddMeasurementDialog(
             today = LocalDate.now(displayZone()),
             enabled = !locked,
             onPick = { selectSeries(it) },
-            onCreate = { selectSeries("other", name = it) },
+            onCreate = { selectSeries("other", newName = it) },
         )
     }
     val unitControls: @Composable () -> Unit = {

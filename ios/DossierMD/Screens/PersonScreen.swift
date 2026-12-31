@@ -1204,8 +1204,8 @@ struct AddMeasurementDialog: View {
     }
 
     private func selectSeries(_ series: String, name: String? = nil) {
+        guard !editsLocked, series != pickedSeries || (name != nil && name != customName) else { return }
         let name = name ?? readingSeriesCustom(series)
-        guard !editsLocked, series != pickedSeries || name != customName else { return }
         pickedSeries = series
         metric = readingSeriesMetric(series)
         customName = name
@@ -1367,7 +1367,11 @@ struct AddMeasurementDialog: View {
         }
         .loadTask(id: "\(familyId ?? "")|\(memberId)|recent-series", into: $recentReadings) {
             guard editing == nil, lockedMetric == nil, let repo, let familyId else { return [] }
-            return try await repo.api.measurementIndex(familyId, memberId: memberId).readings
+            // The person's own series over all time: a limit alone lifts the server's 90-day default.
+            let index = try await repo.api.measurementIndex(familyId, memberId: memberId).readings
+            let own = try await repo.api.measurements(familyId, memberId: memberId, metricType: "other", limit: 200)
+            let known = Set(index.map(\.id))
+            return index + own.filter { !known.contains($0.id) }
         }
         .loadTask(id: ("\(memberId)|\(metric)|prev") + "|\(displayZone().identifier)", into: $prevRows) {
             guard editing == nil, let repo, let familyId, hasJumpRule(metric) else { return [] }

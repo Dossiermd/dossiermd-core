@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestReadingHints, measurementOptions, recentTypedSeries, shortcutSeries } from "./measurementPicker";
+import { customMetricNames, latestReadingHints, measurementOptions, recentTypedSeries, shortcutSeries } from "./measurementPicker";
 import { METRICS } from "./schedule";
 import type { Measurement } from "./types";
 
@@ -34,6 +34,11 @@ describe("measurement picker", () => {
     expect(options[0]).toMatchObject({ value: "weight", group: "Recent" });
     const listed = options.slice(1).map((o) => o.value);
     expect([...listed].sort()).toEqual([...METRICS.map((m) => m.value), "other:Ketones"].sort());
+  });
+
+  it("lists each own series once, without the names now tracked as a metric", () => {
+    const own = (name: string, day: string) => reading("other", `2026-12-${day}T09:00:00Z`, { custom_metric: name });
+    expect(customMetricNames([own("Mood", "30"), own("mood ", "29"), own("Ketones", "28"), own("resting_heart_rate", "27")])).toEqual(["Ketones", "Mood"]);
   });
 
   it("shows the newest reading and its day, but no single reading for a daily total", () => {
