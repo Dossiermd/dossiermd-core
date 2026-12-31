@@ -166,9 +166,8 @@ class FormControlAuditTest {
         compose.onNode(isDialog()).assertExists()
         compose.onNodeWithText("Cancel").performClick()
 
-        compose.onNodeWithContentDescription("Metric picker").performClick()
-        compose.onNode(isDialog()).assertExists()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.pickFrom("Metric", "Height")
+        compose.onNodeWithText("Search").assertDoesNotExist()
     }
 
     @Test fun disabledTimePickerHasNoClickAction() {

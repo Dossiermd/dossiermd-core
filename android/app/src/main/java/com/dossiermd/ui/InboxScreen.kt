@@ -792,7 +792,7 @@ private fun AttachmentRow(
             }
         }
         if (editable && included) {
-            ChipRow(DOCUMENT_TYPE_FILTERS, type, enabled = !busy, onSelect = onType)
+            SearchablePickerField("Type", type, DOCUMENT_TYPE_FILTERS, enabled = !busy, onPick = onType)
             if (part.password_needed) {
                 MutedText("This file is password-protected. The password is used once and isn't saved.")
                 OutlinedTextField(

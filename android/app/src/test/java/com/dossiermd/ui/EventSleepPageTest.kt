@@ -62,7 +62,7 @@ class EventSleepPageTest {
         compose.onNodeWithContentDescription("Which screening? picker").performTouchInput { click() }
         compose.onNodeWithText("Bowel cancer screening").performScrollTo().performClick()
         compose.onNodeWithText("Save", substring = false).performClick()
-        compose.onNodeWithText("Appointment", substring = false).performScrollTo().performClick()
+        compose.pickFrom("Type", "Appointment")
         compose.onNodeWithContentDescription("Which screening? picker").assertDoesNotExist()
         compose.onNodeWithText("Save", substring = false).performClick()
         assertEquals(listOf("bowel_screening", null), sent.map { it.screening_key })

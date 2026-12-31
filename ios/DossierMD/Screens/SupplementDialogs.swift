@@ -651,11 +651,11 @@ struct AddSupplementDialog: View {
             SupplementNutrientFields(edits: $nutrientEdits, name: name, dose: dose.amount, doseUnit: dose.unit)
         }
 
-        Text("Class").font(.subheadline)
-        ChipRow(
+        SearchablePickerField(
+            label: "Class",
+            value: classOverride.isEmpty ? (kind == "medication" ? "other" : classifySupplement(name)) : classOverride,
             options: (kind == "medication" ? MEDICATION_CLASS_LABELS.keys.sorted() : SUPPLEMENT_CLASSES).map { ($0, regimenClassLabel(kind, $0)) },
-            selected: classOverride.isEmpty ? (kind == "medication" ? "other" : classifySupplement(name)) : classOverride
-        ) { classOverride = $0 }
+            onPick: { classOverride = $0 })
         if let code = uniiCode {
             Text("✓ Coded as UNII \(code)")
                 .font(.footnote)
@@ -1190,11 +1190,11 @@ struct EditSupplementDialog: View {
                                          doseUnit: fields.dose.unit)
             }
 
-            Text("Class").font(.subheadline)
-            ChipRow(
+            SearchablePickerField(
+                label: "Class",
+                value: (supplement.kind == "medication" ? Array(MEDICATION_CLASS_LABELS.keys) : SUPPLEMENT_CLASSES).contains(fields.classOverride) ? fields.classOverride : "other",
                 options: (supplement.kind == "medication" ? MEDICATION_CLASS_LABELS.keys.sorted() : SUPPLEMENT_CLASSES).map { ($0, regimenClassLabel(supplement.kind, $0)) },
-                selected: (supplement.kind == "medication" ? Array(MEDICATION_CLASS_LABELS.keys) : SUPPLEMENT_CLASSES).contains(fields.classOverride) ? fields.classOverride : "other"
-            ) { fields.classOverride = $0 }
+                onPick: { fields.classOverride = $0 })
             if !fields.classOverride.isEmpty && !(supplement.kind == "medication" ? Array(MEDICATION_CLASS_LABELS.keys) : SUPPLEMENT_CLASSES).contains(fields.classOverride) {
                 MutedText("Review class")
             }

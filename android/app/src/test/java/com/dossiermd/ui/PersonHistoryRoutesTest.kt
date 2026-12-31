@@ -136,7 +136,7 @@ class PersonHistoryRoutesTest {
         compose.onNodeWithContentDescription("Close").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         compose.onNodeWithContentDescription("Add something").assertDoesNotExist()
-        compose.onNodeWithText("Metric", substring = false).assertIsDisplayed()
+        compose.onNodeWithContentDescription("All measurements").assertIsDisplayed()
         compose.awaitText("Robert ▾")
         compose.onNodeWithText("Recording for Robert Ellison").assertDoesNotExist()
 
@@ -167,7 +167,7 @@ class PersonHistoryRoutesTest {
         // Collapsed, not absent: every metric and every unit is one tap away on the PAGE, which
         // is the only reading editor there is.
         compose.onNodeWithText("Unit options", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("More measurements", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("All measurements").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Time zone:", substring = true).assertDoesNotExist()
         compose.capture("person-manual-reading-v3-reference")
     }
@@ -175,14 +175,14 @@ class PersonHistoryRoutesTest {
         shell("person/mem-1/reading")
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Close").fetchSemanticsNodes().isNotEmpty() }
 
-        listOf("Weight", "Glucose", "Heart rate", "BP").forEach { tab ->
-            compose.onNodeWithText(tab, substring = false).performClick()
+        listOf("Weight", "Blood glucose", "Blood pressure").forEach { tile ->
+            compose.onNode(hasText(tile) and isSelectable()).performClick()
             compose.waitForIdle()
 
             compose.onNodeWithContentDescription("Close").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").assertDoesNotExist()
             compose.onNodeWithContentDescription("Add something").assertDoesNotExist()
-            compose.onNodeWithText("Metric", substring = false).assertIsDisplayed()
+            compose.onNodeWithContentDescription("All measurements").assertIsDisplayed()
             compose.onNodeWithText("Taken", substring = false).assertIsDisplayed()
             compose.onNodeWithText("Note", substring = false).assertIsDisplayed()
             compose.onNodeWithText("Taken date").assertDoesNotExist()
@@ -266,7 +266,7 @@ class PersonHistoryRoutesTest {
         form.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -scroll.value()) }
         compose.waitForIdle()
         Assert.assertEquals("Capture starts at the top of the reading form", 0f, scroll.value(), 0f)
-        compose.onNodeWithText("Metric", substring = false).assertIsDisplayed()
+        compose.onNodeWithContentDescription("All measurements").assertIsDisplayed()
         compose.capture(if (large) "person-manual-reading-large-dark" else "person-manual-reading-light")
         compose.onNodeWithText("Save reading").assertIsDisplayed().performClick()
         compose.awaitText(KEYED_WRITE_UNKNOWN)

@@ -14,9 +14,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
- * The route-hosted reading page must be able to log EVERY metric, not the four on the segmented
- * control: the other eighteen `METRIC_OPTIONS` entries, the free "Other" series, and the unit the
- * reading was actually taken in. Before this, they existed only in a modal branch nothing opened.
+ * The route-hosted reading page must be able to log EVERY metric, not the three on its tiles: the
+ * rest of `METRIC_OPTIONS`, a series of the person's own, and the unit the reading was taken in.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -70,37 +69,33 @@ class ManualReadingAllMetricsTest {
 
     @Test fun thePageOffersEveryMetricAndTheCustomSeriesWhileBloodPressureIsSelected() {
         render()
-        // The four fast-path segments are still there…
-        compose.onNodeWithText("BP", substring = false).assertIsDisplayed()
-        // …and so is the rest of the catalogue, from the BP tab, not only from some other metric.
-        compose.onNodeWithText("More measurements", substring = true).performScrollTo().performClick()
-        listOf("Temperature", "Oxygen saturation", "Peak flow", "Steps", "Other").forEach {
-            compose.onNodeWithText(it, substring = false).assertExists()
+        compose.onNode(hasText("Blood pressure") and isSelected()).assertIsDisplayed()
+        listOf("Temperature", "Oxygen saturation", "Peak flow", "Steps").forEach { name ->
+            compose.pickMeasurement(name)
+            compose.onNode(hasText(name) and isSelected()).assertExists()
         }
+        compose.pickMeasurement("Blood pressure")
         // Settle the band read BEFORE scrolling: it changes the page's height, so scrolling first
         // leaves the capture a few pixels off and the golden flips with no change to the screen.
         typePairAndSettleBand()
         compose.onNodeWithText("Unit options", substring = true).performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         compose.capture("person-manual-reading-all-metrics")
-        compose.shows("Temperature")
     }
 
     @Test fun theCatalogueAndUnitOptionsStayReachableAtDoubleTextInTheDark() {
         render(theme = ThemeMode.DARK, scale = 2f)
-        compose.onNodeWithText("More measurements", substring = true).performScrollTo().performClick()
         typePairAndSettleBand()
-        compose.onNodeWithText("Temperature", substring = false).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Unit options", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("All measurements").performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         compose.capture("person-manual-reading-all-metrics-large-dark")
-        compose.shows("Temperature")
     }
 
     @Test fun savingTemperatureCarriesItsMetricAndTheUnitChosenOnThePage() {
         api.onMethod("$base/measurements", "POST", """{"id":"t1","member_id":"mem-1","metric_type":"temperature","unit":"°F","value":99.1,"source":"manual","measured_at":"${stamp}"}""")
         render()
-        compose.onNodeWithText("More measurements", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("Temperature", substring = false).performScrollTo().performClick()
+        compose.pickMeasurement("Temperature")
         compose.onNodeWithContentDescription("Temperature value").performScrollTo().performTextInput("99.1")
         compose.onNodeWithText("Unit options", substring = true).performScrollTo().performClick()
         // Both supported choices are offered; a reading in °F is not forced into °C.
@@ -118,8 +113,7 @@ class ManualReadingAllMetricsTest {
     @Test fun savingACustomSeriesNamesIt() {
         api.onMethod("$base/measurements", "POST", """{"id":"k1","member_id":"mem-1","metric_type":"other","custom_metric":"Ketones","unit":"mmol/L","value":1.4,"source":"manual","measured_at":"${stamp}"}""")
         render()
-        compose.onNodeWithText("More measurements", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("Other", substring = false).performScrollTo().performClick()
+        compose.pickMeasurement(NEW_OWN_MEASUREMENT, search = "other")
         // Save cannot enable until the series has a name — and the field to give it one exists.
         compose.onNodeWithContentDescription("Other value").performScrollTo().performTextInput("1.4")
         compose.onNodeWithText("Save reading").assertIsNotEnabled()

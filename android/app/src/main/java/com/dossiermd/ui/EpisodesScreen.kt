@@ -656,7 +656,6 @@ private fun AddEpisodeDialog(
     val shownKind = initial?.kind.orEmpty().replace('_', ' ')
     var custom by remember { mutableStateOf(EPISODE_KINDS.none { it.first == draft.kind }) }
     var customKind by remember { mutableStateOf(if (custom) shownKind else "") }
-    val openedKind = remember { if (custom) "custom" else draft.kind }
 
     val finalKind = when {
         !custom -> draft.kind
@@ -696,21 +695,10 @@ private fun AddEpisodeDialog(
                 MutedText("A bounded event — an attack or flare: when it started, how long, how bad.")
                 FormActionMessage(error, onRetry = createWrite.retryAction,
                     failureRevision = createWrite?.failureRevision ?: 0, onStartNewAfterReview = createWrite.startNewAction)
-                MutedText("What kind")
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // An opened entry's own kind comes first: further along it would be out of sight.
-                    (EPISODE_KINDS + ("custom" to "Other…")).sortedBy { it.first != openedKind }.forEach { (value, label) ->
-                        FilterChip(
-                            enabled = !locked,
-                            selected = if (value == "custom") custom else !custom && draft.kind == value,
-                            onClick = { custom = value == "custom"; if (!custom) draft = draft.copy(kind = value) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
+                SearchablePickerField("What kind", if (custom) "custom" else draft.kind, EPISODE_KINDS + ("custom" to "Other…"), enabled = !locked, onPick = {
+                    custom = it == "custom"
+                    if (!custom) draft = draft.copy(kind = it)
+                })
                 if (custom) {
                     OutlinedTextField(
                         enabled = !locked,

@@ -37,8 +37,8 @@ export const articles: HelpArticle[] = [
               <strong> Measurements</strong> card.
             </p>,
             <p>
-              Click <strong>Log measurement</strong>, pick the metric (weight, blood pressure,
-              glucose…), enter the value and its unit, and choose the date. For blood pressure you
+              Click <strong>Log measurement</strong> and pick what you measured. The tiles show the
+              ones you logged last, and <strong>All</strong> searches the full list. Enter the value and its unit, and choose the date. For blood pressure you
               enter both the systolic and diastolic numbers.
             </p>,
             <p>Save. The new reading is added to that metric's series and the chart updates.</p>,
@@ -222,14 +222,14 @@ export const articles: HelpArticle[] = [
           {[
             <p>
               On the <strong>Measurements</strong> card, click <strong>Log measurement</strong> and
-              choose <strong>Other</strong> as the metric.
+              choose <strong>All</strong>.
             </p>,
             <p>
-              Give it a <strong>name</strong> (for example "Peak flow" or "Ketones") and a unit,
-              then enter the value.
+              Type a <strong>name</strong> (for example "Ketones") and choose{" "}
+              <strong>Add “Ketones” as your own measurement</strong>. Then enter a unit and the value.
             </p>,
             <p>
-              Reuse the exact same name next time and the readings group into{" "}
+              Next time, pick it from the list and the readings group into{" "}
               <strong>one series</strong> with its own chart, just like a built-in metric.
             </p>,
           ]}

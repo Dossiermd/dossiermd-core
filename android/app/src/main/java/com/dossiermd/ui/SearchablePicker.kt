@@ -1,5 +1,19 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
+import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.SheetHeader
+import com.dossiermd.ui.theme.ControlShape
+import com.dossiermd.ui.theme.SheetShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.FormDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -40,7 +53,7 @@ import com.dossiermd.ui.design.OutlinedTextField
 /**
  * A strict searchable dropdown (no free text) — the Android twin of the web SearchableSelect.
  * The visible field is read-only (like [DateField]); a transparent overlay opens a search
- * dialog with a filtered list; picking commits an option's stable value. Used for the
+ * sheet with a filtered list; picking commits an option's stable value. Used for the
  * Settings country + timezone pickers (the backend validates the value too).
  */
 @Composable
@@ -53,9 +66,22 @@ fun SearchablePickerField(
     placeholder: String = "Tap to choose",
     supportingText: String? = null,
     keywords: Map<String, List<String>> = emptyMap(),
+) = SearchablePickerField(label, value, listOf(PickerSection(null, options)), onPick, enabled, placeholder, supportingText, keywords)
+
+@Composable
+@JvmName("SectionedPickerField")
+internal fun SearchablePickerField(
+    label: String,
+    value: String,
+    sections: List<PickerSection>,
+    onPick: (String) -> Unit,
+    enabled: Boolean = true,
+    placeholder: String = "Tap to choose",
+    supportingText: String? = null,
+    keywords: Map<String, List<String>> = emptyMap(),
 ) {
     var show by remember { mutableStateOf(false) }
-    val display = options.firstOrNull { it.first == value }?.second ?: value
+    val display = sections.firstNotNullOfOrNull { s -> s.options.firstOrNull { it.first == value } }?.second ?: value
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box {
             DossierTextField(
@@ -79,9 +105,9 @@ fun SearchablePickerField(
         supportingText?.let { MutedText(it) }
     }
     if (show) {
-        SearchPickerDialog(
+        SearchPickerSheet(
             title = label,
-            options = options,
+            sections = sections,
             value = value,
             keywords = keywords,
             onPick = { onPick(it); show = false },
@@ -90,61 +116,111 @@ fun SearchablePickerField(
     }
 }
 
+private sealed interface PickerRow {
+    data class Heading(val text: String) : PickerRow
+    data class Option(val key: String, val value: String, val label: String, val selected: Boolean) : PickerRow
+}
+
+private fun pickerRows(sections: List<PickerSection>, value: String): List<PickerRow> {
+    // An option listed twice is marked where it comes first.
+    val chosen = sections.indexOfFirst { section -> section.options.any { it.first == value } }
+    return sections.flatMapIndexed { i, section ->
+        listOfNotNull(section.title?.let { PickerRow.Heading(it) }) +
+            section.options.map { (v, label) -> PickerRow.Option("$i:$v", v, label, i == chosen && v == value) }
+    }
+}
+
+/**
+ * The app's searchable list of choices, as a sheet. An empty search shows the sections; typing ranks
+ * every option in one list. [onCreate] adds a last row that takes the typed words as a new choice.
+ * TWIN: iOS SearchPickerSheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchPickerDialog(
+internal fun SearchPickerSheet(
     title: String,
-    options: List<Pair<String, String>>,
+    sections: List<PickerSection>,
     value: String,
     keywords: Map<String, List<String>>,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    searchLabel: String = "Search",
+    /** A quiet note at the end of an option's row, by value. */
+    hints: Map<String, String> = emptyMap(),
+    createLabel: ((String) -> String)? = null,
+    onCreate: ((String) -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
+    val options = remember(sections) { sections.flatMap { it.options }.distinctBy { it.first } }
     val index = remember(options, keywords) { buildSearchIndex(options, keywords) }
-    val filtered = remember(query, index) { rankIndex(index, query) }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = options.indexOfFirst { it.first == value }.coerceAtLeast(0),
-    )
-    LaunchedEffect(query) {
-        // TWIN: iOS SearchablePicker.swift — folded-empty returns to the committed row;
-        // searching scrolls to the first ranked result (or row 0 when nothing matches).
-        listState.scrollToItem(pickerScrollIndex(options, query, value))
-    }
-    FormDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text(title) },
-        text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), state = listState) {
-                    if (filtered.isEmpty()) {
-                        pickerAnnouncement(query, filtered.size)?.let { announcement ->
-                            item { Text(announcement, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium) }
+    val browse = remember(sections, value) { pickerRows(sections, value) }
+    val searching = foldForSearch(query).isNotEmpty()
+    val rows = if (searching) remember(query, index, value) { pickerRows(listOf(PickerSection(null, rankIndex(index, query))), value) } else browse
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = pickerScrollIndex(sections, "", value))
+    LaunchedEffect(query) { listState.scrollToItem(pickerScrollIndex(sections, query, value)) }
+    FocusPresentation { focusModifier ->
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            modifier = focusModifier,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = SheetShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            BoxWithConstraints(Modifier.fillMaxWidth().imePadding()) {
+                Column(
+                    // As tall as the whole list needs, so searching does not resize the sheet.
+                    Modifier.fillMaxWidth().height(minOf(maxHeight * 0.92f, 170.dp + 52.dp * browse.size)).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SheetHeader(title, modifier = Modifier.padding(horizontal = 4.dp).routeFocusFallback().semantics { heading() })
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(searchLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState) {
+                        if (rows.isEmpty()) {
+                            pickerAnnouncement(query, 0)?.let { announcement ->
+                                item { Text(announcement, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium) }
+                            }
                         }
-                    }
-                    items(filtered, key = { it.first }) { (optionValue, label) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .semantics { selected = optionValue == value }
-                                .clickable { onPick(optionValue) }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            if (optionValue == value) Icon(Icons.Default.Check, contentDescription = null)
+                        items(rows, key = { if (it is PickerRow.Option) it.key else "heading:${(it as PickerRow.Heading).text}" }) { row ->
+                            when (row) {
+                                is PickerRow.Heading -> SectionLabel(row.text, Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
+                                is PickerRow.Option -> PickerOptionRow(row.label, hints[row.value], row.selected) { onPick(row.value) }
+                            }
+                        }
+                        val typed = query.trim()
+                        if (searching && onCreate != null && createLabel != null && options.none { foldForSearch(it.second) == foldForSearch(typed) }) {
+                            item(key = "create") {
+                                TextButton(onClick = { onCreate(typed) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(createLabel(typed)) }
+                            }
                         }
                     }
                 }
             }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun PickerOptionRow(label: String, hint: String?, chosen: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(ControlShape)
+            .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .semantics { selected = chosen }
+            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal)
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (chosen) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+    }
 }

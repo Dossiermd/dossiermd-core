@@ -1082,8 +1082,9 @@ private struct RecordDoseCard: View {
     var body: some View {
         SectionCard("Record a dose") {
             Group {
-            MutedText("Vaccine")
-            ChipRow(options: VACCINES.map { ($0.code, $0.name) }, selected: code) { code = $0; brand = "" }
+            SearchablePickerField(label: "Vaccine", value: code, options: VACCINES.map { ($0.code, $0.name) },
+                                  onPick: { if $0 != code { code = $0; brand = "" } },
+                                  keywords: Dictionary(uniqueKeysWithValues: VACCINES.map { ($0.code, $0.brands) }))
             BrandChoice(vaccine: VACCINE_BY_CODE[code], brand: $brand)
             Field(
                 "Dose #",

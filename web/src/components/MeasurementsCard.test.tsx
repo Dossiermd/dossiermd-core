@@ -454,7 +454,7 @@ describe("MeasurementsCard back-entry unit", () => {
     renderCard(rows);
     await screen.findByRole("img", { name: /over time/ }); // the charted unit scale is known
     fireEvent.click(await screen.findByRole("button", { name: /Log measurement/ }));
-    expect(screen.getByLabelText("Measurement name")).toHaveProperty("value", "Ketones & AM");
+    expect(screen.getByRole("radio", { checked: true })).toHaveProperty("value", "other:Ketones & AM");
     expect(screen.getByLabelText("Unit")).toHaveProperty("value", "mmol/L");
   });
 

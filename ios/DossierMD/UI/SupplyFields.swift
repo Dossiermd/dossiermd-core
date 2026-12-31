@@ -234,10 +234,9 @@ struct SupplyFields: View {
                 if value.track {
                     DecimalField(SUPPLY_COPY.field_on_hand, text: text("on_hand"), enabled: enabled,
                                  error: errors["on_hand"]) { _, _ in }
-                    Text(SUPPLY_COPY.field_unit).font(.caption).foregroundStyle(Color.brandMutedFg)
-                    ChipRow(options: SUPPLY_UNITS.map { ($0, unitLabel($0, 2)) }, selected: unitOf(value, form)) {
-                        onChange(withSupplyUnit(value, $0))
-                    }
+                    SearchablePickerField(label: SUPPLY_COPY.field_unit, value: unitOf(value, form),
+                                          options: SUPPLY_UNITS.map { ($0, unitLabel($0, 2)) },
+                                          onPick: { onChange(withSupplyUnit(value, $0)) })
                     .disabled(!enabled)
                     // Side by side as on web, stacked once large text would squeeze both labels.
                     let layout = dynamicTypeSize.isAccessibilitySize

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test";
-import { quickAdd, registerFreshUser, signIn } from "./helpers";
+import { quickAdd, pickMeasurement, registerFreshUser, signIn } from "./helpers";
 
 // One fictional account per serial file/project, including the en-US check.
 // Locale emulation does NOT change the OS keyboard. Real EU keyboard/IME and any
@@ -84,7 +84,7 @@ async function invalidNeverWrites(targetPage: Page, dialog: Locator, input: Loca
 async function openMeasurement(targetPage = page) {
   await quickAdd(targetPage, "Log a reading");
   const dialog = targetPage.getByRole("dialog", { name: "Record a measurement" });
-  await dialog.getByLabel("Measurement", { exact: true }).selectOption("blood_glucose");
+  await pickMeasurement(dialog, "Blood glucose");
   await expect(dialog.getByLabel("Unit", { exact: true })).toHaveValue("mmol/L");
   return dialog;
 }

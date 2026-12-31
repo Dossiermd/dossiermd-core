@@ -833,11 +833,10 @@ private fun DocumentsContent(
                     clearSelection()
                     memberId = it
                 }
-                MutedText("Type")
-                ChipRow(listOf("" to "All types") + DOCUMENT_TYPE_FILTERS, type) {
+                SearchablePickerField("Type", type, listOf("" to "All types") + DOCUMENT_TYPE_FILTERS, onPick = {
                     clearSelection()
                     type = it
-                }
+                })
                 if (years.isNotEmpty()) {
                     MutedText("Year")
                     ChipRow(listOf("" to "All years") + years.map { it to it }, year) {

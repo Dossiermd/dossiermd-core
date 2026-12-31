@@ -909,9 +909,8 @@ private struct InboxItemContent: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.brandCard))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.brandBorder, lineWidth: 1))
                 }
-                ChipRow(options: DOCUMENT_TYPE_FILTERS, selected: itemState.partTypes[p.part_id] ?? "letter") {
-                    itemState.partTypes[p.part_id] = $0
-                }
+                SearchablePickerField(label: "Type", value: itemState.partTypes[p.part_id] ?? "letter", options: DOCUMENT_TYPE_FILTERS,
+                                      onPick: { itemState.partTypes[p.part_id] = $0 })
                 .disabled(!canEdit(session))
             }
         }

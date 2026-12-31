@@ -26,7 +26,7 @@ import UIKit
         window.rootViewController = presenter
         window.makeKeyAndVisible()
         let sheet = UIHostingController(rootView: SearchPickerSheet(
-            title: "Country", options: options, value: "60", keywords: [:], onPick: { _ in }))
+            title: "Country", sections: [PickerSection(title: nil, options: options)], value: "60", keywords: [:], onPick: { _ in }))
         sheet.modalPresentationStyle = .pageSheet
         presenter.present(sheet, animated: false)
         return (window, sheet)

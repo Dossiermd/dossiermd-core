@@ -64,7 +64,7 @@ export const Interactive: Story = {
     // The reminder's metric (weight) is single-valued — no diastolic input yet.
     expect(dialog.queryByLabelText("Diastolic")).toBeNull();
 
-    await userEvent.selectOptions(dialog.getByLabelText("Measurement"), "blood_pressure");
+    await userEvent.click(await dialog.findByRole("radio", { name: "Blood pressure" }));
 
     // Blood pressure is paired: a Diastolic field appears and the first input becomes "Systolic".
     expect(await dialog.findByLabelText("Diastolic")).toBeInTheDocument();

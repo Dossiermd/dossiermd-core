@@ -821,7 +821,7 @@ struct AddWorkoutDialog: View {
             .focusReturnTarget(readinessAnchor)
         }
         Field(isClass ? "Class name" : "Workout name", text: $title)
-        ChipRow(options: ACTIVITY_OPTIONS, selected: activity) { activity = $0 }
+        SearchablePickerField(label: "Activity", value: activity, options: ACTIVITY_OPTIONS, onPick: { activity = $0 })
         if isClass {
             Field("Studio (optional)", text: $studio)
             Field("Instructor (optional)", text: $instructor)
@@ -1592,13 +1592,13 @@ private struct CustomExerciseDialog: View {
                             ],
                             selected: mt
                         ) { mt = $0 }
-                        MutedText("Primary muscle (optional)")
-                        ChipRow(
+                        SearchablePickerField(
+                            label: "Primary muscle (optional)",
+                            value: muscle,
                             options: [("", "None")] + MUSCLE_LANDMARKS.keys.sorted().map {
                                 ($0, $0.replacingOccurrences(of: "_", with: " ").capitalized)
                             },
-                            selected: muscle
-                        ) { muscle = $0 }
+                            onPick: { muscle = $0 })
                         ToggleRow(label: "Save to my exercises", checked: save) { save = $0 }
                             .disabled(offlineState.offline)
                         if offlineState.offline { MutedText("Catalog changes need a connection. This exercise will be saved in your workout.") }

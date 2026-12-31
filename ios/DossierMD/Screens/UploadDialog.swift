@@ -173,8 +173,7 @@ struct UploadDocumentDialog: View {
                             }
                             .disabled(locked)
                         }
-                        MutedText("Type")
-                        ChipRow(options: DOC_TYPES, selected: type) { if !locked { type = $0 } }
+                        SearchablePickerField(label: "Type", value: type, options: DOC_TYPES, onPick: { if !locked { type = $0 } })
                             .disabled(locked)
                         DateField("Date on the document (optional)", value: date) { if !locked { date = $0 } }
                             .disabled(locked)
@@ -480,8 +479,7 @@ struct UploadCollectionDialog: View {
                             }
                             .disabled(locked)
                         }
-                        MutedText("Type")
-                        ChipRow(options: DOC_TYPES, selected: type) { if !locked { type = $0 } }
+                        SearchablePickerField(label: "Type", value: type, options: DOC_TYPES, onPick: { if !locked { type = $0 } })
                             .disabled(locked)
                         DateField("Scan date (optional)", value: date) { if !locked { date = $0 } }
                             .disabled(locked)

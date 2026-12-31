@@ -442,7 +442,8 @@ struct PersonHealthSections: View {
                 // Each acknowledged reading refreshes; only an ordinary Save or Done closes.
                 onReadingSaved: { measRefresh += 1 },
                 memberName: memberName,
-                member: MemberDto(id: memberId, display_name: memberName, is_deceased: isDeceased)
+                member: MemberDto(id: memberId, display_name: memberName, is_deceased: isDeceased),
+                me: session.me
             )
             // Twin: Android PersonReadingScreen account/unit/route draft owner. This caller's
             // patient is fixed; rotation retains the sheet and an owner change resets its fields.
@@ -935,8 +936,7 @@ struct PersonHealthSections: View {
                         documentRefresh += 1
                     }
                 }
-                MutedText("Type")
-                ChipRow(options: [("", "All types")] + DOCUMENT_TYPE_FILTERS, selected: docType) { docType = $0 }
+                SearchablePickerField(label: "Type", value: docType, options: [("", "All types")] + DOCUMENT_TYPE_FILTERS, onPick: { docType = $0 })
                 MutedText("Sort")
                 ChipRow(
                     options: [("newest", "Newest first"), ("oldest", "Oldest first")],

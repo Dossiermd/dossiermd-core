@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addPerson, asUser, quickAdd, registerFreshUser, signIn } from "./helpers";
+import { addPerson, asUser, quickAdd, pickMeasurement, registerFreshUser, signIn } from "./helpers";
 
 // Sign-in checks the server's signed key epoch against this browser's clock (a skew of up to 15
 // minutes is absorbed), so the browser clock is pinned to the real time, never a fixed date. The
@@ -35,7 +35,7 @@ test("a quick-add reading logs for the header's person and View opens its series
   await expect(person).toHaveValue(secondId);
   await expect(person.locator("option:checked")).toHaveText(second);
 
-  await dialog.getByLabel("Measurement", { exact: true }).selectOption({ label: "Other" });
+  await pickMeasurement(dialog, "Add your own measurement");
   await dialog.getByLabel("Measurement name", { exact: true }).fill("E2E ketones");
   await dialog.getByLabel("Value", { exact: true }).fill("1.2");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -79,7 +79,7 @@ for (const width of [390, 1280]) {
     await quickAdd(page, "Log a reading");
     const dialog = page.getByRole("dialog", { name: "Record a measurement" });
     await dialog.getByLabel("Person", { exact: true }).selectOption(memberId);
-    await dialog.getByLabel("Measurement", { exact: true }).selectOption("weight");
+    await pickMeasurement(dialog, "Weight");
     await dialog.getByLabel("Unit", { exact: true }).selectOption("kg");
     await dialog.getByLabel("Date", { exact: true }).fill(day.day);
     await dialog.getByLabel("Time", { exact: true }).fill("08:15");
@@ -188,7 +188,7 @@ test("ten kept-open quick-add readings keep person, series and unit, each under 
   await quickAdd(page, "Log a reading");
   const dialog = page.getByRole("dialog", { name: "Record a measurement" });
   await dialog.getByLabel("Person", { exact: true }).selectOption(memberId);
-  await dialog.getByLabel("Measurement", { exact: true }).selectOption({ label: "Other" });
+  await pickMeasurement(dialog, "Add your own measurement");
   await dialog.getByLabel("Measurement name", { exact: true }).fill("E2E ketones");
   await dialog.getByLabel("Unit", { exact: true }).fill("mmol/L");
   await dialog.getByLabel("Date", { exact: true }).fill(day.day);

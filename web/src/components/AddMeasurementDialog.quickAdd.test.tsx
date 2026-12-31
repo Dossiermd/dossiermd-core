@@ -1,3 +1,4 @@
+import { pickedMeasurement } from "@/test/pickMeasurement";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -161,12 +162,8 @@ describe("AddMeasurementDialog", () => {
     const { rerender } = render(ui({ open: false, defaultMetric: "weight" }));
     rerender(ui({ open: true, defaultMetric: "other", defaultCustom: "keytones" }));
     const dialog = screen.getByRole("dialog");
-    expect((within(dialog).getByLabelText("Measurement") as HTMLSelectElement).value).toBe(
-      "other",
-    );
-    expect((within(dialog).getByLabelText("Measurement name") as HTMLInputElement).value).toBe(
-      "keytones",
-    );
+    expect(pickedMeasurement()).toBe("other:keytones");
+    expect(within(dialog).queryByLabelText("Measurement name")).toBeNull();
   });
 
   it("toasts the person and series, with a View link to that chart", async () => {

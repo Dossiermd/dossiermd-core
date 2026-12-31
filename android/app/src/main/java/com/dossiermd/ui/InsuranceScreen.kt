@@ -1151,8 +1151,7 @@ private fun PolicyDialog(
                     modifier = Modifier.fillMaxWidth(),
                 enabled = !locked,)
                 field(planName, "Plan name (optional)", enabled = !locked) { if (!locked) planName = it }
-                MutedText("Coverage")
-                ChipRow(listOf("" to "—") + COVERAGE_TYPES.map { it to coverageTypeLabel(it) }, coverageType, enabled = !locked) { if (!locked) coverageType = it }
+                SearchablePickerField("Coverage", coverageType, listOf("" to "—") + COVERAGE_TYPES.map { it to coverageTypeLabel(it) }, enabled = !locked, onPick = { if (!locked) coverageType = it })
                 field(policyNumber, "Policy number (optional)", enabled = !locked) { if (!locked) policyNumber = it }
                 field(memberNumber, "Member number (optional)", enabled = !locked) { if (!locked) memberNumber = it }
                 MoneyField("Deductible (optional)", deductible, enabled = !locked) { if (!locked) deductible = it }
@@ -1261,8 +1260,7 @@ internal fun ClaimDialog(
                     onStartNewAfterReview = createWrite?.takeIf { it.phase == WritePhase.PARKED }?.let { { it.startNewAfterReview() } })
                 MutedText("Your medical data is encrypted with a key unique to your family.")
                 field(provider, "Provider (who billed)", enabled = !locked) { if (!locked) provider = it }
-                MutedText("Status")
-                ChipRow(CLAIM_STATUSES.map { it to claimStatusLabel(it) }, statusV, enabled = !locked) { if (!locked) statusV = it }
+                SearchablePickerField("Status", statusV, CLAIM_STATUSES.map { it to claimStatusLabel(it) }, enabled = !locked, onPick = { if (!locked) statusV = it })
                 MutedText("Policy")
                 ChipRow(listOf("" to "—") + policies.map { it.id to it.insurer }, policyId, enabled = !locked) { if (!locked) policyPick = it }
                 DateField("Service date (optional)", serviceDate, enabled = !locked) { if (!locked) serviceDate = it }
@@ -1370,8 +1368,7 @@ internal fun ExpenseDialog(
                     onStartNewAfterReview = createWrite?.takeIf { it.phase == WritePhase.PARKED }?.let { { it.startNewAfterReview() } })
                 MutedText("Your medical data is encrypted with a key unique to your family.")
                 MoneyField("Amount", amount, enabled = !locked) { if (!locked) amount = it }
-                MutedText("Category")
-                ChipRow(EXPENSE_CATEGORIES.map { it to expenseCategoryLabel(it) }, category, enabled = !locked) { if (!locked) category = it }
+                SearchablePickerField("Category", category, EXPENSE_CATEGORIES.map { it to expenseCategoryLabel(it) }, enabled = !locked, onPick = { if (!locked) category = it })
                 DateField("Date", expenseDate, enabled = !locked) { if (!locked) expenseDate = it }
                 field(paidTo, "Paid to (optional)", enabled = !locked) { if (!locked) paidTo = it }
                 field(currency, "Currency (e.g. USD)", enabled = !locked) { if (!locked) currency = it }

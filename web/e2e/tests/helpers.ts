@@ -325,3 +325,10 @@ export async function confirmIfAsked(page: Page, user: Pick<FreshUser, "password
   }
   await expect(settled).toBeVisible();
 }
+
+/** Chooses a measurement in the "Record a measurement" form, from the list behind "All". */
+export async function pickMeasurement(dialog: Locator, name: string) {
+  await dialog.getByRole("button", { name: "All measurements", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Search measurements", exact: true }).fill(name);
+  await dialog.getByRole("option", { name }).first().click();
+}

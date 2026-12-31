@@ -618,12 +618,7 @@ private struct AddEpisodeDialog: View {
         _draft = State(initialValue: draft)
         _custom = State(initialValue: custom)
         _customKind = State(initialValue: custom ? Self.shown(draft.kind) : "")
-        openedKind = custom ? "custom" : draft.kind
     }
-
-    private var kinds: [(String, String)] { EPISODE_KINDS + [("custom", "Other…")] }
-
-    private let openedKind: String
 
     private static func shown(_ kind: String) -> String { kind.replacingOccurrences(of: "_", with: " ") }
     private var saving: Bool { write.saving }
@@ -658,12 +653,9 @@ private struct AddEpisodeDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
                         MutedText("A bounded event — an attack or flare: when it started, how long, how bad.")
-                        MutedText("What kind")
-                        // An opened entry's own kind comes first: further along it would be out of sight.
-                        ChipRow(
-                            options: kinds.filter { $0.0 == openedKind } + kinds.filter { $0.0 != openedKind },
-                            selected: custom ? "custom" : draft.kind
-                        ) { custom = $0 == "custom"; if !custom { draft.kind = $0 } }
+                        SearchablePickerField(label: "What kind", value: custom ? "custom" : draft.kind,
+                                              options: EPISODE_KINDS + [("custom", "Other…")],
+                                              onPick: { custom = $0 == "custom"; if !custom { draft.kind = $0 } })
                         if custom {
                             Field("Kind (e.g. cluster headache)", text: $customKind)
                         }

@@ -6,6 +6,7 @@
 // 502 after the server committed) looks exactly like one that never ran, so the person presses
 // Save again. Without an Idempotency-Key that second press is a second reading, and without an
 // explicit measured_at each attempt was stamped with the server's "now" at the time it arrived.
+import { pickMeasurement, pickedMeasurement } from "@/test/pickMeasurement";
 import { useRef, useState } from "react";
 import { DialogFocusScope } from "@dossiermd/shared/ui/focus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -118,7 +119,7 @@ describe("AddMeasurementDialog soft confirmations", () => {
   it("asks before saving a blood pressure entered systolic/diastolic reversed", async () => {
     state.createMeasurement.mockResolvedValue({});
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_pressure" } });
+    pickMeasurement("blood_pressure");
     fireEvent.change(screen.getByLabelText("Systolic"), { target: { value: "120" } });
     fireEvent.change(screen.getByLabelText("Diastolic"), { target: { value: "130" } });
     // The concern is shown up front; the button still reads plain "Save" — a button labelled
@@ -135,7 +136,7 @@ describe("AddMeasurementDialog soft confirmations", () => {
 
   it("an edit after the acknowledgement asks again, and the button reads Save again", () => {
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_pressure" } });
+    pickMeasurement("blood_pressure");
     fireEvent.change(screen.getByLabelText("Systolic"), { target: { value: "120" } });
     fireEvent.change(screen.getByLabelText("Diastolic"), { target: { value: "130" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
@@ -178,7 +179,7 @@ describe("AddMeasurementDialog soft confirmations", () => {
     open();
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "181" } });
     await screen.findByText(/Did you mean 181 lb\?/);
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "height" } });
+    pickMeasurement("height");
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "175" } });
     expect(screen.queryByText(/big change/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
@@ -209,7 +210,7 @@ describe("AddMeasurementDialog soft confirmations", () => {
   it("costs no request for a metric the check doesn't cover", async () => {
     open();
     await waitFor(() => expect(state.listMeasurements).toHaveBeenCalled());
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_pressure" } });
+    pickMeasurement("blood_pressure");
     fireEvent.change(screen.getByLabelText("Systolic"), { target: { value: "120" } });
     await new Promise((r) => setTimeout(r, 0));
     expect(
@@ -239,7 +240,7 @@ describe("AddMeasurementDialog soft confirmations", () => {
   it("defaults the glucose unit from the account country, not the imperial toggle", () => {
     authState.user = { id: "u1", unit_system: "imperial", country: "GB" };
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_glucose" } });
+    pickMeasurement("blood_glucose");
     // A UK account gets mmol/L even on imperial (previously mg/dL from the toggle).
     expect((screen.getByLabelText("Unit") as HTMLInputElement).value).toBe("mmol/L");
     authState.user = { id: "u1", unit_system: "metric", country: "US" };
@@ -248,14 +249,14 @@ describe("AddMeasurementDialog soft confirmations", () => {
   it("defaults the glucose unit to mg/dL for a US account", () => {
     authState.user = { id: "u1", unit_system: "metric", country: "US" };
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_glucose" } });
+    pickMeasurement("blood_glucose");
     expect((screen.getByLabelText("Unit") as HTMLInputElement).value).toBe("mg/dL");
     authState.user = { id: "u1", unit_system: "metric", country: "GB" };
   });
 
   it("Escape in the custom-name field closes the suggestions, not the whole dialog", () => {
     open({ knownCustom: ["Ketones"] });
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "other" } });
+    pickMeasurement("other");
     const name = screen.getByLabelText("Measurement name");
     fireEvent.focus(name);
     fireEvent.change(name, { target: { value: "Ke" } });
@@ -274,7 +275,7 @@ describe("AddMeasurementDialog soft confirmations", () => {
   // Escape — in any field, in any later opening of the dialog — was swallowed.
   it("Escape still closes the dialog after tabbing out of the name field", () => {
     open({ knownCustom: ["Ketones"] });
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "other" } });
+    pickMeasurement("other");
     const name = screen.getByLabelText("Measurement name");
     fireEvent.focus(name);
     fireEvent.change(name, { target: { value: "Ke" } });
@@ -286,11 +287,11 @@ describe("AddMeasurementDialog soft confirmations", () => {
 
   it("Escape still closes the dialog after switching the metric away from Other", () => {
     open({ knownCustom: ["Ketones"] });
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "other" } });
+    pickMeasurement("other");
     const name = screen.getByLabelText("Measurement name");
     fireEvent.focus(name);
     fireEvent.change(name, { target: { value: "Ke" } });
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "weight" } });
+    pickMeasurement("weight");
     fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     // ...and in the next opening too.
@@ -349,7 +350,7 @@ describe("AddMeasurementDialog retries", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));
-    expect(screen.getByLabelText("Measurement name")).toHaveProperty("value", "Fictional custom");
+    expect(pickedMeasurement()).toBe("other:Fictional custom");
     expect(screen.getByLabelText("Unit")).toHaveProperty("value", "points");
     expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Fictional note");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -363,7 +364,7 @@ describe("AddMeasurementDialog retries", () => {
       <AddMeasurementDialog familyId="fam1" member={member} defaultMetric="other" defaultCustom="Fictional custom" hideTrigger open={isOpen} onOpenChange={vi.fn()} />
     </QueryClientProvider>;
     const view = render(ui(true));
-    expect(screen.getByLabelText("Measurement name")).toHaveProperty("value", "Fictional custom");
+    expect(pickedMeasurement()).toBe("other:Fictional custom");
     expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-16");
     state.createMeasurement.mockRejectedValueOnce(new Error("response lost"));
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "10" } });
@@ -510,7 +511,8 @@ describe("AddMeasurementDialog retries", () => {
     await typeOrdinary(qc, "82.9");
     await save(1);
     await screen.findByRole("button", { name: "Retry" });
-    for (const label of ["Person", "Measurement", "Value", "Unit", "Date", "Time", "Notes"]) {
+    for (const tile of screen.getAllByRole("radio")) expect(tile.matches(":disabled")).toBe(true);
+    for (const label of ["Person", "Value", "Unit", "Date", "Time", "Notes"]) {
       expect(screen.getByLabelText(label).matches(":disabled")).toBe(true);
     }
     expect(screen.getByRole("button", { name: "Now" }).matches(":disabled")).toBe(true);
@@ -551,13 +553,13 @@ describe("AddMeasurementDialog retries", () => {
     await typeOrdinary(qc, "82.9");
     await save(1);
     await screen.findByRole("button", { name: "Retry" });
-    expect(screen.getByLabelText("Measurement").matches(":disabled")).toBe(true);
+    for (const tile of screen.getAllByRole("radio")) expect(tile.matches(":disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls()[1]).toEqual(calls()[0]);
 
     fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "height" } });
+    pickMeasurement("height");
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "175" } });
     await save(3);
     const [first, , second] = calls();
@@ -583,7 +585,7 @@ describe("AddMeasurementDialog retries", () => {
 describe("registry entry refusals", () => {
   it("keeps blank hints and rejects negative typing before registry validation", () => {
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_pressure" } });
+    pickMeasurement("blood_pressure");
     expect(screen.getAllByPlaceholderText("Tap to enter")).toHaveLength(2);
     for (const label of ["Systolic", "Diastolic"]) {
       const input = screen.getByLabelText(label) as HTMLInputElement;
@@ -604,13 +606,13 @@ describe("registry entry refusals", () => {
     expect(input.value).toBe("0");
     expect(screen.getByRole("alert").textContent).toBe("Enter Weight between 0.2 and 650 kg.");
     expect(calls()).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "other" } });
+    pickMeasurement("other");
     fireEvent.change(input, { target: { value: "-2,5" } });
     expect(input.value).toBe("-2,5");
   });
 
   const fill = (metric = "blood_glucose", value = "6,2") => {
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: metric } });
+    pickMeasurement(metric);
     fireEvent.change(screen.getByLabelText(metric === "blood_pressure" ? "Systolic" : "Value"), { target: { value } });
   };
   it("pasted comma decimals remain text and save numerically", async () => {
@@ -715,7 +717,7 @@ it("previous_excluded_reading_cannot_drive_jump_warning", async () => {
 describe("measurement decimal real-save matrix", () => {
   it.each(VALID_DECIMAL_FORMS)("commaAndDotReachTheRealSave %s", async (raw, expected) => {
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_glucose" } });
+    pickMeasurement("blood_glucose");
     const field = screen.getByLabelText("Value");
     fireEvent.change(field, { target: { value: raw } }); fireEvent.blur(field);
     expect(field).toHaveProperty("value", raw);
@@ -726,7 +728,7 @@ describe("measurement decimal real-save matrix", () => {
   });
   it.each(["Systolic", "Diastolic"])("malformedNonblankBlocksTheRealSave %s", label => {
     open();
-    fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_pressure" } });
+    pickMeasurement("blood_pressure");
     fireEvent.change(screen.getByLabelText("Systolic"), { target: { value: "120,5" } });
     fireEvent.change(screen.getByLabelText("Diastolic"), { target: { value: "80,5" } });
     for (const raw of INVALID_DECIMAL_FORMS.filter(raw => raw !== "−6" && raw !== "1E-7")) {
@@ -740,7 +742,7 @@ describe("measurement decimal real-save matrix", () => {
 
 it("associates the paired values with one visible group hint", () => {
   open();
-  fireEvent.change(screen.getByLabelText("Measurement"), { target: { value: "blood_pressure" } });
+  pickMeasurement("blood_pressure");
   expect(screen.getAllByText(DECIMAL_HINT)).toHaveLength(1);
   for (const label of ["Systolic", "Diastolic"]) {
     const described = screen.getByLabelText(label).getAttribute("aria-describedby")!.split(/\s+/);
@@ -798,7 +800,7 @@ describe("keep-open single reading", () => {
     await waitFor(() => expect(screen.getByLabelText("Time")).toHaveProperty("value", "08:16"));
     expect(calls()[0][1]).toMatchObject({ custom_metric: "Ketones & AM", unit: "mmol/L", value: 1.2,
       measured_at: "2026-10-15T08:15:00.000Z", notes: "Fictional note" });
-    expect(screen.getByLabelText("Measurement name")).toHaveProperty("value", "Ketones & AM");
+    expect(pickedMeasurement()).toBe("other:Ketones & AM");
     expect(screen.getByLabelText("Unit")).toHaveProperty("value", "mmol/L");
     expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-15");
     expect(screen.getByLabelText("Value")).toHaveProperty("value", "");

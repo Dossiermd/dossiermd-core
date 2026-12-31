@@ -1641,8 +1641,7 @@ private fun PersonHealthSections(
                     onRetry = { documentRefresh++ },
                 )
             }
-            MutedText("Type")
-            ChipRow(listOf("" to "All types") + DOCUMENT_TYPE_FILTERS, docType) { docType = it }
+            SearchablePickerField("Type", docType, listOf("" to "All types") + DOCUMENT_TYPE_FILTERS, onPick = { docType = it })
             MutedText("Sort")
             ChipRow(listOf("newest" to "Newest first", "oldest" to "Oldest first"), docSort) { docSort = it }
             if (records?.isFailure == true) {

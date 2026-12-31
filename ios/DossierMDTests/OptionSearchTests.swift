@@ -94,12 +94,17 @@ final class OptionSearchTests: XCTestCase {
     }
 
     func testPickerScrollReturnsToCommittedRowWhenCleared() {
-        let choices = [("", "— Not set —"), ("DE", "Germany"), ("US", "United States")]
+        let choices = [PickerSection(title: nil, options: [("", "— Not set —"), ("DE", "Germany"), ("US", "United States")])]
         for query in ["", "---"] {
             XCTAssertEqual(pickerScrollIndex(choices, query, "DE"), 1)
             XCTAssertEqual(pickerScrollIndex(choices, query, "missing"), 0)
         }
         for query in ["United", "Freedonia"] { XCTAssertEqual(pickerScrollIndex(choices, query, "DE"), 0) }
+    }
+
+    func testAListWithHeadingsOpensAtItsTop() {
+        let sections = [PickerSection(title: "Recent", options: [("b", "B")]), PickerSection(title: "All", options: [("a", "A"), ("c", "C")])]
+        XCTAssertEqual(pickerScrollIndex(sections, "", "c"), 0)
     }
 
     func testPickerNoMatchesAnnouncement() {
