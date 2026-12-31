@@ -3619,8 +3619,9 @@ async def _sealed_window_end(
 
 async def _rebuild_sealed_window(
     session: AsyncSession, family_id: uuid.UUID, principal: Principal
-) -> bool:
-    """One window of ``rebuild_sealed_rollups``. Whether there is another one to build."""
+) -> bool | None:
+    """One window of ``rebuild_sealed_rollups``. Whether there is another one to build; ``None``
+    when a write or another rebuild holds the family, so a later read has to look again."""
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.models.family import Family
     from app.security.boundary import require_ingest_seed
@@ -3628,7 +3629,7 @@ async def _rebuild_sealed_window(
 
     # Never waits: another request that rebuilds or writes now holds this lock.
     if not await acquire_family_crypto_lock(session, family_id, blocking=False):
-        return False
+        return None
     if not await session.scalar(
         select(Family.id).where(Family.id == family_id, *_rollup_eligible())
     ):
@@ -3702,7 +3703,7 @@ async def _rebuild_sealed_window(
 
 async def rebuild_sealed_rollups(
     session: AsyncSession, family_id: uuid.UUID, principal: Principal
-) -> None:
+) -> bool:
     """Rebuild a family's stale rollup cache with the keys of this request.
 
     No job holds a family's key, so a chart read rebuilds the cache, for about
@@ -3711,19 +3712,21 @@ async def rebuild_sealed_rollups(
     on a read. The read goes on whatever happens here, except that the client is asked for the
     ingest seed when readings stored without keys wait for it.
 
+    Returns whether another read would get further, so a client knows to ask again.
+
     Ends the caller's transaction: call it before the request takes any lock or opens a cipher."""
     from fastapi import HTTPException
 
     from app.security.boundary import may_write_on_read
 
     if not await may_write_on_read(session, family_id, principal):
-        return
+        return False
     if not await _rollups_available(session) or not await _rollup_state_available(session):
-        return
+        return False
     deadline = time.monotonic() + _SEALED_REBUILD_SECONDS
+    more: bool | None = True
     try:
         await session.commit()
-        more = True
         while more and time.monotonic() < deadline:
             more = await _rebuild_sealed_window(session, family_id, principal)
             await session.commit()
@@ -3735,6 +3738,8 @@ async def rebuild_sealed_rollups(
         logging.getLogger(__name__).warning(
             "sealed_rollups_not_rebuilt family=%s error=%s", family_id, type(exc).__name__
         )
+        return False
+    return more is not False
 
 
 async def list_daily_rollups(

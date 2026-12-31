@@ -106,13 +106,13 @@ final class MeasurementDisplayFormatTests: XCTestCase {
     }
 
     func test_reading_value_matches_javascript_to_fixed_on_the_exact_binary_value() {
-        XCTAssertEqual(fmtReadingValue(8123.45), "8123.4") // the binary value is below …45
+        XCTAssertEqual(fmtReadingValue(8123.45), "8,123.4") // the binary value is below …45
         XCTAssertEqual(fmtReadingValue(1.25), "1.3") // String(format:) would say 1.2 (ties to even)
         XCTAssertEqual(fmtReadingValue(0.25), "0.3")
         XCTAssertEqual(fmtReadingValue(-2.25), "-2.3")
         XCTAssertEqual(fmtReadingValue(99.96), "100.0")
         XCTAssertEqual(fmtReadingValue(0.15), "0.1")
         XCTAssertEqual(fmtReadingValue(-0.0), "0")
-        XCTAssertEqual(fmtReadingValue(120000), "120000")
+        XCTAssertEqual(fmtReadingValue(120000), "120,000")
     }
 }

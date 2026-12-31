@@ -78,7 +78,7 @@ export const GlucoseAndSleep: Story = {
     // The glucose band is split at the missing days: two polygons, not one.
     await expect(canvasElement.querySelectorAll('[data-band="0"]').length).toBe(2);
     // The rollup fallback is stated, not hidden.
-    await expect(c.getByText(/Rebuilding history/)).toBeTruthy();
+    await expect(c.getByText(/Preparing your full history/)).toBeTruthy();
     await expect(c.getByText("Episode")).toBeTruthy();
     await expect(c.getByText("Mood: This journal is private.")).toBeTruthy();
   },

@@ -446,13 +446,6 @@
        "ordinal": 2
       },
       {
-       "path": "web/src/components/MetricAnalyticsPanel.tsx",
-       "owner": "Insights",
-       "kind": "field",
-       "callee": "verdicts",
-       "ordinal": 1
-      },
-      {
        "path": "web/src/lib/measurementSummary.ts",
        "owner": "summaryForDisplay",
        "kind": "field",
@@ -800,6 +793,55 @@
        "owner": "extremeReadings",
        "kind": "mean",
        "callee": "reduce/count",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "<file>",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "metricInsights",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "metricInsights",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/components/MetricAnalyticsPanel.tsx",
+       "owner": "metricInsights",
+       "kind": "field",
+       "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/pages/MeasurementsPage.tsx",
+       "owner": "MeasurementsPage.latestDay",
+       "kind": "field",
+       "callee": "daily_totals",
        "ordinal": 1
       }
      ]
@@ -1226,7 +1268,7 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent.detail.status",
+       "owner": "MeasurementsContent.detail",
        "kind": "call",
        "callee": "sparkStatus",
        "ordinal": 1
@@ -1621,6 +1663,27 @@
        "owner": "loadTrendMetricRows.buckets.edges",
        "kind": "call",
        "callee": "measurementsSummary",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "panelFigures",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent.dayTotal",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementsContent",
+       "kind": "field",
+       "callee": "daily_totals",
        "ordinal": 1
       }
      ]
@@ -2112,20 +2175,6 @@
       },
       {
        "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.figures.isBp",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.keyFigures.u",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
        "owner": "MetricAnalyticsPanel.patterns",
        "kind": "field",
        "callee": "daily_totals",
@@ -2137,13 +2186,6 @@
        "kind": "field",
        "callee": "daily_totals",
        "ordinal": 2
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.patterns",
-       "kind": "field",
-       "callee": "daily_totals",
-       "ordinal": 3
       },
       {
        "path": "ios/DossierMD/UI/Analytics.swift",
@@ -2221,6 +2263,27 @@
        "kind": "field",
        "callee": "resolved_range",
        "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "panelFigures.u",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.figures.shown",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.figures.shown",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
       }
      ]
     }

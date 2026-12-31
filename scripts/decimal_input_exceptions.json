@@ -661,6 +661,17 @@
       "RetryClock.milliseconds": ["Double ( Int64 . max )"]
     }
   },
+  "E10: Thousands commas added to a printed figure for display; the result is never an input's text.": {
+    "android/app/src/main/java/com/dossiermd/ui/Screens.kt": {
+      "groupThousands": ["whole . replace ( Regex ( \"(?<=\\\\\\\\d)(?=(\\\\\\\\d{3})+$)\" ) , \",\" )"]
+    },
+    "ios/DossierMD/UI/MeasurementChart.swift": {
+      "groupThousands": ["whole . replacingOccurrences ( of : \"(?<=\\\\\\\\d)(?=(\\\\\\\\d{3})+$)\" , with : \",\" , options : . regularExpression )"]
+    },
+    "web/src/lib/schedule.ts": {
+      "groupThousands": ["whole . replace ( \"/\\\\\\\\B(?=(\\\\\\\\d{3})+$)/g\" , \",\" )"]
+    }
+  },
   "E10: Typed numeric arithmetic or cast; no editable string input.": {
     "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt": {
       "DossierMDRepository.importHealthWindow.upload": ["it . t . epochSecond . toDouble ( )", "minutes . toDouble ( )"],
@@ -677,7 +688,7 @@
     },
     "android/app/src/main/java/com/dossiermd/ui/Analytics.kt": {
       "HistogramView.h": ["bin . count . toFloat ( )"],
-      "PatternBars.h": ["( b . mean / max ) . toFloat ( )"],
+      "PatternBars": ["( b . mean / max ) . toFloat ( )"],
       "RangeBar": ["above . toFloat ( )", "below . toFloat ( )", "within . toFloat ( )"],
       "n": ["v . toLong ( ) . toDouble ( )"]
     },
@@ -1039,7 +1050,8 @@
       "MeScreenContent.content.nights": ["Double ( $0 . score )"]
     },
     "ios/DossierMD/Screens/MeasurementsScreen.swift": {
-      "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"]
+      "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"],
+      "readingWhen.clock": ["Double ( at )"]
     },
     "ios/DossierMD/Screens/MuscleBodyMap.swift": {
       "fmtSets": ["Double ( Int64 ( v ) )"],

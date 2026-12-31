@@ -71,9 +71,8 @@ object Space {
     val barBottom = 10.dp
     val barSides = 6.dp
 
-    /** The bar's centre action, and how far it is raised above the bar. */
+    /** The bar's centre action. */
     val barAction = 48.dp
-    val barActionRaise = 16.dp
 
     /** Minimum hit target. Nothing tappable is smaller. */
     val hitTarget = 48.dp

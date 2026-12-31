@@ -160,7 +160,7 @@ internal fun weekdayFromSummary(byWeekday: List<WeekdayStat>): List<Bucket> {
 // Locale.ROOT: this copy is twinned byte-for-byte with iOS/web, which always print "." — a German
 // phone read "Systolic 92,5–120" beside the chart's "92.5–120".
 private fun n(v: Double, dp: Int = 1): String =
-    if (v == v.toLong().toDouble()) v.toLong().toString() else String.format(java.util.Locale.ROOT, "%.${dp}f", v)
+    groupThousands(if (v == v.toLong().toDouble()) v.toLong().toString() else String.format(java.util.Locale.ROOT, "%.${dp}f", v))
 
 /** A figure the summary may not carry. */
 private fun figure(v: Double?, dp: Int = 1): String = v?.let { n(it, dp) } ?: "—"
@@ -239,38 +239,67 @@ private fun TrendPillRow(dir: String, tone: String, value: String, label: String
     }
 }
 
-// [tileWidth]/[valueMaxLines] widen a tile whose value is long — a paired BP range
-// ("118/72–132/88 mmHg") is clipped at 104dp on one line.
-@OptIn(ExperimentalLayoutApi::class)
+/** The one figure that sums the window up, large, with its unit small beside it. TWIN: web `LeadFigure`, iOS `LeadFigure`. */
 @Composable
-private fun StatTiles(tiles: List<Pair<String, String>>, tileWidth: Dp = 104.dp, valueMaxLines: Int = 1) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        tiles.forEach { (label, value) ->
-            // Borderless serif-number grid (the design's analytics block), ~3 per row. A MINIMUM
-            // width, not a fixed one: at 2× text a fixed 104dp cell clipped "129/82" to "129/8" (its
-            // value is one line by design); a wider cell simply wraps to the next row of the flow.
-            Column(Modifier.widthIn(min = tileWidth).padding(vertical = 2.dp)) {
-                Text(
-                    value,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = valueMaxLines,
-                )
-                MutedText(label)
+private fun LeadFigure(label: String, value: String) {
+    val unitAt = value.indexOf(' ').takeIf { it > 0 } ?: value.length
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MutedText(label)
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(value)
+                addStyle(MaterialTheme.typography.bodyMedium.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant), unitAt, value.length)
+            },
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+/** Figures one under the other, name left and value right, so they line up at every text size and
+ *  whatever their length ("118/72–132/88 mmHg"). TWIN: web `FigureRows`, iOS `FigureRows`. */
+@Composable
+private fun FigureRows(rows: List<Pair<String, String>>) {
+    Column(Modifier.fillMaxWidth()) {
+        rows.forEachIndexed { i, (label, value) ->
+            if (i > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text(label, Modifier.weight(1f, fill = false).padding(end = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, Modifier.weight(1.2f, fill = false), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
     }
+}
+
+/** The panel's figures: the one that leads, and the rest in reading order. A figure stands once: "Latest"
+ *  and "Range" cover what an insight would repeat. TWIN: web `panelFigures`, iOS `panelFigures`. */
+internal fun panelFigures(
+    metric: String, s: SeriesSummaryOut, unit: String?, cumulative: Boolean, sparse: Boolean, minor: Boolean,
+): Pair<Pair<String, String>?, List<Pair<String, String>>> {
+    val u = unit?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+    if (cumulative) {
+        val daily = s.daily_totals ?: return null to emptyList()
+        return ("Daily average" to "${n(daily.mean, 0)}$u") to
+            listOf("Best day" to "${n(daily.max, 0)}$u", "Total" to "${n(daily.total, 0)}$u")
+    }
+    val insights = metricInsightTiles(metric, s, unit, sparse, minor)
+    if (metric == "blood_pressure") return insights.firstOrNull() to insights.drop(1) + bpKeyFigureTiles(s, unit)
+    return ("Average" to (s.mean?.let { "${n(it)}$u" } ?: "—")) to insights + listOf(
+        "Latest" to (s.latest?.let { "${n(it.value, if (metric == "inr") 2 else 1)}$u" } ?: "—"),
+        "Range" to "${figure(s.min)}–${figure(s.max)}$u",
+    )
 }
 
 /** The panel's count line: readings, or logged days for a cumulative metric. TWIN: web
  *  MetricAnalyticsPanel, iOS `analyticsCountLine`. */
 internal fun analyticsCountLine(s: SeriesSummaryOut, cumulative: Boolean): String {
     val count = if (cumulative) s.daily_totals?.days_logged ?: 0 else s.n
-    return "$count ${if (cumulative) "day" else "reading"}${if (count == 1) "" else "s"}"
+    return "${groupThousands(count.toString())} ${if (cumulative) "day" else "reading"}${if (count == 1) "" else "s"}"
 }
 
 /** Says that one typo (260 kg among 82s) is dragging the plain average, or null. Full tier,
@@ -360,38 +389,15 @@ fun MetricAnalyticsPanel(
     val v2 = s.value2.takeIf { isBp }
     val u = unit?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
     val daily = s.daily_totals.takeIf { cumulative }
+    val of = if (u.isEmpty()) "" else " ($unit)"
     val trend = s.trend.takeUnless { sparse }
 
-    SectionCard("Analytics") {
-        MutedText(analyticsCountLine(s, cumulative))
+    SectionCard("Analytics", action = { MutedText(analyticsCountLine(s, cumulative)) }) {
         summaryExclusionNote(s)?.let { MutedText(it) }
 
-        // Lead with the plain-language interpretation (category / % in range …).
-        MetricInsights(metric, s, unit, sparse, minor, onOpenGrowth)
-
-        // Key figures — a few, large; the rest lives under "More statistics".
-        if (cumulative) {
-            if (daily != null) StatTiles(
-                listOf(
-                    "Daily average" to "${n(daily.mean, 0)}$u",
-                    "Best day" to "${n(daily.max, 0)}$u",
-                    "Total" to "${n(daily.total, 0)}$u",
-                    "Days logged" to daily.days_logged.toString(),
-                ),
-            )
-        } else if (isBp) {
-            // Wider, two-line tiles so "118/72–132/88 mmHg" is never clipped.
-            StatTiles(bpKeyFigureTiles(s, unit), tileWidth = 160.dp, valueMaxLines = 2)
-        } else {
-            StatTiles(
-                listOf(
-                    "Latest" to (s.latest?.let { "${n(it.value)}$u" } ?: "—"),
-                    "Average" to (s.mean?.let { "${n(it)}$u" } ?: "—"),
-                    "Range" to "${figure(s.min)}–${figure(s.max)}$u",
-                ),
-            )
-            if (!sparse) extremeAverageNote(s, unit)?.let { MutedText(it) }
-        }
+        val (lead, rows) = panelFigures(metric, s, unit, cumulative, sparse, minor != false)
+        lead?.let { LeadFigure(it.first, it.second) }
+        if (!cumulative && !isBp && !sparse) extremeAverageNote(s, unit)?.let { MutedText(it) }
         if (trend != null && !cumulative) {
             // Coloured by whether the move is in the metric's GOOD direction.
             val dir = when {
@@ -402,6 +408,9 @@ fun MetricAnalyticsPanel(
             TrendPillRow(dir, trendTone(metricGoodDirection(metric, customMetric), dir), "${n(abs(trend.delta))}$u",
                 if (isBp) "Recent trend (systolic)" else "Recent trend")
         }
+        FigureRows(rows)
+        // A known child's BMI: the Growth note stands where the adult category would be.
+        if (metric == "bmi" && s.latest != null && minor == true) BmiChildNote(onOpenGrowth)
 
         // A sparse window stops at its key figures: a share, median or distribution of 2–4 readings
         // is noise. Say what unlocks the rest instead.
@@ -422,11 +431,11 @@ fun MetricAnalyticsPanel(
         // Progressive disclosure: the statistician's detail, hidden until asked for. For blood
         // pressure these are systolic, and the labels say so.
         if (!cumulative) {
-            ExpandSection("More statistics") {
+            ExpandSection("More statistics", alignStart = true) {
                 val sfx = if (isBp) " (systolic)" else ""
                 val mean = s.mean
                 val sd = s.sd
-                StatTiles(
+                FigureRows(
                     listOfNotNull(
                         "Median$sfx" to "${figure(s.median)}$u",
                         "Middle 50%$sfx" to "${figure(s.p25)}–${figure(s.p75)}$u",
@@ -434,29 +443,28 @@ fun MetricAnalyticsPanel(
                         if (sd != null && mean != null && mean != 0.0 && !isIntervalScale(metric, s.unit)) {
                             "Consistency (CV)$sfx" to "${n(sd / abs(mean) * 100, 0)}%"
                         } else null,
-                        "Readings" to s.n.toString(),
                     ),
                 )
             }
         }
 
         // Progressive disclosure: distribution, timing patterns, population context.
-        ExpandSection("Distribution & patterns") {
+        if (cumulative) PatternBars("Average by weekday$of", weekdayFromSummary(daily?.by_weekday.orEmpty()))
+        ExpandSection(if (cumulative) "Distribution" else "Distribution & patterns", alignStart = true) {
             if (v2 != null) {
                 // Paired: each half gets its own titled chart; the diastolic one shades its own band.
                 HistogramView(s.histogram, s.n, band.low, band.high, unit, "Systolic distribution")
                 HistogramView(v2.histogram, v2.n, band.value2Low, band.value2High, unit, "Diastolic distribution")
-                PatternBars("Systolic by time of day", partOfDayFromSummary(s.by_hour))
-                PatternBars("Diastolic by time of day", partOfDayFromSummary(v2.by_hour))
-                PatternBars("Systolic by weekday", weekdayFromSummary(s.by_weekday))
-                PatternBars("Diastolic by weekday", weekdayFromSummary(v2.by_weekday))
+                PatternBars("Systolic by time of day$of", partOfDayFromSummary(s.by_hour))
+                PatternBars("Diastolic by time of day$of", partOfDayFromSummary(v2.by_hour))
+                PatternBars("Systolic by weekday$of", weekdayFromSummary(s.by_weekday))
+                PatternBars("Diastolic by weekday$of", weekdayFromSummary(v2.by_weekday))
             } else if (cumulative) {
                 HistogramView(daily?.histogram.orEmpty(), daily?.days_logged ?: 0, band.low, band.high, unit, noun = "days")
-                PatternBars("Average by weekday", weekdayFromSummary(daily?.by_weekday.orEmpty()))
             } else {
                 HistogramView(s.histogram, s.n, band.low, band.high, unit)
-                PatternBars("By time of day", partOfDayFromSummary(s.by_hour))
-                PatternBars("By weekday", weekdayFromSummary(s.by_weekday))
+                PatternBars("By time of day$of", partOfDayFromSummary(s.by_hour))
+                PatternBars("By weekday$of", weekdayFromSummary(s.by_weekday))
             }
             // The reference tables are adults' (18 and over).
             if (!cumulative && minor == false) PercentileInsight(metric, s, sex, ageYears)
@@ -464,33 +472,36 @@ fun MetricAnalyticsPanel(
     }
 }
 
-/** Small labelled bar chart for pattern breakdowns (time-of-day, weekday). */
+/** One bar per time of day or weekday, each with its name and its value, so every one can be read. The
+ *  title says what is measured and its unit. TWIN: web/iOS `PatternBars`. */
 @Composable
 private fun PatternBars(title: String, buckets: List<Bucket>) {
-    if (buckets.count { it.count > 0 } < 2) return
-    val max = (buckets.maxOfOrNull { it.mean } ?: 0.0).coerceAtLeast(1.0)
+    val shown = buckets.filter { it.count > 0 }
+    if (shown.size < 2) return
+    val max = shown.maxOf { it.mean }.coerceAtLeast(1.0)
+    val dp = if (max >= 100) 0 else 1
     val barColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    val style = MaterialTheme.typography.bodySmall
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    fun widest(words: List<String>) = with(density) { words.maxOf { measurer.measure(it, style).size.width }.toDp() + 1.dp }
+    val names = widest(shown.map { it.label })
+    val values = widest(shown.map { n(it.mean, dp) })
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MutedText(title)
-        androidx.compose.foundation.Canvas(
-            Modifier.fillMaxWidth().height(64.dp)
-                .semantics { contentDescription = "$title chart; values listed below" },
-        ) {
-            val gap = 6f
-            val bw = (size.width - gap * (buckets.size - 1)) / buckets.size
-            buckets.forEachIndexed { i, b ->
-                if (b.count > 0) {
-                    val h = size.height * (b.mean / max).toFloat()
-                    drawRect(
-                        color = barColor,
-                        topLeft = androidx.compose.ui.geometry.Offset(i * (bw + gap), size.height - h),
-                        size = androidx.compose.ui.geometry.Size(bw, h),
+        shown.forEach { b ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(b.label, Modifier.width(names), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxWidth((b.mean / max).toFloat().coerceIn(0f, 1f)).height(12.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(barColor),
                     )
                 }
+                Text(n(b.mean, dp), Modifier.width(values), style = style, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
-        MutedText(buckets.filter { it.count > 0 }.joinToString(" · ") { "${it.label.take(3)} ${n(it.mean)}" })
     }
 }
 
@@ -659,28 +670,6 @@ fun correlationLabel(r: Double): String = when {
 }
 
 
-@Composable
-private fun MetricInsights(
-    metric: String,
-    s: SeriesSummaryOut,
-    unit: String?,
-    sparse: Boolean,
-    minor: Boolean?,
-    onOpenGrowth: (() -> Unit)?,
-) {
-    val tiles = metricInsightTiles(metric, s, unit, sparse, minor != false)
-    // "182/110 mmHg" needs the room its key figures get.
-    if (metric == "blood_pressure") {
-        StatTiles(tiles, tileWidth = 160.dp, valueMaxLines = 2)
-    } else if (tiles.isNotEmpty()) {
-        StatTiles(tiles)
-    }
-    // A known child's BMI: the Growth note stands where the adult category would be.
-    if (metric == "bmi" && s.latest != null && minor == true) {
-        BmiChildNote(onOpenGrowth)
-    }
-}
-
 /** The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
  *  "Average BP" insight above them. Both halves of Latest are one reading's; the extremes are each
  *  component's own. TWIN: web MetricAnalyticsPanel, iOS `bpKeyFigureTiles`. */
@@ -693,7 +682,7 @@ internal fun bpKeyFigureTiles(s: SeriesSummaryOut, unit: String?): List<Pair<Str
 }
 
 /**
- * The plain-language insight block's tiles (label to value), from the summary only; empty renders
+ * The plain-language insight block's figures (label to value), from the summary only; empty renders
  * nothing. A [sparse] window keeps the categories, extremes and ratios but drops every share of
  * readings. No tile compares readings with a FIXED band: a share is the server's own, of the range it
  * resolved for this person. BP's stage line is a recorded exception (tracked as an issue).
@@ -726,22 +715,13 @@ internal fun metricInsightTiles(
                 stages?.percentage?.takeUnless { sparse }?.let { "Below 130/80" to "${it.roundToInt()}%" },
             )
         }
-        "heart_rate" -> listOf(
-            "Lowest" to "${figure(s.min, 0)}$u",
-            "Peak" to "${figure(s.max, 0)}$u",
-        )
         "weight" -> {
             val change = (s.last ?: return emptyList()) - (s.first ?: return emptyList())
-            listOf(
-                "Net change" to "${if (change >= 0) "+" else ""}${n(change)}$u",
-                "Lowest" to "${figure(s.min)}$u",
-            )
+            listOf("Net change" to "${if (change >= 0) "+" else ""}${n(change)}$u")
         }
-        "bmi" -> latest?.let {
-            listOfNotNull("Latest BMI" to n(it), bmiCategory(it, minor)?.let { cat -> "Category" to cat })
-        } ?: emptyList()
-        "temperature" -> listOf("Highest" to "${figure(s.max)}$u")
-        "oxygen_saturation" -> listOf("Lowest SpO₂" to "${figure(s.min)}%")
+        "bmi" -> listOfNotNull(latest?.let { bmiCategory(it, minor) }?.let { "Category" to it })
+        // The average, the latest and the range say it all.
+        "heart_rate", "temperature", "oxygen_saturation" -> emptyList()
         "peak_flow" -> {
             // Asthma action-plan zones are % of PERSONAL BEST over this window (no population
             // "normal" exists for peak flow).
@@ -761,7 +741,6 @@ internal fun metricInsightTiles(
         "inr" -> listOfNotNull(
             // Time in the server-resolved therapeutic range, by the response's own method.
             if (within != null && band.low != null && band.high != null) "In range (${fmtBand(band.low, band.high)})" to "$within%" else null,
-            latest?.let { "Latest INR" to n(it, 2) },
         )
         // Custom metrics + presets without a bespoke block: the server's share of the person's own range.
         else -> if (within == null || band.low == null || band.high == null) emptyList()

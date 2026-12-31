@@ -1534,6 +1534,7 @@ class RollupCoverage(BaseModel):
     clients must fall back to raw rows (or show a rebuilding state), never render.
     ``truncated`` says the requested span exceeded the row cap and the OLDEST buckets
     were dropped — silently truncating would understate a history.
+    ``rebuilding`` asks for another read: each one builds the cache further.
     """
 
     version: int
@@ -1859,8 +1860,9 @@ async def get_measurements_daily(
         )
     cap = min(limit or settings.rollup_max_rows, settings.rollup_max_rows)
     coverage_before = await rollup_coverage(session, family_id)
+    unfinished = False
     if not coverage_before["complete"]:
-        await rebuild_sealed_rollups(session, family_id, current.principal)
+        unfinished = await rebuild_sealed_rollups(session, family_id, current.principal)
         coverage_before = await rollup_coverage(session, family_id)
     elif await pack_on_read(session, family_id, current.principal):
         # Reading ids changed (rows to packed days), so open pages load them again.
@@ -1882,6 +1884,8 @@ async def get_measurements_daily(
     # bracketed by the same complete state, never a partial set fetched before completion.
     if not coverage_before["complete"] or coverage_before != coverage:
         coverage["complete"] = False
+        # The next read goes on with the rebuild: the client asks again until it is done.
+        coverage["rebuilding"] = coverage["rebuilding"] or unfinished
     out: list[MeasurementDailyOut] = []
     for r, stored in rows:
         if not _rollup_payload_usable(stored):

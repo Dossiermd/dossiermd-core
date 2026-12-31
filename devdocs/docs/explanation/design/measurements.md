@@ -213,7 +213,8 @@ band, breaks the band across gaps in the data, and labels itself ("hourly mean, 
 range"). When a chart cannot use the grain its span asks for, it names the reason: the cache is
 rebuilding, has not been built, failed to load or mixes units, or the server refused a raw read as
 too large (more than 100,000 candidate readings), in which case the chart uses buckets instead.
-"Rebuilding" appears only while a rebuild is running. Where raw readings would answer the
+"Preparing your full history" appears only while a rebuild is running, and the client then asks
+again every few seconds until the cache is complete, because each read builds a bit more of it. Where raw readings would answer the
 question, the person can choose "Show anyway" to read up to a year of them.
 
 ## Why charts never compute statistics over buckets or sampled data

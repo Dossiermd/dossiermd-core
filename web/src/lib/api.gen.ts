@@ -23034,6 +23034,7 @@ export interface components {
          *     clients must fall back to raw rows (or show a rebuilding state), never render.
          *     ``truncated`` says the requested span exceeded the row cap and the OLDEST buckets
          *     were dropped — silently truncating would understate a history.
+         *     ``rebuilding`` asks for another read: each one builds the cache further.
          */
         RollupCoverage: {
             /** Built At */

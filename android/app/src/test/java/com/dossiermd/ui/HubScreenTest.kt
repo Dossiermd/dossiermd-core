@@ -647,6 +647,7 @@ class HubScreenTest {
         api.onMethod("me", "PATCH", "{}", statusCode = 503)
         compose.renderScreen { HubScreen(api.repository(), session, hub.id) }
         compose.awaitText("My plan")
+        compose.awaitText("Robert Ellison") // the line above the title, which moves it when it arrives
         val title = compose.onNodeWithText("My hub").fetchSemanticsNode().boundsInRoot
         compose.onNodeWithContentDescription("Add to shortcuts").performClick()
         compose.awaitText("Could not update shortcuts.")

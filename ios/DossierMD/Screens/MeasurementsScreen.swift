@@ -108,8 +108,21 @@ func recentReadingsLabel(_ open: Bool, _ total: Int) -> String {
 /// two same-day readings can be told apart (it was the bare UTC date), then its source.
 /// Twin: android `recentReadingLine`.
 func recentReadingLine(_ m: MeasurementOut) -> String {
-    [fmtInstant(measuredMillis(m.measured_at)), sourceLabel(m.source, m.source_label, m.source_app)]
+    [readingWhen(m), sourceLabel(m.source, m.source_label, m.source_app)]
         .filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
+/// When a reading was taken. A day's total from a device carries a stamp that is no time of day (the
+/// phones' `dayTotalStamp`, noon; the connectors' `day_stamp`, 10:00 UTC), so it names its day only.
+/// TWIN: web `readingWhen` (lib/schedule.ts) ↔ Android `readingWhen`.
+func readingWhen(_ m: MeasurementOut) -> String {
+    let at = measuredMillis(m.measured_at)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = displayZone()
+    let clock = calendar.dateComponents([.hour, .minute, .second], from: Date(timeIntervalSince1970: Double(at) / 1000))
+    let stamped = (clock.hour == 12 && clock.minute == 0 && clock.second == 0) || at % 86_400_000 == 36_000_000
+    return stamped && isCumulativeMetric(m.metric_type, m.custom_metric) && !DAY_TOTAL_TYPED_SOURCES.contains(m.source)
+        ? fmtDay(at) : fmtInstant(at)
 }
 
 /// The documents that some rows were read from: the names that were read, and the ids of those
@@ -456,20 +469,14 @@ struct MeasurementsScreen: View {
             if rawRefused && spanGrain == .raw && chartGrain != .raw { return rawRefusedNote(chartGrain) }
             guard let coverage else { return nil } // fetch failed — the raw chart already stands in
             if !canRenderBuckets(coverage) {
-                return coverage.rebuilding
-                    ? "Rebuilding history — showing individual readings from the last year until " +
-                        "the summary is ready."
-                    : "History summary isn't ready yet — showing individual readings from the " +
-                        "last year."
+                return coverageFallbackNote(rebuilding: coverage.rebuilding,
+                                            clamped: rawWindow.start != requestedWindow.start,
+                                            sampled: chartRows.count >= rawPromoteMaxReadings)
             }
             if mixedUnits {
-                return "This window mixes units, so it isn't summarised — showing individual " +
-                    "readings from the last year."
+                return "This window mixes units, so this chart shows single readings from the last year."
             }
-            if coverage.truncated {
-                return "The oldest summaries were dropped — this chart doesn't reach the very " +
-                    "start of your history."
-            }
+            if coverage.truncated { return "This chart doesn't reach the very start of your history." }
             return nil
         }()
         let series: [MeasurementOut] = {
@@ -595,9 +602,11 @@ struct MeasurementsScreen: View {
         let measFirstRun = measurements.value != nil && readings.isEmpty && knownTotal == 0 &&
             onboardingActive(session, "measurements")
 
-        let columnView = AnyView(
-        ScreenColumn("Measurements") {
-            actionRow(editable: editable)
+        // Day totals mostly sync by themselves, so the figures come before the ways to type one in.
+        // TWIN: Android `entryBelowFigures`, web `backEntry`.
+        let entryBelowFigures = cumulative && !series.isEmpty
+        let entryActions = AnyView(VStack(alignment: .leading, spacing: 12) {
+            actionRow(editable: editable, prominent: !entryBelowFigures)
             if editable {
                 // Beside the chart, for an empty or sparse history too. TWIN: Android
                 // MeasurementBackEntryLinks ↔ web MeasurementsPage back-entry row.
@@ -606,6 +615,11 @@ struct MeasurementsScreen: View {
                     importRoute: fileImportEnabled(session) ? measurementImportPath(memberId: memberId, seriesKey: activeKey) : nil,
                     onNavigate: onNavigate)
             }
+        })
+
+        let columnView = AnyView(
+        ScreenColumn("Measurements") {
+            if !entryBelowFigures { entryActions }
 
             // TWIN: web MeasurementsPage / Android MeasurementsScreen — a failed all-time
             // probe is unreadable history, even when every bounded window is empty.
@@ -730,8 +744,9 @@ struct MeasurementsScreen: View {
                             minor: minorIfRead(activeMemberDto),
                             onRetry: retrySummary
                         )
-                        // Only beside figures: an unavailable summary has no categories to qualify.
-                        if case .figures = analyticsPanelContent(policy, unit) {
+                        // Only beside figures: an unavailable summary has no categories to qualify, nor
+                        // has a day's total.
+                        if !cumulative, case .figures = analyticsPanelContent(policy, unit) {
                             MedicalDisclaimer(
                                 "Categories and reference ranges (e.g. blood-pressure or BMI " +
                                     "classifications) are general guidance, not a diagnosis. Talk to " +
@@ -756,6 +771,7 @@ struct MeasurementsScreen: View {
                     seriesAnnotations: seriesAnnotations
                 )
             }
+            if entryBelowFigures { entryActions }
         }
         .actionWriteErrors(actions)
         .consumeQuickAdd("measurement") { openReading(from: nil) }
@@ -957,6 +973,21 @@ struct MeasurementsScreen: View {
         .loadTask(id: policyKey + "|policy|\(refresh)", into: $policyState) {
             ScopedSummaryState(key: policyKey, state: await vm.repo.measurementSummaryState(fid, policyScope))
         }
+        // Each read takes the server further, so ask until the history is ready, then read the page again.
+        .task(id: "\(measurementsTask)|\(activeKey)|\(coverage?.rebuilding == true)|ready") {
+            guard coverage?.rebuilding == true, !OfflineState.shared.offline else { return }
+            for _ in 0..<historyRetries {
+                guard (try? await Task.sleep(for: .seconds(historyRetrySeconds))) != nil else { return }
+                // A failed read is no answer: the next one may be.
+                guard let answer = try? await vm.repo.api.measurementsDaily(
+                        fid, memberId: memberId, metricType: activeMetric, customMetric: activeCustom,
+                        grain: wantGrain.rawValue, start: bucketStart, end: bucketEnd).coverage else { continue }
+                if !answer.rebuilding {
+                    if !Task.isCancelled { refresh += 1 }
+                    return
+                }
+            }
+        }
         .loadTask(id: "\(memberId)|\(refresh)|w", into: $workouts) {
             try await vm.repo.api.workoutSessionHistory(
                 fid, memberId: memberId, start: workoutStart, end: today()
@@ -1089,17 +1120,20 @@ struct MeasurementsScreen: View {
     // MARK: - Pieces
 
     @ViewBuilder
-    private func actionRow(editable: Bool) -> some View {
+    private func actionRow(editable: Bool, prominent: Bool) -> some View {
         HStack(spacing: 8) {
             // Primary action filled (design), secondary outlined.
             if editable {
-                Button {
+                let log = Button {
                     openReading(from: logAnchor)
                 } label: {
                     Text("Log a reading").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.brandProminent)
-                .focusReturnTarget(logAnchor)
+                if prominent {
+                    log.buttonStyle(.brandProminent).focusReturnTarget(logAnchor)
+                } else {
+                    log.buttonStyle(.bordered).focusReturnTarget(logAnchor)
+                }
             }
             Button(action: onOpenData) {
                 Text("Data table").frame(maxWidth: .infinity)
@@ -1159,8 +1193,12 @@ struct MeasurementsScreen: View {
                     Text(isOther ? (activeCustom ?? "Custom") : metricLabel(activeMetric))
                         .font(.headline)
                         .fontWeight(.semibold)
-                    let rangeText: String = rangeCaptionText(eff, unit: unit) ?? "No reference range"
-                    MutedText(rangeText + (eff.target.map { " · target \(fmtReadingValue($0))" } ?? ""))
+                    // A day's total has no normal range to miss.
+                    let rangeText: String? = rangeCaptionText(eff, unit: unit)
+                        ?? (isCumulativeMetric(activeMetric, activeCustom) ? nil : "No reference range")
+                    let target = eff.target.map { "\(rangeText == nil ? "Target" : "target") \(fmtReadingValue($0))" }
+                    let caption = [rangeText, target].compactMap { $0 }.joined(separator: " · ")
+                    if !caption.isEmpty { MutedText(caption) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if editable {
@@ -1301,7 +1339,7 @@ struct MeasurementsScreen: View {
                                 subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : ""),
                                 trailing: {
                                     if editable {
-                                        RowDeleteButton(description: "Delete \(m.display()) of \(fmtInstant(measuredMillis(m.measured_at)))") { deleteReading = m }
+                                        RowDeleteButton(description: "Delete \(m.display()) of \(readingWhen(m))") { deleteReading = m }
                                     }
                                 }
                             )

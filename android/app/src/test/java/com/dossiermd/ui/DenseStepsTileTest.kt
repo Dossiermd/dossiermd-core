@@ -44,9 +44,9 @@ class DenseStepsTileTest {
         compose.waitUntil(10_000) { api.requests.any { it.endsWith("/measurements/summary") } }
         compose.onNodeWithText(DAY_TOTAL_UNAVAILABLE).assertDoesNotExist()
         answer.countDown()
-        compose.awaitText("8214")
+        compose.awaitText("8,214")
         total = 5000.0
         history = days(5000.0)
-        compose.awaitText("5000")
+        compose.awaitText("5,000")
     }
 }

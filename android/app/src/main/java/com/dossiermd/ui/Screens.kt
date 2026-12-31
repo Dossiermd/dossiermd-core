@@ -385,16 +385,23 @@ fun MeasurementOut.display(): String {
     return if (u.isNotEmpty()) "$body $u" else body
 }
 
-/** One reading figure: a whole number as is ("70", "8210" — never grouped), anything else to
+/** One reading figure: a whole number as is ("70", "8,210"), anything else to
  *  exactly one decimal ("154.3", "100.0"), rounded on the double's EXACT binary value with ties
  *  away from zero — JavaScript's `toFixed(1)`, which web `formatReading` uses. `String.format`
- *  rounds the shortest decimal instead (8123.45 → "8123.5"; web says "8123.4"). TWIN: iOS
- *  `fmtReadingValue`. */
+ *  rounds the shortest decimal instead (8123.45 → "8,123.5"; web says "8,123.4"). Thousands are
+ *  grouped ([groupThousands]). TWIN: iOS `fmtReadingValue`. */
 fun fmtReadingValue(v: Double): String {
     if (!v.isFinite()) return v.toString()
-    if (v % 1.0 == 0.0) return java.math.BigDecimal(v).toPlainString()
+    if (v % 1.0 == 0.0) return groupThousands(java.math.BigDecimal(v).toPlainString())
     val s = java.math.BigDecimal(kotlin.math.abs(v)).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString()
-    return if (v < 0) "-$s" else s
+    return groupThousands(if (v < 0) "-$s" else s)
+}
+
+/** Commas in a printed number's whole part: "464072" → "464,072". For display only, never an input's
+ *  text. TWIN: web `groupThousands` (lib/schedule.ts) ↔ iOS `groupThousands`. */
+fun groupThousands(number: String): String {
+    val whole = number.substringBefore('.')
+    return whole.replace(Regex("(?<=\\d)(?=(\\d{3})+$)"), ",") + number.substring(whole.length)
 }
 
 /** A reference band as shown: "3.9–7.8", or a blood-pressure pair "90–120/60–80" when the second

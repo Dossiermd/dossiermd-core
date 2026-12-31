@@ -31,12 +31,12 @@ class PersonGlucoseAnalyticsTest {
         }
         val repo = api.repository()
         compose.renderScreen { PersonGlucoseAnalytics(repo, FAMILY_ID, "m", "mmol/L", 0) }
-        compose.awaitText("4032")
+        compose.awaitText("4,032")
         compose.onNodeWithText("90D").performClick()
         compose.waitUntil(10_000) { api.requestUrls.count { it.contains("/measurements/summary") } == 2 }
-        compose.onNodeWithText("4032").assertDoesNotExist()
+        compose.onNodeWithText("4,032").assertDoesNotExist()
         wider.countDown()
-        compose.awaitText("25920")
+        compose.awaitText("25,920")
         // Never the readings themselves, however many there are.
         assertEquals(emptyList<String>(), api.requests.filter { it.endsWith("/measurements") })
         assertTrue(api.requestUrls.all { it.contains("agp_slots=48") })

@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -127,8 +126,8 @@ fun DossierBottomBar(
     }
 }
 
-/** The filled centre action, raised 16dp above the bar so it reads as an action rather than a
- *  fifth tab. 48dp, primary, a 999dp circle. */
+/** The filled centre action: 48dp, primary, a 999dp circle. It stays inside the bar, because raised above
+ *  it, it covered the words that scroll under it. */
 @Composable
 private fun AddAction(onAdd: () -> Unit, onAddHold: (() -> Unit)?, focusTarget: FocusReturnTarget?) {
     val target = focusTarget ?: rememberFocusReturnTarget()
@@ -136,7 +135,6 @@ private fun AddAction(onAdd: () -> Unit, onAddHold: (() -> Unit)?, focusTarget: 
     val haptics = LocalHapticFeedback.current
     Box(
         Modifier
-            .offsetUp(Space.barActionRaise)
             .size(Space.barAction)
             .focusReturnTarget(target)
             .clip(CircleShape)
@@ -336,17 +334,6 @@ fun DossierNavRail(
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
-
-/** Raise a composable above its row without reserving the space, so the bar keeps its own height
- *  and the action overhangs it. */
-private fun Modifier.offsetUp(by: androidx.compose.ui.unit.Dp) = this.then(
-    Modifier.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) {
-            placeable.placeRelative(0, -by.roundToPx())
-        }
-    },
-)
 
 /**
  * Which navigation form this window takes.

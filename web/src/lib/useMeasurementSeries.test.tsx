@@ -333,7 +333,7 @@ describe("useMeasurementSeries — sparse → raw promotion", () => {
     expect(result.current.promoted).toBe(false);
     expect(result.current.grain).toBe("hour");
     expect(result.current.points[0].id).toMatch(/^rollup:/);
-    expect(result.current.note).toMatch(/^Only the most recent part of this history/);
+    expect(result.current.note).toMatch(/^This chart doesn.t reach the very start/);
     expect(net.rawCalls()).toHaveLength(0);
   });
 
@@ -377,6 +377,19 @@ describe("useMeasurementSeries — coverage fallback (unchanged by promotion)", 
     // sparse fallback series would draw eleven months of axis it holds no data for.
     expect(result.current.domain.startMs).toBe(clamped.startMs);
   });
+
+  it("asks again while the server prepares the history, and says nothing once it is ready", async () => {
+    let reads = 0;
+    serve({
+      daily: () => ({ coverage: ++reads === 1 ? { ...NOT_BUILT, rebuilding: true } : COMPLETE, days: [bucket(recentDay(32), 1)] }),
+      raw: () => [reading("r1", 10)],
+    });
+    const { result } = mood({ preset: "1y" });
+
+    await waitFor(() => expect(result.current.note).toBe(fallbackNote("rebuilding", RAW_ANALYTICS_DAYS)));
+    await waitFor(() => expect(result.current.note).toBeNull(), { timeout: 5_000 });
+    expect(reads).toBeGreaterThan(1);
+  }, 10_000);
 
   it("'All' reports an unbounded domain start even when a fallback clamped the fetch", async () => {
     // Live apps pass startMs null for All on every path (Android/iOS do): the chart then starts

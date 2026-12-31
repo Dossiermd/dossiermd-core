@@ -597,12 +597,14 @@ func formatBytes(_ bytes: Int64) -> String {
 /// (collapsed by default).
 struct ExpandSection<Content: View>: View {
     let label: String
+    let alignStart: Bool
     let onOpenChange: (Bool) -> Void
     @ViewBuilder let content: () -> Content
     @State private var open: Bool
 
-    init(_ label: String, defaultOpen: Bool = false, onOpenChange: @escaping (Bool) -> Void = { _ in }, @ViewBuilder content: @escaping () -> Content) {
+    init(_ label: String, defaultOpen: Bool = false, alignStart: Bool = false, onOpenChange: @escaping (Bool) -> Void = { _ in }, @ViewBuilder content: @escaping () -> Content) {
         self.label = label
+        self.alignStart = alignStart
         self.onOpenChange = onOpenChange
         self._open = State(initialValue: defaultOpen)
         self.content = content
@@ -618,7 +620,7 @@ struct ExpandSection<Content: View>: View {
                 Text((open ? "▾  " : "▸  ") + label)
                     .font(.subheadline)
                     .foregroundStyle(Color.brandPrimary)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: alignStart ? .leading : .center)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isButton)

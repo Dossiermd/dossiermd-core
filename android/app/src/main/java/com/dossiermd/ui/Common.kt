@@ -112,16 +112,14 @@ fun ScreenColumn(
     DossierScreen(
         header = {
             Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                if (resolvedBack != null) BackChevron(resolvedBack)
-                // The chevron above is the one Back; the header below must not draw the shell's again.
-                CompositionLocalProvider(LocalScreenBack provides null) {
+                PushedHeader(resolvedBack, resolvedTrailing) { headerTrailing ->
                     ScreenHeader(
                         title = title,
                         titleModifier = if (focusTitle) Modifier.focusRequester(titleFocus).focusable() else Modifier,
                         eyebrow = eyebrow,
                         intro = intro,
                         aboveTitle = aboveTitle,
-                        trailing = resolvedTrailing,
+                        trailing = headerTrailing,
                         below = resolvedBelow,
                         eyebrowAsLabel = eyebrowAsLabel,
                         titleVariant = titleVariant,
@@ -174,20 +172,12 @@ fun LazyScreenColumn(
     val resolvedBack = onBack ?: LocalScreenBack.current
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            // Full width: the chevron's band is the top of the header, not a 48dp tile of it. Sized
-            // to its content, the rest of that line showed the page background beside the chevron.
-            if (resolvedBack != null) {
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                    BackChevron(resolvedBack)
-                }
-            }
-            // The chevron above is the one Back; the header below must not draw the shell's again.
-            CompositionLocalProvider(LocalScreenBack provides null) {
+            PushedHeader(resolvedBack, resolvedTrailing) { headerTrailing ->
                 ScreenHeader(
                     title = title,
                     eyebrow = eyebrow,
                     intro = intro,
-                    trailing = resolvedTrailing,
+                    trailing = headerTrailing,
                     below = resolvedBelow,
                     titleVariant = titleVariant,
                 )
@@ -227,7 +217,32 @@ fun LazyScreenColumn(
     }
 }
 
-/** The back affordance the drawings put above a pushed screen's title: a chevron on its own line in
+/** A pushed screen's header: Back and the screen's action share the top line, so the title sits right under
+ *  them. [header] draws the title, with the trailing it is still given: all of it on a screen without Back. */
+@Composable
+private fun PushedHeader(onBack: (() -> Unit)?, trailing: (@Composable () -> Unit)?, header: @Composable (trailing: (@Composable () -> Unit)?) -> Unit) {
+    if (onBack == null) return header(trailing)
+    val shellTrailing = LocalScreenTrailing.current
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        BackChevron(onBack)
+        Row(
+            Modifier.padding(start = 12.dp, end = Space.gutter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            trailing?.invoke()
+            if (shellTrailing !== trailing) shellTrailing?.invoke()
+        }
+    }
+    // The line above holds the one Back and the shell's own chip; the header must draw neither again.
+    CompositionLocalProvider(LocalScreenBack provides null, LocalScreenTrailing provides null, com.dossiermd.ui.design.LocalHeaderTop provides 0.dp) { header(null) }
+}
+
+/** The back affordance the drawings put above a pushed screen's title: a chevron on the top line of
  *  the header band, auto-mirrored for RTL, at a full hit target. */
 @Composable
 internal fun BackChevron(onBack: () -> Unit) {

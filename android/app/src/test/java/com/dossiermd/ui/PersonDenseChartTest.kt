@@ -55,9 +55,11 @@ class PersonDenseChartTest {
         }
         fun reads() = api.requests.count { it.contains("measurements/summary") }
         compose.waitUntil(10_000) { reads() > 0 }
-        compose.waitForIdle()
+        // The first read is over, so only the new birth date can start another.
+        compose.settleFakeApi()
         val before = reads()
-        minor = true
+        compose.runOnIdle { minor = true }
+        compose.waitForIdle()
         compose.waitUntil(10_000) { reads() > before }
     }
 

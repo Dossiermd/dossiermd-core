@@ -1,3 +1,4 @@
+import { TYPED_SOURCES } from "./dayTotals";
 import { SOURCE_LABEL } from "./labs";
 import type {
   CalendarEvent,
@@ -10,7 +11,7 @@ import type {
 } from "./types";
 import { metricValueOrNull, metricDefinition } from "./units";
 import { classifyRange, type ResolvedRange as ResolvedBand } from "./measurementSummary";
-import { today, userMeasurementPrefs, userTempUnit } from "./utils";
+import { formatDate, formatDateTime, today, userMeasurementPrefs, userTempUnit, zonedHhmm } from "./utils";
 
 export const EVENT_TYPES: { value: EventType; label: string }[] = [
   { value: "appointment", label: "Appointment" },
@@ -484,11 +485,31 @@ export function formatReading(m: Pick<Measurement, "metric_type" | "value" | "va
   return unit ? `${body} ${unit}` : body;
 }
 
-/** One reading figure: a whole number as is ("70"), anything else to exactly one decimal
- *  ("154.3", "100.0"). Reference bands and targets print through it too, so a converted band
+/** One reading figure: a whole number as is ("70", "8,210"), anything else to exactly one decimal
+ *  ("154.3", "100.0"), thousands grouped. Reference bands and targets print through it too, so a converted band
  *  reads "70.3–140.5", never 70.27098. TWIN: Android/iOS `fmtReadingValue`. */
 export function formatReadingValue(n: number): string {
-  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  return groupThousands(Number.isInteger(n) ? String(n) : n.toFixed(1));
+}
+
+/** Commas in a printed number's whole part: "464072" → "464,072". For display only, never an input's
+ *  text. TWIN: Android/iOS `groupThousands`. */
+export function groupThousands(number: string): string {
+  const [whole, ...rest] = number.split(".");
+  return [whole.replace(/\B(?=(\d{3})+$)/g, ","), ...rest].join(".");
+}
+
+/** When a reading was taken. A day's total from a device carries a stamp that is no time of day (the
+ *  phones' `dayTotalStamp`, noon; the connectors' `day_stamp`, 10:00 UTC), so it names its day only. TWIN: Android/iOS `readingWhen`. */
+export function readingWhen(m: Pick<Measurement, "metric_type" | "custom_metric" | "source" | "measured_at">): string {
+  const at = Date.parse(m.measured_at);
+  const stamped = at % 60_000 === 0 && (zonedHhmm(m.measured_at) === "12:00" || at % 86_400_000 === 36_000_000);
+  return stamped && isCumulativeMetric(m.metric_type, m.custom_metric) && !TYPED_SOURCES.includes(m.source ?? "") ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
+}
+
+/** The line under a day's total: "Today so far", or its day. TWIN: Android `dayTotalCaption`. */
+export function dayTotalCaption(day: string): string {
+  return day === today() ? "Today so far" : formatDate(day);
 }
 
 /** A reference band as shown: "3.9–7.8", or a blood-pressure pair "90–120/60–80" when the second

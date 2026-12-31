@@ -130,7 +130,7 @@ struct GlucoseAnalyticsCard: View {
                 HStack(spacing: 8) {
                     if let gmi = estimates?.gmi_percent { GlucoseStatTile(label: "GMI (est. A1c)", value: "\(fmt(gmi))%") }
                     if let cv = estimates?.cv_population_percent { GlucoseStatTile(label: "CV (aim <36%)", value: "\(fmt(cv))%") }
-                    GlucoseStatTile(label: "Readings", value: String(s.n))
+                    GlucoseStatTile(label: "Readings", value: groupThousands(String(s.n)))
                 }
             }
             if sparse { MutedText(SUMMARY_SPARSE).padding(.top, 6) }

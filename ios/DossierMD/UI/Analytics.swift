@@ -134,7 +134,7 @@ func weekdayFromSummary(_ byWeekday: [WeekdayStat]) -> [Bucket] {
 }
 
 private func n(_ v: Double, _ dp: Int = 1) -> String {
-    v == Double(Int64(v)) ? String(Int64(v)) : String(format: "%.\(dp)f", v)
+    groupThousands(v == Double(Int64(v)) ? String(Int64(v)) : String(format: "%.\(dp)f", v))
 }
 
 /// A figure the summary may not carry.
@@ -176,40 +176,68 @@ private struct TrendPillRow: View {
     }
 }
 
-private struct StatTiles: View {
-    let tiles: [(String, String)]
-    // Widen a tile whose value is long — a paired BP range ("118/72–132/88 mmHg") is clipped at
-    // 104pt on one line. Twin: android StatTiles tileWidth/valueMaxLines.
-    var minTileWidth: CGFloat = 104
-    var valueLineLimit: Int = 1
+/// The one figure that sums the window up, large, with its unit small beside it. TWIN: web/Android `LeadFigure`.
+private struct LeadFigure: View {
+    let label: String
+    let value: String
 
     var body: some View {
-        // Borderless serif-number grid (the design's analytics block), ~3 per row.
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: minTileWidth), spacing: 8, alignment: .topLeading)],
-            alignment: .leading,
-            spacing: 8
-        ) {
-            ForEach(tiles.indices, id: \.self) { i in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(tiles[i].1)
-                        .font(.title3.weight(.medium))
-                        .fontDesign(.serif)
-                        .lineLimit(valueLineLimit)
-                    MutedText(tiles[i].0)
+        let figure = value.prefix { $0 != " " }
+        VStack(alignment: .leading, spacing: 4) {
+            MutedText(label)
+            Text(figure).font(.largeTitle.weight(.medium)).fontDesign(.serif)
+                + Text(value.dropFirst(figure.count)).font(.subheadline).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Figures one under the other, name left and value right, so they line up at every text size and
+/// whatever their length ("118/72–132/88 mmHg"). TWIN: web/Android `FigureRows`.
+private struct FigureRows: View {
+    let rows: [(String, String)]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(rows.indices, id: \.self) { i in
+                if i > 0 { Divider() }
+                HStack(spacing: 16) {
+                    Text(rows[i].0).font(.subheadline).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Text(rows[i].1).fontWeight(.semibold).multilineTextAlignment(.trailing)
                 }
-                .padding(.vertical, 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .accessibilityElement(children: .combine)
             }
         }
     }
+}
+
+/// The panel's figures: the one that leads, and the rest in reading order. A figure stands once: "Latest"
+/// and "Range" cover what an insight would repeat. TWIN: web/Android `panelFigures`.
+func panelFigures(
+    _ metric: String, _ s: SeriesSummaryOut, _ unit: String?, cumulative: Bool, sparse: Bool, minor: Bool
+) -> (lead: (String, String)?, rows: [(String, String)]) {
+    let u = unitSuffix(unit)
+    if cumulative {
+        guard let daily = s.daily_totals else { return (nil, []) }
+        return (("Daily average", n(daily.mean, 0) + u),
+                [("Best day", n(daily.max, 0) + u), ("Total", n(daily.total, 0) + u)])
+    }
+    let insights = metricInsightTiles(metric, s, unit, sparse, minor)
+    if metric == "blood_pressure" { return (insights.first, Array(insights.dropFirst()) + bpKeyFigureTiles(s, unit)) }
+    return (("Average", s.mean.map { n($0) + u } ?? "—"), insights + [
+        ("Latest", s.latest.map { n($0.value, metric == "inr" ? 2 : 1) + u } ?? "—"),
+        ("Range", "\(figure(s.min))–\(figure(s.max))\(u)"),
+    ])
 }
 
 /// The panel's count line: readings, or logged days for a cumulative metric. TWIN: web
 /// MetricAnalyticsPanel, Android `analyticsCountLine`.
 func analyticsCountLine(_ s: SeriesSummaryOut, _ cumulative: Bool) -> String {
     let count = cumulative ? s.daily_totals?.days_logged ?? 0 : s.n
-    return "\(count) \(cumulative ? "day" : "reading")\(count == 1 ? "" : "s")"
+    return "\(groupThousands(String(count))) \(cumulative ? "day" : "reading")\(count == 1 ? "" : "s")"
 }
 
 /// Says that one typo (260 kg among 82s) is dragging the plain average, or nil. Full tier,
@@ -298,14 +326,12 @@ struct MetricAnalyticsPanel: View {
         let band = drawableBand(s.resolved_range)
         // Every BP trend / "more statistics" figure is computed over the systolic value — say so.
         let isBp = metric == "blood_pressure"
-        SectionCard("Analytics") {
-            MutedText(analyticsCountLine(s, cumulative))
+        let shown = panelFigures(metric, s, unit, cumulative: cumulative, sparse: sparse, minor: minor != false)
+        SectionCard("Analytics", action: { MutedText(analyticsCountLine(s, cumulative)) }) {
             if let note = summaryExclusionNote(s) { MutedText(note) }
 
-            // Lead with the plain-language interpretation (category / % in range …).
-            MetricInsights(metric: metric, summary: s, unit: unit, sparse: sparse, minor: minor, onOpenGrowth: onOpenGrowth)
-
-            keyFigures(s, sparse: sparse)
+            if let lead = shown.lead { LeadFigure(label: lead.0, value: lead.1) }
+            if !cumulative, !isBp, !sparse, let note = extremeAverageNote(s, unit) { MutedText(note) }
 
             if !sparse, !cumulative, let trend = s.trend {
                 // Coloured by whether the move is in the metric's GOOD direction.
@@ -314,6 +340,10 @@ struct MetricAnalyticsPanel: View {
                              value: "\(n(abs(trend.delta)))\(unitSuffix(unit))",
                              label: isBp ? "Recent trend (systolic)" : "Recent trend")
             }
+
+            FigureRows(rows: shown.rows)
+            // A known child's BMI: the Growth note stands where the adult category would be.
+            if metric == "bmi", s.latest != nil, minor == true { BmiChildNote(onOpenGrowth: onOpenGrowth) }
 
             if sparse {
                 // A sparse window stops at its key figures: a share, median or distribution of 2–4
@@ -326,37 +356,18 @@ struct MetricAnalyticsPanel: View {
                     RangeBar(shares: shares, title: summaryMethodLabel(s.range_method) ?? SUMMARY_SHARE_OF_READINGS,
                              caption: isBp ? bpRangeCaption(band.low, band.high, band.value2Low, band.value2High, unit) : nil)
                 }
-                if !cumulative { moreStatistics(s, isBp: isBp) }
-                ExpandSection("Distribution & patterns") { patterns(s, band: band, isBp: isBp) }
+                if cumulative {
+                    PatternBars(title: "Average by weekday\(unitTitle)", buckets: weekdayFromSummary(s.daily_totals?.by_weekday ?? []))
+                } else {
+                    moreStatistics(s, isBp: isBp)
+                }
+                ExpandSection(cumulative ? "Distribution" : "Distribution & patterns", alignStart: true) { patterns(s, band: band, isBp: isBp) }
             }
         }
     }
 
-    /// A few key figures, large; the rest lives under "More statistics".
-    @ViewBuilder
-    private func keyFigures(_ s: SeriesSummaryOut, sparse: Bool) -> some View {
-        let u = unitSuffix(unit)
-        if cumulative {
-            if let daily = s.daily_totals {
-                StatTiles(tiles: [
-                    ("Daily average", n(daily.mean, 0) + u),
-                    ("Best day", n(daily.max, 0) + u),
-                    ("Total", n(daily.total, 0) + u),
-                    ("Days logged", String(daily.days_logged)),
-                ])
-            }
-        } else if metric == "blood_pressure" {
-            // Wider, two-line tiles so "118/72–132/88 mmHg" is never clipped.
-            StatTiles(tiles: bpKeyFigureTiles(s, unit), minTileWidth: 160, valueLineLimit: 2)
-        } else {
-            StatTiles(tiles: [
-                ("Latest", s.latest.map { n($0.value) + u } ?? "—"),
-                ("Average", s.mean.map { n($0) + u } ?? "—"),
-                ("Range", "\(figure(s.min))–\(figure(s.max))\(u)"),
-            ])
-            if !sparse, let note = extremeAverageNote(s, unit) { MutedText(note) }
-        }
-    }
+    /// " (steps)", ending a chart's title.
+    private var unitTitle: String { (unit?.isEmpty ?? true) ? "" : " (\(unit!))" }
 
     /// Progressive disclosure: the statistician's detail, hidden until asked for. For blood
     /// pressure these are systolic, and the labels say so.
@@ -371,8 +382,7 @@ struct MetricAnalyticsPanel: View {
         if let sd = s.sd, let mean = s.mean, mean != 0, !isIntervalScale(metric, s.unit) {
             tiles.append(("Consistency (CV)\(sfx)", "\(n(sd / abs(mean) * 100, 0))%"))
         }
-        tiles.append(("Readings", String(s.n)))
-        return ExpandSection("More statistics") { StatTiles(tiles: tiles) }
+        return ExpandSection("More statistics", alignStart: true) { FigureRows(rows: tiles) }
     }
 
     /// Progressive disclosure: distribution, timing patterns, population context.
@@ -382,18 +392,17 @@ struct MetricAnalyticsPanel: View {
             // Paired: each half gets its own titled chart; the diastolic one shades its own band.
             HistogramView(bins: s.histogram, total: s.n, low: band.low, high: band.high, unit: unit, title: "Systolic distribution")
             HistogramView(bins: v2.histogram, total: v2.n, low: band.value2Low, high: band.value2High, unit: unit, title: "Diastolic distribution")
-            PatternBars(title: "Systolic by time of day", buckets: partOfDayFromSummary(s.by_hour))
-            PatternBars(title: "Diastolic by time of day", buckets: partOfDayFromSummary(v2.by_hour))
-            PatternBars(title: "Systolic by weekday", buckets: weekdayFromSummary(s.by_weekday))
-            PatternBars(title: "Diastolic by weekday", buckets: weekdayFromSummary(v2.by_weekday))
+            PatternBars(title: "Systolic by time of day\(unitTitle)", buckets: partOfDayFromSummary(s.by_hour))
+            PatternBars(title: "Diastolic by time of day\(unitTitle)", buckets: partOfDayFromSummary(v2.by_hour))
+            PatternBars(title: "Systolic by weekday\(unitTitle)", buckets: weekdayFromSummary(s.by_weekday))
+            PatternBars(title: "Diastolic by weekday\(unitTitle)", buckets: weekdayFromSummary(v2.by_weekday))
         } else if cumulative {
             HistogramView(bins: s.daily_totals?.histogram ?? [], total: s.daily_totals?.days_logged ?? 0,
                           low: band.low, high: band.high, unit: unit, noun: "days")
-            PatternBars(title: "Average by weekday", buckets: weekdayFromSummary(s.daily_totals?.by_weekday ?? []))
         } else {
             HistogramView(bins: s.histogram, total: s.n, low: band.low, high: band.high, unit: unit)
-            PatternBars(title: "By time of day", buckets: partOfDayFromSummary(s.by_hour))
-            PatternBars(title: "By weekday", buckets: weekdayFromSummary(s.by_weekday))
+            PatternBars(title: "By time of day\(unitTitle)", buckets: partOfDayFromSummary(s.by_hour))
+            PatternBars(title: "By weekday\(unitTitle)", buckets: weekdayFromSummary(s.by_weekday))
         }
         // The reference tables are adults' (18 and over).
         if !cumulative, minor == false {
@@ -402,32 +411,36 @@ struct MetricAnalyticsPanel: View {
     }
 }
 
-/// Small labelled bar chart for pattern breakdowns (time-of-day, weekday).
+/// One bar per time of day or weekday, each with its name and its value, so every one can be read. The
+/// title says what is measured and its unit. TWIN: web/Android `PatternBars`.
 private struct PatternBars: View {
     let title: String
     let buckets: [Bucket]
 
     var body: some View {
-        if buckets.filter({ $0.count > 0 }).count >= 2 {
-            let maxMean = Swift.max(buckets.map { $0.mean }.max() ?? 0.0, 1.0)
-            VStack(alignment: .leading, spacing: 2) {
+        let shown = buckets.filter { $0.count > 0 }
+        if shown.count >= 2 {
+            let maxMean = Swift.max(shown.map { $0.mean }.max() ?? 0.0, 1.0)
+            let dp = maxMean >= 100 ? 0 : 1
+            VStack(alignment: .leading, spacing: 6) {
                 MutedText(title)
-                Canvas { ctx, size in
-                    let gap: CGFloat = 6
-                    let bw = (size.width - gap * CGFloat(buckets.count - 1)) / CGFloat(buckets.count)
-                    for (i, b) in buckets.enumerated() where b.count > 0 {
-                        let h = size.height * CGFloat(b.mean / maxMean)
-                        let rect = CGRect(x: CGFloat(i) * (bw + gap), y: size.height - h, width: bw, height: h)
-                        ctx.fill(Path(rect), with: .color(Color.brandPrimary.opacity(0.6)))
+                Grid(horizontalSpacing: 10, verticalSpacing: 6) {
+                    ForEach(shown.indices, id: \.self) { i in
+                        GridRow {
+                            Text(shown[i].label).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+                            GeometryReader { geo in
+                                UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
+                                    .fill(Color.brandPrimary.opacity(0.6))
+                                    .frame(width: geo.size.width * Swift.max(0, CGFloat(shown[i].mean / maxMean)))
+                            }
+                            .frame(height: 12)
+                            .accessibilityHidden(true)
+                            Text(n(shown[i].mean, dp)).monospacedDigit().gridColumnAlignment(.trailing)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
-                .frame(height: 64)
-                .accessibilityLabel("\(title) chart; values listed below")
-                MutedText(
-                    buckets.filter { $0.count > 0 }
-                        .map { "\($0.label.prefix(3)) \(n($0.mean))" }
-                        .joined(separator: " · ")
-                )
+                .font(.footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)
@@ -632,31 +645,6 @@ func correlationLabel(_ r: Double) -> String {
     return "very weak"
 }
 
-private struct MetricInsights: View {
-    let metric: String
-    let summary: SeriesSummaryOut
-    let unit: String?
-    let sparse: Bool
-    let minor: Bool?
-    let onOpenGrowth: (() -> Void)?
-
-    var body: some View {
-        let tiles = metricInsightTiles(metric, summary, unit, sparse, minor != false)
-        if !tiles.isEmpty {
-            StatTiles(
-                tiles: tiles,
-                // "182/110 mmHg" needs the room its key figures get.
-                minTileWidth: metric == "blood_pressure" ? 160 : 104,
-                valueLineLimit: metric == "blood_pressure" ? 2 : 1
-            )
-        }
-        // A known child's BMI: the Growth note stands where the adult category would be.
-        if metric == "bmi", summary.latest != nil, minor == true {
-            BmiChildNote(onOpenGrowth: onOpenGrowth)
-        }
-    }
-}
-
 /// The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
 /// "Average BP" insight above them. Both halves of Latest are one reading's; the extremes are each
 /// component's own. TWIN: web MetricAnalyticsPanel, Android `bpKeyFigureTiles`.
@@ -668,7 +656,7 @@ func bpKeyFigureTiles(_ s: SeriesSummaryOut, _ unit: String?) -> [(String, Strin
     ]
 }
 
-/// The plain-language insight block's tiles (label, value), from the summary only; empty renders
+/// The plain-language insight block's figures (label, value), from the summary only; empty renders
 /// nothing. A `sparse` window keeps the categories, extremes and ratios but drops every share of
 /// readings. No tile compares readings with a FIXED band: a share is the server's own, of the range it
 /// resolved for this person. BP's stage line is a recorded exception (tracked as an issue).
@@ -696,26 +684,16 @@ func metricInsightTiles(
         if let dia, s.verdicts.contains(where: { $0.basis == "window_mean" }) { t.append(("Category", bpCategory(sys, dia))) }
         if !sparse, let below = stages.percentage { t.append(("Below 130/80", "\(Int(mathRound(below)))%")) }
         return t
-    case "heart_rate":
-        return [
-            ("Lowest", "\(figure(s.min, 0))\(u)"),
-            ("Peak", "\(figure(s.max, 0))\(u)"),
-        ]
     case "weight":
         guard let first = s.first, let last = s.last else { return [] }
         let change = last - first
-        return [
-            ("Net change", "\(change >= 0 ? "+" : "")\(n(change))\(u)"),
-            ("Lowest", "\(figure(s.min))\(u)"),
-        ]
+        return [("Net change", "\(change >= 0 ? "+" : "")\(n(change))\(u)")]
     case "bmi":
-        guard let latest = s.latest?.value else { return [] }
-        guard let cat = bmiCategory(latest, minor) else { return [("Latest BMI", n(latest))] }
-        return [("Latest BMI", n(latest)), ("Category", cat)]
-    case "temperature":
-        return [("Highest", "\(figure(s.max))\(u)")]
-    case "oxygen_saturation":
-        return [("Lowest SpO₂", "\(figure(s.min))%")]
+        guard let latest = s.latest?.value, let cat = bmiCategory(latest, minor) else { return [] }
+        return [("Category", cat)]
+    // The average, the latest and the range say it all.
+    case "heart_rate", "temperature", "oxygen_saturation":
+        return []
     case "peak_flow":
         // Asthma action-plan zones are % of PERSONAL BEST over this window (no population
         // "normal" exists for peak flow).
@@ -729,10 +707,8 @@ func metricInsightTiles(
         ]
     case "inr":
         // Time in the server-resolved therapeutic range, by the response's own method.
-        var t: [(String, String)] = []
-        if let within, let low = band.low, let high = band.high { t.append(("In range (\(fmtBand(low, high)))", "\(within)%")) }
-        if let latest = s.latest?.value { t.append(("Latest INR", n(latest, 2))) }
-        return t
+        guard let within, let low = band.low, let high = band.high else { return [] }
+        return [("In range (\(fmtBand(low, high)))", "\(within)%")]
     default:
         // Custom metrics + presets without a bespoke block: the server's share of the person's own range.
         guard let within, let low = band.low, let high = band.high else { return [] }

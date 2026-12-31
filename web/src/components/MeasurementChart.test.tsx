@@ -902,7 +902,7 @@ it("draws one source per day when a phone and a cloud wearable both report it", 
   const phone = {...mood(at, 9000), id: "phone", source: "health_app"} as Measurement;
   const ring = {...mood(at + 60_000, 8000), id: "ring", source: "device", source_app: "Oura"} as Measurement;
   const {container} = render(<MeasurementChart data={[phone, ring]} cumulative measurementWindow={win} range={{preset: "custom", start: "2026-10-16", end: "2026-10-16"}} showControls={false} />);
-  expect(container.querySelector("svg title")?.textContent).toContain("8000");
+  expect(container.querySelector("svg title")?.textContent).toContain("8,000");
   expect(container.textContent).not.toContain("17000");
 });
 
@@ -915,8 +915,8 @@ it("draws a cloud day total on its own day in New Zealand, beside the phone's ne
   try {
     const {container} = render(<MeasurementChart data={[ring, phone]} cumulative measurementWindow={win} range={range} showControls={false} />);
     const titles = [...container.querySelectorAll("svg title")].map(t => t.textContent ?? "");
-    expect(titles.find(t => t.includes("8000"))).toContain(formatDate("2026-10-08"));
-    expect(titles.find(t => t.includes("9000"))).toContain(formatDate("2026-10-09"));
+    expect(titles.find(t => t.includes("8,000"))).toContain(formatDate("2026-10-08"));
+    expect(titles.find(t => t.includes("9,000"))).toContain(formatDate("2026-10-09"));
   } finally {setUserTimeZone(undefined);}
 });
 

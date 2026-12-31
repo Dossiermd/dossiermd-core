@@ -192,15 +192,19 @@ describe("fallbackReason", () => {
 });
 
 describe("fallbackNote", () => {
-  it("never claims a rebuild is under way unless one is", () => {
-    expect(fallbackNote("not-built", 30)).not.toMatch(/rebuild/i);
-    expect(fallbackNote("rebuilding", 30)).toMatch(/rebuild/i);
+  it("never claims a history is being prepared unless it is", () => {
+    expect(fallbackNote("not-built", 30)).not.toMatch(/preparing/i);
+    expect(fallbackNote("rebuilding", 30)).toMatch(/preparing/i);
   });
 
   it("says how much is shown, so a clamped window is never silent", () => {
     for (const reason of ["not-built", "rebuilding", "error", "mixed-units"] as const) {
       expect(fallbackNote(reason, 30)).toContain("30");
     }
+  });
+
+  it("says when every day is shown but the readings are thinned", () => {
+    expect(fallbackNote("not-built", null)).toBe("Your full history can't be shown right now. This chart shows a sample of your readings.");
   });
 
   it("explains mixed units in terms the user can act on", () => {

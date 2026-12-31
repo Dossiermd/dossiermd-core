@@ -9,9 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Dot } from "@/components/ui/section";
 import { readingStatus, type SummaryState } from "@/lib/measurementSummary";
 import { rangeVerdictLabel } from "@/lib/ranges";
-import { formatReading, measurementSourceLabel } from "@/lib/schedule";
+import { formatReading, measurementSourceLabel, readingWhen } from "@/lib/schedule";
 import type { Measurement } from "@/lib/types";
-import { formatDateTime } from "@/lib/utils";
 
 /**
  * One recent reading — the canonical "measurement row" shared by the Measurements page and the
@@ -54,7 +53,7 @@ export function RecentReadingRow({
           </Badge>}
         </div>
         <p className="text-[12px] font-medium text-muted-foreground">
-          {formatDateTime(m.measured_at)}
+          {readingWhen(m)}
           {m.notes ? ` · ${m.notes}` : ""}
           {m.document_id && <span className="block"><ReadingDocument documentId={m.document_id} /></span>}
           {!checked && <span className="block">{measurementReviewLabel("unconvertible")}</span>}
@@ -77,7 +76,7 @@ export function RecentReadingRow({
                 variant="ghost"
                 size="icon"
                 aria-label="Edit measurement"
-                title={`Edit ${formatReading(m)} from ${formatDateTime(m.measured_at)}`}
+                title={`Edit ${formatReading(m)} from ${readingWhen(m)}`}
                 onClick={onEdit}
               >
                 <Pencil aria-hidden="true" />
@@ -88,7 +87,7 @@ export function RecentReadingRow({
                 variant="ghost"
                 size="icon"
                 aria-label="Delete measurement"
-                title={`Delete ${formatReading(m)} from ${formatDateTime(m.measured_at)}`}
+                title={`Delete ${formatReading(m)} from ${readingWhen(m)}`}
                 disabled={deleting}
                 onClick={onDelete}
               >

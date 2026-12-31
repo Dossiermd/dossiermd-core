@@ -52,6 +52,7 @@ import {
 } from "@/lib/timeRange";
 import { SPARSE_READINGS, sparseNudge } from "@/lib/rollup";
 import { measurementIndexQuery, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { summaryForDisplay } from "@/lib/measurementSummary";
 import { SUMMARY_AGP_SLOTS, summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
@@ -74,11 +75,13 @@ import {
   metricUnit,
   seriesLabel,
   accountDisplayUnit,
+  dayTotalCaption,
+  readingWhen,
 } from "@/lib/schedule";
 import { ageInYears } from "@/lib/age";
 import { isKnownMinor } from "@/lib/analytics";
 import type { Measurement, MeasurementAnnotation, Member, MetricType } from "@/lib/types";
-import { effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm, zonedIso } from "@/lib/utils";
+import { effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -422,6 +425,13 @@ export function MeasurementsPage() {
     latest && (!recentNewest || Date.parse(latest.measured_at) >= Date.parse(recentNewest.measured_at))
       ? latest : recentNewest;
   const newest = newestOriginal ? shown(newestOriginal) : null;
+  // A day's metric leads with its latest day's total: the server's own sum, for the readings here may
+  // be a few of that day's. Without that sum the newest reading stands, named as one.
+  // Twin: Android MeasurementsScreen `dayTotal`.
+  const daySummary = cumulative && activeSummary ? (displayUnit ? summaryForDisplay(activeSummary, displayUnit) : activeSummary) : null;
+  const latestDay = daySummary?.daily_totals && daySummary.latest
+    ? { total: daySummary.daily_totals.last, day: isoDateInZone(daySummary.latest.measured_at, zone) ?? "" }
+    : null;
   const newestMs = newestOriginal ? Date.parse(newestOriginal.measured_at) : null;
 
   // Auto-fit: on arrival and on each metric/person change, open on the narrowest window
@@ -536,6 +546,31 @@ export function MeasurementsPage() {
   const weightGoal = member ? weightGoalGate(member, today()) : "hide";
 
   if (!activeUnit) return <LoadingScreen />;
+
+  // Back-entry beside the chart, for an empty or sparse history too. Writers only;
+  // the importer link is offered only where the file importer is switched on. A day's metric
+  // mostly syncs by itself, so there it stands below the chart.
+  const backEntry = member && seriesKnown && (
+    <WriteGate>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <AddMeasurementDialog
+          key={`day-${activeKey}`}
+          familyId={activeUnit.id}
+          member={member}
+          defaultMetric={activeMetric}
+          defaultCustom={activeCustom ?? ""}
+          knownCustom={knownCustom}
+          initialMode="day"
+          initialUnit={chartUnit}
+          importHref={importHref}
+          trigger={<Button variant="outline" size="sm">Enter several readings</Button>}
+        />
+        {importHref
+          ? <Link to={importHref} className={buttonVariants({ variant: "link", size: "sm" })}>Import readings from a file</Link>
+          : <span className="text-muted-foreground">{IMPORT_UNAVAILABLE}</span>}
+      </div>
+    </WriteGate>
+  );
 
   return (
     <div className="">
@@ -675,13 +710,13 @@ export function MeasurementsPage() {
             </div>
           </div>
 
-          {newest && (
+          {newest && !(cumulative && pageSummary.isLoading) && (
             <div>
               <p className="font-serif text-[34px] font-semibold leading-none tabular-nums">
-                {formatReading(newest)}
+                {formatReading(latestDay ? { ...newest, value: latestDay.total } : newest)}
               </p>
               <p className="mt-1.5 text-[12px] font-medium text-ink-3">
-                Latest · {formatDateTime(newest.measured_at)}
+                {latestDay ? dayTotalCaption(latestDay.day) : `Latest · ${readingWhen(newest)}`}
               </p>
             </div>
           )}
@@ -691,7 +726,7 @@ export function MeasurementsPage() {
           {/* Reference-range summary + inline editor */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted-foreground">
-              Reference range:{" "}
+              {cumulative ? "Target range" : "Reference range"}:{" "}
               <span className="font-medium text-foreground">
                 {suggestionBandText(eff)
                   ? `${suggestionBandText(eff)}${seriesUnit ? ` ${seriesUnit}` : ""}`
@@ -749,29 +784,7 @@ export function MeasurementsPage() {
               </WriteGate>
             )}
           </div>
-          {/* Back-entry beside the chart, for an empty or sparse history too. Writers only;
-              the importer link is offered only where the file importer is switched on. */}
-          {member && seriesKnown && (
-            <WriteGate>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                <AddMeasurementDialog
-                  key={`day-${activeKey}`}
-                  familyId={activeUnit.id}
-                  member={member}
-                  defaultMetric={activeMetric}
-                  defaultCustom={activeCustom ?? ""}
-                  knownCustom={knownCustom}
-                  initialMode="day"
-                  initialUnit={chartUnit}
-                  importHref={importHref}
-                  trigger={<Button variant="outline" size="sm">Enter several readings</Button>}
-                />
-                {importHref
-                  ? <Link to={importHref} className={buttonVariants({ variant: "link", size: "sm" })}>Import readings from a file</Link>
-                  : <span className="text-muted-foreground">{IMPORT_UNAVAILABLE}</span>}
-              </div>
-            </WriteGate>
-          )}
+          {!cumulative && backEntry}
 
           {member && ["weight", "height", "bmi", "waist", "hip"].includes(activeMetric) && (
             <BodyComposition measurements={all} member={member} growthHref={growthHref} />
@@ -925,6 +938,7 @@ export function MeasurementsPage() {
               </div>
             </>
           )}
+          {cumulative && backEntry}
         </SectionCard>
 
         {/* Analytics card (each renders its own surface). It reads RAW readings over a bounded
@@ -957,8 +971,8 @@ export function MeasurementsPage() {
                 adultBmiBands={!member || !isKnownMinor(member, today())}
                 growthHref={growthHref}
               />
-              {/* Only beside figures: an unavailable summary has no categories to qualify. */}
-              {pageSummary.state.status === "ready" && (
+              {/* Only beside figures: an unavailable summary has no categories to qualify, nor has a day's total. */}
+              {!cumulative && pageSummary.state.status === "ready" && (
                 <MedicalDisclaimer>
                   Categories and reference ranges (e.g. blood-pressure or BMI classifications) are
                   general guidance, not a diagnosis. Talk to a healthcare professional about any

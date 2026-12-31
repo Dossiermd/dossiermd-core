@@ -149,7 +149,7 @@ describe("labels", () => {
 
   it("says what a fallback or an excluded lab result did to the chart", () => {
     expect(seriesCaptions([{ fallback_reason: "rebuilding", excluded: 0 }], 14)).toEqual([
-      "Rebuilding history — showing the last 14 days of readings while the summary is prepared.",
+      "Preparing your full history. Until it's ready, this chart shows the last 14 days.",
     ]);
     expect(seriesCaptions([{ fallback_reason: null, excluded: 2 }], 90)).toEqual([
       "2 results in a unit that couldn't be converted were left out.",

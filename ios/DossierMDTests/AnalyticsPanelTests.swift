@@ -112,7 +112,7 @@ import UIKit
     }
 
     func testTheCountIsTheResponses() throws {
-        XCTAssertEqual("4032 readings", analyticsCountLine(series("heart_rate", n: 4032), false))
+        XCTAssertEqual("4,032 readings", analyticsCountLine(series("heart_rate", n: 4032), false))
         XCTAssertEqual("1 reading", analyticsCountLine(series("heart_rate", n: 1), false))
         XCTAssertEqual("5 days", analyticsCountLine(try summaryCase("cumulative_uneven"), true))
         XCTAssertEqual("0 days", analyticsCountLine(series("steps", n: 3), true))
@@ -162,22 +162,42 @@ import UIKit
         inr.resolved_range = testDelivered(nil, 2, 3)
         inr.percentages = shares(80)
         inr.latest = try latest(2.55)
-        XCTAssertEqual(["In range (2–3)=80%", "Latest INR=2.55"], tiles(inr))
-        XCTAssertEqual(["Latest INR=2.55"], tiles(inr, sparse: true))
-        // Extremes stay: they are as true of three readings as of three hundred, and no fixed band is applied.
-        var heart = series("heart_rate")
-        heart.min = 58; heart.max = 110
-        XCTAssertEqual(["Lowest=58 bpm", "Peak=110 bpm"], tiles(heart, "bpm", sparse: true))
+        XCTAssertEqual(["In range (2–3)=80%"], tiles(inr))
+        XCTAssertEqual([], tiles(inr, sparse: true))
         var weight = series("weight")
         weight.first = 80; weight.last = 78.9; weight.min = 78.9
-        XCTAssertEqual(["Net change=-1.1 kg", "Lowest=78.9 kg"], tiles(weight, "kg"))
+        XCTAssertEqual(["Net change=-1.1 kg"], tiles(weight, "kg"))
+    }
+
+    func testAFigureStandsOnce() throws {
+        func figures(_ s: SeriesSummaryOut, _ unit: String?, cumulative: Bool = false) -> [String] {
+            let shown = panelFigures(s.metric_type, s, unit, cumulative: cumulative, sparse: false, minor: false)
+            return ([shown.lead].compactMap { $0 } + shown.rows).map { "\($0.0)=\($0.1)" }
+        }
+        var heart = series("heart_rate")
+        heart.mean = 72.4; heart.min = 58; heart.max = 110; heart.latest = try latest(70)
+        XCTAssertEqual(["Average=72.4 bpm", "Latest=70 bpm", "Range=58–110 bpm"], figures(heart, "bpm"))
+        var inr = series("inr")
+        inr.mean = 2.5; inr.min = 2; inr.max = 3; inr.latest = try latest(2.55)
+        XCTAssertEqual(["Average=2.5", "Latest=2.55", "Range=2–3"], figures(inr, nil))
+        XCTAssertEqual(["Average BP", "Category", "Below 130/80", "Latest", "Range"],
+                       figures(bp(119.5, 79), "mmHg").map { String($0.prefix { $0 != "=" }) })
+        XCTAssertEqual("Daily average=16 L", figures(try summaryCase("cumulative_uneven"), "L", cumulative: true).first)
+    }
+
+    func testTheChartSaysOnlyWhatItLeavesOut() {
+        XCTAssertNil(coverageFallbackNote(rebuilding: true, clamped: false, sampled: false))
+        XCTAssertEqual("Preparing your full history. Until it's ready, this chart shows the last year.",
+                       coverageFallbackNote(rebuilding: true, clamped: true, sampled: true))
+        XCTAssertEqual("Your full history can't be shown right now. This chart shows a sample of your readings.",
+                       coverageFallbackNote(rebuilding: false, clamped: false, sampled: true))
     }
 
     func testAChildsBmiHasNoAdultCategory() throws {
         var bmi = series("bmi")
         bmi.latest = try latest(16)
-        XCTAssertEqual(["Latest BMI=16"], tiles(bmi, minor: true))
-        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(bmi))
+        XCTAssertEqual([], tiles(bmi, minor: true))
+        XCTAssertEqual(["Category=Underweight"], tiles(bmi))
     }
 
     func testPatternsWeightEachHourByItsReadings() {
@@ -213,7 +233,7 @@ import UIKit
         var s = try summaryCase("complete")
         s.n = 25_920
         let shown = labels(GlucoseAnalyticsCard(summaryState: .ready(s), unit: "mmol/L"))
-        for text in ["25920", "7.6 mmol/L", "6.6%", "40.0%", "75.0%", "25.0%"] {
+        for text in ["25,920", "7.6 mmol/L", "6.6%", "40.0%", "75.0%", "25.0%"] {
             XCTAssertTrue(shown.contains { $0.contains(text) }, "\(text) in \(shown)")
         }
     }
