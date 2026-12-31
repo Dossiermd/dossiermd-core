@@ -12,7 +12,8 @@ import XCTest
     private var vault: OfflineVault!
     private var repo: DossierMDRepository!
     private var session: Session!
-    private let today = LocalDate.now().description
+    // Read when a test runs: XCTest makes every test object at the start, and a long run can pass midnight.
+    private var today: String { LocalDate.now().description }
     private let label = "How was your day?"
 
     /// The day the stub server holds, and whether it accepts the next save.

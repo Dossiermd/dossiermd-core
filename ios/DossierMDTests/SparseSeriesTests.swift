@@ -263,7 +263,7 @@ final class SparseSeriesTests: XCTestCase {
             chartDescription(.hour, false, 1, nil, false, 5.2, 6.8, nil)
         )
         XCTAssertEqual(
-            "Measurement chart, 14 days — daily total, range 0–12000",
+            "Measurement chart, 14 days — daily total, range 0–12,000",
             chartDescription(.day, true, 14, nil, false, 0, 12000, nil)
         )
     }
