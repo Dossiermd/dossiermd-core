@@ -53,7 +53,7 @@ class HealthRecentContextTest {
         compose.awaitText("Fitbit · Recorded asleep 6h 48m")
         compose.onNodeWithText("Not shared: body temperature.").assertExists()
         compose.onNodeWithText("No reading in past 7 days (1)", substring = true).assertExists()
-        compose.onNodeWithText("8240 steps today, as of", substring = true).assertExists()
+        compose.onNodeWithText("8,240 steps today, as of", substring = true).assertExists()
         compose.onNodeWithText("Sync now").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Permissions").assertIsDisplayed().assertIsEnabled()
         compose.capture(if (large) "health-recent-context-dark-large" else "health-recent-context-light")
@@ -70,7 +70,7 @@ class HealthRecentContextTest {
         }
         compose.awaitText("Fitbit · 58 bpm")
         compose.awaitText("Fitbit · Recorded asleep 6h 48m")
-        compose.onNodeWithText("8240 steps today, as of", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("8,240 steps today, as of", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Fitbit · 58 bpm").performScrollTo().performClick()
         compose.onNodeWithText("Fitbit · Recorded asleep 6h 48m").performScrollTo().performClick()
         compose.onNodeWithText("No reading in past 7 days (1)", substring = true).performScrollTo().performClick()
