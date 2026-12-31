@@ -85,7 +85,7 @@ struct DueDoseSheet: View {
     let repo: DossierMDRepository
     let session: Session
     let target: DueDoseTarget
-    /// Whose dose it is, when it isn't the signed-in person's.
+    /// The name of someone other than the signed-in person, once the family has been read.
     let memberName: String?
     let onOpenItem: (SupplementOut) -> Void
     let onDismiss: () -> Void
@@ -93,6 +93,9 @@ struct DueDoseSheet: View {
     @ObservedObject private var doseLog = DoseLogState.shared
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @State private var read: LoadState<DueDoseRead> = .loading
+    /// The last list that landed: a dose still due must not leave the sheet, nor a form being filled in
+    /// close, because a later read is under way or failed.
+    @State private var kept: DueDoseRead?
     @State private var retry = 0
     @State private var logged: [String: DueDose] = [:]
     @State private var picked: DueDose?
@@ -107,13 +110,14 @@ struct DueDoseSheet: View {
         self.onDismiss = onDismiss
     }
 
-    private var listed: [DueDose] { read.value?.doses ?? [] }
+    private var landed: DueDoseRead? { read.value ?? kept }
+    private var listed: [DueDose] { landed?.doses ?? [] }
     private var doses: [DueDose] { (Array(logged.values) + listed.filter { logged[$0.id] == nil }).sorted(by: dueBefore) }
     /// A logged dose leaves the reminders; its row stays, so what was just done can be seen. Undone or
     /// refused, it is free again and still listed by a read that began after the last settle.
     private func taken(_ due: DueDose) -> Bool {
         guard logged[due.id] != nil else { return false }
-        return doseLog.blockedIds.contains(due.item.id) || read.value?.settled != doseLog.settledWrites
+        return doseLog.blockedIds.contains(due.item.id) || landed?.settled != doseLog.settledWrites
             || !listed.contains { $0.id == due.id }
     }
     private var single: DueDose? {
@@ -140,7 +144,9 @@ struct DueDoseSheet: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 10) {
-                        if let memberName { Text("For \(memberName)").font(.subheadline.weight(.semibold)) }
+                        if target.memberId != session.selfMemberId {
+                            Text("For \(memberName ?? listed.first?.note?.member_name ?? "someone else")").font(.subheadline.weight(.semibold))
+                        }
                         if let single {
                             OneDueDose(repo: repo, familyId: target.familyId, due: single,
                                 blocked: doseLog.blockedIds.contains(single.item.id),
@@ -182,12 +188,15 @@ struct DueDoseSheet: View {
         .safeAreaInset(edge: .bottom) { DoseUndoBar(state: doseLog, memberId: target.memberId).padding(.horizontal) }
         .presentationDetents([.medium, .large])
         .onAppear { doseLog.configure(session.me.id, target.familyId) }
-        .loadTask(id: "\(target.id)|\(retry)|\(suppRefresh.version)", into: $read) { [repo, target] in
+        .loadTask(id: "\(target.id.uuidString)|\(retry)|\(suppRefresh.version)", into: $read) { [repo, target] in
             let settled = DoseLogState.shared.settledWrites
             // A dose still waiting to be saved keeps its guard; a read that began after it lets the next one go.
-            return try await DoseLogState.shared.readIntakes(memberId: target.memberId) {
+            let next = try await DoseLogState.shared.readIntakes(memberId: target.memberId) {
                 DueDoseRead(settled: settled, doses: try await readDueDoses(repo, target.familyId, target.memberId))
             }
+            try Task.checkCancellation()
+            kept = next
+            return next
         }
     }
 
@@ -209,6 +218,9 @@ struct DueDoseSheet: View {
         } else if doses.isEmpty {
             MutedText("This dose is already logged, or its reminder has ended.")
         } else {
+            if read.error != nil {
+                SectionReadError(message: "Couldn't check which doses are due.", onRetry: { retry += 1 })
+            }
             ForEach(doses) { due in
                 // Another person's private item keeps its neutral name until its own row is opened.
                 let name = aggregateRegimenVisible(due.item, session.selfMemberId, true, false)
@@ -369,7 +381,7 @@ extension View {
 
 /// The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;
 /// nil while that day lasts, when the server files it by the time taken.
-/// TWIN: web SupplementReminderDialog.tsx, Android ui/NotificationsScreen.kt `lateDoseDay`.
+/// TWIN: web lib/dueDose.ts, Android ui/NotificationsScreen.kt `lateDoseDay`.
 func lateDoseDay(_ item: SupplementOut?, dueOn: String?, now: Date) -> String? {
     guard let zone = item?.schedule?.tz, !zone.isEmpty, let dueOn, dueOn < todayIn(zone, now: now) else { return nil }
     return dueOn

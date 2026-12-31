@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Pill } from "lucide-react";
 import { useEffect, useState, useId } from "react";
 import { Link } from "react-router-dom";
@@ -65,7 +65,7 @@ export function SupplementReminderDialog({
   /** The reminder's own clock time ("HH:MM"). */
   reminderTime?: string | null;
   /** Hides the reminder for an hour; absent while no reminder has gone out for the dose. */
-  onSnooze?: () => void;
+  onSnooze?: () => Promise<unknown>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -107,6 +107,12 @@ export function SupplementReminderDialog({
       toast.success("Dose logged");
       onOpenChange(false);
     },
+  });
+
+  // A refusal is said by the caller's own mutation; the dialog stays open for another try.
+  const snooze = useMutation({
+    mutationFn: (send: () => Promise<unknown>) => send(),
+    onSuccess: () => onOpenChange(false),
   });
 
   // (Re)initialise the adjust form whenever the dialog opens / the supplement loads.
@@ -229,14 +235,14 @@ export function SupplementReminderDialog({
                   Taken earlier, or a different dose
                 </Button>
                 {onSnooze && (
-                  <Button variant="outline" className="w-full" disabled={log.busy}
-                    onClick={() => { onSnooze(); onOpenChange(false); }}>
+                  <Button variant="outline" className="w-full" disabled={log.busy || snooze.isPending}
+                    onClick={() => snooze.mutate(onSnooze)}>
                     <Clock className="size-4" /> Remind me in an hour
                   </Button>
                 )}
               </div>
             ))}
-            {!adjusting && (
+            {!adjusting && !log.editsLocked && !log.unconfirmed && (
               <Link to={regimenItemPath(supplement)} onClick={() => onOpenChange(false)}
                 className="block text-center text-sm font-medium text-primary hover:underline [overflow-wrap:anywhere]">
                 Open {supplement.name}

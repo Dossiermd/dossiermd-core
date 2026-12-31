@@ -58,7 +58,10 @@ class MainActivity : FragmentActivity() {
         }
         applySecureScreen()
         // A saved instance means this intent was handled before.
-        if (savedInstanceState == null) takeResetLink(intent)
+        if (savedInstanceState == null) {
+            takeResetLink(intent)
+            takeDoseMember(intent)
+        }
         handleIntent(intent)
         setContent {
             // The reset screen takes a password and a recovery phrase: no screenshots while it shows.
@@ -105,7 +108,13 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         takeResetLink(intent)
+        takeDoseMember(intent)
         handleIntent(intent)
+    }
+
+    /** A tapped dose reminder: once only, or turning the phone would open its sheet again. */
+    private fun takeDoseMember(intent: Intent?) {
+        doseMemberFromIntent(intent)?.let { com.dossiermd.ui.PendingDose.tapped = it }
     }
 
     /** A tapped password-reset link (the manifest's verified link). The token is a credential: it
@@ -118,7 +127,6 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         navRouteFromIntent(intent)?.let { PendingNav.route = it }
-        doseMemberFromIntent(intent)?.let { com.dossiermd.ui.PendingDose.tapped = it }
         DebugRouteEntry.receive(intent?.getStringExtra(DebugRouteEntry.EXTRA_ROUTE))
         // OAuth wearable connect: the provider redirected to dossiermd://oauth-callback?code&state.
         val data = intent?.data

@@ -1459,9 +1459,12 @@ private fun MainShellContent(
         if (covered || memberId == null) return@LaunchedEffect
         PendingDose.tapped = null
         if (canEdit(state.session)) {
-            ActivePerson.memberId = memberId
-            PendingDose.open = memberId
-            goTop(Dest.Home.route)
+            val open: () -> Unit = {
+                ActivePerson.memberId = memberId
+                PendingDose.open = memberId
+                goTop(Dest.Home.route)
+            }
+            vm.settingsDraftGuard?.requestLeave(open) ?: open()
         } else runCatching { nav.navigate("person/$memberId") }
     }
 

@@ -6662,9 +6662,10 @@ export interface paths {
          *     (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
          *     and the same suppression (inactive supplement, satisfied day, deceased member, non-null
          *     unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
-         *     alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
-         *     cipher stays shut, and a sealed questionnaire key is taken for an available one: at worst the
-         *     phone wakes for a reminder the bell then leaves out.
+         *     alert on). A snoozed one counts from the end of its snooze. Key-less assessment reminders keep
+         *     their legacy behaviour. Tier-0 only, so the cipher stays shut, and a sealed questionnaire key is
+         *     taken for an available one: at worst the phone wakes for a reminder the bell then
+         *     leaves out.
          */
         get: operations["next_due_notification_families__family_id__notifications_next_due_get"];
         put?: never;

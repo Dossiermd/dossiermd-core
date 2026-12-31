@@ -171,6 +171,28 @@ class DueDoseSheetTest {
         assertEquals("09:00", logged("met").single().reminder_time)
     }
 
+    @Test fun aDoseStillDueStaysListedWhenALaterReadFails() {
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+        api.on("$base/notifications", "{}", 503)
+        compose.onNode(hasContentDescription("Taken · Lisinopril")).performClick()
+        compose.waitUntilShowing(15_000) { logged("lis").isNotEmpty() }
+        compose.awaitText("Couldn't check which doses are due.")
+        compose.awaitText("1 dose due")
+        compose.onNode(hasContentDescription("Taken · Metformin")).assertIsEnabled()
+    }
+
+    @Test fun anotherTappedReminderIsReadWhileTheSheetIsOpen() {
+        api.on("$base/notifications", "[${note("lis", "08:00")}]")
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("Taken now")
+        api.on("$base/notifications", "[${note("lis", "08:00")},${note("met", "09:00")}]")
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+    }
+
     @Test fun undoMakesTheDoseDueAgain() {
         render()
         PendingDose.tapped = "mem-1"

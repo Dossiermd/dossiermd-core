@@ -26,7 +26,8 @@ struct DueDoseTarget: Identifiable, Equatable {
     let familyId: String
     let memberId: String
     var item: SupplementOut? = nil
-    var id: String { "\(familyId)|\(memberId)|\(item?.id ?? "")" }
+    /// Each tap is its own target, so one that lands while the sheet is open shows a fresh one.
+    let id = UUID()
 }
 
 /// Set by a tapped dose reminder or a due row on Home. The shell opens `DueDoseSheet` for it once the

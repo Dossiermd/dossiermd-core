@@ -256,7 +256,7 @@ function DueDoseDialog({ familyId, item, onClose }: { familyId: string; item: Su
       notificationId={note?.id}
       dueOn={note?.due_on ?? undefined}
       reminderTime={note?.scheduled_time}
-      onSnooze={note ? () => snooze.mutate({ id: note.id, minutes: 60 }) : undefined}
+      onSnooze={note ? () => snooze.mutateAsync({ id: note.id, minutes: 60 }) : undefined}
       open
       onOpenChange={(o) => !o && onClose()}
     />

@@ -410,6 +410,8 @@ private struct MeScreenContent: View {
 
                     Group {
                         DoseUndoBar(state: doseLog, memberId: me.id)
+                        RefusedIntakeReceipts(repo: repo, writes: captureRead.writes,
+                            regimens: (medsRead.value ?? []) + (suppsRead.value ?? []), familyId: fid, memberId: me.id)
                         TakingCard(
                             title: "Medications", read: medsRead, taken: taken, pendingIds: pendingIds, onOpenDue: openDue,
                             empty: "No active medications.", subject: "your medications",

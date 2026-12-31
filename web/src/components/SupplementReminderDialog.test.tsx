@@ -124,18 +124,32 @@ it("logs 'taken now' after the adjusted time was emptied", async () => {
   expect(log.mock.calls[0][2]).toEqual({ taken_at: "2026-06-22T23:30:00.000Z" });
 });
 
-it("offers 'remind me in an hour' only while a reminder can be snoozed, and logs nothing", () => {
+it("offers 'remind me in an hour' only while a reminder can be snoozed, and logs nothing", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["supplements", "f1", "notification", demoSupplements[0].member_id], demoSupplements);
   const log = vi.spyOn(api, "logSupplement");
-  const snooze = vi.fn();
+  const snooze = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
   const close = vi.fn();
-  const dialog = (onSnooze?: () => void) => <QueryClientProvider client={client}><MemoryRouter><SupplementReminderDialog canEdit memberId={demoSupplements[0].member_id} familyId="f1" supplementId={demoSupplements[0].id} onSnooze={onSnooze} open onOpenChange={close} /></MemoryRouter></QueryClientProvider>;
+  const dialog = (onSnooze?: () => Promise<unknown>) => <QueryClientProvider client={client}><MemoryRouter><SupplementReminderDialog canEdit memberId={demoSupplements[0].member_id} familyId="f1" supplementId={demoSupplements[0].id} onSnooze={onSnooze} open onOpenChange={close} /></MemoryRouter></QueryClientProvider>;
   const { rerender } = render(dialog());
   expect(screen.queryByRole("button", { name: "Remind me in an hour" })).toBeNull();
   rerender(dialog(snooze));
   fireEvent.click(screen.getByRole("button", { name: "Remind me in an hour" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remind me in an hour" })).toHaveProperty("disabled", false));
   expect(snooze).toHaveBeenCalledTimes(1);
-  expect(close).toHaveBeenCalledWith(false);
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Remind me in an hour" }));
+  await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   expect(log).not.toHaveBeenCalled();
+});
+
+it("does not offer to leave for the item's page while a dose's answer is unknown", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(["supplements", "f1", "notification", demoSupplements[0].member_id], demoSupplements);
+  vi.spyOn(api, "logSupplement").mockRejectedValue(new TypeError("Failed to fetch"));
+  render(<QueryClientProvider client={client}><MemoryRouter><SupplementReminderDialog canEdit memberId={demoSupplements[0].member_id} familyId="f1" supplementId={demoSupplements[0].id} open onOpenChange={vi.fn()} /></MemoryRouter></QueryClientProvider>);
+  expect(screen.getByRole("link", { name: `Open ${demoSupplements[0].name}` })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Taken now" }));
+  await screen.findByRole("button", { name: "Retry" });
+  expect(screen.queryByRole("link", { name: `Open ${demoSupplements[0].name}` })).toBeNull();
 });

@@ -436,6 +436,7 @@ export function useNotificationActions(familyId: string | undefined) {
       }
       toast.success("Snoozed");
     },
+    onError: () => toast.error("Could not set the reminder. Try again."),
   });
 
   return { markRead, snooze };
@@ -610,7 +611,7 @@ export function NotificationsBell() {
         notificationId={supplementReminder.notificationId}
         dueOn={supplementReminder.dueOn}
         reminderTime={supplementReminder.reminderTime}
-        onSnooze={() => snooze.mutate({ id: supplementReminder.notificationId, minutes: 60 })}
+        onSnooze={() => snooze.mutateAsync({ id: supplementReminder.notificationId, minutes: 60 })}
         open
         onOpenChange={(o) => !o && setSupplementReminder(null)}
       />

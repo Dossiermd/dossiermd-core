@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,9 @@ object PendingDose {
     fun clear() { tapped = null; open = null }
 }
 
-/** What the sheet is for: [item], a "Due now" row, or every dose [memberId] has a reminder for. */
-internal data class DueDoseTarget(val memberId: String, val item: SupplementOut? = null)
+/** What the sheet is for: [item], a "Due now" row, or every dose [memberId] has a reminder for. Each
+ *  tap is its own target, so one that lands while the sheet is open reads again. */
+internal class DueDoseTarget(val memberId: String, val item: SupplementOut? = null)
 
 /** One dose to log, and the reminder it answers (none before it has gone out). */
 internal data class DueDose(val item: SupplementOut, val note: NotificationOut?) {
@@ -123,16 +125,20 @@ internal fun DueDoseSheet(
 ) {
     val familyId = session.activeFamilyId
     var retry by remember { mutableStateOf(0) }
-    val read by load(listOf(familyId, target.memberId, retry, doseLog.settledWrites)) {
+    val read by load(listOf(familyId, target, retry, doseLog.settledWrites)) {
         doseLog.settledWrites to readDueDoses(repo, familyId, target.memberId)
     }
-    val listed = read?.getOrNull()?.second
-    var logged by remember { mutableStateOf(emptyMap<String, DueDose>()) }
-    var picked by remember { mutableStateOf<DueDose?>(null) }
+    // The last list that landed: a dose still due must not leave the sheet because a later read failed.
+    var kept by remember(target) { mutableStateOf<Pair<Int, List<DueDose>>?>(null) }
+    LaunchedEffect(read) { read?.getOrNull()?.let { kept = it } }
+    val landed = read?.getOrNull() ?: kept
+    val listed = landed?.second
+    var logged by remember(target) { mutableStateOf(emptyMap<String, DueDose>()) }
+    var picked by remember(target) { mutableStateOf<DueDose?>(null) }
     // A logged dose leaves the reminders; its row stays, so what was just done can be seen. Undone or
     // refused, it is free again and still listed by a read that began after the last settle.
     fun taken(due: DueDose) = due.key in logged && (doseLog.blockedFor(due.item.id) ||
-        read?.getOrNull()?.first != doseLog.settledWrites || listed.orEmpty().none { it.key == due.key })
+        landed?.first != doseLog.settledWrites || listed.orEmpty().none { it.key == due.key })
     val doses = (logged.values + listed.orEmpty().filter { it.key !in logged })
         .sortedWith(compareBy({ it.note?.due_on.orEmpty() }, { it.note?.scheduled_time.orEmpty() }, { it.item.name.lowercase() }))
     val single = target.item?.let { item -> DueDose(item, listed?.let { openReminder(item, it, Instant.now()) }) }
@@ -172,7 +178,7 @@ internal fun DueDoseSheet(
                         if (picked != null) { picked = null; retry++ } else { onSnoozed(message); onDismiss() }
                     },
                 )
-                read == null -> SectionLoading()
+                read == null && doses.isEmpty() -> SectionLoading()
                 read?.isFailure == true && doses.isEmpty() ->
                     SectionReadError("Couldn't check which doses are due.", onRetry = { retry++ })
                 doses.isEmpty() -> {
@@ -184,6 +190,7 @@ internal fun DueDoseSheet(
                     val left = doses.filterNot(::taken)
                     SheetTitle(when (left.size) { 0 -> "All marked taken"; 1 -> "1 dose due"; else -> "${left.size} doses due" })
                     whose?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
+                    if (read?.isFailure == true) SectionReadError("Couldn't check which doses are due.", onRetry = { retry++ })
                     doses.forEach { due ->
                         val name = dueDoseName(due.item, session.selfMemberId)
                         val taken = taken(due)
@@ -239,10 +246,11 @@ private fun OneDueDose(
     val item = due.item
     val context = LocalContext.current
     val snooze = rememberFormWrite(due.key)
-    var adjusting by remember(due.key) { mutableStateOf(false) }
-    var dose by remember(due.key) { mutableStateOf(doseLine(item).orEmpty()) }
-    var time by remember(due.key) { mutableStateOf(nowClock()) }
-    var problem by remember(due.key) { mutableStateOf<String?>(null) }
+    // By item: the reminder landing after the sheet opened must not close a form being filled in.
+    var adjusting by remember(item.id) { mutableStateOf(false) }
+    var dose by remember(item.id) { mutableStateOf(doseLine(item).orEmpty()) }
+    var time by remember(item.id) { mutableStateOf(nowClock()) }
+    var problem by remember(item.id) { mutableStateOf<String?>(null) }
 
     SheetTitle(item.name)
     if (item.exclude_from_processing) MutedText("Kept private")
