@@ -51,7 +51,7 @@ final class DoseNoticesTests: XCTestCase {
     }
 
     private func row(_ id: String, _ day: String = "2026-12-22", _ time: String = "08:00", supplement: String = "s") -> NotificationOut {
-        NotificationOut(id: id, member_name: "Ada", due_on: day, event_type: "supplement", supplement_id: supplement,
+        NotificationOut(id: id, member_id: "m", member_name: "Ada", due_on: day, event_type: "supplement", supplement_id: supplement,
                         title: "Take Metformin", scheduled_for: day, scheduled_time: time)
     }
 
