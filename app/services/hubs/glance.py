@@ -235,6 +235,7 @@ async def regimen_rows(
                     select(SupplementIntake)
                     .where(
                         SupplementIntake.supplement_id.in_([s.id for s in supps]),
+                        SupplementIntake.status == "taken",
                         SupplementIntake.taken_on >= start_d,
                         SupplementIntake.taken_on <= end_d,
                     )

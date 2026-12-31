@@ -532,7 +532,7 @@ export const DATASET_TILES: Record<string, { label: string; section?: string }> 
   collections: { label: "Studies", section: "documents" },
   lab_panels: { label: "Lab panels", section: "labs" },
   supplements: { label: "Medications & supplements", section: "medications" },
-  supplement_intakes: { label: "Doses taken", section: "medications" },
+  supplement_intakes: { label: "Doses taken or skipped", section: "medications" },
   cycle_logs: { label: "Cycle days", section: "cycle" },
   workouts: { label: "Workouts", section: "exercise" },
   workout_routines: { label: "Routines", section: "exercise_strength" },

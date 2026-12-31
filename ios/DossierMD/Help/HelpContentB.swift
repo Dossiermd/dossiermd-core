@@ -120,7 +120,8 @@ private let remindersCalendar: [HelpArticle] = [
             .Para(
                 "Tapping a medication or supplement reminder, or a dose that is due on Today, shows whose dose it " +
                     "is and the exact regimen. Choose Taken now, Taken earlier, or a different dose to change the time " +
-                    "or amount, or Remind me in an hour. Nothing is logged until you choose. Tapping the phone's own " +
+                    "or amount, Remind me in an hour, or Skip this dose if you are not taking it. Nothing is logged until " +
+                    "you choose. A skipped dose stops its reminder and counts as not taken. Tapping the phone's own " +
                     "notification opens the same sheet, and lists every dose that is due. A reminder with a dose time " +
                     "arrives at that time in the schedule's time zone, not at the start of the day."
             ),

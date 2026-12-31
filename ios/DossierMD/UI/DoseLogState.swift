@@ -75,7 +75,8 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
         deferCapture(entry, regimenId: regimen.id, name: regimen.name, memberId: regimen.member_id, owner: writeOwner,
             onTick: { await repo.holdTicked([entry], generation: writeOwner.epoch) },
             onUndo: { await repo.undoTicked([entry.idempotencyKey]) },
-            onRelease: { repo.releaseTicked([entry.idempotencyKey]) }, joining: joining) { frozen in
+            onRelease: { repo.releaseTicked([entry.idempotencyKey]) }, joining: joining,
+            skipped: intake.status == "skipped") { frozen in
             await runFormWrite(snapshot: frozen) { snapshot in
                 try await repo.logSupplementIntake(snapshot.owner.familyId, regimen.id,
                     try snapshot.decoded(SupplementIntakeCreate.self), idempotencyKey: snapshot.key)
@@ -97,13 +98,13 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
     // [joining] adds the dose to the open undo window, so that one Undo takes back all of them.
     func deferCapture(_ entry: OfflineQueue.PendingWrite, regimenId: String, name: String, memberId: String? = nil,
         owner writeOwner: WriteOwner? = nil, onTick: (() async -> Bool)? = nil, onUndo: (() async -> Void)? = nil,
-        onRelease: (() -> Bool)? = nil, joining: Bool = false, send: @escaping (WriteSnapshot) async -> FormWriteResult) {
+        onRelease: (() -> Bool)? = nil, joining: Bool = false, skipped: Bool = false, send: @escaping (WriteSnapshot) async -> FormWriteResult) {
         guard free(regimenId, joining) else { return }
         if !joining { flush() }
         let key = entry.idempotencyKey
         provisional.append(entry); blockedIds.insert(regimenId); blockedKeys[regimenId] = key
         settled.removeValue(forKey: regimenId); undoKeys.insert(key)
-        message = undoKeys.count == 1 ? "\(name) marked taken" : "\(undoKeys.count) doses marked taken"
+        message = undoKeys.count == 1 ? "\(name) \(skipped ? "skipped" : "marked taken")" : "\(undoKeys.count) doses marked taken"
         let capturedOwner = owner
         // Frozen at the tick: the body is the echo's own bytes, the capture moment is now.
         let snapshot = WriteSnapshot(

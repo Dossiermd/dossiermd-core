@@ -188,15 +188,16 @@ export const DOSE_UNITS = [
 
 /** A dose chip's text: its time plus the dose actually taken when it differed.
  *  ↔ Android ui/SupplementsScreen.kt doseChipLabel ↔ iOS Screens/SupplementsScreen.swift doseChipLabel */
-export function doseChipLabel(time: string, dose: string | null | undefined): string {
+export function doseChipLabel(time: string, dose: string | null | undefined, skipped = false): string {
+  if (skipped) return time === "logged" ? "Skipped" : `Skipped · ${time}`;
   const d = dose?.trim();
   return d ? `${time} · ${d}` : time;
 }
 
 /** Accessible name for undoing one dose.
  *  ↔ Android ui/SupplementsScreen.kt removeDoseLabel ↔ iOS Screens/SupplementsScreen.swift removeDoseLabel */
-export function removeDoseLabel(time: string): string {
-  return `Remove dose logged ${time === "logged" ? "earlier" : time}`;
+export function removeDoseLabel(time: string, skipped = false): string {
+  return `Remove dose ${skipped ? "skipped" : "logged"} ${time === "logged" ? "earlier" : time}`;
 }
 
 /** A supplement's dose + unit as a single label ("1000 mg"), or empty when unknown. */
@@ -428,6 +429,18 @@ export function derivedSupplementNutrient(
   if (amount == null || amount <= 0) return null;
   return { key, amount: Math.round(amount * 10000) / 10000 };
 }
+
+/** A logged dose that was not skipped. A skipped one answers its reminder and counts as not taken.
+ *  TWIN: Android ui/RegimenPresentation.kt and iOS UI/RegimenDaySheet.swift `isTaken`. */
+export const isTaken = (intake: { status?: string | null }) => intake.status !== "skipped";
+
+/** Today's doses that are answered, taken or skipped: how many of the day's times are dealt with. */
+export const answeredToday = (s: { doses_today: number; skipped_today?: number }) =>
+  s.doses_today + (s.skipped_today ?? 0);
+
+/** What follows today's count: " · 1 skipped", or nothing.
+ *  TWIN: Android ui/RegimenPresentation.kt and iOS UI/RegimenDaySheet.swift `skippedSuffix`. */
+export const skippedSuffix = (n: number) => (n > 0 ? ` · ${n} skipped` : "");
 
 /**
  * How a single day reads on the intake-history heatmap, given the doses logged that day and

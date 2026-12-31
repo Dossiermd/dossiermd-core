@@ -38,6 +38,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.intervalMinutesFor
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.answeredToday
 import com.dossiermd.ui.notificationDestinationFor
 import java.util.concurrent.TimeUnit
 import java.time.Clock
@@ -697,7 +698,7 @@ internal suspend fun coveredDoseReminders(
             return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued, note.scheduled_time)
         }
         // The feed lists it, so the doses the server has don't cover it: at least one more must.
-        val left = maxOf(1, doseCover(item, day, note.scheduled_time, item.doses_today, item.answered_times))
+        val left = maxOf(1, doseCover(item, day, note.scheduled_time, item.answeredToday, item.answered_times))
         val tz = item.schedule?.tz?.takeIf { it.isNotBlank() } ?: com.dossiermd.ui.displayZone().id
         dueOn == day && coveredByQueue(DoseSlot(0, item.id, day, tz, left), queued, note.scheduled_time)
     }.toSet()

@@ -107,8 +107,14 @@ class Supplement(UUIDPrimaryKey, Timestamps, Base):
         return field_aad("supplement", self.id, column)
 
 
+# A dose the person decided not to take is `skipped`: it answers its reminder like a taken one, and
+# counts as not taken everywhere else.
+INTAKE_STATUSES = ("taken", "skipped")
+
+
 class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
-    """One logged dose. Tier-0 only — the revealing name/dose are on the supplement."""
+    """One logged dose, taken or skipped. Tier-0 only — the revealing name/dose are on the
+    supplement. A reader that counts doses taken filters on ``status``."""
 
     __tablename__ = "supplement_intakes"
     __table_args__ = (
@@ -118,6 +124,10 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
             "reminder_event_id",
             "reminder_on",
             unique=True,
+        ),
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{s}'" for s in INTAKE_STATUSES) + ")",
+            name="ck_supplement_intakes_status",
         ),
     )
 
@@ -130,6 +140,8 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     member_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("family_members.id", ondelete="CASCADE"), index=True
     )
+    status: Mapped[str] = mapped_column(String(10), default="taken", server_default="taken")
+    # For a skipped dose, the day it was due and the moment it was skipped.
     taken_on: Mapped[datetime.date] = mapped_column(Date, index=True)
     taken_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None

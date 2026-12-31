@@ -341,11 +341,13 @@ struct SupplementOut: Codable, Hashable, Identifiable {
     @DefaultEmptyList var reminder_times: [String] = []
     var notes: String?
     var storage: String? // optional storage instructions ("Keep refrigerated", …)
-    // taken_today = today's target met; doses_today = #logged today; target_per_day =
+    // taken_today = today's target met; doses_today = #taken today; target_per_day =
     // doses per dose day (the schedule's slot count; null only for as_needed).
     @DefaultFalse var taken_today: Bool = false
     @DefaultZeroInt var doses_today: Int = 0
-    // The times of today's reminders that a dose in doses_today was logged from.
+    // Doses skipped today: answered, but not taken.
+    @DefaultZeroInt var skipped_today: Int = 0
+    // The times of today's reminders that a dose in either count was logged from.
     var answered_times: [String]?
     // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
     var reminder_times_by_day: [String: [String]]?
@@ -679,6 +681,8 @@ struct SupplementIntakeOut: Codable, Hashable, Identifiable {
     // adjusted "Taken — adjust" entry); null = took the prescribed dose.
     var dose: String?
     @DefaultEmptyString var source: String = "manual"
+    // "taken" or "skipped".
+    var status: String?
 }
 
 /// One food commonly high in a nutrient (GET food-catalog/sources). Port of Android NutrientSourceOut.
@@ -698,6 +702,8 @@ struct SupplementIntakeCreate: Codable, Hashable {
     // The reminder this dose answers: its clock time and its day.
     var reminder_time: String?
     var reminder_on: String?
+    // "skipped" for a dose that was not taken; nil (omitted) = taken.
+    var status: String?
 }
 
 struct SupplementCatalogItemOut: Codable, Hashable, Identifiable {

@@ -333,6 +333,11 @@ enum WidgetRefresh {
         // is below the fold has failed at its one job.
         let meds = active
             .filter { dueIds.contains($0.id) || scheduleOf($0, today).pattern == "as_needed" }
+            // The rest of today's doses skipped: neither still due nor taken, so not a row to tick.
+            .filter { s in
+                guard s.skipped_today > 0, let n = s.target_per_day else { return true }
+                return s.doses_today >= n || s.answeredToday < n
+            }
             .sorted {
                 let aDone = $0.doses_today >= ($0.target_per_day ?? 1)
                 let bDone = $1.doses_today >= ($1.target_per_day ?? 1)

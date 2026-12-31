@@ -702,6 +702,9 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertEqual(removeDoseLabel("08:10"), "Remove dose logged 08:10")
         XCTAssertEqual(removeDoseLabel("09:45"), "Remove dose logged 09:45")
         XCTAssertEqual(removeDoseLabel("logged"), "Remove dose logged earlier")
+        XCTAssertEqual(removeDoseLabel("09:45", true), "Remove dose skipped 09:45")
+        XCTAssertEqual(doseChipLabel("08:10", nil, true), "Skipped · 08:10")
+        XCTAssertEqual(doseChipLabel("logged", nil, true), "Skipped")
     }
 
     private let eps = 1e-9
@@ -5122,6 +5125,17 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         let older = try event("")
         XCTAssertFalse(older.effective_private, "absent on an older server reads as not private")
         XCTAssertEqual("SECRET PrEP follow-up", WidgetRefresh.widgetEventTitle(older))
+    }
+
+    func testWidgetDropsAnItemWhoseRemainingDosesWereSkipped() {
+        func rows(_ taken: Int, _ skipped: Int) -> [Bool] {
+            var item = lisinopril(id: "m", name: "Vitamin D3")
+            item.target_per_day = 2; item.doses_today = taken; item.skipped_today = skipped
+            return WidgetRefresh.medsSlices([item], today: "2026-09-07").meds.map(\.taken)
+        }
+        XCTAssertEqual([false], rows(0, 1))
+        XCTAssertEqual([], rows(1, 1))
+        XCTAssertEqual([true], rows(2, 1))
     }
 
     func testWidgetCountsAndListsOnlyWhatIsDueToday() {

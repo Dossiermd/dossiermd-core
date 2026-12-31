@@ -91,6 +91,11 @@ final class QuickDoseRowsTests: XCTestCase {
         XCTAssertEqual(["Not due today", "1 of 2 today", "As needed", "0 of 1 today"], rows().map { $0.status })
     }
 
+    func testASkippedDoseIsNamedBesideTodaysCount() {
+        XCTAssertEqual(["0 of 1 today · 1 skipped"],
+            quickDoseRows([item("Example")], today, [:], ["example": 1]).map { $0.status })
+    }
+
     func testTheScheduleDecidesTheStatusNeverAStaleServerDueToday() {
         // The server's `due_today` was its own (UTC) date, and an offline snapshot's
         // is the day it was cached.

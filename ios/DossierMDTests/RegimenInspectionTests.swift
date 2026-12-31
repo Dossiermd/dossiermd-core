@@ -60,6 +60,9 @@ import UIKit
         XCTAssertEqual(intakeHistoryDetail([dose(nil, "1000 IU (half dose)")]), "time not recorded · 1000 IU (half dose)")
         XCTAssertEqual(intakeHistoryDetail([dose(nil, nil), dose(nil, " ")]), "2 doses")
         XCTAssertEqual(intakeHistoryDetail([dose(nil, nil)]), "1 dose")
+        var skipped = evening; skipped.status = "skipped"
+        XCTAssertEqual(intakeHistoryDetail([skipped]), "Skipped · 20:00")
+        XCTAssertEqual(takenLabel([morning, skipped]), "1 taken · 1 skipped")
     }
     func testHostedSheetAtLargestTextIncreasedContrastAndReducedMotion() {
         var row = SupplementOut(id: "regimen", member_id: "person", name: "Example medicine")

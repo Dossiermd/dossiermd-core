@@ -319,7 +319,9 @@ internal class DoseLogState(
         val ids = doses.map { it.first.id }.toSet()
         if (ids.isEmpty() || ids.any(::blockedFor)) return false
         val count = doses.sumOf { it.second }
-        val label = if (doses.size == 1 && count == 1) "${doses.single().first.name} marked taken" else "$count doses marked taken"
+        val label = if (doses.size == 1 && count == 1) doses.single().first.let {
+            if (bodyOf(it, 0)?.status == "skipped") "${it.name} skipped" else "${it.name} marked taken"
+        } else "$count doses marked taken"
         val next = doses.flatMap { (regimen, count) -> List(count) { newCreateKey() to provisionalDose(regimen, captured, bodyOf(regimen, it)) } }.toMap()
         provisional = provisional + next
         val owners = next.values.map { ownerOf(it.regimen) }

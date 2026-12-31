@@ -25,23 +25,41 @@ func regimenInspectionTime(_ at: String?) -> String {
     let parts = cal.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: Double(millis) / 1000))
     return fmtTime(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
 }
+extension SupplementIntakeOut {
+    /// A logged dose that was not skipped. A skipped one answers its reminder and counts as not taken.
+    /// TWIN: web lib/supplements.ts, Android ui/RegimenPresentation.kt `isTaken`.
+    var isTaken: Bool { status != "skipped" }
+}
+extension SupplementOut {
+    /// Today's doses that are answered, taken or skipped. TWIN: web lib/supplements.ts,
+    /// Android ui/RegimenPresentation.kt `answeredToday`.
+    var answeredToday: Int { doses_today + skipped_today }
+}
+/// What follows today's count: " · 1 skipped", or nothing. TWIN: web lib/supplements.ts,
+/// Android ui/RegimenPresentation.kt `skippedSuffix`.
+func skippedSuffix(_ n: Int) -> String { n > 0 ? " · \(n) skipped" : "" }
+/// A day's count in the history: "1 taken · 1 skipped". TWIN: Android takenLabel.
+func takenLabel(_ entries: [SupplementIntakeOut]) -> String {
+    let taken = entries.filter(\.isTaken).count
+    return "\(taken) taken\(skippedSuffix(entries.count - taken))"
+}
 /// One logged dose in the history: its time, plus the recorded dose when it differed.
 /// TWIN: Android intakeHistoryLabel; web SupplementsPage IntakeHistory tooltip.
 func intakeHistoryLabel(_ entry: SupplementIntakeOut) -> String {
     let time = regimenInspectionTime(entry.taken_at)
-    return doseChipLabel(time == "Time not recorded" ? "time not recorded" : time, entry.dose)
+    return doseChipLabel(time == "Time not recorded" ? "time not recorded" : time, entry.dose, !entry.isTaken)
 }
 /// A day's line in the recent-doses list: every dose, or only the count when none has a time or
 /// a recorded dose. TWIN: Android intakeHistoryDetail.
 func intakeHistoryDetail(_ entries: [SupplementIntakeOut]) -> String {
     let recorded = entries.contains {
-        $0.taken_at != nil || !($0.dose ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !$0.isTaken || $0.taken_at != nil || !($0.dose ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     guard recorded else { return "\(entries.count) dose\(entries.count == 1 ? "" : "s")" }
     return entries.sorted { ($0.taken_at ?? "") < ($1.taken_at ?? "") }.map(intakeHistoryLabel).joined(separator: ", ")
 }
-func regimenRemovalDescription(time: String, person: String, item: String, date: String, amount: String?, position: Int, count: Int, duplicate: Bool) -> String {
-    (time == "Time not recorded" ? "Remove the dose with time not recorded" : "Remove the \(time) dose")
+func regimenRemovalDescription(time: String, person: String, item: String, date: String, amount: String?, position: Int, count: Int, duplicate: Bool, skipped: Bool = false) -> String {
+    "Remove the " + (skipped ? "skipped " : "") + (time == "Time not recorded" ? "dose with time not recorded" : "\(time) dose")
         + " · \(person) · \(item) · \(fmtDate(date))"
         + (duplicate ? " · \(amount ?? "Amount not recorded") · entry \(position) of \(count)" : "")
 }
@@ -64,14 +82,15 @@ struct RegimenDaySheet: View {
         let time = regimenInspectionTime(row.taken_at)
         return regimenRemovalDescription(time: time, person: personName, item: supplement.name, date: date, amount: row.dose,
             position: (rows.firstIndex { $0.id == row.id } ?? 0) + 1, count: rows.count,
-            duplicate: rows.filter { regimenInspectionTime($0.taken_at) == time }.count > 1)
+            duplicate: rows.filter { regimenInspectionTime($0.taken_at) == time }.count > 1,
+            skipped: !row.isTaken)
     }
     private var summary: String {
         let expected = doseTargetLabel(supplement, scheduleOf(supplement, date), date)
-        let first = supplement.started_on ?? history.value?.map(\.taken_on).min() ?? date
+        let first = supplement.started_on ?? history.value?.filter(\.isTaken).map(\.taken_on).min() ?? date
         let outside = date < first || supplement.ended_on.map { date > $0 } == true
         let status = outside ? "outside active period" : expected
-        return "\(rows.count) taken · \(status)"
+        return "\(takenLabel(rows)) · \(status)"
     }
     var body: some View {
         NavigationStack {
@@ -87,7 +106,7 @@ struct RegimenDaySheet: View {
                         Text(summary)
                         ForEach(rows) { row in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(regimenInspectionTime(row.taken_at))
+                                Text((row.isTaken ? "" : "Skipped · ") + regimenInspectionTime(row.taken_at))
                                 if let dose = row.dose { Text(dose) }
                                 if editable {
                                     Button("Remove this entry") { state.requestRemoval(row.id) }

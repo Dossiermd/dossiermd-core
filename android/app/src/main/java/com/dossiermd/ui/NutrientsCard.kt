@@ -152,7 +152,7 @@ fun NutrientsCard(
             // Read-safe: a failed read marks the card incomplete.
             foods?.getOrNull()?.rows.orEmpty().map { FoodEvidence(it.member_id, it.logged_on, it.nutrients.byKey()) },
             visible,
-            rows.map { IntakeEvidenceRow(it.id, it.supplement_id, it.member_id, it.taken_on, it.taken_at, it.dose) },
+            rows.map { IntakeEvidenceRow(it.id, it.supplement_id, it.member_id, it.taken_on, it.taken_at, it.dose, it.status) },
             dayComplete,
         )
     }

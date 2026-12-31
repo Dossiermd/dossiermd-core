@@ -51,6 +51,7 @@ import {
   SUPPLEMENT_TIMES_OF_DAY,
   regimenClassLabel,
   regimenVocabulary,
+  isTaken,
   scoredDoses,
 } from "@/lib/supplements";
 import { stockEventLine, SUPPLY_COPY, supplyLine } from "@/lib/supply";
@@ -176,7 +177,7 @@ function RegimenCard({
   // The item's own day at export, as the live app's figure uses.
   const lastDay = Number.isFinite(at.getTime()) && schedule.tz ? todayIn(schedule.tz, at) : exportedOn;
   const adherence = useMemo(
-    () => exportedOn && intakesKnown ? adherenceOver(schedule, row, intakes.map((i) => i.taken_on), null, lastDay, lastDay) : null,
+    () => exportedOn && intakesKnown ? adherenceOver(schedule, row, intakes.filter(isTaken).map((i) => i.taken_on), null, lastDay, lastDay) : null,
     [schedule, row, intakes, exportedOn, lastDay, intakesKnown],
   );
   // Why there is no figure, from the archive's OWN window (its start to the export),
@@ -184,7 +185,7 @@ function RegimenCard({
   // days and expected doses it covers, identically however long after export it is opened.
   const frozenHistory = useMemo(() => {
     if (!exportedOn) return ADHERENCE_BUILDING;
-    const window = scoredDoses(schedule, row, intakes.map((i) => i.taken_on), null, lastDay, lastDay);
+    const window = scoredDoses(schedule, row, intakes.filter(isTaken).map((i) => i.taken_on), null, lastDay, lastDay);
     const enough = window.days >= ADHERENCE_MIN_ACTIVE_DAYS && window.expected >= ADHERENCE_MIN_EXPECTED_DOSES;
     const status = !row.started_on ? "start_unknown" : enough ? "available" : "too_sparse";
     return ADHERENCE_NO_HISTORY({ status }, window) ?? ADHERENCE_BUILDING;
@@ -352,7 +353,7 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
         id="regimen-intakes"
         className="text-sm font-semibold uppercase tracking-[0.14em] text-ink-3"
       >
-        Taken
+        Dose history
       </h2>
       <div className="mt-3">
         <Table>
@@ -375,7 +376,7 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
                       {intake.taken_at ? formatDateTime(intake.taken_at) : formatDate(intake.taken_on)}
                     </button>
                   </TD>
-                  <TD>{intake.dose ?? "Usual dose"}</TD>
+                  <TD>{isTaken(intake) ? intake.dose ?? "Usual dose" : "Skipped"}</TD>
                   <TD>{intake.source}</TD>
                 </TR>
               ))}

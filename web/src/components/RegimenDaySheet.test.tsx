@@ -120,3 +120,10 @@ it.each(["./tailwind.config.js", "../viewer/tailwind.config.js"])("honors reduce
   fireEvent.click(screen.getAllByRole("button", {name: "Remove this entry"})[0]);
   checkMotion(screen.getByRole("dialog", {name: "Remove this entry?"}));
 }, 60_000);
+
+it("counts a skipped dose beside the taken ones", () => {
+  setUserFormatPreferences({ country: "GB", timezone: "Europe/London", time_style: "h24" });
+  render(<RegimenDaySheet {...props} history={{state: "known", value: [{...rows[0], dose: null, status: "skipped"}, rows[1]]}} />);
+  expect(screen.getByText(/^1 taken · 1 skipped · /)).toBeTruthy();
+  expect(screen.getByText("Skipped · 08:02")).toBeTruthy();
+});

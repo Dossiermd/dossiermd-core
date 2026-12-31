@@ -8,7 +8,7 @@ import enum
 import json
 import unicodedata
 import uuid
-from typing import Annotated, Any, Literal, cast, get_args
+from typing import Annotated, Any, Literal, Self, cast, get_args
 
 from pydantic import (
     AfterValidator,
@@ -6559,6 +6559,8 @@ class SupplementOutBase(BaseModel):
     # reads as the second, and labelling it "As needed" is a false claim about the regimen.
     taken_today: bool = False
     doses_today: int = 0
+    # Today's doses marked as skipped: not in `doses_today`, and no longer asked for.
+    skipped_today: int = 0
     target_per_day: int | None = None
     due_today: bool = False
     adherence_30d: float | None = None
@@ -6578,7 +6580,8 @@ class SupplementOut(SupplementOutBase):
     # The first day the current schedule set the doses; null = since the start. Adherence leaves
     # earlier days out, because an older schedule set their doses.
     schedule_from: datetime.date | None = None
-    # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
+    # The clock time of today's reminder that each dose in ``doses_today`` or
+    # ``skipped_today`` answers.
     answered_times: list[str] = Field(default_factory=list)
     # From yesterday to six days ahead, the days whose reminders are not at ``reminder_times``: a
     # day without any, or a cycle's on-day whose reminder was moved. Other days use
@@ -6593,6 +6596,8 @@ class SupplementIntakeOut(BaseModel):
     member_id: uuid.UUID
     taken_on: datetime.date
     taken_at: datetime.datetime | None = None
+    # A skipped dose was not taken: it answers its reminder and counts as missed in adherence.
+    status: Literal["taken", "skipped"] = "taken"
     source: str = "manual"
     # The actual dose taken when it differed from the regimen (decrypted); else null.
     dose: str | None = None
@@ -6612,6 +6617,8 @@ DoseTime = Annotated[AwareDatetime, AfterValidator(_plausible_dose_time)]
 class SupplementIntakeCreate(BaseModel):
     # Default: the schedule's local day for a timed item, else the server date.
     taken_on: datetime.date | None = None
+    # `skipped`: the dose was deliberately not taken; it has no `dose`.
+    status: Literal["taken", "skipped"] = "taken"
     source: ClientSourceText = Field(default="manual", max_length=PROTOCOL_TEXT_MAX)
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
     taken_at: DoseTime | None = None  # actual time taken
@@ -6621,6 +6628,12 @@ class SupplementIntakeCreate(BaseModel):
     # exist, or is for another day than the dose, is ignored.
     reminder_time: str | None = Field(default=None, max_length=PROTOCOL_TEXT_MAX)
     reminder_on: datetime.date | None = None
+
+    @model_validator(mode="after")
+    def _a_skipped_dose_has_no_amount(self) -> Self:
+        if self.status == "skipped" and (self.dose or "").strip():
+            raise ValueError("a skipped dose has no amount")
+        return self
 
 
 class SupplementCatalogItemOut(BaseModel):

@@ -25865,6 +25865,12 @@ export interface components {
              * @default manual
              */
             source: string;
+            /**
+             * Status
+             * @default taken
+             * @enum {string}
+             */
+            status: "taken" | "skipped";
             /** Taken At */
             taken_at?: string | null;
             /** Taken On */
@@ -25889,6 +25895,12 @@ export interface components {
              * @default manual
              */
             source: string;
+            /**
+             * Status
+             * @default taken
+             * @enum {string}
+             */
+            status: "taken" | "skipped";
             /**
              * Supplement Id
              * Format: uuid
@@ -25992,6 +26004,11 @@ export interface components {
             schedule: components["schemas"]["DoseSchedule"];
             /** Schedule From */
             schedule_from?: string | null;
+            /**
+             * Skipped Today
+             * @default 0
+             */
+            skipped_today: number;
             /** Source Url */
             source_url?: string | null;
             /** Spans */

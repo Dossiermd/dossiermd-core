@@ -4,7 +4,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock, Pill } from "lucide-react";
+import { Check, Clock, Pill, X } from "lucide-react";
 import { useEffect, useState, useId } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -23,14 +23,14 @@ import { api, sessionEpoch } from "@/lib/api";
 import { regimenNextDueLabel } from "@/lib/doseSchedule";
 import { lateDoseDay } from "@/lib/dueDose";
 import { regimenItemPath } from "@/lib/linkedItem";
-import { doseLabel, supplementSummary } from "@/lib/supplements";
+import { answeredToday, doseLabel, supplementSummary } from "@/lib/supplements";
 import type { Supplement } from "@/lib/types";
 import { formatClock, formatDate, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 
 /**
  * Logs a dose that is due, from a dose reminder or a "due" row on Home: the exact regimen, then
- * "Taken now", a different time or dose, "Remind me in an hour", or the item's own page. Opening it
+ * "Taken now", a different time or dose, "Remind me in an hour", "Skip this dose", or the item's own page. Opening it
  * logs nothing. A dose logged for a reminder marks that notification read.
  *
  * Controlled by `open`/`onOpenChange` so the bell can open it after its dropdown
@@ -95,7 +95,7 @@ export function SupplementReminderDialog({
   const log = useFormWrite<{ payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean }, Awaited<ReturnType<typeof api.logSupplement>>>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: supplementId, endpoint: "supplement-intakes" },
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.logSupplement(owner.familyId, body.target, body.payload, { idempotencyKey: key }) }),
-    onAcknowledged: async () => {
+    onAcknowledged: async (_ack, snapshot) => {
       if (notificationId) {
         try {
           await api.markNotificationRead(familyId, notificationId);
@@ -104,7 +104,7 @@ export function SupplementReminderDialog({
         }
       }
       postActions();
-      toast.success("Dose logged");
+      toast.success(snapshot.body.payload?.status === "skipped" ? "Dose skipped" : "Dose logged");
       onOpenChange(false);
     },
   });
@@ -127,7 +127,7 @@ export function SupplementReminderDialog({
     if (supplement && !log.snapshot) setDose(doseLabel(supplement.dose, supplement.dose_unit));
   }, [supplement, log.snapshot]);
 
-  function submitLog(adjusted: boolean) {
+  function submitLog(adjusted: boolean, skipped = false) {
     const now = new Date();
     // A reminder whose day has ended on the schedule's own clock files its dose on that day; when it
     // was taken is then known only if typed. Another date picked by hand files it on the day it was
@@ -143,12 +143,12 @@ export function SupplementReminderDialog({
     const answers = reminderTime && dueOn ? { reminder_time: reminderTime, reminder_on: dueOn } : {};
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
           ? { ...(lateDay && (dateLeftAlone || takenDate === lateDay) && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt(), ...answers }
-          : { ...(lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }), ...answers }, target: supplementId, input: adjusted };
+          : { ...(lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }), ...answers, ...(skipped && { status: "skipped" as const }) }, target: supplementId, input: adjusted };
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }
 
-  const nextDueText = supplement ? regimenNextDueLabel(supplement, supplements.isSuccess ? supplement.doses_today : null, new Date()) : null;
+  const nextDueText = supplement ? regimenNextDueLabel(supplement, supplements.isSuccess ? answeredToday(supplement) : null, new Date()) : null;
   const dueText = dueOn ? `Due ${[dueOn !== today() && formatDate(dueOn), reminderTime && formatClock(reminderTime)].filter(Boolean).join(" ") || "today"}.` : "";
   return (
     <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[log]}>
@@ -168,7 +168,7 @@ export function SupplementReminderDialog({
             <Spinner className="size-6" />
           </div>
         ) : supplements.isError ? (
-          <LoadError title="Couldn't load this reminder." failure={readFailure(supplements.error)} onRetry={() => supplements.refetch()} />
+          <LoadError title="Couldn't load this dose." failure={readFailure(supplements.error)} onRetry={() => supplements.refetch()} />
         ) : !supplement ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             This supplement is no longer available.
@@ -240,6 +240,9 @@ export function SupplementReminderDialog({
                     <Clock className="size-4" /> Remind me in an hour
                   </Button>
                 )}
+                <Button variant="outline" className="w-full" disabled={log.busy} onClick={() => submitLog(false, true)}>
+                  <X className="size-4" /> Skip this dose
+                </Button>
               </div>
             ))}
             {!adjusting && !log.editsLocked && !log.unconfirmed && (
@@ -251,7 +254,7 @@ export function SupplementReminderDialog({
           </div>
         )}
         </fieldset>
-        {/* "Taken now" is the moment it was tapped: Retry sends that, not a later one. */}
+        {/* "Taken now" and "Skip this dose" are the moment they were tapped: Retry sends that, not a later one. */}
         <FormWriteError id={logErrorId} nothingToCorrect={!adjusting && log.snapshot?.body.input === false} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
       </DialogContent>
     </GuardedDialog>

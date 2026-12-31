@@ -327,6 +327,10 @@ export const articles: HelpArticle[] = [
             A dose <strong>still due today</strong> doesn't count as missed until the day is over.
           </li>
           <li>
+            A <strong>skipped</strong> dose counts as not taken, like a missed one. Your history lists
+            it as Skipped, so you can tell the two apart.
+          </li>
+          <li>
             After you <strong>change the schedule</strong>, only the days since the change count, so the
             percentage may go away until there is enough new history.
           </li>

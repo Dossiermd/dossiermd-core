@@ -13,6 +13,7 @@ import com.dossiermd.data.EventOut
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.answeredToday
 import com.dossiermd.ui.isReminderEvent
 import com.dossiermd.ui.measurementForAccount
 import com.dossiermd.ui.measurementComputationKey
@@ -415,6 +416,8 @@ internal fun medsSlices(active: List<SupplementOut>, today: String, formatContex
     // outstanding item is below the fold has failed at its one job.
     val meds = active
         .filter { it.id in dueIds || scheduleOf(it, today).pattern == "as_needed" }
+        // The rest of today's doses skipped: neither still due nor taken, so not a row to tick.
+        .filterNot { it.skipped_today > 0 && it.target_per_day?.let { n -> it.doses_today < n && it.answeredToday >= n } == true }
         .sortedWith(compareBy({ it.doses_today >= (it.target_per_day ?: 1) }, { it.name }))
         .take(4)
         .map { s ->

@@ -125,8 +125,8 @@ unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint â
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
 wake; tracked as an issue). For a **supplement**
 reminder, `NotificationOut` carries `supplement_id` so the client shows the exact
-regimen/dose and offers "Taken now", "Taken earlier, or a different dose" or "Remind me in an
-hour" (the snooze endpoint); the due dose on Home opens the same sheet, and a tapped phone notification
+regimen/dose and offers "Taken now", "Taken earlier, or a different dose", "Remind me in an
+hour" (the snooze endpoint) or "Skip this dose" (an intake with `status` `skipped`); the due dose on Home opens the same sheet, and a tapped phone notification
 lists every due dose in it (Android `ui/DueDoseSheet.kt`, iOS `Screens/DueDoseSheet.swift`, web
 `components/SupplementReminderDialog.tsx`). The second logs an intake with an overridden `dose` (Tier-1 `SupplementIntake.dose_ciphertext`) and/or `taken_at`. A **`sleep`** event type
 powers a recurring "log your sleep" reminder created from the Sleep page (reuses the

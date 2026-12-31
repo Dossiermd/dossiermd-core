@@ -35,6 +35,22 @@ final class DueDoseTests: XCTestCase {
         XCTAssertEqual(due.intake(now: now).taken_at, "2026-12-23T21:00:00Z")
     }
 
+    func testASkippedDoseIsNeitherTakenNorDueAndCountsAsNotTaken() throws {
+        var body = DueDose(item: item(), note: note("first", "2026-12-23", "08:00")).intake(now: now)
+        body.status = "skipped"
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(body), encoding: .utf8))
+        XCTAssertTrue(json.contains(#""status":"skipped""#))
+        // A queued one is projected as skipped too.
+        let write = OfflineQueue.PendingWrite(idempotencyKey: "key-0001", kind: "supplement_intake", familyId: "f",
+            pathSuffix: "supplements/x/log", bodyJson: json, capturedAtEpochMs: 0)
+        let queued = try XCTUnwrap(projectIntakes([], [write], [item()], "f", "2026-12-23").first)
+        XCTAssertFalse(queued.isTaken)
+        // The day counts as missed.
+        XCTAssertEqual(intakeLevelOf(item(), [queued], "2026-12-24")("2026-12-23"), intakeLevelOf(item(), [], "2026-12-24")("2026-12-23"))
+        var today = item(); today.doses_today = 1; today.skipped_today = 1
+        XCTAssertEqual(today.answeredToday, 2)
+    }
+
     func testATappedDoseNoticeCarriesItsPersonAndNoRoute() {
         let info = notificationUserInfo(note("first", "2026-12-23", "08:00"), familyId: "f")
         XCTAssertNil(info["route"])

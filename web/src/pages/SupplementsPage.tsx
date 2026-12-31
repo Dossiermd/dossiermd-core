@@ -81,6 +81,8 @@ import {
   regimenHistoryMessage,
   adherenceDayLevel,
   doseChipLabel,
+  isTaken,
+  skippedSuffix,
   doseLabel,
   doseTarget,
   doseTargetLabel,
@@ -211,7 +213,7 @@ export function SupplementsPage({ kind = "supplement" }: { kind?: "supplement" |
   const inactive = all.filter((s) => !s.active || s.course_complete);
   // Only from a landed read of today's doses; never counted in this page's own figures.
   const loggedElsewhere = todayRead.state === "known"
-    ? otherActive.filter(s => (dosesBySupp[s.id]?.length ?? 0) > 0)
+    ? otherActive.filter(s => dosesBySupp[s.id]?.some(isTaken))
     : [];
   const loggedElsewhereCard = loggedElsewhere.length > 0 && (
     <LoggedElsewhere
@@ -692,14 +694,15 @@ function SupplementRow({
   // the chip says so instead of a 0/1 that reads as a miss.
   const target = supplement.target_per_day;
   const doses = todayDoses.state === "known" ? todayDoses.value : [];
-  const count = doses.length;
-  const nextDueText = regimenNextDueLabel(supplement, todayDoses.state === "known" ? count : null, new Date());
+  const count = doses.filter(isTaken).length;
+  const skipped = doses.length - count;
+  const nextDueText = regimenNextDueLabel(supplement, todayDoses.state === "known" ? doses.length : null, new Date());
   const dueToday = target == null || isDueToday(supplement, today);
   // Only from today's doses as READ: "0/1 today" over a failed read invited a second dose.
   const met = todayDoses.state === "known" && (target != null ? count >= target : count > 0);
   const done = dueToday && met;
   // "Log dose" is the primary action only while today's doses are still owed.
-  const owed = dueToday && !met;
+  const owed = dueToday && !met && (target == null || doses.length < target);
   // "Not due today" is the schedule's own fact, so it needs no read; a count does.
   const progressLabel = !dueToday
     ? "Not due today"
@@ -708,10 +711,10 @@ function SupplementRow({
       : todayDoses.state === "unavailable"
         ? "Couldn't check today"
         : target != null
-          ? `${count}/${target} today`
+          ? `${count}/${target} today${skippedSuffix(skipped)}`
           : count > 0
-            ? `${count} logged today`
-            : "none logged today";
+            ? `${count} logged today${skippedSuffix(skipped)}`
+            : `none logged today${skippedSuffix(skipped)}`;
 
   return (
     <SectionCard
@@ -878,14 +881,14 @@ function SupplementRow({
               <span
                 key={d.id}
                 className="inline-flex items-center gap-1 rounded-full bg-muted py-0.5 pl-2.5 pr-1 text-[12px] font-medium text-muted-foreground"
-                title={`Logged ${d.taken_at ? formatDateTime(d.taken_at) : `on ${formatDate(d.taken_on)}`}${d.source !== "manual" ? ` · ${d.source}` : ""}`}
+                title={`${isTaken(d) ? "Logged" : "Skipped"} ${d.taken_at ? formatDateTime(d.taken_at) : `on ${formatDate(d.taken_on)}`}${d.source !== "manual" ? ` · ${d.source}` : ""}`}
               >
-                {doseChipLabel(doseTime(d), d.dose)}
+                {doseChipLabel(doseTime(d), d.dose, !isTaken(d))}
                 <WriteGate>
                   <button
                     type="button"
-                    aria-label={removeDoseLabel(doseTime(d))}
-                    title={removeDoseLabel(doseTime(d))}
+                    aria-label={removeDoseLabel(doseTime(d), !isTaken(d))}
+                    title={removeDoseLabel(doseTime(d), !isTaken(d))}
                     disabled={busy}
                     onClick={() => removeIntake.mutate(d.id)}
                     className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-full p-0.5 transition-colors hover:bg-card hover:text-foreground disabled:opacity-40"
@@ -1033,9 +1036,11 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
     });
   };
 
+  const taken = (intakes.data?.rows ?? []).filter(isTaken);
+  const skipped = (intakes.data?.rows ?? []).filter((i) => !isTaken(i) && i.taken_on >= (rangeStart ?? "")).length;
   // Per-day counts + each dose's clock time and recorded amount (for the hover tooltip).
   const byDay = new Map<string, { count: number; times: string[] }>();
-  for (const i of intakes.data?.rows ?? []) {
+  for (const i of taken) {
     const e = byDay.get(i.taken_on) ?? { count: 0, times: [] };
     e.count += 1;
     if (i.taken_at) e.times.push(doseChipLabel(formatTime(i.taken_at), i.dose));
@@ -1053,7 +1058,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   // The regimen's active window: don't count days before it started (or after it ended) as
   // missed. Fall back to the earliest logged intake, else today, so a supplement with no
   // start date never paints its whole pre-history orange.
-  const firstIntake = (intakes.data?.rows ?? [])
+  const firstIntake = taken
     .map((i) => i.taken_on)
     .sort((a, b) => a.localeCompare(b))[0];
   const effStart = supplement.started_on ?? firstIntake ?? today;
@@ -1131,6 +1136,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
                   : range.preset === "custom"
                     ? `since ${formatDate(windowStart, { year: "numeric", month: "short", day: "numeric" })}`
                     : `in the last ${rangeDays(range)} days`}
+                {skipped > 0 && ` · ${skipped} ${skipped === 1 ? "dose" : "doses"} skipped`}
               </p>
               <TimeRangeChips value={range} onChange={v => { setSelectedDate(null); setRange(v); }} />
               {windowStart <= today
@@ -1215,7 +1221,7 @@ function LoggedElsewhere({ label, items, dosesBySupp }: {
       <ul className="flex flex-col gap-1.5">
         {items.map(s => {
           const dose = doseLabel(s.dose, s.dose_unit);
-          const times = (dosesBySupp[s.id] ?? []).map(d => doseChipLabel(doseTime(d), d.dose)).reverse().join(", ");
+          const times = (dosesBySupp[s.id] ?? []).filter(isTaken).map(d => doseChipLabel(doseTime(d), d.dose)).reverse().join(", ");
           return (
             <li key={s.id} className="flex items-center gap-2 text-[13.5px]">
               <Check aria-hidden="true" className="size-4 shrink-0 text-sage" strokeWidth={3} />

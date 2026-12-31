@@ -13,6 +13,7 @@ import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.ui.answeredToday
 import com.dossiermd.ui.doseDueAt
 import com.dossiermd.ui.feedInstant
 import com.dossiermd.ui.isDoseDay
@@ -95,7 +96,7 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
             if (item.started_on?.let { day < it } == true || item.ended_on?.let { day > it } == true ||
                 !isDoseDay(schedule, day)) return@day emptyList()
             reminderTimesOn(item, day).flatMap { time ->
-                val left = if (date == today) doseCover(item, day, time, item.doses_today, item.answered_times)
+                val left = if (date == today) doseCover(item, day, time, item.answeredToday, item.answered_times)
                     else doseCover(item, day, time, 0)
                 if (left <= 0) return@flatMap emptyList()
                 val at = doseDueAt(day, time, zone).toEpochMilli()

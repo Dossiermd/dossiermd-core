@@ -32,12 +32,13 @@ let QUICK_DOSE_COUNT_UNKNOWN = "Might already be taken"
 /// nil while that count is unknown. NEVER the list's own `doses_today`: an offline list is the
 /// vault's copy, which holds no queued dose, so a dose just saved offline read "0 of 1" and was
 /// offered again. Twin: android `quickDoseRows`.
-func quickDoseRows(_ items: [SupplementOut], _ todayIso: String, _ taken: [String: Int]?) -> [QuickDoseRow] {
+func quickDoseRows(_ items: [SupplementOut], _ todayIso: String, _ taken: [String: Int]?,
+                   _ skipped: [String: Int] = [:]) -> [QuickDoseRow] {
     let active = items.filter { $0.active && !$0.course_complete }
     let meds = quickDoseByName(active.filter { $0.kind == "medication" })
     let supps = quickDoseByName(active.filter { $0.kind != "medication" })
     return (meds + supps).map { s in
-        QuickDoseRow(supplement: s, status: quickDoseStatus(s, todayIso, taken.map { $0[s.id] ?? 0 }))
+        QuickDoseRow(supplement: s, status: quickDoseStatus(s, todayIso, taken.map { $0[s.id] ?? 0 }, skipped[s.id] ?? 0))
     }
 }
 
@@ -53,16 +54,16 @@ private func quickDoseByName(_ items: [SupplementOut]) -> [SupplementOut] {
         .map(\.element)
 }
 
-/// "1 of 2 today" on a dose day, "Not due today" on a day the schedule skips (on its own local
+/// "1 of 2 today" on a dose day ("0 of 1 today · 1 skipped" once one is skipped), "Not due today" on a day the schedule skips (on its own local
 /// day — `isDueToday`), "As needed" for an item with no schedule, and
 /// `QUICK_DOSE_COUNT_UNKNOWN` for a due item whose count (`taken`, nil) is unknown.
-private func quickDoseStatus(_ s: SupplementOut, _ todayIso: String, _ taken: Int?) -> String {
+private func quickDoseStatus(_ s: SupplementOut, _ todayIso: String, _ taken: Int?, _ skipped: Int) -> String {
     let schedule = scheduleOf(s, todayIso)
     if schedule.pattern == "as_needed" { return "As needed" }
     if !isDueToday(s, todayIso) { return "Not due today" }
     guard let taken else { return QUICK_DOSE_COUNT_UNKNOWN }
     // The per-dose-day target, else the schedule's slot count (a snapshot without it).
-    return "\(taken) of \(s.target_per_day ?? schedule.slots.count) today"
+    return "\(taken) of \(s.target_per_day ?? schedule.slots.count) today\(skippedSuffix(skipped))"
 }
 
 // --- the day a dose belongs to (twin: android RegimenPresentation.kt `scheduleDayOf`) -------
@@ -78,7 +79,7 @@ func scheduleDayOf(_ supp: SupplementOut, _ localDay: String, at: Date = Date())
     return localDay
 }
 
-/// `supp`'s doses in `intakes` that count toward `todayIso` — the ones filed on its schedule's own
+/// `supp`'s doses in `intakes`, taken or skipped, that are filed on `todayIso` — the ones filed on its schedule's own
 /// day. Twin: android `dosesOnScheduleDay`.
 func dosesOnScheduleDay(
     _ supp: SupplementOut, _ intakes: [SupplementIntakeOut], _ todayIso: String, now: Date = Date()
@@ -203,11 +204,15 @@ struct QuickDoseSheet: View {
         let projected = projectIntakes(baseline ?? [], writes, itemList, fid, todayIso)
         let taken: [String: Int]? = baseline.map { _ in
             return Dictionary(
-                itemList.map { s in (s.id, dosesOnScheduleDay(s, projected, todayIso).count) },
+                itemList.map { s in (s.id, dosesOnScheduleDay(s, projected, todayIso).filter(\.isTaken).count) },
                 uniquingKeysWith: { first, _ in first }
             )
         }
-        let rows = quickDoseRows(itemList, todayIso, taken)
+        let skipped: [String: Int] = Dictionary(
+            itemList.map { s in (s.id, dosesOnScheduleDay(s, projected, todayIso).filter { !$0.isTaken }.count) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let rows = quickDoseRows(itemList, todayIso, taken, skipped)
 
         NavigationStack {
             ScrollView {
@@ -435,7 +440,7 @@ struct QuickDoseSheet: View {
         // Filed on the item's own schedule day — the day the checklist counts it on.
         let intake = SupplementIntakeCreate(taken_on: quickDoseDay(s, takenAt, date), taken_at: takenAt, dose: edited)
         guard !doseLog.blockedIds.contains(s.id) else {
-            failure = "\(s.name) was just marked taken. Check today's doses before logging it again."
+            failure = "\(s.name) was just logged. Check today's doses before logging it again."
             return
         }
         failure = nil

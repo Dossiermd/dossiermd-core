@@ -40,6 +40,7 @@ internal data class RegimenDoseRow(
     val time: String, val status: String, val taken: Boolean, val actionable: Boolean,
     val countUnknown: Boolean = false,
     val offDay: Boolean = false,
+    val skipped: Boolean = false,
 )
 
 /**
@@ -70,7 +71,19 @@ internal fun dueTargetOn(regimen: SupplementOut, day: LocalDate, now: Instant = 
 internal fun scheduleDayOf(regimen: SupplementOut, localDay: String, at: Instant = Instant.now()): String =
     regimen.schedule?.tz?.takeIf { it.isNotEmpty() }?.let { todayIn(it, at) } ?: localDay
 
-/** [regimen]'s doses in [intakes] that count toward [day] — the ones filed on its schedule's own
+/** A logged dose that was not skipped. A skipped one answers its reminder and counts as not taken.
+ *  TWIN: web lib/supplements.ts and iOS UI/RegimenDaySheet.swift `isTaken`. */
+internal val SupplementIntakeOut.isTaken: Boolean get() = status != "skipped"
+
+/** Today's doses that are answered, taken or skipped. TWIN: web lib/supplements.ts `answeredToday`,
+ *  iOS UI/RegimenDaySheet.swift. */
+internal val SupplementOut.answeredToday: Int get() = doses_today + skipped_today
+
+/** What follows today's count: " · 1 skipped", or nothing. TWIN: web lib/supplements.ts and iOS
+ *  UI/RegimenDaySheet.swift `skippedSuffix`. */
+internal fun skippedSuffix(n: Int): String = if (n > 0) " · $n skipped" else ""
+
+/** [regimen]'s doses in [intakes], taken or skipped, that are filed on [day] — the ones filed on its schedule's own
  *  day ([scheduleDayOf]), whatever the account-zone date of the read. */
 internal fun dosesOnScheduleDay(
     regimen: SupplementOut, intakes: List<SupplementIntakeOut>, day: LocalDate, now: Instant = Instant.now(),
@@ -174,7 +187,8 @@ internal fun regimenDoseRows(
     val rows = doses.map { dose ->
         val clock = dose.taken_at?.let { runCatching { fmtTime(feedInstant(it, zone).atZone(zone).toLocalTime()) }.getOrNull() } ?: "Logged"
         RegimenDoseRow(dose.id, regimen, dose.dose?.let { "${regimen.name} · $it" } ?: title,
-            context, clock, if (dose.id.startsWith("pending:")) "Pending" else "Taken", true, false)
+            context, clock, if (dose.id.startsWith("pending:")) "Pending" else if (dose.isTaken) "Taken" else "Skipped",
+            taken = dose.isTaken, actionable = false, skipped = !dose.isTaken)
     }.toMutableList()
     val queuedCount = queued[regimen.id] ?: 0
     if(queuedCount > 0) rows += RegimenDoseRow("queued:${regimen.id}", regimen, title,
@@ -198,7 +212,7 @@ internal fun regimenDoseRows(
             "Reminders ${schedule.joinToString(", ")}").filterNotNull().joinToString(" · ")
         val status = if (!intakesKnown) "Might already be taken" else when {
             remaining > 1 -> "$remaining doses due"
-            // Beside a dose already taken, a bare "Due" does not say which one is left.
+            // Beside a dose already answered, a bare "Due" does not say which one is left.
             remaining == 1 && (target ?: 0) > 1 -> "1 of $target doses due"
             remaining == 1 -> "Due"
             else -> "As needed"
@@ -224,7 +238,7 @@ internal fun regimenAdherence(
     regimens: List<SupplementOut>, intakes: List<SupplementIntakeOut>, day: LocalDate, window: Int = 30,
     includePrivate: Boolean = false, now: Instant = Instant.now(),
 ): RegimenAdherence {
-    val takenBy = intakes.groupBy { it.supplement_id }
+    val takenBy = intakes.filter { it.isTaken }.groupBy { it.supplement_id }
         .mapValues { (_, rows) -> rows.groupingBy { it.taken_on }.eachCount() }
     fun scored(regimen: SupplementOut, end: LocalDate, days: Int): ScoredDoses? {
         val start = end.minusDays(days.toLong() - 1)
@@ -344,6 +358,7 @@ internal fun RegimenChecklistRow(
                         // A distinct glyph from a genuine due row's plain empty ring, so the
                         // unconfirmed state reads differently at a glance, not just in text.
                         else if(row.countUnknown) Text("?", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                        else if(row.skipped) Text("–", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                         else if(!row.actionable) Text("…", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                     }
                 }
@@ -415,7 +430,7 @@ internal fun projectIntakes(
             val body = AppGson.fromJson(write.bodyJson, SupplementIntakeCreate::class.java)
             val at = body.taken_at ?: Instant.ofEpochMilli(write.capturedAtEpochMs).toString()
             val date = body.taken_on ?: scheduleDayOf(regimen, feedDay(at), feedInstant(at))
-            SupplementIntakeOut("pending:${write.idempotencyKey}", id, regimen.member_id, date, at, body.dose)
+            SupplementIntakeOut("pending:${write.idempotencyKey}", id, regimen.member_id, date, at, body.dose, status = body.status ?: "taken")
         }.getOrNull()
     }
 }

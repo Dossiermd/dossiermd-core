@@ -96,7 +96,7 @@ struct NutrientsCard: View {
                 if !knownIds.contains(row.supplement_id) { dayComplete = false }
                 guard visibleIds.contains(row.supplement_id) else { continue }
                 rows.append(IntakeEvidenceRow(id: row.id, supplement_id: row.supplement_id, member_id: row.member_id,
-                                              taken_on: row.taken_on, taken_at: row.taken_at, dose: row.dose))
+                                              taken_on: row.taken_on, taken_at: row.taken_at, dose: row.dose, status: row.status))
             }
         }
         let foodRows = (foods.value?.rows ?? []).map {

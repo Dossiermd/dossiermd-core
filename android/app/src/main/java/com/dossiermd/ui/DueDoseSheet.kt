@@ -102,7 +102,8 @@ private suspend fun readDueDoses(repo: DossierMDRepository, familyId: String, me
 
 /**
  * Logs a dose that is due, from Today's "Due now" row or a tapped dose reminder. Opening it logs
- * nothing: "Taken now", a different time or amount, "Remind me in an hour", or the item's own page.
+ * nothing: "Taken now", a different time or amount, "Remind me in an hour", "Skip this dose", or the
+ * item's own page.
  * Several due doses are listed first, each with its own "Taken". Every dose goes through [doseLog],
  * so it has the same five seconds of Undo and the same double-dose guard as the row's circle.
  *
@@ -134,10 +135,11 @@ internal fun DueDoseSheet(
     val landed = read?.getOrNull() ?: kept
     val listed = landed?.second
     var logged by remember(target) { mutableStateOf(emptyMap<String, DueDose>()) }
+    var skipped by remember(target) { mutableStateOf(emptySet<String>()) }
     var picked by remember(target) { mutableStateOf<DueDose?>(null) }
     // A logged dose leaves the reminders; its row stays, so what was just done can be seen. Undone or
     // refused, it is free again and still listed by a read that began after the last settle.
-    fun taken(due: DueDose) = due.key in logged && (doseLog.blockedFor(due.item.id) ||
+    fun answered(due: DueDose) = due.key in logged && (doseLog.blockedFor(due.item.id) ||
         landed?.first != doseLog.settledWrites || listed.orEmpty().none { it.key == due.key })
     val doses = (logged.values + listed.orEmpty().filter { it.key !in logged })
         .sortedWith(compareBy({ it.note?.due_on.orEmpty() }, { it.note?.scheduled_time.orEmpty() }, { it.item.name.lowercase() }))
@@ -168,7 +170,11 @@ internal fun DueDoseSheet(
                     blocked = doseLog.blockedFor(single.item.id),
                     onLog = { body, now ->
                         log(listOf(single), mapOf(single.key to body), now).also { armed ->
-                            if (armed && picked != null) { logged = logged + (single.key to single); picked = null }
+                            if (armed && picked != null) {
+                                logged = logged + (single.key to single)
+                                skipped = if (body.status == "skipped") skipped + single.key else skipped - single.key
+                                picked = null
+                            }
                             else if (armed) onDismiss()
                         }
                     },
@@ -187,24 +193,24 @@ internal fun DueDoseSheet(
                     Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
                 else -> {
-                    val left = doses.filterNot(::taken)
-                    SheetTitle(when (left.size) { 0 -> "All marked taken"; 1 -> "1 dose due"; else -> "${left.size} doses due" })
+                    val left = doses.filterNot(::answered)
+                    SheetTitle(when (left.size) { 0 -> if (skipped.isEmpty()) "All marked taken" else "Nothing left to log"; 1 -> "1 dose due"; else -> "${left.size} doses due" })
                     whose?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
                     if (read?.isFailure == true) SectionReadError("Couldn't check which doses are due.", onRetry = { retry++ })
                     doses.forEach { due ->
                         val name = dueDoseName(due.item, session.selfMemberId)
-                        val taken = taken(due)
+                        val answered = answered(due)
                         RowItem(
                             name,
                             listOfNotNull(doseLine(due.item), dueAt(due.note, today)).joinToString(" · "),
-                            onClick = if (taken) null else ({ picked = due }),
+                            onClick = if (answered) null else ({ picked = due }),
                             trailing = {
-                                if (taken) MutedText("Marked taken")
+                                if (answered) MutedText(if (due.key in skipped) "Skipped" else "Marked taken")
                                 else OutlinedButton(
                                     enabled = !doseLog.blockedFor(due.item.id),
                                     onClick = {
                                         val now = Instant.now()
-                                        if (log(listOf(due), mapOf(due.key to due.intake(now)), now)) logged = logged + (due.key to due)
+                                        if (log(listOf(due), mapOf(due.key to due.intake(now)), now)) { logged = logged + (due.key to due); skipped = skipped - due.key }
                                     },
                                     modifier = Modifier.semantics { contentDescription = "Taken · $name" },
                                 ) { Text("Taken") }
@@ -215,7 +221,10 @@ internal fun DueDoseSheet(
                     if (ready.size > 1) Button(
                         onClick = {
                             val now = Instant.now()
-                            if (log(ready, ready.associate { it.key to it.intake(now) }, now)) logged = logged + ready.associateBy { it.key }
+                            if (log(ready, ready.associate { it.key to it.intake(now) }, now)) {
+                                logged = logged + ready.associateBy { it.key }
+                                skipped = skipped - ready.map { it.key }.toSet()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Mark all ${ready.size} taken") }
@@ -262,7 +271,7 @@ private fun OneDueDose(
 
     fun submit(body: SupplementIntakeCreate, now: Instant) {
         problem = body.taken_at?.let { quickDoseTimeProblem(it, now) }
-            ?: if (onLog(body, now)) null else "${item.name} was just marked taken. Check today's doses before logging it again."
+            ?: if (onLog(body, now)) null else "${item.name} was just logged. Check today's doses before logging it again."
     }
 
     if (adjusting) {
@@ -274,7 +283,7 @@ private fun OneDueDose(
         TextButton(onClick = { adjusting = false; problem = null }) { Text("Back") }
         return
     }
-    if (blocked) MutedText(QUICK_DOSE_JUST_TAKEN)
+    if (blocked) MutedText(QUICK_DOSE_JUST_LOGGED)
     problem?.let { WriteError(it) }
     snooze.error?.let { WriteError(it) }
     Button(onClick = { val now = Instant.now(); submit(due.intake(now), now) }, enabled = !blocked && !snooze.busy,
@@ -293,6 +302,8 @@ private fun OneDueDose(
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (snooze.busy) "Saving…" else "Remind me in an hour") }
     }
+    OutlinedButton(onClick = { val now = Instant.now(); submit(due.intake(now).copy(status = "skipped"), now) },
+        enabled = !blocked && !snooze.busy, modifier = Modifier.fillMaxWidth()) { Text("Skip this dose") }
     TextButton(onClick = onOpenItem) { Text("Open ${item.name}") }
     onBack?.let { TextButton(onClick = it) { Text("Back to the list") } }
 }

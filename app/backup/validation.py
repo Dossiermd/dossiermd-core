@@ -168,7 +168,7 @@ _POLICY_FIELDS = {
     ),
     "supplement_intakes": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id taken_on "
-        "taken_at? source dose_ciphertext? reminder_event_id? reminder_on? "
+        "taken_at? status source dose_ciphertext? reminder_event_id? reminder_on? "
         "reminder_time? id created_at updated_at"
     ),
     "supplement_spans": (

@@ -79,6 +79,25 @@ class RegimenPresentationTest {
         assertFalse(rows.last().status.contains("Missed"))
     }
 
+    @Test fun `a skipped dose is neither taken nor due, and counts as not taken`() {
+        val twice = regimen(frequency = "twice_daily", target = 2)
+        val skipped = dose("skip").copy(status = "skipped")
+        val rows = regimenDoseRows(listOf(twice), listOf(skipped), day, ZoneId.of("UTC"))
+        assertEquals(listOf("Skipped", "1 of 2 doses due"), rows.map { it.status })
+        assertTrue(rows.first().let { it.skipped && !it.taken && !it.actionable })
+        assertEquals(1, regimenDoseRows(listOf(regimen()), listOf(skipped), day, ZoneId.of("UTC")).size)
+        assertEquals("1 of 2 taken", dosesTakenLine(listOf(twice), listOf(skipped, dose()), day))
+        // Skipped days score like missed ones.
+        val past = (1L..10L).map { dose("t$it", date = day.minusDays(it).toString()) }
+        val adherence = regimenAdherence(listOf(regimen()), past, day)
+        assertEquals(adherence, regimenAdherence(listOf(regimen()),
+            past + (11L..20L).map { dose("s$it", date = day.minusDays(it).toString()).copy(status = "skipped") }, day))
+        // A queued one is projected as skipped too.
+        val write = com.dossiermd.data.offline.OfflineQueue.PendingWrite("key-0001", "supplement_intake", "fam",
+            "supplements/med/log", """{"status":"skipped","taken_on":"$day"}""", 0)
+        assertFalse(projectIntakes(emptyList(), listOf(write), listOf(regimen()), "fam", day).single().isTaken)
+    }
+
     @Test fun `single reminder appears once while multiple reminder context is preserved`() {
         val one = regimenDoseRows(listOf(regimen().copy(reminder_times = listOf("08:00"))), emptyList(), day).single()
         assertTrue(one.time.isNotBlank())

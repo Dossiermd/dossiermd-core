@@ -199,7 +199,7 @@ private struct RegimenScreenContent: View {
         )
         // Only from a known read of today's doses; never counted in this page's own figures.
         let loggedElsewhere: [LoggedElsewhereRow] = baseline == nil ? [] : otherActive.compactMap { s in
-            let doses = dosesOnScheduleDay(s, projectedIntakes, todayIso)
+            let doses = dosesOnScheduleDay(s, projectedIntakes, todayIso).filter(\.isTaken)
             return doses.isEmpty ? nil : LoggedElsewhereRow(regimen: s, doses: doses)
         }
 
@@ -498,7 +498,7 @@ struct LoggedElsewhereSection: View {
             SectionLabel(label)
             ForEach(rows) { row in
                 let s = row.regimen
-                let times = row.doses.map { doseChipLabel(doseChipTime($0), $0.dose) }.sorted().joined(separator: ", ")
+                let times = row.doses.filter(\.isTaken).map { doseChipLabel(doseChipTime($0), $0.dose) }.sorted().joined(separator: ", ")
                 let name = [s.name, doseLine(s)].compactMap { $0 }.joined(separator: " · ")
                 Button { onOpen(s) } label: {
                     SectionCard {
@@ -810,14 +810,15 @@ func logEarlierDraft(_ body: SupplementIntakeCreate) -> LogEarlierDraft? {
 }
 
 /// ↔ web lib/supplements.ts doseChipLabel ↔ Android ui/SupplementsScreen.kt doseChipLabel
-func doseChipLabel(_ time: String, _ dose: String?) -> String {
+func doseChipLabel(_ time: String, _ dose: String?, _ skipped: Bool = false) -> String {
+    if skipped { return time == "logged" ? "Skipped" : "Skipped · \(time)" }
     let d = (dose ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     return d.isEmpty ? time : "\(time) · \(d)"
 }
 
 /// ↔ web lib/supplements.ts removeDoseLabel ↔ Android ui/SupplementsScreen.kt removeDoseLabel
-func removeDoseLabel(_ time: String) -> String {
-    "Remove dose logged \(time == "logged" ? "earlier" : time)"
+func removeDoseLabel(_ time: String, _ skipped: Bool = false) -> String {
+    "Remove dose \(skipped ? "skipped" : "logged") \(time == "logged" ? "earlier" : time)"
 }
 
 /// A dose chip's label: the local clock time it was logged, or "logged" when older.
@@ -1285,7 +1286,8 @@ private struct TodayControl: View {
 
     var body: some View {
         let target = supplement.target_per_day
-        let count = todayDoses.count
+        let count = todayDoses.filter(\.isTaken).count
+        let skipped = skippedSuffix(todayDoses.count - count)
         // A scheduled item on a day its schedule skips has no target today (as-needed items
         // keep their own "n logged" line).
         let restDay = target != nil && !isDueToday(supplement, today())
@@ -1293,9 +1295,9 @@ private struct TodayControl: View {
         let progress: String = {
             if restDay { return "Not due today" }
             if !dosesKnown { return count > 0 ? "\(count) pending · saved history unavailable" : QUICK_DOSE_COUNT_UNKNOWN }
-            if let target { return "\(count)/\(target) today" }
-            if count > 0 { return "\(count) logged today" }
-            return "none logged today"
+            if let target { return "\(count)/\(target) today\(skipped)" }
+            if count > 0 { return "\(count) logged today\(skipped)" }
+            return "none logged today\(skipped)"
         }()
         VStack(alignment: .leading, spacing: 8) {
             // Progress pill (sage-tint + ✓ when the day's target is met) + today's dose chips.
@@ -1311,7 +1313,7 @@ private struct TodayControl: View {
                     // As tall as a dose chip, so the two line up in a row.
                     .frame(minHeight: todayDoses.isEmpty ? nil : ACCESSIBLE_TARGET_PT)
                 ForEach(todayDoses) { d in
-                    DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
+                    DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose, !d.isTaken), removeLabel: removeDoseLabel(doseChipTime(d), !d.isTaken)) { onRemoveDose(d.id) }
                         .disabled(d.id.hasPrefix("pending:"))
                 }
             }
@@ -1336,7 +1338,7 @@ private struct TodayControl: View {
 /// A removable "today's dose" pill: the logged time + a ✕ to undo that one dose.
 private struct DoseChip: View {
     let label: String
-    let time: String
+    let removeLabel: String
     let onRemove: () -> Void
 
     var body: some View {
@@ -1356,7 +1358,7 @@ private struct DoseChip: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(removeDoseLabel(time))
+            .accessibilityLabel(removeLabel)
         }
         .background(Capsule().fill(Color.brandMuted))
     }

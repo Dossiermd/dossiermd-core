@@ -153,3 +153,17 @@ it("does not offer to leave for the item's page while a dose's answer is unknown
   await screen.findByRole("button", { name: "Retry" });
   expect(screen.queryByRole("link", { name: `Open ${demoSupplements[0].name}` })).toBeNull();
 });
+
+it("records a skipped dose against its reminder", async () => {
+  const item = demoSupplements[0];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(["supplements", "f1", "notification", item.member_id], demoSupplements);
+  const log = vi.spyOn(api, "logSupplement").mockResolvedValue({} as Awaited<ReturnType<typeof api.logSupplement>>);
+  const close = vi.fn();
+  render(<QueryClientProvider client={client}><MemoryRouter><SupplementReminderDialog canEdit memberId={item.member_id} familyId="f1" supplementId={item.id} dueOn="2026-06-23" reminderTime="05:00" open onOpenChange={close} /></MemoryRouter></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Skip this dose" }));
+  await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+  expect(log.mock.calls.map((c) => c[2])).toEqual([
+    { taken_at: "2026-06-22T23:30:00.000Z", reminder_time: "05:00", reminder_on: "2026-06-23", status: "skipped" },
+  ]);
+});

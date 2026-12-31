@@ -25,7 +25,7 @@ import { api, sessionEpoch } from "@/lib/api";
 import { describeSchedule, isDueToday, quickDoseDay, scheduleOf } from "@/lib/doseSchedule";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { Badge } from "@/components/ui/badge";
-import { doseLabel } from "@/lib/supplements";
+import { doseLabel, skippedSuffix } from "@/lib/supplements";
 import type { Member, Supplement } from "@/lib/types";
 import { usePrivateOmitted } from "@/lib/privateOmitted";
 import { cn, formatClock, today as todayIso, zonedHhmm, zonedIso } from "@/lib/utils";
@@ -33,12 +33,13 @@ import { cn, formatClock, today as todayIso, zonedHhmm, zonedIso } from "@/lib/u
 /** The regimen's standard dose as the Dose field shows it ("500 mg"); "" when none is set. */
 const standardDose = (s: Supplement) => doseLabel(s.dose, s.dose_unit);
 
-/** Where today stands for one item: "1 of 2 today", "Not due today" or "As needed". */
+/** Where today stands for one item: "1 of 2 today", "0 of 1 today · 1 skipped", "Not due today" or
+ *  "As needed". */
 export function todayStatus(s: Supplement, day: string): string {
   const schedule = scheduleOf(s, day);
   if (schedule.pattern === "as_needed") return "As needed";
   if (!isDueToday(s, day)) return "Not due today";
-  return `${s.doses_today} of ${s.target_per_day ?? schedule.slots.length} today`;
+  return `${s.doses_today} of ${s.target_per_day ?? schedule.slots.length} today${skippedSuffix(s.skipped_today ?? 0)}`;
 }
 
 // By name ignoring case, in code-point order — NOT `localeCompare`, whose collation files

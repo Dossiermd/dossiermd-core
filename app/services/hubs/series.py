@@ -770,6 +770,7 @@ async def _supplement(ctx: ResolveContext, ref: SeriesRef, win: Win) -> DaySerie
                 select(SupplementIntake.taken_on, func.count())
                 .where(
                     SupplementIntake.supplement_id == sid,
+                    SupplementIntake.status == "taken",
                     SupplementIntake.taken_on >= start_d,
                     SupplementIntake.taken_on <= end_d,
                 )

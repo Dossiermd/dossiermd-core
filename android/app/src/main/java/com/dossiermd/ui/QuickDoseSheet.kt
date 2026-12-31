@@ -84,32 +84,33 @@ data class QuickDoseRow(val supplement: SupplementOut, val status: String)
  *  settled dose): a due item then says "Might already be taken", the checklist's words, never
  *  "0 of N". NEVER the list's own `doses_today`: an offline list is the vault's copy, which holds
  *  no queued dose, so a dose just saved offline read "0 of 1" and was offered again. */
-fun quickDoseRows(items: List<SupplementOut>, todayIso: String, taken: Map<String, Int>?): List<QuickDoseRow> =
+fun quickDoseRows(items: List<SupplementOut>, todayIso: String, taken: Map<String, Int>?,
+    skipped: Map<String, Int> = emptyMap()): List<QuickDoseRow> =
     items.filter { it.active && !it.course_complete }
         .sortedWith(
             compareBy<SupplementOut> { if (it.kind == "medication") 0 else 1 }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
         )
-        .map { QuickDoseRow(it, quickDoseStatus(it, todayIso, taken?.let { counts -> counts[it.id] ?: 0 })) }
+        .map { QuickDoseRow(it, quickDoseStatus(it, todayIso, taken?.let { counts -> counts[it.id] ?: 0 }, skipped[it.id] ?: 0)) }
 
 /** What a row says when a dose of its item is in the shared dose state's undo window, on the wire,
  *  or logged and not yet re-read ([DoseLogState.blockedFor]) — it is not offered again then. */
-const val QUICK_DOSE_JUST_TAKEN = "Just marked taken"
+const val QUICK_DOSE_JUST_LOGGED = "Just logged"
 
 /** What a due row says while today's count is unknown — the checklist's words
  *  ([regimenDoseRows]'s unknown-count status). */
 const val QUICK_DOSE_COUNT_UNKNOWN = "Might already be taken"
 
-/** "1 of 2 today" on a dose day, "Not due today" on a day the schedule skips (on its own local
+/** "1 of 2 today" on a dose day ("0 of 1 today · 1 skipped" once one is skipped), "Not due today" on a day the schedule skips (on its own local
  *  day — [isDueToday]), "As needed" for an item with no schedule, and [QUICK_DOSE_COUNT_UNKNOWN]
  *  for a due item whose count ([taken], null) is unknown. */
-private fun quickDoseStatus(s: SupplementOut, todayIso: String, taken: Int?): String {
+private fun quickDoseStatus(s: SupplementOut, todayIso: String, taken: Int?, skipped: Int): String {
     val schedule = scheduleOf(s, todayIso)
     return when {
         schedule.pattern == "as_needed" -> "As needed"
         !isDueToday(s, todayIso) -> "Not due today"
         taken == null -> QUICK_DOSE_COUNT_UNKNOWN
-        else -> "$taken of ${s.target_per_day ?: schedule.slots.size} today"
+        else -> "$taken of ${s.target_per_day ?: schedule.slots.size} today${skippedSuffix(skipped)}"
     }
 }
 
@@ -213,8 +214,9 @@ internal fun QuickDoseSheet(
     OnCaptureConfirmed(pendingWrites, familyId, setOf("supplement_intake")) { retry++ }
     LaunchedEffect(pendingWrites) { doseLog.handoff(pendingWrites.map { it.idempotencyKey }.toSet()) }
     val taken: Map<String, Int>? = if (itemList == null || baseline == null) null else {
-        itemList.associate { it.id to dosesOnScheduleDay(it, projected, day).size }
+        itemList.associate { it.id to dosesOnScheduleDay(it, projected, day).count { dose -> dose.isTaken } }
     }
+    val skipped = itemList.orEmpty().associate { it.id to dosesOnScheduleDay(it, projected, day).count { dose -> !dose.isTaken } }
     var picked by remember(subject) { mutableStateOf<SupplementOut?>(null) }
     var dose by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(todayIso) }
@@ -246,7 +248,7 @@ internal fun QuickDoseSheet(
         if (armed) {
             receipt = "${s.name} marked taken"
             picked = null
-        } else failure = "${s.name} was just marked taken. Check today's doses before logging it again."
+        } else failure = "${s.name} was just logged. Check today's doses before logging it again."
 
     }
 
@@ -281,7 +283,7 @@ internal fun QuickDoseSheet(
                 DeceasedNotice(members.firstOrNull { it.id == subject })
 
                 val state = items
-                val rows = itemList?.let { quickDoseRows(it, todayIso, taken) }
+                val rows = itemList?.let { quickDoseRows(it, todayIso, taken, skipped) }
                 PrivateOmittedLine(listOf("supplements"), subject)
                 when {
                     state == null -> SectionLoading()
@@ -309,7 +311,7 @@ internal fun QuickDoseSheet(
                                 // not yet re-read: the shared guard says so rather than offer it again.
                                 val blocked = doseLog.blockedFor(row.supplement.id)
                                 QuickDoseRowItem(
-                                    if (blocked && (taken?.get(row.supplement.id) ?: 0) == 0) row.copy(status = QUICK_DOSE_JUST_TAKEN) else row,
+                                    if (blocked && (taken?.get(row.supplement.id) ?: 0) == 0) row.copy(status = QUICK_DOSE_JUST_LOGGED) else row,
                                     selected = picked?.id == row.supplement.id,
                                     enabled = !blocked,
                                 ) {

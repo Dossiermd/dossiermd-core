@@ -69,7 +69,7 @@ private func readDueDoses(_ repo: DossierMDRepository, _ familyId: String, _ mem
         else { return true }
         let zone = due.item.schedule?.tz ?? displayZone().identifier
         let isToday = day == todayIn(zone, now: now)
-        let cover = max(1, doseCover(due.item, day: day, time: time, logged: isToday ? due.item.doses_today : 0,
+        let cover = max(1, doseCover(due.item, day: day, time: time, logged: isToday ? due.item.answeredToday : 0,
                                      answered: isToday ? due.item.answered_times ?? [] : []))
         return !doseCovered(id, ScheduledDose(atMs: 0, neutral: false, cover: cover, zone: zone), by: queued, familyId: familyId)
     }
@@ -98,6 +98,7 @@ struct DueDoseSheet: View {
     @State private var kept: DueDoseRead?
     @State private var retry = 0
     @State private var logged: [String: DueDose] = [:]
+    @State private var skipped: Set<String> = []
     @State private var picked: DueDose?
 
     init(repo: DossierMDRepository, session: Session, target: DueDoseTarget, memberName: String?,
@@ -115,7 +116,7 @@ struct DueDoseSheet: View {
     private var doses: [DueDose] { (Array(logged.values) + listed.filter { logged[$0.id] == nil }).sorted(by: dueBefore) }
     /// A logged dose leaves the reminders; its row stays, so what was just done can be seen. Undone or
     /// refused, it is free again and still listed by a read that began after the last settle.
-    private func taken(_ due: DueDose) -> Bool {
+    private func answered(_ due: DueDose) -> Bool {
         guard logged[due.id] != nil else { return false }
         return doseLog.blockedIds.contains(due.item.id) || landed?.settled != doseLog.settledWrites
             || !listed.contains { $0.id == due.id }
@@ -132,7 +133,9 @@ struct DueDoseSheet: View {
         guard !all.isEmpty, !all.contains(where: { doseLog.blockedIds.contains($0.item.id) }) else { return false }
         let captured = ISO8601DateFormatter().string(from: now)
         for (index, due) in all.enumerated() {
-            doseLog.deferDose(repo, session.me.id, target.familyId, due.item, captured, body: body(due), joining: index > 0)
+            let intake = body(due)
+            doseLog.deferDose(repo, session.me.id, target.familyId, due.item, captured, body: intake, joining: index > 0)
+            if intake.status == "skipped" { skipped.insert(due.id) } else { skipped.remove(due.id) }
             logged[due.id] = due
         }
         picked = nil
@@ -203,8 +206,8 @@ struct DueDoseSheet: View {
     private var title: String {
         if let single { return single.item.name }
         if doses.isEmpty { return read.isLoading || read.error != nil ? "Doses due" : "Nothing left to log" }
-        switch doses.filter({ !taken($0) }).count {
-        case 0: return "All marked taken"
+        switch doses.filter({ !answered($0) }).count {
+        case 0: return skipped.isEmpty ? "All marked taken" : "Nothing left to log"
         case 1: return "1 dose due"
         case let left: return "\(left) doses due"
         }
@@ -225,13 +228,13 @@ struct DueDoseSheet: View {
                 // Another person's private item keeps its neutral name until its own row is opened.
                 let name = aggregateRegimenVisible(due.item, session.selfMemberId, true, false)
                     ? due.item.name : regimenVocabulary(due.item.kind).reminder
-                let done = taken(due)
+                let done = answered(due)
                 RowItem(
                     title: name,
                     subtitle: [doseLine(due.item), dueAtText(due.note, today: today())].compactMap { $0 }.joined(separator: " · "),
                     onClick: done ? nil : ({ picked = due } as () -> Void),
                     trailing: {
-                        if done { MutedText("Marked taken") }
+                        if done { MutedText(skipped.contains(due.id) ? "Skipped" : "Marked taken") }
                         else {
                             Button("Taken") { let now = Date(); _ = log([due], now) { $0.intake(now: now) } }
                                 .buttonStyle(.bordered)
@@ -241,7 +244,7 @@ struct DueDoseSheet: View {
                     }
                 )
             }
-            let ready = doses.filter { !taken($0) && !doseLog.blockedIds.contains($0.item.id) }
+            let ready = doses.filter { !answered($0) && !doseLog.blockedIds.contains($0.item.id) }
             if ready.count > 1 {
                 Button { let now = Date(); _ = log(ready, now) { $0.intake(now: now) } } label: {
                     Text("Mark all \(ready.count) taken").frame(maxWidth: .infinity)
@@ -285,7 +288,7 @@ private struct OneDueDose: View {
     private func submit(_ body: SupplementIntakeCreate, _ now: Date) {
         if let at = body.taken_at, let future = quickDoseTimeProblem(at, now: now) { problem = future }
         else if onLog(body, now) { problem = nil }
-        else { problem = "\(due.item.name) was just marked taken. Check today's doses before logging it again." }
+        else { problem = "\(due.item.name) was just logged. Check today's doses before logging it again." }
         if let problem { announce(problem) }
     }
 
@@ -308,7 +311,7 @@ private struct OneDueDose: View {
                     .disabled(blocked || time.isEmpty)
                 Button("Cancel changes") { adjusting = false; problem = nil }.frame(minHeight: 44)
             } else {
-                if blocked { MutedText("Just marked taken") }
+                if blocked { MutedText("Just logged") }
                 wide("Taken now") { let now = Date(); submit(due.intake(now: now), now) }
                     .buttonStyle(.brandProminent)
                     .disabled(blocked)
@@ -325,6 +328,14 @@ private struct OneDueDose: View {
                     .buttonStyle(.bordered)
                     .disabled(blocked || busy)
                 }
+                wide("Skip this dose") {
+                    let now = Date()
+                    var body = due.intake(now: now)
+                    body.status = "skipped"
+                    submit(body, now)
+                }
+                .buttonStyle(.bordered)
+                .disabled(blocked || due.note.map { actions.busy($0.id) } == true)
                 Button("Open \(item.name)", action: onOpenItem).frame(minHeight: 44)
             }
             if let problem { WriteErrorText(message: problem) }

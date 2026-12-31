@@ -643,6 +643,7 @@ async def supply_by_supplement(
             *(
                 and_(
                     SupplementIntake.supplement_id == sid,
+                    SupplementIntake.status == "taken",
                     SupplementIntake.created_at > counted_at,
                     SupplementIntake.taken_on >= count_day,
                 )
@@ -1323,7 +1324,7 @@ async def find_supply_alerts(
         live.append(supp)
     if not live:
         return []
-    # Today's logged doses on each item's own day: the count SupplementOut.doses_today carries.
+    # Today's logged doses, skipped ones included, on each item's own day.
     doses_today = dict.fromkeys(day_of, 0)
     for sid, taken_on, n in (
         await session.execute(
