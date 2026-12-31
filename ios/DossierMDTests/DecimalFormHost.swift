@@ -23,7 +23,8 @@ import UIKit
         window.makeKeyAndVisible()
     }
 
-    var accessibleObjects: [NSObject] {
+    var accessibleObjects: [NSObject] { accessibleObjects(in: window) }
+    func accessibleObjects(in root: UIView) -> [NSObject] {
         var visited = Set<ObjectIdentifier>()
         func walk(_ object: NSObject) -> [NSObject] {
             guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
@@ -37,7 +38,7 @@ import UIKit
             }
             return result
         }
-        return walk(window)
+        return walk(root)
     }
 
     /// Fields a person could see: a lazily recycled or mid-transition copy that SwiftUI keeps
