@@ -51,6 +51,18 @@ class SleepReminderRetryTest {
         compose.awaitText("Remind me to log sleep")
     }
 
+    @Test fun anOffReminderIsTurnedOnAgain() {
+        val row = { on: Boolean -> """[{"id":"e1","member_id":"mem-1","event_type":"sleep","remind":$on,"title":"Log your sleep","scheduled_for":"2026-06-22","scheduled_time":"22:00","status":"scheduled","recurrence_interval":1,"recurrence_unit":"day"}]""" }
+        api.on(events, row(false)).onMethod("$events/e1", "PATCH", row(true).trim('[', ']'))
+        open()
+        compose.awaitText("Turn on")
+        api.on(events, row(true))
+        compose.onNodeWithText("Turn on", substring = false).performScrollTo().performClick()
+        compose.waitUntil(10_000) { api.requestBodies.any { it.first == "PATCH" && it.third == """{"remind":true}""" } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Turn on").fetchSemanticsNodes().isEmpty() }
+        Assert.assertTrue(api.createKeys(events).isEmpty())
+    }
+
     @Test fun aRefusedReminderCanBeChangedAndSetAgainUnderTheSameKey() {
         api.onMethod(events, "POST", """{"detail":"Check the fictional schedule"}""", 422)
         open()

@@ -156,7 +156,7 @@ class ReminderPrivateDisplayTest {
         }
         if (reminders) {
             compose.awaitText("Zinnia self medicine")
-            compose.onNodeWithText("View reminder occurrences").performClick()
+            compose.onNodeWithText("Upcoming and past reminders").performClick()
         }
         compose.awaitText("Take Zinnia self medicine")
         api.on("families/$FAMILY_ID/supplements", """[

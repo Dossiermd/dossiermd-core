@@ -9865,6 +9865,7 @@
         "type": "object"
       },
       "EventCreate": {
+        "description": "What the apps send. The public API can't add an event with its reminder off.",
         "properties": {
           "custom_metric": {
             "anyOf": [
@@ -10016,6 +10017,18 @@
               }
             ],
             "title": "Recurrence Weekdays"
+          },
+          "remind": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "False adds the event with its reminder off.",
+            "title": "Remind"
           },
           "reminder_days_before": {
             "default": 7,
@@ -10273,6 +10286,12 @@
               }
             ],
             "title": "Recurrence Weekdays"
+          },
+          "remind": {
+            "default": true,
+            "description": "Whether this event's reminder is on. Off keeps the event and sends nothing.",
+            "title": "Remind",
+            "type": "boolean"
           },
           "reminder_days_before": {
             "title": "Reminder Days Before",
@@ -10591,6 +10610,18 @@
               }
             ],
             "title": "Recurrence Weekdays"
+          },
+          "remind": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether this event's reminder is on. Off keeps the event and sends nothing.",
+            "title": "Remind"
           },
           "reminder_days_before": {
             "anyOf": [
@@ -72881,6 +72912,18 @@
             }
           },
           {
+            "description": "Also list the reminders that are turned off (`remind` false).",
+            "in": "query",
+            "name": "include_off",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also list the reminders that are turned off (`remind` false).",
+              "title": "Include Off",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -98636,6 +98679,12 @@
                   }
                 ],
                 "title": "Recurrence Weekdays"
+              },
+              "remind": {
+                "default": true,
+                "description": "Whether this event's reminder is on. Off keeps the event and sends nothing.",
+                "title": "Remind",
+                "type": "boolean"
               },
               "reminder_days_before": {
                 "title": "Reminder Days Before",

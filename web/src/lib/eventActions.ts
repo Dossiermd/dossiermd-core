@@ -33,6 +33,7 @@ export function rescheduledEventCreate(event: CalendarEvent, date: string): Sche
     member_id: event.member_id,
     event_type: event.event_type,
     is_reminder: event.is_reminder || undefined,
+    remind: event.remind === false ? false : undefined,
     title: event.title,
     notes: event.notes ?? undefined,
     location: event.location ?? undefined,

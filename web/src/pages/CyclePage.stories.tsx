@@ -44,7 +44,7 @@ const populated = withApp((qc) => {
   qc.setQueryData(["cycle", "fam_demo", "mem_self"], demoCycleLogs);
   qc.setQueryData(["pregnancies", "fam_demo", "mem_self"], completeHistoryOf([]));
   qc.setQueryData(["cycle-preference", "fam_demo", "mem_self"], {});
-  qc.setQueryData(["events", "fam_demo", "mem_self"], []);
+  qc.setQueryData(["events", "fam_demo", "mem_self", "with-off"], []);
 });
 
 export const Default: Story = {
@@ -79,7 +79,7 @@ export const PregnantNoLogs: Story = {
       qc.setQueryData(["cycle", "fam_demo", "mem_self"], []);
       qc.setQueryData(["pregnancies", "fam_demo", "mem_self"], completeHistoryOf(demoPregnancies));
       qc.setQueryData(["cycle-preference", "fam_demo", "mem_self"], {});
-      qc.setQueryData(["events", "fam_demo", "mem_self"], []);
+      qc.setQueryData(["events", "fam_demo", "mem_self", "with-off"], []);
     }),
   ],
   play: async ({ canvasElement }) => {

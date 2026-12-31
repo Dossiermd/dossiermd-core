@@ -5,7 +5,7 @@ import { EventPage } from "./EventPage";
 
 // EventPage reads a required /calendar/:eventId route param (useParams). withApp's routePath
 // mounts the story through a matching <Route> so useParams resolves to "evt_1". Both of the
-// page's queries are lists (["events", familyId] via listEvents, ["members", familyId]); all
+// page's queries are lists (["events", familyId, "with-off"] via listEvents, ["members", familyId]); all
 // data access is guarded with ?. , so seeding them empty renders the page's "Event not found"
 // empty state without throwing (no CalendarEvent fixture to hand-craft).
 const meta = {
@@ -17,7 +17,7 @@ const meta = {
   decorators: [
     withApp(
       (qc) => {
-        qc.setQueryData(["events", "fam_demo"], demoEvents);
+        qc.setQueryData(["events", "fam_demo", "with-off"], demoEvents);
         qc.setQueryData(["members", "fam_demo"], demoMembers);
       },
       { route: "/calendar/evt_appt", routePath: "/calendar/:eventId" },

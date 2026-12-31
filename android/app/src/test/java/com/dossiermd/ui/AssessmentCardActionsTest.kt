@@ -638,9 +638,9 @@ class AssessmentCardActionsTest {
                 if (recovering && !eventsHeld) { started.set(true); held.await() }
                 return underlying.api.questionnaireCatalog(familyId)
             }
-            override suspend fun events(familyId: String, memberId: String?, start: String?, end: String?, limit: Int?, viewerTz: String?): List<EventOut> {
+            override suspend fun events(familyId: String, memberId: String?, start: String?, end: String?, limit: Int?, viewerTz: String?, includeOff: Boolean?): List<EventOut> {
                 if (recovering && eventsHeld) { started.set(true); held.await() }
-                return underlying.api.events(familyId, memberId, start, end, limit, viewerTz)
+                return underlying.api.events(familyId, memberId, start, end, limit, viewerTz, includeOff)
             }
         }
         val repo = DossierMDRepository(heldApi, underlying.tokens, underlying.health)

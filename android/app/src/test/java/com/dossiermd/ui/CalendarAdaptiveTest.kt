@@ -462,7 +462,7 @@ class CalendarAdaptiveTest {
         awaitReminderReads(api)
         compose.onNodeWithText(OCCURRENCE_ONLY_TITLE, substring = false).assertDoesNotExist()
 
-        compose.onNodeWithText("View reminder occurrences", substring = false)
+        compose.onNodeWithText("Upcoming and past reminders", substring = false)
             .performScrollTo()
             .performClick()
         compose.awaitText(OCCURRENCE_ONLY_TITLE)
@@ -470,7 +470,7 @@ class CalendarAdaptiveTest {
         eventRow(OCCURRENCE_ONLY_TITLE).assertIsSelected()
         compose.onNodeWithText(OCCURRENCE_ONLY_NOTE, substring = false).assertExists()
 
-        compose.onNodeWithText("Hide occurrences", substring = false)
+        compose.onNodeWithText("Hide upcoming and past reminders", substring = false)
             .performScrollTo()
             .performClick()
 
@@ -1058,6 +1058,7 @@ class CalendarAdaptiveTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> {
                 return if (gate.calls.incrementAndGet() == 1) {
                     gate.hold()
@@ -1076,7 +1077,7 @@ class CalendarAdaptiveTest {
                         ),
                     )
                 } else {
-                    raw.events(familyId, memberId, start, end, limit, viewerTz)
+                    raw.events(familyId, memberId, start, end, limit, viewerTz, includeOff)
                 }
             }
         })
@@ -1256,7 +1257,7 @@ class CalendarAdaptiveTest {
         eventType = "journal",
         recurrenceInterval = 1,
         recurrenceUnit = "day",
-    )
+    ).replace("\"status\":\"scheduled\"", "\"status\":\"completed\"")
 
     private fun boundaryEvent(
         id: String,

@@ -974,6 +974,11 @@ struct CycleScreen: View {
                                 try await repo.api.deleteEvent(fid, event.id)
                             } onDone: { reminderRefresh += 1 }
                         },
+                        onTurnOn: { event in
+                            actions.run("reminder|\(event.id)", "Couldn't turn this reminder on.") {
+                                try await repo.api.setEventReminder(fid, event.id, true)
+                            } onDone: { reminderRefresh += 1 }
+                        },
                         memberId: memberId
                     )
                 }
@@ -1064,7 +1069,8 @@ struct CycleScreen: View {
         }
         .loadTask(id: "events|\(fid)|\(memberId ?? "")|\(reminderRefresh)", into: $eventsState) {
             guard let memberId else { return [] }
-            return try await repo.api.events(fid, memberId: memberId)
+            // The ones turned off too: a second one is never offered beside them.
+            return try await repo.api.events(fid, memberId: memberId, includeOff: true)
         }
         // An active pregnancy suspends predictions; the expected lengths (Tier-0) seed predictions
         // before enough cycles are logged to measure the real averages.
@@ -2268,6 +2274,7 @@ private struct CycleReminderCard: View {
     var onStartNewAfterReview: (() -> Void)? = nil
     let onCreate: (EventCreate) -> Void
     let onClear: (EventOut) -> Void
+    let onTurnOn: (EventOut) -> Void
     let memberId: String
 
     @State private var time = "20:00"
@@ -2281,9 +2288,11 @@ private struct CycleReminderCard: View {
                 } else {
                     ForEach(reminders) { e in
                         HStack {
-                            Text("Daily\(eventTimeLabel(e).map { " at \($0)" } ?? "") — “Log your cycle”")
+                            Text("Daily\(eventTimeLabel(e).map { " at \($0)" } ?? "") — “Log your cycle”\(e.remind ? "" : " · Off")")
                                 .font(.body)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            TurnOnReminder(event: e, onTurnOn: onTurnOn)
+                                .disabled(offlineState.offline || write?.editsLocked == true)
                             Button("Clear") { onClear(e) }
                                 .font(.subheadline)
                                 .disabled(offlineState.offline || write?.editsLocked == true)

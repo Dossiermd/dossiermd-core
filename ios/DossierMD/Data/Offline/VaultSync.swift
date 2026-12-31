@@ -187,7 +187,7 @@ enum VaultSync {
         let accountToday = LocalDate.now(in: displayZone(account))
         await put(VaultDatasets.SUPPLEMENT_INTAKES) { try await fetchIntakeSnapshot(api, fid, day: accountToday) }
         await put(VaultDatasets.MEASUREMENTS) { try await api.measurements(fid, maxPoints: MEASUREMENT_MAX_POINTS) }
-        await put(VaultDatasets.EVENTS) { try await api.events(fid) }
+        await put(VaultDatasets.EVENTS) { try await api.events(fid, includeOff: true) }
         await put(VaultDatasets.DOSES) { try await api.doses(fid) }
         await put(VaultDatasets.SLEEP_ENTRIES) { try await api.sleepEntries(fid) }
         await put(VaultDatasets.NOTIFICATIONS) { try await api.notifications(fid) }

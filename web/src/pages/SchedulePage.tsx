@@ -3,7 +3,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  AlarmClock,
   CalendarClock,
   CalendarDays,
   Check,
@@ -28,13 +27,14 @@ import { useAuth } from "@/providers/AuthProvider";
 import { EventDetailDialog } from "@/components/EventDetailDialog";
 import { MemberFilterChips } from "@/components/MemberChip";
 import { PageHeader } from "@/components/PageHeader";
+import { ReminderSchedules } from "@/components/ReminderSchedules";
 import { UnitSwitcher } from "@/components/UnitSwitcher";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Disclosure } from "@/components/ui/disclosure";
-import { EmptyState, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
+import { EmptyState, LoadError, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { DividedList, IconTile, SectionCard, type Tone } from "@/components/ui/section";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import {
@@ -399,8 +399,9 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
   };
 
   const events = useQuery({
-    queryKey: ["events", familyId],
-    queryFn: () => api.listEvents(familyId!),
+    // The Reminders page also lists the reminders that are off.
+    queryKey: reminders ? ["events", familyId, "with-off"] : ["events", familyId],
+    queryFn: () => api.listEvents(familyId!, { include_off: reminders }),
     enabled: !!familyId,
   });
   const members = useQuery({
@@ -435,7 +436,7 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
 
   const todayIso = today();
   const all = (events.data ?? [])
-    .filter((e) => !reminders || showsInReminders(e, todayIso))
+    .filter((e) => !reminders || (showsInReminders(e, todayIso) && (e.remind !== false || e.status !== "scheduled")))
     .filter((e) => !memberFilter || e.member_id === memberFilter)
     .sort(eventChronologicalOrder);
   const scheduled = all.filter((e) => e.status === "scheduled");
@@ -453,13 +454,9 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
 
   const emptyState = (
     <EmptyState
-      icon={reminders ? <AlarmClock /> : <CalendarClock />}
-      title={reminders ? "No reminders yet" : "Nothing scheduled yet"}
-      description={
-        reminders
-          ? "Set a reminder for a medication, an appointment, a reading or anything else, and we’ll nudge you when it’s due. Supplement reminders are set up on the Supplements page; sleep reminders on the Sleep page."
-          : "Add an appointment or a recurring test (like an annual eye screening) and we’ll remind you when it’s due."
-      }
+      icon={<CalendarClock />}
+      title="Nothing scheduled yet"
+      description="Add an appointment or a recurring test (like an annual eye screening) and we’ll remind you when it’s due."
       action={addButton}
     />
   );
@@ -492,19 +489,34 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
 
       {events.isLoading ? (
         <PageSkeleton kind="list" rows={5} />
+      ) : events.isError && !events.data ? (
+        <LoadError
+          title={reminders ? "Couldn’t load your reminders" : "Couldn’t load the calendar"}
+          onRetry={() => void events.refetch()}
+          retrying={events.isFetching}
+        />
       ) : reminders ? (
-        all.length === 0 ? (
-          emptyState
-        ) : (
-          <div className="flex flex-col gap-4">
-            <AgendaSection
-              title="Due now"
-              tone="error"
-              events={dueNow}
-              familyId={activeUnit.id}
-              nameOf={nameOf}
-              onOpen={setSelected}
-            />
+        <div className="flex flex-col gap-4">
+          <AgendaSection
+            title="Due now"
+            tone="error"
+            events={dueNow}
+            familyId={activeUnit.id}
+            nameOf={nameOf}
+            onOpen={setSelected}
+          />
+          <ReminderSchedules
+            familyId={activeUnit.id}
+            events={events.data ?? []}
+            memberId={memberFilter}
+            nameOf={nameOf}
+            onOpen={setSelected}
+            action={addButton}
+          />
+          <Disclosure label="Upcoming and past reminders">
+            {upcoming.length + past.length === 0 && (
+              <p className="text-sm text-muted-foreground">No upcoming or past reminders.</p>
+            )}
             <AgendaSection
               title="Upcoming"
               events={upcoming}
@@ -519,8 +531,8 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
               nameOf={nameOf}
               onOpen={setSelected}
             />
-          </div>
-        )
+          </Disclosure>
+        </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
           <div className="min-w-0">

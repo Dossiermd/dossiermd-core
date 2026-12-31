@@ -31,7 +31,7 @@ function renderPage(clock: string | null = "08:05") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["members", "f1"], [{ id: "m1", user_id: "u1", display_name: "Alice" }]);
   client.setQueryData(["sleep", "f1", "m1", "30d", undefined, undefined], nights);
-  client.setQueryData(["events", "f1", "m1"], [{ id: "sleep-reminder", member_id: "m1", event_type: "sleep", status: "scheduled", scheduled_for: "2026-06-22", scheduled_time: clock, recurrence_weekdays: null }]);
+  client.setQueryData(["events", "f1", "m1", "with-off"], [{ id: "sleep-reminder", member_id: "m1", event_type: "sleep", status: "scheduled", scheduled_for: "2026-06-22", scheduled_time: clock, recurrence_weekdays: null }]);
   return render(<QueryClientProvider client={client}><MemoryRouter><SleepPage /></MemoryRouter></QueryClientProvider>);
 }
 

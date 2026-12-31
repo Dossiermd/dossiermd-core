@@ -173,7 +173,7 @@ function EventCard({
         </span>
         {isReminderEvent(event) && (
           <Badge variant="outline" className="shrink-0">
-            reminder
+            {event.remind === false ? "reminder off" : "reminder"}
           </Badge>
         )}
         {badge && (
@@ -217,6 +217,8 @@ function occurrencesByDay(
   const end = isoOf(cells[41]);
   const byDay = new Map<string, CalendarEvent[]>();
   for (const event of events) {
+    // As in the app, a reminder that is off is no plan for the day; the list still has it.
+    if (event.remind === false && event.status === "scheduled" && isReminderEvent(event)) continue;
     const shown = event.status === "scheduled" ? event : { ...event, recurrence_interval: null };
     for (const day of occurrencesInRange(shown, start, end)) {
       const list = byDay.get(day);

@@ -53,6 +53,10 @@ class CalendarEventActionsTest {
         assertEquals(true, rescheduledEventCreate(custom, "2026-12-01").is_reminder)
     }
 
+    @Test fun aRescheduledOffEventStaysOff() {
+        assertEquals(false, rescheduledEventCreate(event.copy(remind = false), "2026-12-01").remind)
+    }
+
     @Test fun supplementDatesBelongToTheScheduleWhileOtherEventsCanBeRescheduled() {
         assertFalse(canRescheduleEvent(event.copy(event_type = "supplement")))
         assertFalse(canRescheduleEvent(event.copy(event_type = "medication")))

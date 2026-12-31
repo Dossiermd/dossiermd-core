@@ -1160,6 +1160,8 @@ interface ApiService {
         @Query("limit") limit: Int? = null,
         // The zone a reminder's time is read in when neither it nor the account names one.
         @Query("viewer_tz") viewerTz: String? = com.dossiermd.ui.displayZone().id,
+        // Also list the reminders that are turned off.
+        @Query("include_off") includeOff: Boolean? = null,
     ): List<EventOut>
 
     @GET("families/{familyId}/notifications")

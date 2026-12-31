@@ -201,11 +201,12 @@ private fun ScopedAssessmentsScreen(
     // questionnaire that's already scheduled is greyed out (never stacked) and offers "Edit".
     val eventsInFlight = remember(fid, memberId) { mutableStateOf(false) }
     val eventsState by androidx.compose.runtime.key(fid, memberId) { load(Triple(fid, memberId, refresh), inFlight = eventsInFlight) {
-        if (memberId == null) emptyList() else repo.api.events(fid, memberId = memberId)
+        if (memberId == null) emptyList() else repo.api.events(fid, memberId = memberId, includeOff = true)
     } }
     // Read-safe: the reminder card shows its own error when events fail.
     val scheduledByKey = (eventsState?.getOrNull() ?: emptyList())
         .filter { it.event_type == "assessment" && it.questionnaire_key != null && it.status == "scheduled" }
+        .sortedBy { it.remind } // one that is on wins over one that is off
         .associateBy { it.questionnaire_key!! }
 
     var toDelete by remember(repo, fid, memberId) { mutableStateOf<AssessmentOut?>(null) }
@@ -425,7 +426,7 @@ private fun ScopedAssessmentsScreen(
                     val request = eventRequest(event.id, event.questionnaire_key, sn, cadence)
                     selectedCadence = cadence.label
                     write.run("Could not save reminder. Your schedule is still here. Try again.",
-                        write = { repo.api.updateEvent(fid, event.id, request.toUpdateBody()) }, onSuccess = ::saved)
+                        write = { repo.api.updateEvent(fid, event.id, request.copy(remind = true).toUpdateBody()) }, onSuccess = ::saved)
                 },
                 onRemove = { event ->
                     selectedCadence = null
@@ -564,7 +565,7 @@ private fun AssessmentReminderDialog(
                         trailing = { d ->
                             scheduled[d.key]?.let { existing ->
                                 Text(
-                                    "Reminder set · ${cadenceLabel(existing)} · tap to edit",
+                                    "Reminder ${if (existing.remind) "set" else "off"} · ${cadenceLabel(existing)} · tap to edit",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )

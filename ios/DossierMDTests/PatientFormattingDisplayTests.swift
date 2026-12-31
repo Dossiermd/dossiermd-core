@@ -84,7 +84,7 @@ final class PatientFormattingDisplayTests: XCTestCase {
         var absent = try event(clock: nil); absent.id = "absent"
         var invalid = try event(clock: "bad"); invalid.id = "invalid"
         let host = UIHostingController(rootView: SleepReminderCard(existing: [valid, absent, invalid],
-            write: nil, onCreate: { _ in true }, onClear: { _ in }, memberId: "mem-1"))
+            write: nil, onCreate: { _ in true }, onClear: { _ in }, onTurnOn: { _ in }, memberId: "mem-1"))
         let window = mount(host)
         defer { window.isHidden = true }
         try await waitFor { self.hasLabel(host.view, "Every day at 8:05 AM") }

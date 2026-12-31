@@ -15,6 +15,8 @@ struct EventOut: Codable, Hashable, Identifiable {
     var event_type: String
     // A custom reminder (type "other"); the other reminder kinds are known by their type.
     @DefaultFalse var is_reminder: Bool = false
+    // False: its reminder is turned off, so nothing is sent for it.
+    @DefaultTrue var remind: Bool = true
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String?
     // IANA zone scheduled_time is a wall time in; nil on a row that never named one.
@@ -92,6 +94,7 @@ struct EventCreate: Codable, Hashable {
     var member_id: String
     @DefaultEmptyString var event_type: String = "appointment"
     var is_reminder: Bool? // true makes an "other" event a custom reminder
+    var remind: Bool? // false: its reminder is off
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String? // HH:MM
     var timezone: String? // IANA zone of scheduled_time
@@ -132,6 +135,11 @@ struct EventUpdateBody: Encodable {
         // Written second: a value the form holds replaces the null.
         try event.encode(to: encoder)
     }
+}
+
+/// The PATCH that turns one event's reminder on or off.
+struct EventRemindUpdate: Codable, Hashable {
+    var remind: Bool
 }
 
 struct EventResolve: Codable, Hashable {

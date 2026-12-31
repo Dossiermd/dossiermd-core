@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, AlarmClock, CalendarPlus, ChevronRight, Pill, Plus } from "lucide-react";
+import { Activity, AlarmClock, CalendarPlus, ChevronRight, Leaf, Moon, Pill, Plus } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { AddSupplementDialog } from "@/components/AddSupplementDialog";
@@ -16,7 +16,7 @@ import { livingFirst } from "@/components/MemberChip";
 import type { Member, Supplement } from "@/lib/types";
 import { formatClock, today } from "@/lib/utils";
 
-type Step = "closed" | "choose" | "medication" | "add-medication" | "appointment" | "measurement" | "custom" | Supplement;
+type Step = "closed" | "choose" | "regimen" | "add-regimen" | "appointment" | "measurement" | "sleep" | "custom" | Supplement;
 
 function Choice({ icon, label, hint, onClick }: { icon: ReactNode; label: string; hint?: string; onClick: () => void }) {
   return (
@@ -35,8 +35,10 @@ function Choice({ icon, label, hint, onClick }: { icon: ReactNode; label: string
   );
 }
 
-/** "Add reminder": what is it for? A medication's reminders live in its own schedule, so that
- *  choice opens the medication editor and never makes an event.
+const kindIcon = (kind: "medication" | "supplement") => (kind === "supplement" ? <Leaf aria-hidden /> : <Pill aria-hidden />);
+
+/** "Add reminder": what is it for? A medication's or supplement's reminders live in its own
+ *  schedule, so that choice opens its editor and never makes an event.
  *  TWIN: Android ui/AddReminderDialog.kt ↔ iOS Screens/AddReminderDialog.swift. */
 export function AddReminderDialog({ familyId, members, defaultMemberId }: {
   familyId: string;
@@ -48,22 +50,28 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const [step, setStep] = useState<Step>("closed");
   const [memberId, setMemberId] = useState("");
-  const medications = useQuery({
-    queryKey: ["supplements", familyId, memberId, "medication"],
-    queryFn: () => api.listSupplements(familyId, { member_id: memberId, kind: "medication", include_inactive: true }),
-    enabled: step === "medication" && !!memberId,
+  // Which list the regimen steps show and add to.
+  const [kind, setKind] = useState<"medication" | "supplement">("medication");
+  const regimens = useQuery({
+    queryKey: ["supplements", familyId, memberId, kind],
+    queryFn: () => api.listSupplements(familyId, { member_id: memberId, kind, include_inactive: true }),
+    enabled: step === "regimen" && !!memberId,
     select: (rows) => rows.filter((s) => s.active),
   });
   const open = () => {
     setMemberId(defaultMemberId ?? members.find((m) => m.is_self)?.id ?? members[0]?.id ?? "");
     setStep("choose");
   };
+  const openRegimens = (which: typeof kind) => {
+    setKind(which);
+    setStep("regimen");
+  };
   const close = () => {
     setStep("closed");
     requestAnimationFrame(() => trigger.current?.focus());
   };
   // A saved schedule moves the reminders it owns.
-  const closeMedication = () => {
+  const closeRegimen = () => {
     qc.invalidateQueries({ queryKey: ["events", familyId] });
     qc.invalidateQueries({ queryKey: ["notifications", familyId] });
     close();
@@ -77,31 +85,31 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
       <Button ref={trigger} onClick={open}>
         <AlarmClock /> Add reminder
       </Button>
-      <Dialog open={step === "choose" || step === "medication"} onOpenChange={onOpenChange}>
+      <Dialog open={step === "choose" || step === "regimen"} onOpenChange={onOpenChange}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{step === "medication" ? "Which medication?" : "Add a reminder"}</DialogTitle>
+            <DialogTitle>{step === "regimen" ? `Which ${kind}?` : "Add a reminder"}</DialogTitle>
             <DialogDescription>
-              {step === "medication"
-                ? `Reminders follow the medication’s own schedule.${name ? ` These are ${name}’s.` : ""}`
+              {step === "regimen"
+                ? `Reminders follow the ${kind}’s own schedule.${name ? ` These are ${name}’s.` : ""}`
                 : "What is it for?"}
             </DialogDescription>
           </DialogHeader>
-          {step === "medication" ? (
+          {step === "regimen" ? (
             <div className="mt-4 space-y-2">
-              {medications.isError ? (
-                <LoadError variant="inline" title="Couldn’t load medications." onRetry={() => void medications.refetch()} retrying={medications.isFetching} />
-              ) : !medications.data ? (
+              {regimens.isError ? (
+                <LoadError variant="inline" title={`Couldn’t load ${kind}s.`} onRetry={() => void regimens.refetch()} retrying={regimens.isFetching} />
+              ) : !regimens.data ? (
                 <Spinner />
               ) : (
                 <>
-                  {medications.data.length === 0 && <p className="text-sm text-muted-foreground">No medications yet.</p>}
-                  {medications.data.map((s) => (
-                    <Choice key={s.id} icon={<Pill aria-hidden />} label={s.name} hint={describeSchedule(scheduleOf(s, today()), formatClock)} onClick={() => setStep(s)} />
+                  {regimens.data.length === 0 && <p className="text-sm text-muted-foreground">No {kind}s yet.</p>}
+                  {regimens.data.map((s) => (
+                    <Choice key={s.id} icon={kindIcon(kind)} label={s.name} hint={describeSchedule(scheduleOf(s, today()), formatClock)} onClick={() => setStep(s)} />
                   ))}
                 </>
               )}
-              <Choice icon={<Plus aria-hidden />} label="Add medication" onClick={() => setStep("add-medication")} />
+              <Choice icon={<Plus aria-hidden />} label={`Add ${kind}`} onClick={() => setStep("add-regimen")} />
               <Button variant="ghost" onClick={() => setStep("choose")}>Back</Button>
             </div>
           ) : (
@@ -118,15 +126,17 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
                 </Select>
               </Field>
               <DeceasedNotice person={person}>{DECEASED_NO_REMINDERS}</DeceasedNotice>
-              {flag("medications") && <Choice icon={<Pill aria-hidden />} label="Medication" hint="Set when each dose is due" onClick={() => setStep("medication")} />}
+              {flag("medications") && <Choice icon={kindIcon("medication")} label="Medication" hint="Set when each dose is due" onClick={() => openRegimens("medication")} />}
+              {flag("supplements") && <Choice icon={kindIcon("supplement")} label="Supplement" hint="Set when to take it" onClick={() => openRegimens("supplement")} />}
               <Choice icon={<CalendarPlus aria-hidden />} label="Appointment" hint="A visit, test or vaccination" onClick={() => setStep("appointment")} />
               <Choice icon={<Activity aria-hidden />} label="Measurement" hint="Log a reading, such as weight" onClick={() => setStep("measurement")} />
+              {flag("sleep") && <Choice icon={<Moon aria-hidden />} label="Sleep" hint="Log how you slept" onClick={() => setStep("sleep")} />}
               <Choice icon={<AlarmClock aria-hidden />} label="Custom" hint="Anything else, in your own words" onClick={() => setStep("custom")} />
             </div>
           )}
         </DialogContent>
       </Dialog>
-      {(step === "appointment" || step === "measurement" || step === "custom") && (
+      {(step === "appointment" || step === "measurement" || step === "sleep" || step === "custom") && (
         <AddEventDialog
           familyId={familyId}
           members={members}
@@ -138,14 +148,14 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
           hideTrigger
         />
       )}
-      {step === "add-medication" && (
+      {step === "add-regimen" && (
         <AddSupplementDialog
           familyId={familyId}
           memberId={memberId}
           person={person}
-          kind="medication"
+          kind={kind}
           open
-          onOpenChange={(o) => !o && closeMedication()}
+          onOpenChange={(o) => !o && closeRegimen()}
           hideTrigger
         />
       )}
@@ -154,10 +164,10 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
           familyId={familyId}
           memberId={memberId}
           person={person}
-          kind="medication"
+          kind={kind}
           supplement={step}
           open
-          onOpenChange={(o) => !o && closeMedication()}
+          onOpenChange={(o) => !o && closeRegimen()}
           hideTrigger
         />
       )}

@@ -3579,6 +3579,7 @@ ScreeningKey = Annotated[str | None, AfterValidator(_known_screening)]
 _EVENT_IS_REMINDER_NOTE = (
     "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
 )
+_EVENT_REMIND_NOTE = "Whether this event's reminder is on. Off keeps the event and sends nothing."
 
 
 def _check_recurrence_interval(interval: int | None, unit: RecurrenceUnit | None) -> None:
@@ -3644,9 +3645,16 @@ class EventUpdate(BaseModel):
     questionnaire_key: str | None = Field(default=None, max_length=40)
     screening_key: ScreeningKey = Field(default=None, description=_EVENT_SCREENING_KEY_NOTE)
     is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
+    remind: bool | None = Field(default=None, description=_EVENT_REMIND_NOTE)
 
     @field_validator(
-        "event_type", "scheduled_for", "title", "reminder_days_before", "status", "is_reminder"
+        "event_type",
+        "scheduled_for",
+        "title",
+        "reminder_days_before",
+        "status",
+        "is_reminder",
+        "remind",
     )
     @classmethod
     def _required_fields_not_null(
@@ -3683,6 +3691,7 @@ class EventOut(BaseModel):
         default=False,
         description="A reminder (a self-logging type or a custom one), not an appointment.",
     )
+    remind: bool = Field(default=True, description=_EVENT_REMIND_NOTE)
     scheduled_for: datetime.date
     scheduled_time: str | None
     timezone: str | None = Field(default=None, description=_EVENT_TIMEZONE_NOTE)

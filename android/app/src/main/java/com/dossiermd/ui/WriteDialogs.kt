@@ -331,7 +331,9 @@ internal fun AddEventDialog(
     // TWIN: web AddEventDialog.tsx ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
     val custom = !draftMode && if (existing != null) existing.event_type == "other" && existing.is_reminder else customReminder
     // Opened from the Reminders screen: the type is fixed, and it starts today, every day.
-    val reminderMode = existing == null && !draftMode && (custom || defaultType == "measurement")
+    // TWIN: web AddEventDialog.tsx ↔ iOS AddEventDialog: a nudge to log the night, at bedtime.
+    val sleep = !draftMode && (existing?.event_type ?: defaultType) == "sleep"
+    val reminderMode = existing == null && !draftMode && (custom || sleep || defaultType == "measurement")
     var memberId by rememberSaveable {
         mutableStateOf(existing?.member_id ?: draft?.member_id ?: defaultMemberId ?: members.firstOrNull()?.id ?: "")
     }
@@ -346,9 +348,9 @@ internal fun AddEventDialog(
     // TWIN: web AddEventDialog.tsx ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
     var screeningKey by rememberSaveable { mutableStateOf(existing?.screening_key ?: "") }
     var date by rememberSaveable { mutableStateOf(existing?.scheduled_for ?: draft?.scheduled_for ?: defaultDate) }
-    var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: "") }
+    var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: if (sleep && existing == null) "22:00" else "") }
     var adoptZone by rememberSaveable { mutableStateOf(false) }
-    var title by rememberSaveable { mutableStateOf(existing?.title ?: draft?.title ?: "") }
+    var title by rememberSaveable { mutableStateOf(existing?.title ?: draft?.title ?: if (sleep && existing == null) "Log your sleep" else "") }
     var notes by rememberSaveable { mutableStateOf(existing?.notes ?: draft?.notes ?: "") }
     var location by rememberSaveable { mutableStateOf(existing?.location ?: draft?.location ?: "") }
     var reminder by rememberSaveable { mutableStateOf((existing?.reminder_days_before ?: 7).toString()) }
@@ -369,7 +371,7 @@ internal fun AddEventDialog(
     var endCount by rememberSaveable { mutableStateOf(existing?.recurrence_count?.toString() ?: "10") }
 
     val isMeasurement = type == "measurement" && !draftMode
-    val isReminder = isMeasurement || custom
+    val isReminder = isMeasurement || custom || sleep
     // A measurement reminder can fall back to an auto title ("Measure Weight").
     val hasMember = draftMode || (if (multiMember) selectedMembers.isNotEmpty() else memberId.isNotBlank())
     val valid = hasMember && date.isNotBlank() && (title.isNotBlank() || isMeasurement) &&
@@ -491,7 +493,7 @@ internal fun AddEventDialog(
                         DeceasedNotice(members.firstOrNull { it.id == memberId }, DECEASED_NO_REMINDERS)
                     }
                 }
-                if (!reminderMode && !draftMode && !custom) {
+                if (!reminderMode && !draftMode && !custom && !sleep) {
                     MutedText("Type")
                     // A medication's reminders come from its own schedule.
                     ChipRow(EVENT_TYPES.filter { it.first != "medication" || existing?.event_type == "medication" }, type, enabled = !locked) { if (!locked) type = it }

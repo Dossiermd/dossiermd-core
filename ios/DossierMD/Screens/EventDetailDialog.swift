@@ -135,7 +135,9 @@ struct EventDetailDialog: View {
                         if let repeats = recurrenceSummary(e) {
                             MutedText("Repeats: \(repeats)")
                         }
-                        if e.status == "scheduled" && e.reminder_days_before > 0 {
+                        if e.status == "scheduled" && !e.remind {
+                            MutedText("Reminder: Off")
+                        } else if e.status == "scheduled" && e.reminder_days_before > 0 {
                             MutedText("Reminder: \(e.reminder_days_before) day(s) before")
                         }
                         if let completed = e.completed_on, !completed.isEmpty {

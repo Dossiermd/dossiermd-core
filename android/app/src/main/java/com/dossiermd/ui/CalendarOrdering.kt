@@ -39,6 +39,11 @@ internal fun showsInReminders(event: EventOut, todayIso: String): Boolean =
 internal fun reminderLapses(event: EventOut): Boolean =
     isReminderEvent(event) && (event.event_type != "other" || event.recurrence_interval != null)
 
+/** A reminder that is turned off. An appointment stays planned when its reminder is off.
+ *  TWIN: as [isReminderEvent]; the server leaves these out of `GET /events` by default. */
+internal fun isReminderOff(event: EventOut): Boolean =
+    !event.remind && event.status == "scheduled" && isReminderEvent(event)
+
 // The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private fun EventOut.dueMs(): Long =
     OffsetDateTime.parse(reminder_due_at ?: "${scheduled_for}T00:00:00Z").toInstant().toEpochMilli()
@@ -46,9 +51,9 @@ private fun EventOut.dueMs(): Long =
 /** Reminders by the instant they are due, then id. */
 internal val reminderDueOrder = compareBy<EventOut>({ it.dueMs() }, { it.id })
 
-/** Due now: its instant has come and nobody has resolved it. */
+/** Due now: it is on, its instant has come and nobody has resolved it. */
 internal fun isReminderDue(event: EventOut, nowMs: Long): Boolean =
-    event.status == "scheduled" && event.dueMs() <= nowMs
+    event.remind && event.status == "scheduled" && event.dueMs() <= nowMs
 
 internal const val ANY_TIME_TODAY = "Any time today"
 internal const val REMINDER_ZONE_MISSING = "Time zone not set — review reminder"

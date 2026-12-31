@@ -2094,12 +2094,15 @@ class ApiService: @unchecked Sendable {
         // (all future events always included). Month-grid views pass the visible window.
         start: String? = nil,
         end: String? = nil,
-        limit: Int? = nil
+        limit: Int? = nil,
+        // Also list the reminders that are turned off.
+        includeOff: Bool = false
     ) async throws -> [EventOut] {
         try await request("GET", "families/\(p(familyId))/events", query: [
             ("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)),
             // The zone a reminder's time is read in when neither it nor the account names one.
             ("viewer_tz", displayZone().identifier),
+            ("include_off", includeOff ? "true" : nil),
         ])
     }
 
@@ -2663,6 +2666,10 @@ class ApiService: @unchecked Sendable {
     ) async throws -> EventOut {
         try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))",
                           body: EventUpdateBody(event: body, clear: clear))
+    }
+
+    func setEventReminder(_ familyId: String, _ eventId: String, _ on: Bool) async throws {
+        try await requestVoid("PATCH", "families/\(p(familyId))/events/\(p(eventId))", body: EventRemindUpdate(remind: on))
     }
 
     func deleteEvent(_ familyId: String, _ eventId: String) async throws {

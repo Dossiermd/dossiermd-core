@@ -112,7 +112,7 @@ object VaultSync {
             VaultDatasets.SUPPLEMENT_INTAKES ->
                 fetchIntakeSnapshot(api, fid)
             VaultDatasets.MEASUREMENTS -> api.measurements(fid, maxPoints = MEASUREMENT_MAX_POINTS)
-            VaultDatasets.EVENTS -> api.events(fid)
+            VaultDatasets.EVENTS -> api.events(fid, includeOff = true)
             VaultDatasets.DOSES -> api.doses(fid)
             VaultDatasets.SLEEP_ENTRIES -> api.sleepEntries(fid)
             VaultDatasets.NOTIFICATIONS -> api.notifications(fid)

@@ -13,6 +13,13 @@
     { "event_type": "other", "is_reminder": true, "status": "scheduled", "reminder": true, "scheduled_for": "2026-06-21", "recurrence_interval": null, "listed": true, "lapses": false },
     { "event_type": "measurement", "is_reminder": true, "status": "scheduled", "reminder": true, "scheduled_for": "2026-06-21", "recurrence_interval": null, "listed": true, "lapses": true }
   ],
+  "off": [
+    { "event_type": "sleep", "is_reminder": true, "status": "scheduled", "remind": false, "off": true },
+    { "event_type": "sleep", "is_reminder": true, "status": "scheduled", "remind": true, "off": false },
+    { "event_type": "sleep", "is_reminder": true, "status": "completed", "remind": false, "off": false },
+    { "event_type": "other", "is_reminder": true, "status": "scheduled", "remind": false, "off": true },
+    { "event_type": "appointment", "is_reminder": false, "status": "scheduled", "remind": false, "off": false }
+  ],
   "events": [
     {
       "id": "f",

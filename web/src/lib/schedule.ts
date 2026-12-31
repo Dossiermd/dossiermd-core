@@ -635,7 +635,7 @@ export function isOverdue(iso: string): boolean {
 // --- Event order and due reminders. TWIN: Android ui/CalendarOrdering.kt ↔ iOS UI/CalendarOrdering.swift
 // (and the server's list order). Shared vectors: tests/fixtures/reminder_due_v1.json.
 type Ordered = Pick<CalendarEvent, "id" | "scheduled_for" | "scheduled_time">;
-type Due = Pick<CalendarEvent, "id" | "status" | "scheduled_for" | "reminder_due_at">;
+type Due = Pick<CalendarEvent, "id" | "status" | "scheduled_for" | "reminder_due_at" | "remind">;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** One day's events: by clock time, untimed last, then id. */
@@ -657,9 +657,9 @@ export function reminderDueOrder(a: Due, b: Due): number {
   return x === y ? compare(a.id, b.id) : x - y;
 }
 
-/** Due now: its instant has come and nobody has resolved it. */
+/** Due now: it is on, its instant has come and nobody has resolved it. */
 export function isReminderDue(event: Due, nowMs: number): boolean {
-  return event.status === "scheduled" && dueMs(event) <= nowMs;
+  return event.remind !== false && event.status === "scheduled" && dueMs(event) <= nowMs;
 }
 
 /** Its day has passed, and a reminder isn't still to come: in a zone behind the reader's, a

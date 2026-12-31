@@ -263,6 +263,11 @@ struct SleepScreen: View {
                             try await repo.api.deleteEvent(fid, event.id)
                         } onDone: { reminderRefresh += 1 }
                     },
+                    onTurnOn: { event in
+                        actions.run("reminder|\(event.id)", "Could not turn on the sleep reminder. Try again.") {
+                            try await repo.api.setEventReminder(fid, event.id, true)
+                        } onDone: { reminderRefresh += 1 }
+                    },
                     memberId: memberId
                 )
             }
@@ -289,7 +294,8 @@ struct SleepScreen: View {
         }
         .loadTask(id: "events|\(fid)|\(memberId ?? "")|\(reminderRefresh)", into: $eventsState) {
             guard let memberId else { return [] }
-            return try await repo.api.events(fid, memberId: memberId)
+            // The ones turned off too: a second one is never offered beside them.
+            return try await repo.api.events(fid, memberId: memberId, includeOff: true)
         }
         .loadTask(id: "sleep-hr-\(holisticNight?.id ?? "none")|\(memberId ?? "")|\(displayZone().identifier)", into: $overnightHr) {
             guard let memberId, let n = holisticNight else { return [] }
@@ -1543,6 +1549,7 @@ struct SleepReminderCard: View {
     // True once the create landed: only then does the form reset for the next reminder.
     let onCreate: @MainActor (EventCreate) -> Void
     let onClear: (EventOut) -> Void
+    let onTurnOn: (EventOut) -> Void
     let memberId: String
 
     // An evening default: the nudge is "log the night you're about to have", and 08:00 fired
@@ -1559,9 +1566,11 @@ struct SleepReminderCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(e.title.isEmpty ? "Log your sleep" : e.title)
                             .font(.body)
-                        MutedText(sleepReminderLine(e))
+                        MutedText(sleepReminderLine(e) + (e.remind ? "" : " · Off"))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    TurnOnReminder(event: e, onTurnOn: onTurnOn)
+                        .disabled(write?.editsLocked == true)
                     Button("Clear reminder") { onClear(e) }
                         .disabled(write?.editsLocked == true)
                         .font(.subheadline)

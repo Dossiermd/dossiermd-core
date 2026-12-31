@@ -517,6 +517,7 @@ class WidgetActionDeadlineTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> = awaitCancellation()
         }
         val repo = signedIn(stalls)
@@ -751,6 +752,7 @@ class WidgetActionDeadlineTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> {
                 readingTheDay.complete(Unit)
                 committed.await()
@@ -834,6 +836,7 @@ class WidgetActionDeadlineTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> {
                 readingTheDay.complete(Unit)
                 counted.await()
@@ -904,6 +907,7 @@ class WidgetActionDeadlineTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> {
                 readingTheDay.complete(Unit)
                 counted.await()

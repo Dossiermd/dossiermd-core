@@ -46,6 +46,7 @@ describe("rescheduledEventCreate", () => {
       location: "Clinic", reminder_days_before: 3, record_id: "record-1",
       metric_type: "other", custom_metric: "Energy", questionnaire_key: "phq9",
     });
+    expect(rescheduledEventCreate({ ...event, remind: false }, "2026-12-01").remind).toBe(false);
     expect(event.scheduled_for).toBe("2026-10-12");
     expect(event.recurrence_count).toBe(5);
   });

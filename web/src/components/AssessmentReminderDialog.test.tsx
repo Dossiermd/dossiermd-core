@@ -137,3 +137,25 @@ it("waits for a held events refresh before offering reminder choices", async () 
   expect(await within(dialog).findByRole("button", { name: "Remove reminder" })).toBeTruthy();
   qc.clear();
 });
+
+it("changes an off reminder's schedule by turning that one on", async () => {
+  vi.spyOn(api, "getQuestionnaireCatalog").mockResolvedValue(catalog);
+  vi.spyOn(api, "listEvents").mockResolvedValue([{ ...event, remind: false }]);
+  const create = vi.spyOn(api, "createEvent");
+  const update = vi.spyOn(api, "updateEvent").mockResolvedValue(event);
+  mount();
+  const dialog = await screen.findByRole("dialog", { name: "Assessment reminders" });
+  expect(await within(dialog).findByText(/Reminder off/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Edit schedule" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /Every month/ }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith("fam_fixture", "event_fixture", expect.objectContaining({ remind: true })));
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("shows the reminder that is on, not another one that is off", async () => {
+  vi.spyOn(api, "getQuestionnaireCatalog").mockResolvedValue(catalog);
+  vi.spyOn(api, "listEvents").mockResolvedValue([{ ...event, remind: true }, { ...event, id: "event_off", remind: false }]);
+  mount();
+  const dialog = await screen.findByRole("dialog", { name: "Assessment reminders" });
+  expect(await within(dialog).findByText(/Reminder set/)).toBeTruthy();
+});

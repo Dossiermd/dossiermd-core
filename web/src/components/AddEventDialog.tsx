@@ -122,7 +122,11 @@ export function AddEventDialog({
   const custom = !collect && (event ? event.event_type === "other" && !!event.is_reminder : customReminder);
   // Opened from the Reminders page: the dialog is a reminder creator. The type is fixed, the
   // appointment-style "remind me N days before" is dropped and it starts today, every day.
-  const reminderMode = !isEdit && !collect && (custom || defaultType === "measurement");
+  // A sleep reminder is a nudge to log the night, at bedtime.
+  const sleep = !collect && (event?.event_type ?? defaultType) === "sleep";
+  const reminderMode = !isEdit && !collect && (custom || sleep || defaultType === "measurement");
+  const freshTitle = !isEdit && sleep ? "Log your sleep" : "";
+  const freshTime = !isEdit && sleep ? "22:00" : "";
   const freshType: EventType = custom ? "other" : defaultType;
   const freshDate = reminderMode ? today() : "";
   const freshUnit: RecurrenceUnit = reminderMode ? "day" : "year";
@@ -163,9 +167,9 @@ export function AddEventDialog({
   // TWIN: Android ui/WriteDialogs.kt ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
   const [screeningKey, setScreeningKey] = useState(event?.screening_key ?? "");
   const offersScreenings = useOptionalOperatorFlag()?.("screening") ?? false;
-  const [title, setTitle] = useState(event?.title ?? initialDraft?.title ?? "");
+  const [title, setTitle] = useState(event?.title ?? initialDraft?.title ?? freshTitle);
   const [date, setDate] = useState(event?.scheduled_for ?? initialDraft?.scheduled_for ?? freshDate);
-  const [time, setTime] = useState(event?.scheduled_time ?? initialDraft?.scheduled_time ?? "");
+  const [time, setTime] = useState(event?.scheduled_time ?? initialDraft?.scheduled_time ?? freshTime);
   const [adoptZone, setAdoptZone] = useState(false);
   const [reminderDays, setReminderDays] = useState(String(event?.reminder_days_before ?? 7));
   const [repeats, setRepeats] = useState(event ? !!event.recurrence_interval : reminderMode);
@@ -200,7 +204,7 @@ export function AddEventDialog({
   }, [open, draft, isEdit]);
 
   // A reminder, as opposed to an appointment or a forwarded-email proposal.
-  const reminder = custom || (!collect && type === "measurement");
+  const reminder = custom || sleep || (!collect && type === "measurement");
   const zoneNote = event ? proposalZoneNote(event.timezone ?? null, effectiveTimeZone()) : timeNote;
 
   const [attempts, setAttempts] = useState<EventCreateAttempt[]>([]);
@@ -222,9 +226,9 @@ export function AddEventDialog({
     setMemberId(initialMemberId);
     setCustomMetric("");
     setScreeningKey("");
-    setTitle("");
+    setTitle(freshTitle);
     setDate(freshDate);
-    setTime("");
+    setTime(freshTime);
     setReminderDays("7");
     setRepeats(reminderMode);
     setInterval("1");
@@ -398,6 +402,8 @@ export function AddEventDialog({
                 ? "Update the details, schedule, or repeats."
                 : custom
                   ? "A nudge in your own words. We’ll remind you on each day it’s due, from the time you set."
+                : sleep
+                  ? "A nudge to log how you slept. We’ll remind you on each day it’s due, from the time you set."
                 : reminderMode
                   ? "A recurring nudge to log a reading (weight, blood pressure, …). We’ll remind you on each day it’s due, from the time you set."
                   : "An appointment, test, or vaccination — set it to repeat and we’ll remind you."}
@@ -455,7 +461,7 @@ export function AddEventDialog({
                   <DeceasedNotice person={members.find((m) => m.id === memberId)}>{DECEASED_NO_REMINDERS}</DeceasedNotice>
                 </Field>
               ))}
-            {!reminderMode && !collect && !custom && (
+            {!reminderMode && !collect && !custom && !sleep && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Type" htmlFor="ev-type">
                   <Select id="ev-type" value={type} onChange={(e) => setType(e.target.value as EventType)}>

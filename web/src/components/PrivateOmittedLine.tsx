@@ -24,7 +24,7 @@ export const PAGES_WITH_PRIVATE_ENTRIES: Record<string, PageReads> = {
   "family-history": { resources: ["hereditary-risk"] },
   caregiver: { resources: ["overview"], family: true },
   calendar: { resources: ["events"], family: true },
-  reminders: { resources: ["events"], family: true },
+  reminders: { resources: ["events", "supplements", "treatment-cycles"], family: true },
   log: { resources: ["events"], family: true },
   measurements: { resources: ["supplements", "supplement-intakes"] },
   sleep: { resources: ["supplements", "supplement-intakes", "events"] },

@@ -88,8 +88,9 @@ class HomeLoadingTransitionTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> {
-                val result = raw.events(familyId, memberId, start, end, limit, viewerTz)
+                val result = raw.events(familyId, memberId, start, end, limit, viewerTz, includeOff)
                 eventsGate.hold()
                 return result
             }

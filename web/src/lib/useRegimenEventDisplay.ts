@@ -49,6 +49,8 @@ export function useRegimenEventDisplay(scope: RegimenDisplayScope) {
       read && !read.signal.aborted && currentKey.current === key && sessionEpoch() === epoch
         ? rows.find(item => item.id === event.supplement_id && item.member_id === event.member_id) : null,
       selfMemberId, unlocked, countsOnly),
+    /** The person's own rows, for a list on the same page; null until this read has answered. */
+    rows: read?.key === key && !failure && !read.signal.aborted && unlocked && epoch === sessionEpoch() ? read.rows : null,
     error: failure !== null,
     failure,
     retry: () => setAttempt(value => value + 1),

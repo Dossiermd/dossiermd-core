@@ -33,6 +33,7 @@ import { WriteGate } from "@/components/WriteGate";
 import { LogIntimacyDialog } from "@/components/LogIntimacyDialog";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { TurnOnReminder } from "@/components/TurnOnReminder";
 import { FormError } from "@/components/ui/form-error";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
@@ -1126,8 +1127,9 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
   const qc = useQueryClient();
   const [time, setTime] = useState("20:00");
   const events = useQuery({
-    queryKey: ["events", familyId, memberId],
-    queryFn: () => api.listEvents(familyId, { member_id: memberId }),
+    // The ones turned off too: a second one is never offered beside them.
+    queryKey: ["events", familyId, memberId, "with-off"],
+    queryFn: () => api.listEvents(familyId, { member_id: memberId, include_off: true }),
     enabled: !!familyId && !!memberId,
   });
   const reminders = (events.data ?? []).filter(
@@ -1184,8 +1186,9 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
               className="flex items-center justify-between gap-3 rounded-md border bg-card px-3 py-2"
             >
               <span className="text-sm">
-                Daily{r.scheduled_time ? ` at ${eventTimeLabel(r)}` : ""} — “Log your cycle”
+                Daily{r.scheduled_time ? ` at ${eventTimeLabel(r)}` : ""} — “Log your cycle”{r.remind === false ? " · off" : ""}
               </span>
+              <span className="ml-auto"><TurnOnReminder familyId={familyId} event={r} /></span>
               <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(r.id)}>
                 {remove.isPending && remove.variables === r.id && <Spinner className="size-4" />}
                 Clear

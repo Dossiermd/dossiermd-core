@@ -21,8 +21,9 @@ export function EventPage() {
   const familyId = activeUnit?.id;
 
   const events = useQuery({
-    queryKey: ["events", familyId],
-    queryFn: () => api.listEvents(familyId!),
+    // One that is turned off has a page too.
+    queryKey: ["events", familyId, "with-off"],
+    queryFn: () => api.listEvents(familyId!, { include_off: true }),
     enabled: !!familyId,
   });
   const members = useQuery({

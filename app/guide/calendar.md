@@ -107,6 +107,12 @@ so an overnight alert appears at 09:00 on open clients.
 clock time on the day itself, else local midnight (untimed, or days before), in the event's zone,
 else the account's, else the client's `viewer_tz`, else UTC; null once the event is resolved. The
 clients' Reminders pages bucket and sort by it and never work a due time out themselves.
+**On and off:** `remind` on a PATCH turns one event's reminder off or on (`CalendarEvent.schedule_active`,
+`EventOut.remind`; also off for a questionnaire no longer offered). Off takes its notice down, sends nothing
+and keeps the row, which still rolls forward. `GET /events` leaves an off reminder out, so no calendar, home
+page or widget plans it; `include_off=true` (the Reminders pages and the phones' saved copy) lists it. An
+appointment is always listed: only its notice is off. A dose's or a treatment's reminder is refused here (422):
+its own schedule (`schedule.remind`) or the arm/disarm endpoint decides. The archive carries `remind`.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
 `due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
 snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both

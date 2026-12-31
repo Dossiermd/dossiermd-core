@@ -39,7 +39,7 @@ const base = withApp(
       ],
       pageParams: [undefined],
     });
-    qc.setQueryData(["events", "fam_demo", "mem_self"], []);
+    qc.setQueryData(["events", "fam_demo", "mem_self", "with-off"], []);
   },
   { route: "/journal", routePath: "/journal/:memberId?" },
 );
