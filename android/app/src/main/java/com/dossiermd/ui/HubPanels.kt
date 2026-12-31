@@ -15,7 +15,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +49,7 @@ import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.design.FullPageForm
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.Switch
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException

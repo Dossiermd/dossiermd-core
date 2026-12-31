@@ -7,6 +7,9 @@ let PROTECT_INTRO = "Add a second check, so a stolen password isn't enough. Choo
 let PASSKEY_TITLE = "Passkey"
 let PASSKEY_INTRO = "Confirm it's you with your fingerprint, face or screen lock. There is no code to type."
 let PASSKEY_ADD = "Add a passkey"
+let PASSKEY_ADD_ANOTHER = "Add another passkey"
+let PASSKEY_ANOTHER_HELP = "Add one for another device or password manager, so losing one doesn't lock you out."
+let PASSKEY_ADD_NOTE = "You'll confirm with a passkey you already have, then create the new one."
 let PASSKEY_ADDED = "Passkey added"
 let PASSKEY_REMOVED = "Passkey removed"
 let PASSKEY_LIST_FAILED = "Your passkeys couldn't be loaded. Connect to the internet and try again."
@@ -93,6 +96,7 @@ struct PasskeySettings: View {
     @UntilLock private var password = ""
     @UntilLock private var code = ""
     @State private var msg: String?
+    @State private var listedBefore = 0
     @State private var failure: String?
     @State private var busy = false
     @StateObject private var retries = AuthRetryState()
@@ -159,6 +163,7 @@ struct PasskeySettings: View {
             _ = try await boundedFormWrite {
                 try await repo.api.passkeyRegisterComplete(PasskeyRegisterCompleteRequest(credential: credential, name: "iPhone"))
             }
+            listedBefore = list.value?.count ?? 0
             landed(PASSKEY_ADDED)
         }
     }
@@ -172,7 +177,8 @@ struct PasskeySettings: View {
 
     @ViewBuilder private func fields(_ action: String) -> some View {
         SecureInput("Current password", text: $password).disabled(busy)
-        SecondFactorFields(totpEnabled: totp == true, code: $code, reauth: reauth).disabled(busy)
+        SecondFactorFields(totpEnabled: totp == true, code: $code, reauth: reauth,
+                           passkeyNote: action == "add" ? PASSKEY_ADD_NOTE : REAUTH_PASSKEY_NOTE).disabled(busy)
         AuthRetryNotice(state: retries, action: action)
         if let failure { WriteErrorText(message: failure) }
         WaitSigninCode(repo: repo, state: ownerCode, waiting: !retries.canRetry(action), disabled: busy)
@@ -182,7 +188,7 @@ struct PasskeySettings: View {
         // One container, so the lifecycle hooks below run once and not once per row.
         VStack(alignment: .leading, spacing: 8) {
             if adding {
-                StepTitle(PASSKEY_ADD)
+                StepTitle(list.value?.isEmpty == false ? PASSKEY_ADD_ANOTHER : PASSKEY_ADD)
                 MutedText("Type your password first. Your phone then asks for your fingerprint, face or screen lock.")
                 fields("add")
                 FormButtons(label: busy ? "Follow your device prompt…" : retries.label("add", "Continue"),
@@ -199,7 +205,8 @@ struct PasskeySettings: View {
 
     @ViewBuilder private var overview: some View {
         MutedText(PASSKEY_INTRO)
-        if let msg { MutedText(msg) }
+        // "Passkey added" gives way to the list once that shows the new one.
+        if let msg, msg != PASSKEY_ADDED || (list.value?.count ?? 0) <= listedBefore { MutedText(msg) }
         if list.error != nil || status.error != nil {
             WriteErrorText(message: PASSKEY_LIST_FAILED)
             Button("Retry") { refresh += 1 }.buttonStyle(.bordered)
@@ -214,7 +221,8 @@ struct PasskeySettings: View {
             if let blocked { MutedText(blocked) } else if keys.isEmpty {
                 Button(action: startAdding) { Text(PASSKEY_ADD).frame(maxWidth: .infinity) }.buttonStyle(.brandProminent)
             } else {
-                Button(action: startAdding) { Text(PASSKEY_ADD).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                MutedText(PASSKEY_ANOTHER_HELP)
+                Button(action: startAdding) { Text(PASSKEY_ADD_ANOTHER).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
             }
         } else {
             ProgressView().controlSize(.small)

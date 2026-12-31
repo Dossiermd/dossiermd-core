@@ -13,6 +13,7 @@ import com.dossiermd.ui.design.ScreenBanner
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.Switch
 import com.dossiermd.ui.design.ValueUnit
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.SwipeAction
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
