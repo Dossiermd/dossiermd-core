@@ -218,8 +218,8 @@ it.each(["owner", "viewer"] as const)("private notification inspection preserves
   await screen.findByText(item.name);
   expect(screen.getByText("Kept private")).toBeTruthy();
   expect(document.body.innerHTML).not.toContain("Wrong record sentinel");
-  if (role === "viewer") expect(screen.queryByRole("button", { name: "Taken as prescribed" })).toBeNull();
-  else expect(screen.getByRole("button", { name: "Taken as prescribed" })).toBeTruthy();
+  if (role === "viewer") expect(screen.queryByRole("button", { name: "Taken now" })).toBeNull();
+  else expect(screen.getByRole("button", { name: "Taken now" })).toBeTruthy();
   expect(notice.title).toBe("Medication reminder");
   expect(log).not.toHaveBeenCalled(); expect(mark).not.toHaveBeenCalled();
   await waitFor(() => expect(api.listSupplements).toHaveBeenCalled());

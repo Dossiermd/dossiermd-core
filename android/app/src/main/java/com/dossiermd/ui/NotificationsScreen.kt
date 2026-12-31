@@ -8,14 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenuItem
@@ -35,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.ScreenTitleVariant
@@ -46,16 +41,10 @@ import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.NotificationOut
-import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
-import com.dossiermd.ui.design.FormDialog
-import com.dossiermd.ui.design.ReadFactSection
-import com.dossiermd.ui.design.readFact
-import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
-import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +72,7 @@ private val notificationWriteScope = CoroutineScope(SupervisorJob() + Dispatcher
 /** Notification centre — all kinds (reminders, readings-due, family-health alerts,
  *  connection/link requests, support replies). Tapping a row marks it read (if unread) and
  *  jumps to the relevant page: family-history alerts → Family history, link requests →
- *  Connections, supplement reminders → a regimen-aware "mark taken" dialog, sleep reminders
+ *  Connections, dose reminders → Today with the due-dose sheet, sleep reminders
  *  → Sleep, support replies → the ticket thread, event/reading reminders → the person (or
  *  Calendar). */
 @Composable
@@ -92,23 +81,19 @@ fun NotificationsScreen(
     session: Session,
     onChanged: () -> Unit,
     onNavigate: (String) -> Unit,
+    /** A dose reminder was tapped: log what this person has due (ui/DueDoseSheet.kt). */
+    onOpenDose: (memberId: String) -> Unit = {},
     refreshKey: Int = 0,
 ) {
     val fid = session.activeFamilyId
     val held = heldNotice(session.me)
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var refresh by remember(fid) { mutableStateOf(0) }
     // AppRoot's signed-in subtree is removed on logout, including same-user re-entry.
     val read = loadRetained(listOf(session.me.id, fid), listOf(refresh, refreshKey)) { repo.api.notifications(fid) }
     val notes = read.result
     val currentReady = !read.loading && read.failure == null && read.current?.isSuccess == true
-    val captures = rememberPendingCaptures(repo, fid, session.me.id).writes
-    val markedCaptures = remember(fid, session.me.id) { mutableSetOf<String>() }
-    // A tapped supplement reminder opens a regimen-aware take dialog.
-    var supplementTake by remember(fid) { mutableStateOf<NotificationOut?>(null) }
-    // In-place receipt when a reminder's dose was captured offline (queued, not yet synced).
-    var takeReceipt by remember(fid) { mutableStateOf<CaptureReceipt?>(null) }
-
     var markingAll by remember(fid) { mutableStateOf(false) }
     var actionError by remember(fid) { mutableStateOf<String?>(null) }
     // Not `rememberFormWrite`: its scope is tied to this composable, which `open()`'s navigate
@@ -127,37 +112,15 @@ fun NotificationsScreen(
         if (!currentReady) return
         actionWrite.run("Could not snooze this notification. Try again.",
             write = {
-                val response = repo.api.snoozeNotification(fid, n.id, 60)
-                if (!response.isSuccessful) throw retrofit2.HttpException(response)
+                snoozeReminder(context, repo, fid, n)
             },
             onSuccess = { refresh++; onChanged() })
-    }
-
-    LaunchedEffect(captures, notes, refresh, currentReady) {
-        if (!currentReady) return@LaunchedEffect
-        captures.filter { it.familyId == fid && it.notificationId != null && it.confirmedId != null && it.failureStatus == null }
-            .forEach { write ->
-                val note = notes?.getOrNull()?.firstOrNull { it.id == write.notificationId } ?: return@forEach
-                if (markedCaptures.add(write.idempotencyKey)) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                        try {
-                            if (!note.read) repo.api.markNotificationRead(fid, note.id)
-                            actionError = null
-                            refresh++
-                            onChanged()
-                        } catch (error: Exception) {
-                            markedCaptures.remove(write.idempotencyKey)
-                            actionError = "Dose saved. Could not mark this notification read. Try again."
-                        }
-                    }
-                }
-            }
     }
 
     // Read-safe: the list shows its own read state.
     val unread = notes?.getOrNull().orEmpty().filterNot { it.read }
     fun open(n: NotificationOut) {
-        if (isSupplementReminder(n) && canEdit(session)) { if (currentReady) supplementTake = n }
+        if (isDoseReminder(n) && canEdit(session)) { if (currentReady) n.member_id?.let(onOpenDose) }
         else {
             // Navigate regardless of whether marking it read succeeds: its target's data
             // is often already cached, and gating the jump on a write that fails offline/on a 5xx
@@ -213,12 +176,6 @@ fun NotificationsScreen(
     ) {
         NotificationsOffBanner()
         (actionWrite.error ?: actionError)?.let { WriteError(it) }
-        takeReceipt?.text(captures)?.let { MutedText(it) }
-        if (actionError?.startsWith("Dose saved.") == true) TextButton(onClick = { refresh++ }) { Text("Retry marking read") }
-        captures.filter { it.familyId == fid && it.notificationId != null && it.failureStatus != null }.forEach { write ->
-            val title = notes?.getOrNull()?.firstOrNull { it.id == write.notificationId }?.let(::notificationTitle) ?: "Reminder dose"
-            RefusedCaptureReceipt(repo, write, "Dose refused: $title", "dose")
-        }
         // The shared failed-read archetype, not a bare sentence with a button beside it: it is the
         // one that says nothing was lost, and its "Try again" suspends the known-offline
         // short-circuit so the re-read reaches the network (states-04).
@@ -257,27 +214,6 @@ fun NotificationsScreen(
                 }
             }
         }
-    }
-
-    supplementTake?.let { n ->
-        SupplementTakeDialog(
-            repo = repo,
-            familyId = fid,
-            supplementId = n.supplement_id!!,
-            memberId = n.member_id,
-            notificationId = n.id,
-            dueOn = n.due_on,
-            reminderTime = n.scheduled_time,
-            memberName = n.member_name,
-            onDismiss = { supplementTake = null },
-            onLogged = { captured ->
-                supplementTake = null
-                takeReceipt = captured
-                if (captured.outcome == QuickLogOutcome.SYNCED) markRead(n)
-                refresh++
-                onChanged()
-            },
-        )
     }
 }
 
@@ -325,9 +261,6 @@ private fun NotificationRow(n: NotificationOut, held: HeldNotice?, actionsEnable
         }
     }
 }
-
-private fun isSupplementReminder(n: NotificationOut): Boolean =
-    n.event_type == "supplement" && !n.supplement_id.isNullOrBlank()
 
 /** The supply alert kinds. */
 internal fun isSupplyAlert(kind: String?): Boolean = kind == "supply_low" || kind == "supply_out"
@@ -407,7 +340,7 @@ private fun kindLabel(kind: String): String = when (kind) {
 
 /** The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;
  *  null while that day lasts, when the server files it by the time taken.
- *  TWIN: web SupplementReminderDialog.tsx, iOS NotificationsScreen.swift `lateDoseDay`. */
+ *  TWIN: web SupplementReminderDialog.tsx, iOS Screens/DueDoseSheet.swift `lateDoseDay`. */
 internal fun lateDoseDay(item: SupplementOut?, dueOn: String?, now: java.time.Instant): String? {
     val zone = item?.schedule?.tz?.takeIf { it.isNotBlank() } ?: return null
     return dueOn?.takeIf { it < todayIn(zone, now) }
@@ -418,160 +351,6 @@ internal fun lateDoseDay(item: SupplementOut?, dueOn: String?, now: java.time.In
 internal fun takenAt(time: String, lateDay: String?, now: java.time.Instant): String {
     val at = isoAtLocal(feedDay(now.toString()), time)
     return if (lateDay != null && java.time.Instant.parse(at) > now.plusSeconds(3600)) isoAtLocal(lateDay, time) else at
-}
-
-/**
- * Tapping a supplement reminder shows the EXACT regimen (name, brand, dose,
- * frequency, time-of-day + intake timing — via the shared SupplementsScreen
- * helpers) and lets the user log it two ways:
- *   • "Taken as prescribed" → log with an empty body (records the prescribed dose).
- *   • "Taken — adjust"       → reveal a dose field (prefilled) and a time field
- *     (prefilled now) → log with the adjusted dose + ISO taken_at.
- */
-@Composable
-private fun SupplementTakeDialog(
-    repo: DossierMDRepository,
-    familyId: String,
-    supplementId: String,
-    memberId: String?,
-    notificationId: String,
-    dueOn: String?,
-    reminderTime: String?,
-    // Whose regimen this is — shown so a shared supplement (two people both take
-    // Vitamin D) is unambiguous about who you're logging the dose for.
-    memberName: String? = null,
-    onDismiss: () -> Unit,
-    // Receives the quick-log outcome so the caller can show the offline receipt in place.
-    onLogged: (CaptureReceipt) -> Unit,
-) {
-    // Fetch the supplement via the existing list API and find it by id (no per-id GET).
-    var regimenRetry by remember { mutableStateOf(0) }
-    val supplements by load(listOf(familyId, supplementId, memberId, regimenRetry)) { repo.api.supplements(familyId, memberId = memberId, includeInactive = true) }
-    // Read-safe: a failed read shows an error where the item would be.
-    val supplement = (supplements?.getOrNull()).orEmpty().firstOrNull { it.id == supplementId && it.member_id == memberId }
-
-    // One retained keyed attempt per reminder: busy, frozen input, error and Retry in place; the
-    // dialog closes only once the write has a receipt. TWIN: web SupplementReminderDialog.
-    val memory = rememberCreateFormMemory(repo, familyId, listOf(supplementId, notificationId, "reminder-take"))
-    val write = rememberCreateFormWrite(repo, familyId, "reminder-take", memory = memory)
-    val locked = write.editsLocked
-    var adjust by remember(memory) { memory.state("adjust") { false } }
-    var dose by remember(memory) { memory.state("dose") { "" } }
-    var time by remember(memory) { memory.state("time") { nowClock() } }
-    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
-
-    // Prefill the dose field from the regimen once the supplement loads.
-    androidx.compose.runtime.LaunchedEffect(supplement?.id) {
-        if (supplement != null && dose.isBlank()) dose = regimenDose(supplement)
-    }
-
-    // One send path for both choices (a lambda, so its keyed write is this dialog's own).
-    val logTaken: (SupplementIntakeCreate) -> Unit = { create ->
-        var captured: CaptureReceipt? = null
-        // Close after durable capture. A later refusal remains visible and leaves the reminder unread.
-        write.runKeyed(write.snapshotFor(repo, familyId, supplement?.member_id.orEmpty(), "supplements/$supplementId/log", create),
-            write = { frozen ->
-                captured = captureWithReceipt(notificationId) {
-                    repo.logSupplementIntake(frozen.owner.familyId, supplementId, frozen.decoded<SupplementIntakeCreate>(), idempotencyKey = frozen.key)
-                }
-                captured!!.outcome
-            },
-            onSuccess = { onLogged(captured!!) })
-    }
-
-    FormDialog(
-        onDismissRequest = close,
-        confirmButton = {
-            if (adjust) {
-                TextButton(
-                    enabled = supplement != null && !locked,
-                    onClick = {
-                        val now = java.time.Instant.now()
-                        val lateDay = lateDoseDay(supplement, dueOn, now)
-                        logTaken(
-                            SupplementIntakeCreate(
-                                taken_on = lateDay,
-                                dose = dose.trim().ifBlank { null },
-                                taken_at = takenAt(time, lateDay, now),
-                                reminder_time = reminderTime, reminder_on = dueOn,
-                            ),
-                        )
-                    },
-                ) { Text(if (write.busy) "Saving…" else "Log adjusted") }
-            } else {
-                TextButton(
-                    enabled = supplement != null && !locked,
-                    // No dose = took the prescribed dose; the moment is captured once, here, so a
-                    // Retry never re-times it. For a day that has ended, when it was taken isn't known.
-                    onClick = {
-                        val now = java.time.Instant.now()
-                        val lateDay = lateDoseDay(supplement, dueOn, now)
-                        logTaken(SupplementIntakeCreate(taken_on = lateDay, taken_at = if (lateDay == null) now.toString() else null,
-                            reminder_time = reminderTime, reminder_on = dueOn))
-                    },
-                ) { Text(if (write.busy) "Saving…" else "Taken as prescribed") }
-            }
-        },
-        dismissButton = {
-            if (adjust) {
-                TextButton(enabled = !locked, onClick = { adjust = false }) { Text("Back") }
-            } else {
-                TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") }
-            }
-        },
-        title = { Text(regimenVocabulary(supplement?.kind).reminder) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (supplement == null) {
-                    ReadFactSection(supplements.readFact(), "this regimen", onRetry = { regimenRetry++ }) {
-                        MutedText("This regimen is no longer available.")
-                    }
-                    return@Column
-                }
-                Text(supplement.name, style = MaterialTheme.typography.titleMedium)
-                if (supplement.exclude_from_processing) MutedText("Kept private")
-                // Whose dose this is — disambiguates a supplement shared across people.
-                memberName?.takeIf { it.isNotBlank() }?.let {
-                    Text("For $it", style = MaterialTheme.typography.labelLarge)
-                }
-                // Show the exact regimen via the shared SupplementsScreen helpers.
-                supplementSummary(supplement).takeIf { it.isNotBlank() }?.let { MutedText(it) }
-                regimenNextDueLabel(supplement, supplement.doses_today, java.time.Instant.now())?.let { MutedText(it) }
-                supplement.notes?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
-                // Whatever the server rejected, said in the dialog rather than swallowed.
-                // "Taken as prescribed" (no dose) is the moment it was tapped: Retry sends that, not a later one.
-                val asPrescribed = !adjust && write.snapshot?.decoded<SupplementIntakeCreate>()?.dose == null
-                FormActionMessage(write.error, onRetry = if (asPrescribed) write.replayAction else write.retryAction,
-                    failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
-
-                if (adjust) {
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = dose,
-                        onValueChange = { dose = it },
-                        enabled = !locked,
-                        label = { Text("Dose taken") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TimeField("Time taken", time, enabled = !locked) { if (!locked) time = it }
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(enabled = !locked, onClick = { adjust = true }) { Text("Taken — adjust") }
-                }
-            }
-        },
-    )
-}
-
-/** The regimen's dose + unit as a prefill string, e.g. "5 mg" (blank when unset). */
-private fun regimenDose(s: SupplementOut): String {
-    val d = s.dose ?: return s.dose_unit?.takeIf { it.isNotBlank() }.orEmpty()
-    val n = if (d == d.toLong().toDouble()) d.toLong().toString() else d.toString()
-    return (n + (s.dose_unit?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")).trim()
 }
 
 // nowClock() and isoAt() are gone: both are now account-zone helpers in ui/DateFormat.kt.

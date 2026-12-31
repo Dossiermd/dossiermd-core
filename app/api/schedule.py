@@ -1661,9 +1661,10 @@ async def next_due_notification(
     (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
     and the same suppression (inactive supplement, satisfied day, deceased member, non-null
     unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
-    alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
-    cipher stays shut, and a sealed questionnaire key is taken for an available one: at worst the
-    phone wakes for a reminder the bell then leaves out."""
+    alert on). A snoozed one counts from the end of its snooze. Key-less assessment reminders keep
+    their legacy behaviour. Tier-0 only, so the cipher stays shut, and a sealed questionnaire key is
+    taken for an available one: at worst the phone wakes for a reminder the bell then
+    leaves out."""
     now = _now()
     upcoming = list(
         (
@@ -1675,12 +1676,8 @@ async def next_due_notification(
                         and_(Notification.kind == "reminder", Notification.event_id.isnot(None)),
                         Notification.kind.in_(SUPPLY_ALERT_KINDS),
                     ),
-                    Notification.due_at > now,
+                    or_(Notification.due_at > now, Notification.snoozed_until > now),
                     Notification.read_at.is_(None),
-                    or_(
-                        Notification.snoozed_until.is_(None),
-                        Notification.snoozed_until <= now,
-                    ),
                     or_(
                         Notification.user_id.is_(None),
                         Notification.user_id == current.user.id,
@@ -1719,10 +1716,13 @@ async def next_due_notification(
         now=now,
     )
     live = [n for n, _ in reminders] + [n for n, _ in alerts]
-    first = min((n.due_at for n in live if n.due_at is not None), default=None)
-    if first is not None and first.tzinfo is None:
-        first = first.replace(tzinfo=datetime.UTC)  # SQLite hands timestamptz back naive
-    return NextDueOut(next_due_at=first)
+    # SQLite hands timestamptz back naive.
+    shows_at = (
+        max(at if at.tzinfo else at.replace(tzinfo=datetime.UTC) for at in times)
+        for n in live
+        if (times := [at for at in (n.due_at, n.snoozed_until) if at is not None])
+    )
+    return NextDueOut(next_due_at=min(shows_at, default=None))
 
 
 @router.post("/notifications/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT)

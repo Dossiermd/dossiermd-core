@@ -116,11 +116,12 @@ private let remindersCalendar: [HelpArticle] = [
                 "Once you've read a notification, it disappears on its own about 24 hours later — so the bell " +
                     "self-clears instead of piling up. Anything still unread stays put until you look at it."
             ),
-            .Heading("Supplement reminders"),
+            .Heading("Dose reminders"),
             .Para(
-                "A supplement reminder opens an in-place dialog that shows whose dose it is and the exact " +
-                    "regimen. You can mark it taken as prescribed, or choose taken (adjust) to log a different dose or " +
-                    "time. Either way it records the intake against the right person. A reminder with a dose time " +
+                "Tapping a medication or supplement reminder, or a dose that is due on Today, shows whose dose it " +
+                    "is and the exact regimen. Choose Taken now, Taken earlier, or a different dose to change the time " +
+                    "or amount, or Remind me in an hour. Nothing is logged until you choose. Tapping the phone's own " +
+                    "notification opens the same sheet, and lists every dose that is due. A reminder with a dose time " +
                     "arrives at that time in the schedule's time zone, not at the start of the day."
             ),
             .Action("Open supplements", HelpRoutes.SUPPLEMENTS),

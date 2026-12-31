@@ -45,6 +45,14 @@ class ReminderIntentTest {
     }
 
     @Test
+    fun `a dose reminder names its person and nothing else`() {
+        val intent = reminderTapIntent(context, notification("supplement", "member-dose").copy(supplement_id = "item-1"))
+        assertEquals("member-dose", doseMemberFromIntent(intent))
+        assertNull(navRouteFromIntent(intent))
+        assertNull(doseMemberFromIntent(Intent().putExtra(MainActivity.EXTRA_DOSE_MEMBER, "x/../security")))
+    }
+
+    @Test
     fun `intent consumption drops a route outside the strict allowlist`() {
         val intent = Intent().putExtra(
             MainActivity.EXTRA_NAV_ROUTE,

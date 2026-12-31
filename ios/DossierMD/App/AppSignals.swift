@@ -21,6 +21,21 @@ import UIKit
     #endif
 }
 
+/// The due doses to show: a "due" row on Home (`item`), or every dose the person has a reminder for.
+struct DueDoseTarget: Identifiable, Equatable {
+    let familyId: String
+    let memberId: String
+    var item: SupplementOut? = nil
+    var id: String { "\(familyId)|\(memberId)|\(item?.id ?? "")" }
+}
+
+/// Set by a tapped dose reminder or a due row on Home. The shell opens `DueDoseSheet` for it once the
+/// app is unlocked. TWIN: Android ui/DueDoseSheet.kt `PendingDose`.
+@MainActor final class PendingDose: ObservableObject {
+    static let shared = PendingDose()
+    @Published var target: DueDoseTarget?
+}
+
 /// Whether the app lock has been decided since the app last came back from the background. The scene
 /// turns active before `DossierMDApp` hears of it and locks, so an active scene alone is not enough
 /// to open something over the app. Written only by DossierMDApp.

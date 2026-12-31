@@ -1,14 +1,19 @@
 import { Badge } from "@/components/ui/badge";
 import { regimenItemPath } from "@/lib/linkedItem";
 import { doseLabel } from "@/lib/supplements";
+import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useNotificationActions } from "@/components/NotificationsBell";
 import { QuickDoseDialog, todayStatus } from "@/components/QuickDoseDialog";
+import { SupplementReminderDialog } from "@/components/SupplementReminderDialog";
 import { useQuickActionHandoff } from "@/components/QuickActions";
 import { supplyToneClass } from "@/components/SupplyPanel";
 import { LoadError } from "@/components/ui/feedback";
 import { regimenNextDueLabel } from "@/lib/doseSchedule";
+import { api } from "@/lib/api";
+import { openReminder } from "@/lib/dueDose";
 import { runningLowRows, todayDoses } from "@/lib/home";
 import { SUPPLY_COPY } from "@/lib/supply";
 import type { Member, Supplement } from "@/lib/types";
@@ -20,7 +25,8 @@ const MAX_LISTED = 5;
 /**
  * The home's dose ring for the signed-in person: what's owed today and what's logged. Status
  * lines are QuickDoseDialog's own (`todayStatus`), and "Log a dose" opens that same dialog — one
- * dose-logging path, which counts toward adherence and satisfies the day's reminder.
+ * dose-logging path, which counts toward adherence and satisfies the day's reminder. A dose still
+ * due opens its own dialog, the one its reminder opens.
  */
 export function TodayDoses({
   familyId,
@@ -41,6 +47,7 @@ export function TodayDoses({
   onRetry: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [dueItem, setDueItem] = useState<Supplement | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const handoff = useQuickActionHandoff();
   const day = todayIso();
@@ -74,6 +81,10 @@ export function TodayDoses({
   const more = (["medication", "supplement"] as const)
     .map((kind) => ({ kind, n: hidden.filter((x) => (x.item.kind === "medication") === (kind === "medication")).length }))
     .filter((x) => x.n > 0);
+
+  const itemName = (item: Supplement, due: boolean, className: string) => due && canEdit
+    ? <button type="button" aria-haspopup="dialog" onClick={() => setDueItem(item)} className={cn("text-left hover:underline", className)}>{item.name}</button>
+    : <Link to={regimenItemPath(item)} className={cn("hover:underline", className)}>{item.name}</Link>;
 
   return (
     <section
@@ -140,7 +151,7 @@ export function TodayDoses({
                   )}
                 </span>
                 <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <Link to={regimenItemPath(item)} className="font-semibold hover:underline">{item.name}</Link>
+                  {itemName(item, state === "due" || state === "partial", "font-semibold")}
                   {dose && <span> · {dose}</span>}
                   {item.exclude_from_processing && <Badge variant="outline">Kept private</Badge>}
                   <span className="text-muted-foreground">
@@ -186,7 +197,7 @@ export function TodayDoses({
             <span className="min-w-0 [overflow-wrap:anywhere] text-[13.5px] font-semibold">
               {next ? (
                 <>
-                  <Link to={regimenItemPath(next.item)} className="hover:underline">{next.item.name}</Link>
+                  {itemName(next.item, true, "font-semibold")}
                   {nextDose && <span> · {nextDose}</span>}
                   {next.item.exclude_from_processing && <Badge variant="outline">Kept private</Badge>}
                   <span className="text-primary">
@@ -218,8 +229,36 @@ export function TodayDoses({
             onOpenChange={setOpen}
             onHandoff={handoff ? path => handoff(path, launcher) : undefined}
           />
+          {dueItem && (
+            <DueDoseDialog familyId={familyId} item={dueItem} onClose={() => setDueItem(null)} />
+          )}
         </>
       )}
     </section>
+  );
+}
+
+/** The due dose's dialog, answering the reminder that has gone out for it, if one has. */
+function DueDoseDialog({ familyId, item, onClose }: { familyId: string; item: Supplement; onClose: () => void }) {
+  // The bell's own query.
+  const notes = useQuery({
+    queryKey: ["notifications", familyId],
+    queryFn: () => api.listNotifications(familyId),
+  });
+  const { snooze } = useNotificationActions(familyId);
+  const note = openReminder(item, notes.data ?? [], new Date());
+  return (
+    <SupplementReminderDialog
+      familyId={familyId}
+      supplementId={item.id}
+      memberId={item.member_id}
+      canEdit
+      notificationId={note?.id}
+      dueOn={note?.due_on ?? undefined}
+      reminderTime={note?.scheduled_time}
+      onSnooze={note ? () => snooze.mutate({ id: note.id, minutes: 60 }) : undefined}
+      open
+      onOpenChange={(o) => !o && onClose()}
+    />
   );
 }

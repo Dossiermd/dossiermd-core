@@ -593,11 +593,6 @@ import SwiftUI
             reads: ["/families/family-1/members": childMember], submit: markFirstDose,
             submitActions: [.tap(markFirstDose, 1), .tap("Record dose")],
             view: { AnyView(ImmunizationsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
-        Spec(ids: [
-            "ios:ios/DossierMD/Screens/NotificationsScreen.swift:SupplementTakeDialog:logSupplementIntake:2",
-        ], group: "tracking", endpoint: "/supplements/supplement-1/log", response: marker, responseStatus: 200,
-            reads: notificationReads, prepare: [.tap("Fixture dose"), .tap("Taken — adjust")],
-            fill: [.text("Dose taken", "2 tablets")], submit: "Log adjusted", view: { notifications($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2"],
             group: "tracking", endpoint: "/supplements/supplement-1/log", response: marker, responseStatus: 200,
             reads: supplementReads, prepare: [.tap("Earlier…")], submit: "Log", view: { supplements($0) }),
@@ -652,19 +647,12 @@ import SwiftUI
     private static var trackedSupplementReads: [String: String] { [
         "/families/family-1/supplements": "[\(trackedSupplement)]", "/families/family-1/supplement-intakes": "[]",
     ] }
-    private static var notificationReads: [String: String] {
-        supplementReads.merging(["/families/family-1/notifications": #"[{"id":"notification-1","kind":"reminder","title":"Fixture dose","event_type":"supplement","supplement_id":"supplement-1","member_id":"m","member_name":"Fixture Person","read":true}]"#]) { _, next in next }
-    }
     private static func travel(_ c: Context) -> AnyView {
         AnyView(TravelScreen(repo: c.repo, session: c.session, preselectMemberId: "m"))
     }
     private static func supplements(_ c: Context) -> AnyView {
         AnyView(SupplementsScreen(vm: c.vm, session: c.session, kind: "supplement", preselectMemberId: "m"))
     }
-    private static func notifications(_ c: Context) -> AnyView {
-        AnyView(NotificationsScreen(repo: c.repo, session: c.session, onChanged: {}, onNavigate: { _ in }))
-    }
-
 }
 
 @MainActor private struct FoodEstimateRetryHost: View {

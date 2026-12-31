@@ -1075,7 +1075,6 @@ class CreateFormWriteRetryTest {
     @Test fun retry_MeasurementsScreen_MeasurementsContent_createAnnotation_1() = recover(source("MeasurementsScreen", "MeasurementsContent", "createAnnotation", 1))
     @Test fun retry_MedicalHistoryScreen_MedicalHistoryContent_createRecord_1() = recover(source("MedicalHistoryScreen", "MedicalHistoryContent", "createRecord", 1))
     @Test fun retry_NewbornScreen_quickLog_logNewborn_1() = recover(source("NewbornScreen", "quickLog", "logNewborn", 1))
-    @Test fun retry_NotificationsScreen_SupplementTakeDialog_logTaken_1() = recover(source("NotificationsScreen", "SupplementTakeDialog", "logTaken", 1))
     @Test fun retry_NutritionScreen_AddFoodDialog_createFood_1() = recover(source("NutritionScreen", "AddFoodDialog", "createFood", 1))
     @Test fun retry_NutritionScreen_AddFoodDialog_logFood_1() = recover(source("NutritionScreen", "AddFoodDialog", "logFood", 1))
     @Test fun retry_NutritionScreen_AddFoodDialog_logFood_2() = recover(source("NutritionScreen", "AddFoodDialog", "logFood", 2))
@@ -1683,7 +1682,6 @@ class CreateFormWriteRetryTest {
     }
     private fun regimenCases() = listOf(
         // Both reminder choices share ONE keyed send; the adjusted dose is its case.
-        notificationCase("SupplementTakeDialog", "logTaken", true, 1),
         formCase(source("MainViewModel", "doseLogFor", "logSupplementIntake"), "clinical", "supplements/supp-1/log", queueAck,
             fixture = { regimenReads() }, host = { RegimenHost() }, fill = { compose.awaitText("Fictional medicine 10 mg") },
             // The regimen footer's Undo window does not elapse on this test clock; close it the way
@@ -1707,16 +1705,6 @@ class CreateFormWriteRetryTest {
             fill = { tap("All regimens"); tap("Log a change"); text("Medication", "Fictional medicine"); text("From", "10 mg"); text("To", "8 mg") },
             save = { tap("Save") }, locked = { locked("Medication", "Fictional medicine"); locked("To", "8 mg") }),
     )
-    private fun notificationCase(declaration: String, call: String, adjusted: Boolean, occurrence: Int) = formCase(
-        source("NotificationsScreen", declaration, call, occurrence), "clinical", "supplements/supp-1/log", queueAck,
-        fixture = {
-            api.on("$base/supplements", "[$supplementJson]")
-                .on("$base/notifications", """[{"id":"notice-1","kind":"reminder","event_type":"supplement","title":"Fictional reminder","body":"Fictional medicine is due","read":false,"created_at":"2026-10-16T12:00:00Z","member_id":"mem-1","supplement_id":"supp-1"}]""")
-                .onMethod("$base/notifications/notice-1/read", "POST", "{}")
-        }, host = { NotificationsScreen(repo, session, {}, {}) },
-        fill = { tap("Fictional reminder"); if (adjusted) { tap("Taken — adjust"); text("Dose taken", "8 mg") } },
-        save = { tap(if (adjusted) "Log adjusted" else "Taken as prescribed") },
-        locked = { if (adjusted) locked("Dose taken", "8 mg") else actionLocked("Taken — adjust") })
     /** Medication supply: a refill from the regimen card's supply block — ONE keyed
      *  POST, answered with the whole item (TWIN: web SupplyPanel.tsx StockDialog, iOS SupplyPanel). */
     private val trackedSupplementJson = """{"id":"supp-1","member_id":"mem-1","kind":"medication","active":true,"name":"Fictional medicine","supply":{"unit":"tablet","per_dose":1,"pack_size":30,"warn_days":7,"warn_left":5,"on_hand":23,"status":"ok","as_needed":false,"days_left":12,"enough_until":"2026-10-28","as_of":"2026-10-16"}}"""

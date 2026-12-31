@@ -200,6 +200,7 @@ export function NotificationsPage() {
           notificationId={supplementReminder.notificationId}
           dueOn={supplementReminder.dueOn}
           reminderTime={supplementReminder.reminderTime}
+          onSnooze={() => snooze.mutate({ id: supplementReminder.notificationId, minutes: 60 })}
           open
           onOpenChange={(o) => !o && setSupplementReminder(null)}
         />

@@ -17,41 +17,23 @@ class CareInsuranceNotificationRetryTest {
     private val base="families/$FAMILY_ID"
     @Before fun setup() {
         ActivePerson.memberId="mem-1"
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        if (!androidx.work.WorkManager.isInitialized()) {
+            androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().build())
+        }
         api=FakeApi().on("$base/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
             .on("$base/insurance-policies","[]").on("$base/insurance-claims","[]").on("$base/medical-expenses","[]")
             .on("$base/genetic-variants","[]")
     }
     @After fun teardown(){api.stop();ActivePerson.memberId=null}
-    @Test fun medicationReminderUsesTheKindVocabulary() = regimenReminder("medication", "Medication reminder")
-    @Test fun supplementReminderUsesTheKindVocabulary() = regimenReminder("supplement", "Supplement reminder")
-    @Test fun medicationReminderKeepsLongNameAndNonDailyNextDue() = regimenReminder("medication", "Medication reminder", true)
-    @Test fun supplementReminderKeepsLongNameAndNonDailyNextDue() = regimenReminder("supplement", "Supplement reminder", true)
-    @Test fun legacyMedicationReminderWithholdsUnknownCountDay() = regimenReminder("medication", "Medication reminder", true, true)
-    @Test fun legacySupplementReminderWithholdsUnknownCountDay() = regimenReminder("supplement", "Supplement reminder", true, true)
-    private fun regimenReminder(kind: String, expected: String, weekly: Boolean = false, legacy: Boolean = false) {
-        val name = if (weekly) "FictionalLongUnbreakableMedicationName".repeat(4) else "Example"
-        val frequency = if (weekly) "weekly" else "daily"
-        val schedule = if (weekly) """, "schedule":{"pattern":"weekdays","weekdays":[6],"anchor_date":"2026-09-06","slots":[{"time":null,"label":null}],"tz":${if (legacy) "null" else "\"Europe/London\""}}""" else ""
+    @Test fun aDoseReminderOpensItsPersonsDueDosesAndWritesNothing() {
         api.on("$base/notifications", """[{"id":"dose","kind":"reminder","title":"Dose is due","read":false,"member_id":"mem-1","event_type":"supplement","supplement_id":"item"}]""")
-            .on("$base/supplements", """[{"id":"item","member_id":"mem-1","kind":"$kind","name":"$name","frequency":"$frequency","active":true,"started_on":"2026-09-07","doses_today":0$schedule}]""")
         val repo = api.repository()
-        compose.renderScreen(widthDp = if (weekly) 320 else 412, fontScale = if (weekly) 2f else 1f) { NotificationsScreen(repo, testSession(), {}, {}) }
+        var opened = ""
+        compose.renderScreen { NotificationsScreen(repo, testSession(), {}, {}, onOpenDose = { opened = it }) }
         compose.awaitText("Dose is due")
         compose.onNodeWithText("Dose is due").performClick()
-        compose.awaitText(name)
-        if (legacy) compose.onNodeWithText("Next due:", substring = true).assertDoesNotExist()
-        if (weekly && !legacy) {
-            compose.awaitText("Next due:")
-            compose.onNodeWithText("Next due:", substring = true).performScrollTo().assertIsDisplayed()
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            compose.onNodeWithText(name, useUnmergedTree = true).performScrollTo()
-                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            Assert.assertEquals(name.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
-            Assert.assertFalse(layout.didOverflowHeight)
-        }
-        compose.onNodeWithText(expected).assertExists()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntil(5_000) { opened == "mem-1" }
         Assert.assertFalse(api.requests.any { it.startsWith("POST ") || it.startsWith("PATCH ") || it.startsWith("DELETE ") })
     }
     @Test fun policyDraftSurvivesFailedCreate() {

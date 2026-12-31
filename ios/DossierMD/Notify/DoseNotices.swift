@@ -61,6 +61,12 @@ func doseNoticeId(_ supplementId: String, _ day: String, _ time: String) -> Stri
     "\(DOSE_NOTICE_PREFIX)\(supplementId):\(day):\(time)"
 }
 
+/// The day in a [doseNoticeId].
+func doseNoticeDay(_ id: String) -> String? {
+    let parts = id.split(separator: ":")
+    return isDoseNoticeId(id) && parts.count == 5 ? String(parts[2]) : nil
+}
+
 func isDoseNoticeId(_ id: String) -> Bool { id.hasPrefix(DOSE_NOTICE_PREFIX) }
 
 /// The scheduled notice a feed row stands for; nil unless it is a timed dose reminder.

@@ -242,6 +242,8 @@ private struct MeScreenContent: View {
         let fid = session.activeFamilyId
         let meId = me.id
 
+        let openDue: ((SupplementOut) -> Void)? = canEdit(session)
+            ? { PendingDose.shared.target = DueDoseTarget(familyId: fid, memberId: $0.member_id, item: $0) } : nil
         let captureRead = captures.current(repo)
         let medsRead = taking(meds)
         let suppsRead = taking(supps)
@@ -409,12 +411,12 @@ private struct MeScreenContent: View {
                     Group {
                         DoseUndoBar(state: doseLog, memberId: me.id)
                         TakingCard(
-                            title: "Medications", read: medsRead, taken: taken, pendingIds: pendingIds,
+                            title: "Medications", read: medsRead, taken: taken, pendingIds: pendingIds, onOpenDue: openDue,
                             empty: "No active medications.", subject: "your medications",
                             onRetry: { readRefresh += 1 }, onManage: { onOpenMedications(meId) }
                         )
                         TakingCard(
-                            title: "Supplements", read: suppsRead, taken: taken, pendingIds: pendingIds,
+                            title: "Supplements", read: suppsRead, taken: taken, pendingIds: pendingIds, onOpenDue: openDue,
                             empty: "No active supplements.", subject: "your supplements",
                             onRetry: { readRefresh += 1 }, onManage: { onOpenSupplements(meId) }
                         )
@@ -499,10 +501,23 @@ private struct TakingCard: View {
     let read: LoadState<[SupplementOut]>
     let taken: [String: Int]?
     let pendingIds: Set<String>
+    /// Opens a dose that is still due; nil for someone who can't log one.
+    let onOpenDue: ((SupplementOut) -> Void)?
     let empty: String
     let subject: String
     let onRetry: () -> Void
     let onManage: () -> Void
+
+    @ViewBuilder private func row(_ s: SupplementOut) -> some View {
+        HStack {
+            Text(s.name + (doseText(s.dose, s.dose_unit).map { " · \($0)" } ?? ""))
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if s.exclude_from_processing { Text("Kept private").font(.caption) }
+            MutedText(takingStatus(s, taken?[s.id]) + (pendingIds.contains(s.id) ? " · Pending" : ""))
+        }
+        .padding(.vertical, 3)
+    }
 
     var body: some View {
         SectionCard(
@@ -514,14 +529,22 @@ private struct TakingCard: View {
             ReadFactSection(read, subject: subject, onRetry: onRetry) { items in
                 if items.isEmpty { MutedText(empty) }
                 ForEach(items) { s in
-                    HStack {
-                        Text(s.name + (doseText(s.dose, s.dose_unit).map { " · \($0)" } ?? ""))
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if s.exclude_from_processing { Text("Kept private").font(.caption) }
-                        MutedText(takingStatus(s, taken?[s.id]) + (pendingIds.contains(s.id) ? " · Pending" : ""))
+                    if let onOpenDue, let target = s.target_per_day, let count = taken?[s.id], count < target, isDueToday(s, today()) {
+                        // Still due: the row opens the sheet that logs it.
+                        Button { onOpenDue(s) } label: {
+                            HStack {
+                                row(s)
+                                Image(systemName: "chevron.right").font(.caption)
+                                    .foregroundStyle(Color.brandMutedFg.opacity(0.6)).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Logs a dose")
+                    } else {
+                        row(s)
                     }
-                    .padding(.vertical, 3)
                 }
             }
         }

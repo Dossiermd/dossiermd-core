@@ -118,6 +118,7 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         navRouteFromIntent(intent)?.let { PendingNav.route = it }
+        doseMemberFromIntent(intent)?.let { com.dossiermd.ui.PendingDose.tapped = it }
         DebugRouteEntry.receive(intent?.getStringExtra(DebugRouteEntry.EXTRA_ROUTE))
         // OAuth wearable connect: the provider redirected to dossiermd://oauth-callback?code&state.
         val data = intent?.data
@@ -155,11 +156,18 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_NAV_ROUTE = "nav_route"
+        /** Whose due doses a tapped dose reminder is about. */
+        const val EXTRA_DOSE_MEMBER = "dose_member"
     }
 }
 
 internal fun navRouteFromIntent(intent: Intent?): String? =
     pendingNavDestination(intent?.getStringExtra(MainActivity.EXTRA_NAV_ROUTE))
+
+/** The activity is exported, so only something shaped like an id is taken. It opens a sheet, which
+ *  shows nothing for a person this family doesn't have, and logs nothing by itself. */
+internal fun doseMemberFromIntent(intent: Intent?): String? =
+    intent?.getStringExtra(MainActivity.EXTRA_DOSE_MEMBER)?.takeIf(Regex("[A-Za-z0-9-]{1,128}")::matches)
 
 internal fun resetLinkFromIntent(intent: Intent?): ResetLink? {
     if (intent?.action != Intent.ACTION_VIEW) return null

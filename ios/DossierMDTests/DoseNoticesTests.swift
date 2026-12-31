@@ -391,20 +391,54 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(f.tokens.scheduledDoses()[first]?.takenDown, true)
     }
 
-    /// Snoozed minutes after it went out, while a poll still expects the feed to list it.
+    /// Snoozed minutes after it went out: the system shows it again an hour later, without a poll.
     @MainActor
-    func testADoseSnoozedAtOnceComesBack() async {
+    func testADoseSnoozedAtOnceComesBackOnItsOwn() async throws {
         let f = fixture([item()])
         await f.start().value
         f.fake.fire(first)
-        Reminders.snoozed(f.repo, row("n1"))
         f.clock = Self.at("2026-12-22T07:03:00Z")
-        await f.start().value
+        await Reminders.snoozed(f.repo, row("n1"), now: f.clock)?.value
         XCTAssertTrue(f.deliveredIds.isEmpty)
+        let again = try XCTUnwrap(f.fake.pendingRequests.first { $0.identifier == first })
+        let trigger = try XCTUnwrap(again.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertEqual([trigger.dateComponents.hour, trigger.dateComponents.minute], [8, 3])
+        XCTAssertEqual(again.content.title, "Take Metformin")
+        // A poll in between leaves it waiting.
+        await f.start().value
+        XCTAssertTrue(f.pendingIds.contains(first))
+        // Shown once: the feed that lists the reminder again adds no second notice.
+        f.fake.fire(first)
         f.clock = Self.at("2026-12-22T08:05:00Z")
         f.notes = [row("n1")]
         await f.start().value
-        XCTAssertEqual(f.deliveredIds, ["n1"])
+        XCTAssertEqual(f.deliveredIds, [first])
+    }
+
+    @MainActor
+    func testASnoozedDoseLoggedMeanwhileDoesNotComeBack() async throws {
+        let f = fixture([item()])
+        await f.start().value
+        f.fake.fire(first)
+        f.clock = Self.at("2026-12-22T07:03:00Z")
+        await Reminders.snoozed(f.repo, row("n1"), now: f.clock)?.value
+        let queue = try XCTUnwrap(f.repo.offlineQueue())
+        try await queue.enqueue(queuedDose(#"{"taken_at":"2026-12-22T07:10:00Z"}"#))
+        await Reminders.doseLogged(f.repo)
+        XCTAssertFalse(f.pendingIds.contains(first))
+    }
+
+    /// Paused or deleted on another device while it was snoozed.
+    @MainActor
+    func testASnoozedDoseThatIsNoLongerDueDoesNotComeBack() async {
+        let f = fixture([item()])
+        await f.start().value
+        f.fake.fire(first)
+        f.clock = Self.at("2026-12-22T07:03:00Z")
+        await Reminders.snoozed(f.repo, row("n1"), now: f.clock)?.value
+        f.regimen?.supplements = []
+        await f.start().value
+        XCTAssertFalse(f.pendingIds.contains(first))
     }
 
     /// Logged by mistake and removed again, or refused by the server: the system never showed that dose.

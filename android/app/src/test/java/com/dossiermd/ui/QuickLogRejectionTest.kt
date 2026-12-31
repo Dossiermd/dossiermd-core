@@ -20,10 +20,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 /**
- * The two already-queued quick-logs that used to dismiss as saved whatever the server said:
- * the person-screen dose form and the reminder "Taken as prescribed"
- * dialog. A 4xx must keep the form open with the error and queue nothing; a transport failure
- * must queue with an idempotency key and show the one shared offline receipt in place; a
+ * The person-screen dose form used to dismiss as saved whatever the server said. A 4xx
+ * must keep the form open with the error and queue nothing; a transport failure must queue with an idempotency key and show the one shared offline receipt in place; a
  * failed dose delete must say so instead of silently refreshing.
  *
  * It also pins the two halves of "one receipt, not two": a captured dose stays
@@ -315,59 +313,6 @@ class QuickLogRejectionTest {
         inDialog(hasText("Delete", substring = false) and hasClickAction()).performClick()
         noDialog()
         Assert.assertEquals(2, api.requests.count { it == "DELETE $base/doses/d1" })
-    }
-
-    private fun openReminderTake() {
-        compose.awaitText("Take Metformin")
-        compose.onNodeWithText("Take Metformin", substring = false).performClick()
-        // The regimen loads inside the dialog; the title flips from the fallback to the name.
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(hasText("Metformin", substring = false) and hasAnyAncestor(isDialog()))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    @Test fun refusedReminderDoseKeepsItsReceiptAndNeverMarksTheReminderRead() {
-        api.on("$base/notifications", reminder)
-        api.on("$base/supplements", metformin)
-        api.on("$base/supplement-intakes", "[]")
-        api.onMethod("$base/notifications/n1/read", "POST", "{}")
-        api.onMethod("$base/supplements/metformin/log", "POST", """{"detail":"taken_at is in the future"}""", statusCode = 422)
-        val repo = api.signedInRepository(vault)
-        compose.renderScreen { NotificationsScreen(repo, session, {}, {}) }
-        openReminderTake()
-        inDialog(hasText("Taken as prescribed", substring = false) and hasClickAction()).performClick()
-        noDialog()
-        compose.awaitText("Dose refused: Take Metformin")
-        compose.awaitText("taken_at is in the future")
-        compose.awaitText("Retry sync")
-        compose.onNodeWithText("Retry sync").assertExists()
-        compose.onNodeWithText("Discard", substring = false).assertExists()
-        Assert.assertFalse(api.requests.contains("POST $base/notifications/n1/read"))
-        val refused = runBlocking { repo.offlineQueue()!!.snapshot() }.single()
-        Assert.assertEquals(422, refused.failureStatus)
-        Assert.assertFalse(refused.willReplay)
-    }
-
-    @Test fun acceptedReminderCaptureMarksTheReminderExactlyOnceAfterAcknowledgement() {
-        api.on("$base/notifications", reminder)
-        api.on("$base/supplements", metformin)
-        api.on("$base/supplement-intakes", "[]")
-        api.onMethod("$base/notifications/n1/read", "POST", "{}")
-        api.onMethod("$base/supplements/metformin/log", "POST",
-            """{"id":"new","supplement_id":"metformin","member_id":"mem-1","taken_on":"2026-09-07"}""", statusCode = 201, bodyDelayMs = 4_000)
-        val repo = api.signedInRepository(vault)
-        compose.renderScreen { NotificationsScreen(repo, session, {}, {}) }
-        openReminderTake()
-        inDialog(hasText("Taken as prescribed", substring = false) and hasClickAction()).performClick()
-        noDialog()
-        compose.awaitText("Saved — will sync")
-        Assert.assertFalse(api.requests.contains("POST $base/notifications/n1/read"))
-        compose.waitUntil(10_000) { api.requests.contains("POST $base/notifications/n1/read") }
-        compose.waitUntil(10_000) { api.requests.contains("GET $base/supplement-intakes") }
-        compose.waitForIdle()
-        Assert.assertEquals(1, api.requests.count { it == "POST $base/notifications/n1/read" })
-        Assert.assertEquals(1, api.requests.count { it == "POST $base/supplements/metformin/log" })
     }
 
     @Test fun offlineReminderCannotAuthorizeATakeFromSavedNotifications() {

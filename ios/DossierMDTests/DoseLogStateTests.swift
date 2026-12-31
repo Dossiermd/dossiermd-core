@@ -27,6 +27,37 @@ import XCTest
         XCTAssertEqual(writes, 0)
     }
 
+    /// "Mark all taken", with two doses of one medicine among them.
+    func testJoinedDosesShareOneUndoAndAreAllSent() async {
+        func dose(_ key: String, _ regimen: String) -> OfflineQueue.PendingWrite {
+            OfflineQueue.PendingWrite(idempotencyKey: key, kind: "supplement_intake", familyId: "family",
+                pathSuffix: "supplements/\(regimen)/log", bodyJson: entry().bodyJson, capturedAtEpochMs: 0)
+        }
+        let state = DoseLogState()
+        state.configure("user", "family")
+        var sent: Set<String> = []
+        var done: XCTestExpectation?
+        func arm() {
+            for (index, (key, regimen)) in [("a", "one"), ("b", "one"), ("c", "two")].enumerated() {
+                state.deferCapture(dose(key, regimen), regimenId: regimen, name: regimen, joining: index > 0) { frozen in
+                    sent.insert(frozen.key); done?.fulfill(); return Self.captured
+                }
+            }
+        }
+        arm()
+        XCTAssertEqual(state.message, "3 doses marked taken")
+        state.undo()
+        XCTAssertTrue(state.provisional.isEmpty)
+        XCTAssertTrue(state.blockedIds.isEmpty)
+        done = expectation(description: "All three are sent")
+        done?.expectedFulfillmentCount = 3
+        arm()
+        state.flush()
+        await fulfillment(of: [done!], timeout: 30)
+        XCTAssertEqual(sent, ["a", "b", "c"])
+        state.reset()
+    }
+
     func testReadAfterLocalCaptureReleasesTheOfflineGuard() async throws {
         let state = DoseLogState()
         state.configure("user", "family")

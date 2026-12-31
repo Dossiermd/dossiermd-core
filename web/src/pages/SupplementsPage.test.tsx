@@ -851,7 +851,7 @@ describe("kind-specific regimen management", () => {
     cleanup();
     renderWithApp(<SupplementReminderDialog familyId="fam_demo" supplementId={row.id} memberId={row.member_id} canEdit open onOpenChange={() => {}} />,
       {seed: (qc) => qc.setQueryData(["supplements", "fam_demo", "notification", row.member_id], [row])});
-    expect(await screen.findByRole("heading", {name: kind === "medication" ? "Medication reminder" : "Supplement reminder"})).toBeTruthy();
+    expect(await screen.findByRole("heading", {name: row.name})).toBeTruthy();
   });
 });
 

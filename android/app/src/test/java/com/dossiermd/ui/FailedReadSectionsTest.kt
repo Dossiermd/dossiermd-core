@@ -389,18 +389,6 @@ class FailedReadSectionsTest {
         compose.waitUntilGone(sectionReadError("this person's treatment cycles"))
     }
 
-    @Test fun reminderDialogSaysItFailedInsteadOfLoadingForever() {
-        api.on("$base/notifications", """[{"id":"n1","kind":"reminder","title":"Take Metformin","read":false,"due_on":"2026-09-07","event_type":"supplement","supplement_id":"m1","member_id":"mem-1"}]""")
-        api.on("$base/supplements", "{}", 503)
-        val repo = api.repository()
-        compose.renderScreen { NotificationsScreen(repo, testSession(), {}, {}) }
-        compose.awaitText("Take Metformin")
-        compose.settleFakeApi()
-        compose.onNodeWithText("Take Metformin", substring = false).performClick()
-        compose.awaitText(sectionReadError("this regimen"))
-        compose.onNode(hasText("Try again") and hasAnyAncestor(isDialog())).assertHasClickAction()
-    }
-
     /** Without the list a person cannot share less than the whole profile, so they must be told. */
     @Test fun doctorSharingSaysTheConditionLimitFailed() {
         api.on("$base/records", "{}", 503)

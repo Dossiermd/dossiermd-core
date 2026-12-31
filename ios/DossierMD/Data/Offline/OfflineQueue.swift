@@ -125,7 +125,6 @@ final class OfflineQueue {
         var confirmedId: String? = nil
         var acknowledgedAtEpochMs: Int64? = nil
         var failureBody: String? = nil
-        var notificationId: String? = nil
         var sourceDocumentId: String? = nil // encrypted local review routing; never sent to the API
         // A reading whose time is this phone's clock, not one typed in. [timePutRight] is that time
         // corrected after DossierMD refused it as future (`readingTimePutRight`).
@@ -765,7 +764,6 @@ extension OfflineQueue.PendingWrite {
         confirmedId = try container.decodeIfPresent(String.self, forKey: .confirmedId)
         acknowledgedAtEpochMs = try container.decodeIfPresent(Int64.self, forKey: .acknowledgedAtEpochMs)
         failureBody = try container.decodeIfPresent(String.self, forKey: .failureBody)
-        notificationId = try container.decodeIfPresent(String.self, forKey: .notificationId)
         sourceDocumentId = try container.decodeIfPresent(String.self, forKey: .sourceDocumentId)
         takenNow = try container.decodeIfPresent(Bool.self, forKey: .takenNow) ?? false
         timePutRight = try container.decodeIfPresent(String.self, forKey: .timePutRight)
