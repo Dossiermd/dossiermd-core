@@ -1268,7 +1268,7 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent.detail.status",
+       "owner": "MeasurementsContent.detail",
        "kind": "call",
        "callee": "sparkStatus",
        "ordinal": 1
@@ -1674,7 +1674,7 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementsContent.latestReading",
+       "owner": "MeasurementsContent.dayTotal",
        "kind": "call",
        "callee": "summaryForDisplay",
        "ordinal": 1

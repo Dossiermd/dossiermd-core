@@ -553,14 +553,17 @@ private fun MeasurementsContent(
     val largeText = LocalDensity.current.fontScale > 1.3f
     val hubTabs = LocalScreenBelow.current
     // A day's total is the server's own sum: the readings on the phone may be a sample of the day.
+    // Without that sum (offline, or the day is outside the window) the newest reading stands, named as one.
     // Twin: web MeasurementsPage `latestDay`.
-    val latestReading = if (cumulative) (policy as? SummaryState.Ready)?.summary?.let { if (unit == null) it else summaryForDisplay(it, unit) }?.let { s ->
+    val dayTotal = if (!cumulative) null else (policy as? SummaryState.Ready)?.summary?.let { if (unit == null) it else summaryForDisplay(it, unit) }?.let { s ->
         val total = s.daily_totals?.last
         val at = s.latest?.measured_at
         if (total == null || at == null) null
         else MeasurementOut(id = "day-total", member_id = memberId, metric_type = activeMetric, custom_metric = activeCustom,
             unit = s.unit, measured_at = at, value = total)
-    } else recentReadings.lastOrNull()?.let { measurementForDisplay(it,computationUnit) }
+    }
+    val dayTotalPending = cumulative && (policy as? SummaryState.Unavailable)?.pending == true
+    val latestReading = dayTotal ?: recentReadings.lastOrNull()?.takeUnless { dayTotalPending }?.let { measurementForDisplay(it,computationUnit) }
     // Readings captured offline, for this person and this series: Recent holds this metric only.
     val pending = rememberPendingWrites(repo, fid, session.me.id)
     val queuedRows = queuedMeasurements(pending, fid, memberId)
@@ -691,8 +694,8 @@ private fun MeasurementsContent(
         SectionCard {
             if (isOther && customUnits.size > 1) ChipRow(customUnits.map { it to it.ifBlank { "Unitless" } },computationUnit.orEmpty()) { chosenCustomUnit = it }
             measurementExclusionNote(recentReadings)?.let { MutedText(it) }
-            if (recentReadings.isNotEmpty() && latestReading == null) MutedText("Latest reading unavailable — Unit needs review — excluded from calculations")
-            val status = latestReading?.let { latest ->
+            if (recentReadings.isNotEmpty() && latestReading == null && !dayTotalPending) MutedText("Latest reading unavailable — Unit needs review — excluded from calculations")
+            val status = latestReading?.takeIf { !cumulative || dayTotal != null }?.let { latest ->
                 // BP is a pair: the verdict reacts to the diastolic too;
                 // judged on the reading's own canonical values against the delivered policy.
                 sparkStatus(activeMetric, activeCustom, latest.unit, latest.value, latest.value2, recentReadings.lastOrNull(), policy)
@@ -723,7 +726,7 @@ private fun MeasurementsContent(
                 if (largeText && status != null && status.first.isNotBlank()) {
                     StatusTag(measurementHeroStatus(activeMetric, status.first), measurementStatusTone(status.second))
                 }
-                if (cumulative) MutedText(dayTotalCaption(latest.measured_at, currentDay))
+                if (cumulative) MutedText(if (dayTotal != null) dayTotalCaption(latest.measured_at, currentDay) else "Latest · ${readingWhen(latest)}")
             }
             // The nudge: while the series' exact all-time total is under five, say so
             // and offer to log the next one. Wholly write-gated — "log another" isn't something a

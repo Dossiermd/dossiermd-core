@@ -32,6 +32,7 @@ import { watchOneRefetch } from "@/test/ownEcho";
 import type { Measurement, MeasurementAnnotation, Member, Unit } from "@/lib/types";
 import { metricDefinition, metricValueOrNull } from "@/lib/units";
 import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, setUserTimeZone, today, zonedHhmm } from "@/lib/utils";
+import { readingWhen } from "@/lib/schedule";
 import { MeasurementsPage, weightGoalGate } from "./MeasurementsPage";
 import type { ResolvedRange } from "@/lib/measurementSummary";
 import { resolvedBand, summaryCase, summaryResponseFor } from "@/test/measurementSummaryFixtures";
@@ -1473,6 +1474,16 @@ describe("MeasurementsPage chart + panel wiring", () => {
     const several = await screen.findByRole("button", { name: "Enter several readings" });
     expect(chart.compareDocumentPosition(several) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText(/general guidance, not a diagnosis/)).toBeNull();
+  });
+
+  it("leads with the newest reading, named as one, without the day's total", async () => {
+    const steps = [1, 2].map((d) =>
+      reading(d, d, { id: `s${d}`, metric_type: "steps", custom_metric: null, value: 8000 + d, unit: "steps", source: "health_app" }),
+    );
+    serve(steps, { policies: {} });
+    renderSeries(steps, { metric: "steps" });
+    const caption = await screen.findByText(`Latest · ${readingWhen(steps[0])}`);
+    expect(caption.previousElementSibling?.textContent).toBe("8,001 steps");
   });
 
   // mobile-chart.md risk 10: "Show anyway" fetches up to a year raw while the summary still

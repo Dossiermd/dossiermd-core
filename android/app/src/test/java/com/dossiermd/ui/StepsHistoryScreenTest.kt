@@ -51,14 +51,14 @@ class StepsHistoryScreenTest {
     }
     @After fun teardown() { api.stop(); DateFormatPrefs.timeZone = previousZone }
 
-    private fun render(theme: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f, heightDp: Int = 1500) {
+    private fun render(theme: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f, heightDp: Int = 1500, ready: String = "Best day") {
         val vm = testViewModel(api.repository())
         compose.renderScreen(heightDp = heightDp, theme = theme, fontScale = fontScale) {
             MeasurementsScreen(vm, testSession(onboarding = mapOf("measurements" to "done")), preselectMetric = "steps",
                 currentDay = today, currentTimeMillis = Instant.parse("2026-08-30T17:20:00Z").toEpochMilli(),
                 onLogReading = { _, _, _ -> })
         }
-        compose.awaitText("Best day")
+        compose.awaitText(ready)
         compose.waitUntil(20_000) { compose.countOf("Loading activity") == 0 }
     }
 
@@ -75,6 +75,14 @@ class StepsHistoryScreenTest {
             assertEquals(wrong, 0, compose.countOf(wrong))
         }
         compose.capture("measurements-steps-history")
+    }
+
+    @Test fun `without the server's sum the newest reading stands as a reading`() {
+        api.onSummaryUnavailable(FAMILY_ID)
+        render(ready = "Latest · 08/30/2026")
+        compose.shows("1,988")
+        assertEquals(0, compose.countOf("Today so far"))
+        assertEquals(0, compose.countOf("Unit needs review"))
     }
 
     @Test fun `dark and large text`() {

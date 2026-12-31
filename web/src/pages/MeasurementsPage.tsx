@@ -426,7 +426,8 @@ export function MeasurementsPage() {
       ? latest : recentNewest;
   const newest = newestOriginal ? shown(newestOriginal) : null;
   // A day's metric leads with its latest day's total: the server's own sum, for the readings here may
-  // be a few of that day's. Twin: Android MeasurementsScreen `latestReading`.
+  // be a few of that day's. Without that sum the newest reading stands, named as one.
+  // Twin: Android MeasurementsScreen `dayTotal`.
   const daySummary = cumulative && activeSummary ? (displayUnit ? summaryForDisplay(activeSummary, displayUnit) : activeSummary) : null;
   const latestDay = daySummary?.daily_totals && daySummary.latest
     ? { total: daySummary.daily_totals.last, day: isoDateInZone(daySummary.latest.measured_at, zone) ?? "" }
@@ -709,7 +710,7 @@ export function MeasurementsPage() {
             </div>
           </div>
 
-          {newest && (latestDay || !cumulative) && (
+          {newest && !(cumulative && pageSummary.isLoading) && (
             <div>
               <p className="font-serif text-[34px] font-semibold leading-none tabular-nums">
                 {formatReading(latestDay ? { ...newest, value: latestDay.total } : newest)}

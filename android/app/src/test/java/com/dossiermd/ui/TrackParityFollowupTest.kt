@@ -111,7 +111,7 @@ class TrackParityFollowupTest {
             ScreenColumn("Daily totals") { MeasurementChart(rows,showControls=false,cumulative=true,
                 cumulativeBars=false,grain=Grain.DAY,target=1800.0) }
         }
-        compose.awaitText("Latest daily total 2000")
+        compose.awaitText("Latest daily total 2,000")
         compose.onNodeWithText("n = 2 days · daily total").assertExists()
         compose.onNodeWithContentDescription("Measurement chart, 2 days — daily total",substring=true).assertExists()
         compose.capture("nutrition-daily-total-line-contract")
