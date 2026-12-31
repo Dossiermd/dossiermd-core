@@ -51,8 +51,8 @@ export function MeasurementPicker({ opened, picked, readings, user, disabled, on
             if (series === null) return <div key={i} aria-hidden="true" className={TILE} />;
             const Icon = seriesIcon(series);
             return (
-              <label key={i} className={cn(TILE, "cursor-pointer has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:font-semibold has-[:disabled]:cursor-default has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring")}>
-                <input type="radio" className="sr-only" name={name} value={series} checked={series === picked} disabled={disabled}
+              <label key={i} className={cn(TILE, "relative has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:font-semibold has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring")}>
+                <input type="radio" className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default" name={name} value={series} checked={series === picked} disabled={disabled}
                   onChange={() => { setListOpen(false); onPick(series); }} />
                 <Icon aria-hidden="true" className={cn("size-5", series === picked ? "text-primary" : "text-muted-foreground")} />
                 <span className="max-w-full break-words">{seriesLabel(series)}</span>
