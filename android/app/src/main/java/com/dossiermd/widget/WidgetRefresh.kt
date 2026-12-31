@@ -433,6 +433,7 @@ internal fun medsSlices(active: List<SupplementOut>, today: String, formatContex
                 // confirm it doesn't land (`withDoseLogged`) — the same figures as the tally.
                 dosesToday = s.doses_today,
                 perDay = s.target_per_day,
+                skippedToday = s.skipped_today,
             )
         }
     return MedsSlices(doses, meds)
@@ -714,7 +715,7 @@ private fun WidgetSnapshot.keepingTapCount(tapped: WidgetSnapshot, supplementId:
     val perDay = row.perDay ?: 0
     val missing = minOf(mine, perDay) - minOf(server, perDay)
     return copy(
-        meds = meds.map { if (it.id == supplementId) it.copy(dosesToday = mine, taken = mine >= (it.perDay ?: 1)) else it },
+        meds = meds.map { if (it.id == supplementId) it.copy(dosesToday = mine, taken = mine + it.skippedToday >= (it.perDay ?: 1)) else it },
         doses = doses?.let { if (missing > 0) it.copy(taken = it.taken + missing) else it },
         localDoses = localDoses.orEmpty() + (supplementId to countedAt),
     )

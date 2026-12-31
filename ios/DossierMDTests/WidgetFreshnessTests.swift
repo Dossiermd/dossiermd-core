@@ -314,6 +314,9 @@ final class WidgetFreshnessTests: XCTestCase {
         XCTAssertEqual(twice.meds.first { $0.id == "twice" }!.dosesToday, 1)
         XCTAssertEqual(twice.doses, DosesSnap(taken: 2, target: 4))
         XCTAssertTrue(twice.withDoseLogged("twice").meds.first { $0.id == "twice" }!.taken, "the second tap does")
+        var otherSkipped = snap
+        otherSkipped.meds[1].skippedToday = 1
+        XCTAssertTrue(otherSkipped.withDoseLogged("twice").meds.first { $0.id == "twice" }!.taken, "nor is a second one due once the other was skipped")
 
         let weekly = snap.withDoseLogged("weekly")
         XCTAssertTrue(weekly.meds.first { $0.id == "weekly" }!.taken)

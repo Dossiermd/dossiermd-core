@@ -46,6 +46,26 @@ async def test_a_skipped_dose_stops_its_reminder_and_is_not_taken(client, monkey
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tied", [True, False])
+async def test_a_skipped_dose_marked_done_in_the_calendar_becomes_taken(client, monkeypatch, tied):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, f"skip-then-done-{tied}@example.com", [{"time": "08:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    named = {"reminder_time": "08:00"} if tied else {}
+    await _log(client, base, sid, h, status="skipped", taken_on=day, **named)
+    for _ in range(2):  # the second one adds nothing
+        r = await client.post(
+            f"{base}/events/{events['08:00']}/resolve",
+            json={"status": "completed", "scheduled_for": day},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"]) == (1, 0 if tied else 1)
+
+
+@pytest.mark.asyncio
 async def test_a_skipped_dose_has_no_amount_and_no_other_status(client):
     token, unit, me = await _ctx(client, "skip-invalid@example.com")
     h = _auth(token)

@@ -301,12 +301,14 @@ def outstanding_doses(item: dict[str, Any]) -> int:
 
     `target_per_day` is null for weekly / as-needed items: those have no daily target,
     so they are only outstanding while nothing has been logged today at all.
+    A skipped dose is answered: it is not taken, and no longer due.
     """
     target = item.get("target_per_day")
-    taken = item.get("doses_today") or 0
+    skipped = item.get("skipped_today") or 0
+    answered = (item.get("doses_today") or 0) + skipped
     if target is None:
-        return 0 if item.get("taken_today") else 1
-    return max(0, int(target) - int(taken))
+        return 0 if item.get("taken_today") or skipped else 1
+    return max(0, int(target) - int(answered))
 
 
 def _event_start(event: dict[str, Any]) -> datetime.datetime | None:

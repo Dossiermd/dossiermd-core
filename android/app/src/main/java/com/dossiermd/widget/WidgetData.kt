@@ -69,7 +69,8 @@ data class WaterSnap(
  * [dosesToday] and [perDay] are the server's `doses_today` and `target_per_day` (null for a regimen
  * with no daily target — weekly, as needed). They are what lets a tap the rebuild could not confirm
  * be counted in locally ([withDoseLogged]) without guessing: one tap does not finish a twice-daily
- * dose. [dosesToday] is null in a snapshot cached before it existed, and then nothing is guessed.
+ * dose, and one whose other dose was skipped ([skippedToday]) is finished by it. [dosesToday] is null in
+ * a snapshot cached before it existed, and then nothing is guessed.
  */
 data class MedSnap(
     val id: String,
@@ -78,6 +79,7 @@ data class MedSnap(
     val taken: Boolean,
     val dosesToday: Int? = null,
     val perDay: Int? = null,
+    val skippedToday: Int = 0,
 )
 
 /**
@@ -277,6 +279,7 @@ data class WidgetSnapshot(
                                 .apply {
                                     m.dosesToday?.let { put("dosesToday", it) }
                                     m.perDay?.let { put("perDay", it) }
+                                    if (m.skippedToday > 0) put("skippedToday", m.skippedToday)
                                 },
                         )
                     }
@@ -400,6 +403,7 @@ data class WidgetSnapshot(
                                 taken = e.optBoolean("taken"),
                                 dosesToday = if (e.has("dosesToday")) e.optInt("dosesToday") else null,
                                 perDay = if (e.has("perDay")) e.optInt("perDay") else null,
+                                skippedToday = e.optInt("skippedToday"),
                             )
                         }
                     },
@@ -581,7 +585,7 @@ private fun standsAt(deadline: Long?, nowMs: Long): Boolean = deadline != null &
  * tile when the rebuild that would have confirmed it did not land.
  *
  * Counted as the rebuild counts it, from the row's own [MedSnap.dosesToday] / [MedSnap.perDay]: the
- * row is ticked off only when this was its last dose due today, and the tally moves only for a
+ * row is ticked off only when this was its last dose due today (the others taken or skipped), and the tally moves only for a
  * regimen with a daily target. A row whose progress is unknown is left as it is — ticking it off on
  * a guess would show a twice-daily dose as done after the first. The next rebuild that read the doses
  * after [countedAt] — when the write was answered — replaces all of it (the `applyGlucoseReading`
@@ -591,7 +595,7 @@ private fun standsAt(deadline: Long?, nowMs: Long): Boolean = deadline != null &
 fun WidgetSnapshot.withDoseLogged(supplementId: String, countedAt: Long = System.currentTimeMillis()): WidgetSnapshot {
     val row = meds.firstOrNull { it.id == supplementId } ?: return this
     val before = row.dosesToday ?: return this
-    val logged = row.copy(dosesToday = before + 1, taken = before + 1 >= (row.perDay ?: 1))
+    val logged = row.copy(dosesToday = before + 1, taken = before + 1 + row.skippedToday >= (row.perDay ?: 1))
     return copy(
         meds = meds.map { if (it.id == supplementId) logged else it },
         doses = doses?.let { if (before < (row.perDay ?: 0)) it.copy(taken = it.taken + 1) else it },

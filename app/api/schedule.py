@@ -843,17 +843,28 @@ async def _resolve(
             status.HTTP_409_CONFLICT,
             {"code": "event_moved", "message": EVENT_MOVED},
         )
+    if (
+        earlier_dose is not None
+        and earlier_dose.status == "skipped"
+        and new_status == EventStatus.completed
+    ):
+        # Skipped before, taken after all: the dose logged below replaces the skipped one.
+        await session.delete(earlier_dose)
+        await session.flush()
+        earlier_dose = None
     # The day it is where the event happens; the UTC day for one without a zone.
     event_day = event_local_day(event.timezone, _today(), _now())
     notifications_changed = is_open and await has_reminder_notifications(session, event)
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
         if is_supplement and new_status == EventStatus.completed:
-            # A late answer adds nothing to a day whose doses are all recorded, wherever they
+            # A late answer adds nothing to a day whose doses are all taken, wherever they
             # were logged. While one is still unrecorded it is taken at its word: a dose logged
             # from the medication names no slot, so it can't be matched to this one.
             day_met = not is_open and bool(
-                await satisfied_supplement_days(session, {(event.supplement_id, occurrence_day)})
+                await satisfied_supplement_days(
+                    session, {(event.supplement_id, occurrence_day)}, taken_only=True
+                )
             )
             supp = await session.get(Supplement, event.supplement_id)
             if supp is not None and earlier_dose is None and not day_met:

@@ -142,6 +142,8 @@ def _description(regimen_item: dict[str, Any], outstanding: int) -> str | None:
     target = regimen_item.get("target_per_day")
     if target:
         parts.append(f"{regimen_item.get('doses_today') or 0} of {target} taken today")
+    if skipped := regimen_item.get("skipped_today"):
+        parts.append(f"{skipped} skipped")
     if outstanding > 1:
         parts.append(f"{outstanding} still due")
     if regimen_item.get("days_remaining") is not None:

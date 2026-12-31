@@ -34,6 +34,7 @@ from app.localization import is_valid_timezone
 from app.models.audit import AuditAction
 from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import (
+    INTAKE_STATUSES,
     Supplement,
     SupplementCatalogItem,
     SupplementIntake,
@@ -2389,7 +2390,10 @@ async def _unanswered_reminder(
 
 
 async def _doses_by_day(
-    session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
+    session: AsyncSession,
+    pairs: set[tuple[uuid.UUID, datetime.date]],
+    *,
+    taken_only: bool = False,
 ) -> dict[tuple[uuid.UUID, datetime.date], tuple[int, list[uuid.UUID | None]]]:
     """Each ``(supplement_id, date)`` pair's dose target and, per dose logged for that date, the
     reminder it answered (None when it was logged elsewhere). The target is the schedule's dose
@@ -2412,6 +2416,7 @@ async def _doses_by_day(
             )
         ).all()
     }
+    statuses = ("taken",) if taken_only else INTAKE_STATUSES
     logged: dict[tuple[uuid.UUID, datetime.date], list[uuid.UUID | None]] = {}
     for sid, day, event_id in (
         await session.execute(
@@ -2422,6 +2427,7 @@ async def _doses_by_day(
             ).where(
                 SupplementIntake.supplement_id.in_(sup_ids),
                 SupplementIntake.taken_on.in_(days),
+                SupplementIntake.status.in_(statuses),
             )
         )
     ).all():
@@ -2435,14 +2441,19 @@ async def _doses_by_day(
 
 
 async def satisfied_supplement_days(
-    session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
+    session: AsyncSession,
+    pairs: set[tuple[uuid.UUID, datetime.date]],
+    *,
+    taken_only: bool = False,
 ) -> set[tuple[uuid.UUID, datetime.date]]:
     """Of the given ``(supplement_id, date)`` pairs, the subset where every dose of that date
     is answered, taken or skipped (decoupled model: doneness comes from intakes, not from
-    completing an event)."""
+    completing an event). ``taken_only`` leaves the skipped ones out."""
     return {
         pair
-        for pair, (target, logged) in (await _doses_by_day(session, pairs)).items()
+        for pair, (target, logged) in (
+            await _doses_by_day(session, pairs, taken_only=taken_only)
+        ).items()
         if len(logged) >= target
     }
 

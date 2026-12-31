@@ -540,6 +540,9 @@ class WidgetDataTest {
         assertEquals(1, twice.meds.first { it.id == "twice" }.dosesToday)
         assertEquals(DosesSnap(taken = 2, target = 4), twice.doses)
         assertTrue("the second tap does", twice.withDoseLogged("twice").meds.first { it.id == "twice" }.taken)
+        val otherSkipped = snap.copy(meds = snap.meds.map { it.copy(skippedToday = 1) })
+        assertTrue("nor is a second one due once the other was skipped",
+            WidgetSnapshot.parse(otherSkipped.toJson()).withDoseLogged("twice").meds.first { it.id == "twice" }.taken)
 
         val weekly = snap.withDoseLogged("weekly")
         assertTrue(weekly.meds.first { it.id == "weekly" }.taken)

@@ -951,6 +951,7 @@ def regimen_view(item: SupplementOut) -> dict[str, Any]:
             else None,
             "taken_today": item.taken_today,
             "doses_today": item.doses_today,
+            "skipped_today": item.skipped_today,
             "target_per_day": item.target_per_day,
             "due_today": item.due_today,
             "url": regimen_link(item),

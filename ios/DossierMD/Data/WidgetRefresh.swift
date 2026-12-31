@@ -356,7 +356,8 @@ enum WidgetRefresh {
                     taken: s.doses_today >= (s.target_per_day ?? 1),
                     // So a widget tap can be counted in as this counts it (`withDoseLogged`).
                     dosesToday: s.doses_today,
-                    perDay: s.target_per_day
+                    perDay: s.target_per_day,
+                    skippedToday: s.skipped_today
                 )
             }
         return (doses, meds)

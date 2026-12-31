@@ -630,7 +630,7 @@ private fun RegimenContent(
     // own unknown-state marker) stays available; only the bulk shortcut is withheld.
     val bulkTargets = if (countsKnown) targets.filter { !blockedFor(it.first.id) } else emptyList()
     val expected = active.sumOf { dueTargets[it.id] ?: 0 }
-    val taken = active.sumOf { s -> minOf(dosesBySupp[s.id].orEmpty().size, dueTargets[s.id] ?: 0) }
+    val taken = active.sumOf { s -> minOf(dosesBySupp[s.id].orEmpty().count { it.isTaken }, dueTargets[s.id] ?: 0) }
     val scopeName = memberList.find { it.id == memberId }?.display_name ?: "everyone"
     val configuration = LocalConfiguration.current
     val twoPane = isTwoPane()
@@ -3849,7 +3849,9 @@ internal fun SupplementHistoryDialog(
     val fullDays = (0 until windowLen).count { levelOf(today.minusDays(it.toLong()).toString()) == 2 }
     val incompleteDays =
         (0 until windowLen).count { levelOf(today.minusDays(it.toLong()).toString()) == 1 }
-    val skipped = list.count { !it.isTaken && it.taken_on >= windowStart.toString() }
+    val skipped = (0 until windowLen).sumOf { back ->
+        entriesByDay[today.minusDays(back.toLong()).toString()].orEmpty().count { !it.isTaken }
+    }
 
     // The shared form surface, not a bare AlertDialog: one dialog component per app.
     com.dossiermd.ui.design.FormDialog(
