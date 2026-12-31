@@ -297,7 +297,7 @@ private fun SettingsDetail(
                         Text("High contrast", style = MaterialTheme.typography.bodyLarge)
                         MutedText("Stronger text and outlines for low vision or colour-blindness.")
                     }
-                    androidx.compose.material3.Switch(
+                    com.dossiermd.ui.design.Switch(
                         checked = contrast.value,
                         onCheckedChange = contrast::select,
                     )

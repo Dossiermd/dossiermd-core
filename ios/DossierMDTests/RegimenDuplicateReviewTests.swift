@@ -354,12 +354,17 @@ import XCTest
             onSaved: { [weak self] in self?.saved += 1 }, personOf: { $0 == "m" ? "Sam Rivera" : nil })), inScene: true)
         host = form
         func patches() throws -> [NSDictionary] { try writes("PATCH", "/supplements/s4").map(body) }
-        // The row's own button, under the sheet, reads the same: the sheet's comes last.
-        func confirm() throws {
-            let button = try XCTUnwrap(form.accessibleObjects.last {
-                $0.accessibilityLabel == DuplicateReviewCopy.restart && $0.accessibilityTraits.contains(.button)
-                    && !$0.accessibilityTraits.contains(.notEnabled)
-            })
+        // Only the sheet's button: the row's own, under the sheet, reads the same, and after an answer it can
+        // unlock while the sheet's still says "Saving…".
+        func confirm() async throws {
+            func sheetButton() -> NSObject? {
+                guard let sheet = form.presentedController?.view else { return nil }
+                return form.accessibleObjects(in: sheet).last {
+                    $0.accessibilityLabel == DuplicateReviewCopy.restart && $0.accessibilityTraits.contains(.button)
+                }
+            }
+            try await form.waitFor { sheetButton()?.accessibilityTraits.contains(.notEnabled) == false }
+            let button = try XCTUnwrap(sheetButton())
             if let button = button as? UIButton { button.sendActions(for: .touchUpInside) } else { XCTAssertTrue(button.accessibilityActivate()) }
         }
         try await form.activate(regimenVocabulary("medication").start)
@@ -368,13 +373,13 @@ import XCTest
         XCTAssertEqual(try form.field(label).text, "7")
         XCTAssertTrue(try patches().isEmpty, "nothing is sent before the length is confirmed")
         try await form.paste("10", into: try form.field(label))
-        try confirm()
+        try await confirm()
         // A refusal is shown over the length as typed.
         try await form.waitFor { self.shows("Not now") }
         XCTAssertEqual(try form.field(label).text, "10")
-        try confirm()
+        try await confirm()
         try await form.waitFor { self.shows("For Sam Rivera") }
-        try confirm()
+        try await confirm()
         try await form.waitFor { self.saved == 1 }
         let sent = try patches()
         XCTAssertEqual(sent.count, 3)

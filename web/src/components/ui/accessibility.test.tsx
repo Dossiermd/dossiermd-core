@@ -7,6 +7,7 @@ import tailwindcss from "tailwindcss";
 import { Button } from "./button";
 import { Input, Select } from "./input";
 import { Input as SharedInput, Select as SharedSelect } from "@dossiermd/shared/ui/input";
+import { Switch } from "./switch";
 import { Tabs, TabsList, TabsTrigger } from "./tabs";
 import { Segmented } from "./section";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./dialog";
@@ -150,4 +151,13 @@ it.each([
     expect(declarations["scrollbar-width"]).toBe("auto");
     if (media === "(forced-colors: active)") expect(declarations["forced-color-adjust"]).toBe("auto");
   });
+});
+
+it("draws an off switch in the muted text colour, never the hairline", () => {
+  // check-contrast.mjs holds --muted-foreground to 4.5:1 on --muted, --card and --background.
+  render(<Switch checked={false} aria-label="Remind me" />);
+  const track = screen.getByRole("switch", { name: "Remind me" });
+  expect(track.className).toContain("data-[state=unchecked]:border-muted-foreground");
+  expect(track.className).toContain("data-[state=unchecked]:bg-muted");
+  expect(track.firstElementChild?.className).toContain("data-[state=unchecked]:bg-muted-foreground");
 });
