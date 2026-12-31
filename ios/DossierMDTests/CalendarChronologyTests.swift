@@ -45,6 +45,10 @@ final class CalendarChronologyTests: XCTestCase {
         let clone = rescheduledEventCreate(event, "2026-12-01")
         XCTAssertEqual(clone.scheduled_time, "09:00")
         XCTAssertEqual(clone.timezone, "Asia/Tokyo")
+        XCTAssertNil(clone.remind)
+        var off = event
+        off.remind = false
+        XCTAssertEqual(rescheduledEventCreate(off, "2026-12-01").remind, false)
         event.timezone = "America/New_York"
         XCTAssertEqual(eventTimeLabel(event), "09:00 · New York time")
         event.timezone = "Europe/London"

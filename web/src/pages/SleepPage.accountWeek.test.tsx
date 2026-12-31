@@ -40,7 +40,7 @@ it.each([
   }));
   client.setQueryData(["members", "f1"], [{ id: "m1", user_id: "u1", display_name: "Jane" }]);
   client.setQueryData(["sleep", "f1", "m1", "30d", undefined, undefined], nights);
-  client.setQueryData(["events", "f1", "m1"], []);
+  client.setQueryData(["events", "f1", "m1", "with-off"], []);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter><SleepPage /></MemoryRouter>

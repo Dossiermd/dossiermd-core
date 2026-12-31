@@ -52,6 +52,7 @@ import com.dossiermd.ui.readFailure
 import com.dossiermd.ui.savedCopyFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
+import com.dossiermd.ui.isReminderOff
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -527,16 +528,19 @@ class OfflineFallbackApi(
         end: String?,
         limit: Int?,
         viewerTz: String?,
+        includeOff: Boolean?,
     ): List<EventOut> = fallback(
         familyId, VaultDatasets.EVENTS, object : TypeToken<List<EventOut>>() {},
         memberId = memberId,
         filter = { list ->
             list.filter {
                 (memberId == null || it.member_id == memberId) &&
-                    inWindow(it.scheduled_for, start, end)
+                    inWindow(it.scheduled_for, start, end) &&
+                    // The saved copy holds the reminders that are off; the server leaves them out by default.
+                    (includeOff == true || !isReminderOff(it))
             }
         },
-    ) { delegate.events(familyId, memberId, start, end, limit, viewerTz) }
+    ) { delegate.events(familyId, memberId, start, end, limit, viewerTz, includeOff) }
 
     override suspend fun doses(
         familyId: String,

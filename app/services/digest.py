@@ -73,6 +73,7 @@ def overdue_events(today: datetime.date) -> ColumnElement[bool]:
     return and_(
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.scheduled_for < today,
+        CalendarEvent.schedule_active.is_(True),
         # Living reminders use per-day missed semantics, not an overdue backlog.
         ~lapsing_reminder_sql(),
     )

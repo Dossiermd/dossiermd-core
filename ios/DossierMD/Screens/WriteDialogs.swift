@@ -377,16 +377,18 @@ struct AddEventDialog: View {
         _memberId = State(initialValue: mid)
         _selectedMembers = State(initialValue: mid.isEmpty ? [] : [mid])
         let custom = existing.map { $0.event_type == "other" && $0.is_reminder } ?? (customReminder && draft == nil)
+        // A nudge to log the night, at bedtime. TWIN: web AddEventDialog.tsx ↔ Android WriteDialogs.kt.
+        let sleep = existing == nil && draft == nil && !custom && defaultType == "sleep"
         // A fresh reminder starts today, every day.
-        let daily = existing == nil && draft == nil && (custom || defaultType == "measurement")
+        let daily = existing == nil && draft == nil && (custom || sleep || defaultType == "measurement")
         _custom = State(initialValue: custom)
         _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? (custom ? "other" : defaultType))
         _metric = State(initialValue: existing?.metric_type ?? "weight")
         _customMetric = State(initialValue: existing?.custom_metric ?? "")
         _screeningKey = State(initialValue: existing?.screening_key ?? "")
         _date = State(initialValue: existing?.scheduled_for ?? seedDraft?.scheduled_for ?? today())
-        _time = State(initialValue: existing?.scheduled_time ?? seedDraft?.scheduled_time ?? "")
-        _title = State(initialValue: existing?.title ?? seedDraft?.title ?? "")
+        _time = State(initialValue: existing?.scheduled_time ?? seedDraft?.scheduled_time ?? (sleep ? "22:00" : ""))
+        _title = State(initialValue: existing?.title ?? seedDraft?.title ?? (sleep ? "Log your sleep" : ""))
         _notes = State(initialValue: existing?.notes ?? seedDraft?.notes ?? "")
         _location = State(initialValue: existing?.location ?? seedDraft?.location ?? "")
         _reminder = State(initialValue: String(existing?.reminder_days_before ?? seedDraft?.reminder_days_before ?? 7))
@@ -409,7 +411,8 @@ struct AddEventDialog: View {
     // The base event is created once per selected member in multi mode.
     private var multiMember: Bool { allowMultipleMembers && existing == nil && !draftMode }
     private var isMeasurement: Bool { type == "measurement" && !draftMode }
-    private var isReminder: Bool { isMeasurement || custom }
+    private var isSleep: Bool { !draftMode && (existing?.event_type ?? defaultType) == "sleep" }
+    private var isReminder: Bool { isMeasurement || custom || isSleep }
     // Opened from the Reminders screen: the type is fixed.
     private var reminderMode: Bool { existing == nil && defaultType == "measurement" && isMeasurement }
     // A measurement reminder can fall back to an auto title ("Measure Weight").
@@ -557,8 +560,9 @@ struct AddEventDialog: View {
     private func clearRetainedDraft() {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
-        let daily = customReminder || defaultType == "measurement"
-        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; screeningKey = ""; date = today(); time = ""; title = ""; notes = ""; location = ""
+        let sleep = !customReminder && defaultType == "sleep"
+        let daily = customReminder || sleep || defaultType == "measurement"
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; screeningKey = ""; date = today(); time = sleep ? "22:00" : ""; title = sleep ? "Log your sleep" : ""; notes = ""; location = ""
         reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }
@@ -614,7 +618,7 @@ struct AddEventDialog: View {
                     DeceasedNotice(person: members.first { $0.id == memberId }, advice: DECEASED_NO_REMINDERS)
                 }
             }
-            if !reminderMode && !draftMode && !custom {
+            if !reminderMode && !draftMode && !custom && !isSleep {
                 MutedText("Type")
                 // A medication's reminders come from its own schedule.
                 ChipRow(options: EVENT_TYPES.filter { $0.0 != "medication" || existing?.event_type == "medication" }, selected: type) { type = $0 }

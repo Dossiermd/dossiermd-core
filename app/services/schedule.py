@@ -502,6 +502,16 @@ def reminder_event_sql() -> ColumnElement[bool]:
     )
 
 
+def off_reminder_sql() -> ColumnElement[bool]:
+    """A reminder that is turned off: no plan for its day. An appointment stays one, since only
+    its notice is off."""
+    return and_(
+        CalendarEvent.schedule_active.is_(False),
+        CalendarEvent.status == EventStatus.scheduled,
+        reminder_event_sql(),
+    )
+
+
 def lapsing_reminder_sql() -> ColumnElement[bool]:
     """Reminders whose unanswered day is over once it passes. A one-off custom reminder has no
     next day to move to, so it stays open until someone answers it."""
@@ -584,6 +594,7 @@ async def create_event(
     recurrence_until: datetime.date | None = None,
     recurrence_count: int | None = None,
     is_reminder: bool = False,
+    remind: bool = True,
     principal: Principal,
     cipher: FamilyCipher | None = None,
 ) -> CalendarEvent:
@@ -619,7 +630,7 @@ async def create_event(
         custom_metric=raw_cm,
         supplement_id=supplement_id,
         questionnaire_key=raw_qk,
-        schedule_active=sched_active,
+        schedule_active=sched_active and remind,
         title_ciphertext=b"",
         # Set up front (the AAD binds to it): the row is added only once its keys are blinded
         # and its text sealed, so a self-keyed family's first INSERT carries no plaintext.
@@ -908,19 +919,23 @@ async def update_reminder_timing(
     scheduled_time: str | None,
     timezone: str | None,
     reminder_days_before: int,
+    remind: bool | None = None,
     status: EventStatus | None = None,
 ) -> bool:
-    """Change timing under the caller's family → event locks; retire obsolete reminders.
+    """Change timing, or turn the reminder on or off (``remind``), under the caller's
+    family → event locks; retire obsolete reminders.
 
     Returns whether reminders were deleted or visibility changed, for publication after
     commit. Reopening reuses unchanged reminders; moved reminders are retired first.
     """
-    timing = (scheduled_for, scheduled_time, timezone, reminder_days_before)
+    schedule_active = event.schedule_active if remind is None else remind
+    timing = (scheduled_for, scheduled_time, timezone, reminder_days_before, schedule_active)
     timing_changed = timing != (
         event.scheduled_for,
         event.scheduled_time,
         event.timezone,
         event.reminder_days_before,
+        event.schedule_active,
     )
     next_status = status if status is not None else event.status
     if not timing_changed and next_status == event.status:
@@ -942,7 +957,13 @@ async def update_reminder_timing(
         notifications_changed = await has_reminder_notifications(session, event)
         if will_be_scheduled and not notifications_changed:
             event.reminder_generated = False
-    (event.scheduled_for, event.scheduled_time, event.timezone, event.reminder_days_before) = timing
+    (
+        event.scheduled_for,
+        event.scheduled_time,
+        event.timezone,
+        event.reminder_days_before,
+        event.schedule_active,
+    ) = timing
     event.status = next_status
     return notifications_changed
 

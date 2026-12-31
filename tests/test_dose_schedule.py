@@ -691,7 +691,6 @@ def test_unchanged_legacy_schedule_is_not_a_changed_write():
         "default_time": "21:00",
     }
     for change in (
-        {"remind": False},
         {"anchor_date": "2026-09-08"},
         {"pattern": "weekdays", "weekdays": [0]},
     ):
@@ -699,6 +698,10 @@ def test_unchanged_legacy_schedule_is_not_a_changed_write():
         with pytest.raises(ds.ScheduleLabelTimeConflict) as exc:
             apply_schedule_write(supp, {"schedule": body}, current, now, A)
         assert exc.value.detail == detail
+    # Turning its reminders off is accepted: it couldn't be stopped otherwise.
+    off = current.model_copy(update={"remind": False})
+    body = {"schedule": off.model_dump(mode="json")}
+    assert apply_schedule_write(supp, body, current, now, A) == off
     # Either explicit reconciliation is accepted.
     for slots in ([slot("21:00", "night")], [slot("08:00")]):
         body = {**current.model_dump(mode="json"), "slots": slots}

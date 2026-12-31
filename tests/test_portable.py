@@ -1020,6 +1020,11 @@ async def test_event_recurrence_detail_round_trips(client):
             headers=h,
         )
         assert r.status_code == 201, r.text
+        if is_reminder:
+            r = await client.patch(
+                f"/families/{unit_id}/events/{r.json()['id']}", json={"remind": False}, headers=h
+            )
+            assert r.status_code == 200, r.text
 
     archive = (
         await client.get(
@@ -1036,7 +1041,10 @@ async def test_event_recurrence_detail_round_trips(client):
     assert imp.status_code == 200, imp.text
     assert imp.json()["counts"]["events"] == 4
 
-    events = (await client.get(f"/families/{unit2}/events", headers=h2)).json()
+    events = (
+        await client.get(f"/families/{unit2}/events", params={"include_off": True}, headers=h2)
+    ).json()
+    assert [e["title"] for e in events if not e["remind"]] == ["Do the stretches"]
     assert {e["title"]: e["is_reminder"] for e in events} == {
         "Physio": False,
         "Re-take PHQ-9": True,

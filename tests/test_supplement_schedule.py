@@ -1424,7 +1424,6 @@ async def test_changed_schedule_keeping_the_conflict_is_a_typed_422(client, monk
     stored = await _stored(sid)
     ids = {ev.id for ev in await _events(sid)}
     for change in (
-        {"remind": False},
         {"anchor_date": "2026-09-08"},
         {"pattern": "weekdays", "weekdays": [0]},
     ):
@@ -1442,6 +1441,10 @@ async def test_changed_schedule_keeping_the_conflict_is_a_typed_422(client, monk
     listed = (await client.get(f"/families/{unit}/supplements", headers=h)).json()
     same = next(s for s in listed if s["id"] == sid)
     assert (same["name"], same["dose"]) == ("Test medicine", 2.5)
+    # Turning its reminders off, or a reminder could never be stopped, is accepted.
+    out = await _patch(client, unit, h, sid, {"schedule": {**row["schedule"], "remind": False}})
+    assert out["schedule"]["remind"] is False
+    assert await _events(sid) == []
     # An explicit reconciliation is an ordinary successful PATCH.
     out = await _patch(
         client,

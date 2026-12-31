@@ -142,7 +142,7 @@ describe("CyclePage account reminder clocks", () => {
       client.setQueryData(["pregnancies", "f1", "m1"], completeHistoryOf([]));
       client.setQueryData(["cycle-preference", "f1", "m1"], {});
       client.setQueryData(["usage", "f1"], {});
-      client.setQueryData(["events", "f1", "m1"], [{ id: "clock-event", member_id: "m1", event_type: "cycle", status: "scheduled", scheduled_for: "2026-06-22", scheduled_time: clock }]);
+      client.setQueryData(["events", "f1", "m1", "with-off"], [{ id: "clock-event", member_id: "m1", event_type: "cycle", status: "scheduled", scheduled_for: "2026-06-22", scheduled_time: clock }]);
       render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><CyclePage /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
       expect(screen.getByText(gb!)).toBeTruthy();
       act(() => setUserFormatPreferences({ country: "US", timezone: "UTC" }, { locale: "en-GB", timezone: "Asia/Kathmandu" }));

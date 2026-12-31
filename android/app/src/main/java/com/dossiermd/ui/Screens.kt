@@ -577,7 +577,9 @@ internal fun EventDetailBody(
         e.location?.takeIf { it.isNotBlank() }?.let { MutedText("Where: $it") }
         e.notes?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
         recurrenceSummary(e)?.let { MutedText("Repeats: $it") }
-        if (e.status == "scheduled" && e.reminder_days_before > 0) {
+        if (e.status == "scheduled" && !e.remind) {
+            MutedText("Reminder: Off")
+        } else if (e.status == "scheduled" && e.reminder_days_before > 0) {
             MutedText("Reminder: ${e.reminder_days_before} day(s) before")
         }
         e.completed_on?.takeIf { it.isNotEmpty() }?.let { MutedText("Resolved: ${fmtDate(it)}") }

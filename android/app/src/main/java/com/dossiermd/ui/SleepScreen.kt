@@ -324,7 +324,8 @@ private fun ScopedSleepScreen(
     val eventsState by load(
         listOf(repo, session.me.id, fid, memberId, session.role, editable, authorizationGeneration, reminderRefresh),
     ) {
-        sleepOwnedRequest(onAuthorizationError) { repo.api.events(fid, memberId) }
+        // The ones turned off too: a second one is never offered beside them.
+        sleepOwnedRequest(onAuthorizationError) { repo.api.events(fid, memberId, includeOff = true) }
     }
 
     // Holistic (sensor-based) quality for the most recent WEARABLE night in view — a night with a
@@ -538,7 +539,7 @@ private fun ScopedSleepScreen(
                 val remindersSummary = when {
                     eventsState == null -> "Loading…"
                     eventsState?.isFailure == true -> "Couldn't check"
-                    activeReminders.isNotEmpty() -> "On"
+                    activeReminders.any { it.remind } -> "On"
                     else -> "Off"
                 }
                 SectionCard {
@@ -568,6 +569,12 @@ private fun ScopedSleepScreen(
                         onClear = { event ->
                             sleepOwnedRequest(onAuthorizationError) {
                                 repo.api.deleteEvent(fid, event.id)
+                            }
+                            reminderRefresh++
+                        },
+                        onTurnOn = { event ->
+                            sleepOwnedRequest(onAuthorizationError) {
+                                repo.api.updateEvent(fid, event.id, remindBody(true))
                             }
                             reminderRefresh++
                         },
@@ -1946,6 +1953,7 @@ private fun SleepReminderCard(
     /** Creates the reminder under the card's Idempotency-Key. */
     onCreate: suspend (WriteSnapshot) -> EventOut,
     onClear: suspend (EventOut) -> Unit,
+    onTurnOn: suspend (EventOut) -> Unit,
     memberId: String,
     open: Boolean = true,
 ) {
@@ -1989,7 +1997,10 @@ private fun SleepReminderCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(e.title.ifBlank { "Log your sleep" }, style = MaterialTheme.typography.bodyLarge)
-                    MutedText(sleepReminderLine(e))
+                    MutedText(sleepReminderLine(e) + if (e.remind) "" else " · Off")
+                }
+                TurnOnReminder(e, enabled = !locked && !write.busy) {
+                    write.run("Could not turn on the sleep reminder. Try again.", write = { onTurnOn(e) }, onSuccess = {})
                 }
                 TextButton(
                     enabled = (!locked || thisPending) && !write.busy,

@@ -39,7 +39,7 @@ function renderPage({ seeded = true }: { seeded?: boolean } = {}) {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   if (seeded) {
-    queryClient.setQueryData(["events", "family-1"], [event]);
+    queryClient.setQueryData(["events", "family-1", "with-off"], [event]);
     queryClient.setQueryData(
       ["members", "family-1"],
       [{ id: "person-2", display_name: "Bob" } as Member],

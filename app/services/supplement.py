@@ -1397,13 +1397,15 @@ def apply_schedule_write(
     Raises pydantic ``ValidationError`` when legacy fields can't form a schedule (a malformed
     clock time) — the API's 422. Raises ``ScheduleLabelTimeConflict`` when the result differs
     from ``current`` and still pairs a label with another time: an
-    unchanged contradictory schedule, echoed by an unrelated edit, stays accepted.
+    unchanged contradictory schedule, echoed by an unrelated edit, stays accepted, and so does
+    turning its reminders off.
 
     A changed schedule that reminds without a zone gets the caller's ``account_tz``."""
     new = _schedule_write(supp, fields, current, now, today)
     if new is not None and new != current:
         new = _with_reminder_zone(new, account_tz)
-        require_consistent_timing(new)
+        if new != current.model_copy(update={"remind": False, "tz": new.tz}):
+            require_consistent_timing(new)
     return new
 
 

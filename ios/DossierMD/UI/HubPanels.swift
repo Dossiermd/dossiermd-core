@@ -446,7 +446,8 @@ struct TriggersPanel: View {
     var body: some View {
         // Is a daily "log your check-in" reminder already set for this person? (One per member —
         // the check-in is one shared row per day, so we don't stack a reminder per condition.)
-        let reminder = events.value?.first { $0.event_type == "checkin" }
+        let checkins = (events.value ?? []).filter { $0.event_type == "checkin" }
+        let reminder = checkins.first { $0.remind } ?? checkins.first
         let pack = catalog.value?.packs.first { $0.key == packKey }
         let a = analysis.value
 
@@ -495,7 +496,7 @@ struct TriggersPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Toggle("", isOn: Binding(
-                        get: { reminder != nil },
+                        get: { reminder?.remind == true },
                         set: { on in setReminder(on, existing: reminder) }
                     ))
                     .labelsHidden()
@@ -558,7 +559,8 @@ struct TriggersPanel: View {
             try await repo.api.triggerAnalysis(fid, memberId, pack: packKey, days: 180)
         }
         .loadTask(id: "\(fid)-\(memberId)-checkin-rem-\(refresh)-\(hubsRefresh.data)", into: $events) {
-            try await repo.api.events(fid, memberId: memberId)
+            // One that was turned off is turned on again, never set up twice.
+            try await repo.api.events(fid, memberId: memberId, includeOff: true)
         }
         // The route owns this one-shot action. It is consumed only after the condition hub has
         // navigated and rendered, so unrelated hubs cannot steal a process-global intent.
@@ -600,14 +602,17 @@ struct TriggersPanel: View {
 
     private func setReminder(_ on: Bool, existing: EventOut?) {
         let owner = reminderOwner
-        if !on, let existing {
+        if let existing {
             var write = reminderWrite
             guard let key = write.begin() else { return }
             reminderWrite = write
             let attempt = write.attempt
             Task { @MainActor in
-                let failure = await runFormWrite(key: key, failure: "Couldn't update the reminder.") { _ in try await repo.api.deleteEvent(fid, existing.id) }
-                // A delete hidden by a person switch is ignored (canonical rule).
+                let failure = await runFormWrite(key: key, failure: "Couldn't update the reminder.") { _ in
+                    if on { try await repo.api.setEventReminder(fid, existing.id, true) }
+                    else { try await repo.api.deleteEvent(fid, existing.id) }
+                }
+                // A change hidden by a person switch is ignored (canonical rule).
                 guard submitStore.settle(owner, row: Self.reminderRow, attempt: attempt, error: failure) else { return }
                 if failure == nil { submitStore.clear(owner, row: Self.reminderRow); refresh += 1 }
             }

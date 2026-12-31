@@ -511,7 +511,7 @@ function mountCycle(events: unknown[] = []) {
     [["pregnancies", "f", "m"], completeHistoryOf([])],
     [["cycle-preference", "f", "m"], {}],
     [["usage", "f"], {}],
-    [["events", "f", "m"], events],
+    [["events", "f", "m", "with-off"], events],
   ]);
 }
 
@@ -531,7 +531,7 @@ it("cycle reminder: a lost Clear never shows beside another reminder", async () 
   const qc = mountCycle([reminder("r1")]);
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   await screen.findByRole("alert");
-  act(() => { qc.setQueryData(["events", "f", "m"], [reminder("r2")]); });
+  act(() => { qc.setQueryData(["events", "f", "m", "with-off"], [reminder("r2")]); });
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
 });

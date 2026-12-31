@@ -662,6 +662,7 @@ class WidgetFreshnessTest {
                 end: String?,
                 limit: Int?,
                 viewerTz: String?,
+                includeOff: Boolean?,
             ): List<EventOut> {
                 readingTheDay.complete(Unit)
                 release.await()

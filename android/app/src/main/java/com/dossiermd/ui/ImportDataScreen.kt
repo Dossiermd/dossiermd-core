@@ -370,7 +370,7 @@ private fun ImportConnectedRow(
 @Composable
 private fun ImportSourceTrail(trail: RowTrail) {
     when (trail) {
-        RowTrail.Chevron -> Unit
+        RowTrail.Chevron, is RowTrail.Toggle -> Unit
         is RowTrail.Tag -> StatusTag(trail.text, trail.tone)
         is RowTrail.Plain -> Text(
             trail.text,

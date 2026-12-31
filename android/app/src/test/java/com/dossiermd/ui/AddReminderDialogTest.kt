@@ -100,6 +100,34 @@ class AddReminderDialogTest {
         assertTrue(api.requests.none { it.startsWith("POST ") })
     }
 
+    @Test fun aSupplementOpensItsOwnScheduleAndMakesNoEvent() {
+        openForTom()
+        api.on("$base/supplements", """[{"id":"s2","member_id":"mem-2","kind":"supplement","name":"Vitamin D","frequency":"daily","active":true}]""")
+        choose("Supplement")
+        compose.awaitText("Which supplement?")
+        compose.waitUntilShowing(10_000) { compose.onAllNodes(inDialog("Vitamin D")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(inDialog("Add supplement")).assertExists()
+        choose("Vitamin D")
+        compose.awaitText("Edit supplement")
+        assertTrue(api.requests.none { it.startsWith("POST ") })
+    }
+
+    @Test fun aSleepReminderIsReadyToSave() {
+        openForTom()
+        choose("Sleep")
+        compose.awaitText("Log your sleep")
+        assertEquals(0, compose.countOf("Remind days before"))
+        assertEquals(0, compose.countOf("Appointment"))
+        compose.onNodeWithText("Save").performClick()
+        val body = posted()
+        assertEquals("mem-2", body.get("member_id").asString)
+        assertEquals("sleep", body.get("event_type").asString)
+        assertEquals("Log your sleep", body.get("title").asString)
+        assertEquals("22:00", body.get("scheduled_time").asString)
+        assertEquals("day", body.get("recurrence_unit").asString)
+        assertEquals(0, body.get("reminder_days_before").asInt)
+    }
+
     @Test fun aFailedMedicationReadIsNotAnEmptyList() {
         openForTom()
         api.on("$base/supplements", "{}", 503)

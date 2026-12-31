@@ -339,7 +339,7 @@ function EventDetailContent({
             <span className="whitespace-pre-wrap">{event.notes}</span>
           </Row>
         )}
-        <Row label="Reminder">{event.reminder_days_before} day(s) before</Row>
+        <Row label="Reminder">{event.remind === false ? "Off" : `${event.reminder_days_before} day(s) before`}</Row>
       </dl>
 
       <FormWriteError id="event-resolve-error" write={resolve} onRetry={resolve.retry} onStartNewAfterReview={() => { resolve.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); refresh();

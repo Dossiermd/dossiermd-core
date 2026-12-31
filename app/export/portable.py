@@ -1690,6 +1690,7 @@ async def _collect(
                     "recurrence_count": ev.recurrence_count,
                     "questionnaire_key": ev.questionnaire_key,
                     "reminder_days_before": ev.reminder_days_before,
+                    "remind": ev.schedule_active,
                     "timezone": ev.timezone,
                     "document_id": str(ev.document_id) if ev.document_id else None,
                     "external_uid_hash": ev.external_uid_hash,
@@ -4735,6 +4736,7 @@ async def apply_portable_import(
                     blind_if_strict(cipher, "questionnaire_key", raw_ev_qk) if raw_ev_qk else None
                 ),
                 reminder_days_before=ev.get("reminder_days_before", 7),
+                schedule_active=ev.get("remind") is not False,
                 timezone=ev.get("timezone"),
                 external_uid_hash=ev.get("external_uid_hash"),
                 title_ciphertext=b"",

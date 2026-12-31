@@ -4,13 +4,14 @@ import { api, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import { BROWSER_BOUNDARY_EVENT } from "@/lib/browserSession";
 import { useRegimenEventDisplay } from "@/lib/useRegimenEventDisplay";
 import { readFailure } from "@/lib/readFailure";
-import type { CalendarEvent } from "@/lib/types";
+import type { CalendarEvent, Supplement } from "@/lib/types";
 import { AuthContext } from "@/providers/AuthProvider";
 import { LoadError } from "@/components/ui/feedback";
 
 const neutral = (event: CalendarEvent) => ({ title: event.title, keptPrivate: false });
 const RegimenDisplayContext = createContext({ familyId: "", selfId: null as string | null,
-  unlocked: false, display: neutral, feedback: null as ReactNode });
+  unlocked: false, display: neutral, ownRows: [] as Supplement[] | null, feedback: null as ReactNode });
+const NO_ROWS: Supplement[] = [];
 export const useLiveRegimenDisplay = () => useContext(RegimenDisplayContext);
 
 /** TWIN: Android ui/RegimenDisplayOwner.kt / iOS UI/RegimenDisplayOwner.swift.
@@ -63,9 +64,11 @@ function OwnedRegimenDisplay({ familyId, children }: { familyId: string; childre
       });
     } else { setDenied(null); read.retry(); }
   };
+  // Null while unknown or failed; none to know without a sign-in or a linked person.
+  const ownRows = !sessionUnlocked || (roster.isSuccess && !selfId) ? NO_ROWS : read.rows;
   const error = failure && <LoadError title={failure.kind === "denied" ? "Access to this record was rejected." : "Couldn't load private reminder details."}
     failure={failure} includeReason onRetry={retry} variant="inline" />;
-  return <RegimenDisplayContext.Provider value={{ familyId, selfId, unlocked, display: read.display, feedback: error }}>
+  return <RegimenDisplayContext.Provider value={{ familyId, selfId, unlocked, display: read.display, ownRows, feedback: error }}>
     {error}{failure?.kind !== "denied" && children}
   </RegimenDisplayContext.Provider>;
 }

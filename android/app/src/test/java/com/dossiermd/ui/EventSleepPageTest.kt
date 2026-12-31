@@ -67,6 +67,15 @@ class EventSleepPageTest {
         compose.onNodeWithText("Save", substring = false).performClick()
         assertEquals(listOf("bowel_screening", null), sent.map { it.screening_key })
     }
+    @Test fun editingASleepReminderKeepsItWithoutATime() {
+        val sent = mutableListOf<EventCreate>()
+        compose.renderScreen {
+            AddEventDialog(listOf(MemberDto("mem-1", "Maya Ellison")), "mem-1", {}, { sent += it },
+                existing = EventOut("e1", "mem-1", event_type = "sleep", scheduled_for = captureDate, status = "scheduled", title = "Write down the night"))
+        }
+        compose.onNodeWithText("Save", substring = false).performClick()
+        assertEquals(listOf(null to "Write down the night"), sent.map { it.scheduled_time to it.title })
+    }
     private fun event(scale: Float, width: Int = 412) {
         var closed = false
         compose.renderScreen(widthDp = width, fontScale = scale, theme = if (scale > 1f) ThemeMode.DARK else ThemeMode.LIGHT) {

@@ -74,7 +74,7 @@ const seeded = (entries: SleepEntry[], presets: string[] = ["30d"]) =>
       qc.setQueryData(["sleep", "fam_demo", "mem_self", preset, undefined, undefined], entries);
     }
     // The "Remind me to log sleep" card lists this person's events.
-    qc.setQueryData(["events", "fam_demo", "mem_self"], []);
+    qc.setQueryData(["events", "fam_demo", "mem_self", "with-off"], []);
   });
 
 // ── Stories ──────────────────────────────────────────────────────────────────────────────────
@@ -230,7 +230,7 @@ export const FetchFailure: Story = {
       // Members resolve (so the sleep query is enabled) but no sleep is seeded, so the real
       // fetch runs and fails in jsdom — exactly the shape of a dropped request.
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["events", "fam_demo", "mem_self"], []);
+      qc.setQueryData(["events", "fam_demo", "mem_self", "with-off"], []);
     }),
   ],
   play: async ({ canvasElement }) => {

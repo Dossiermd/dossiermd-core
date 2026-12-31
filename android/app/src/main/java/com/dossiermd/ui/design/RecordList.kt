@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +46,9 @@ sealed interface RowTrail {
     data class Plain(val text: String) : RowTrail
     /** Decorative navigation affordance; the whole row owns the click action. */
     data object Chevron : RowTrail
+    /** Changes the row's setting in place. [label] is its accessible name; the rest of the row
+     *  keeps its own click. */
+    data class Toggle(val checked: Boolean, val enabled: Boolean, val label: String, val onChange: (Boolean) -> Unit) : RowTrail
 }
 
 /** One row in a [RecordSection]. */
@@ -154,7 +158,7 @@ private fun RecordSectionCard(section: RecordSection) {
 @Composable
 private fun RecordRowItem(row: RecordRow, onTint: Boolean) {
     val placement = StatusTagPlacement.forFontScale(LocalDensity.current.fontScale)
-    val trailBelow = placement == StatusTagPlacement.BelowValue && row.trail != RowTrail.Chevron
+    val trailBelow = placement == StatusTagPlacement.BelowValue && row.trail != RowTrail.Chevron && row.trail !is RowTrail.Toggle
     val subtitleColor = if (onTint) {
         // Foreground at 0.8 on a tint, rather than muted-foreground: hierarchy without dropping
         // the contrast the tint already costs.
@@ -245,6 +249,8 @@ private fun Trail(trail: RowTrail, plainColor: Color) {
     when (trail) {
         RowTrail.Chevron -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = plainColor)
         is RowTrail.Tag -> StatusTag(trail.text, trail.tone)
+        is RowTrail.Toggle -> Switch(checked = trail.checked, onCheckedChange = trail.onChange, enabled = trail.enabled,
+            modifier = Modifier.semantics { contentDescription = trail.label })
         // A trailing figure never truncates and never shrinks: a clipped dose, date or count is
         // a safety problem, not a layout one. It is unweighted, so it takes its intrinsic width and
         // the title beside it gives way instead. Tabular figures, because it sits in a column.

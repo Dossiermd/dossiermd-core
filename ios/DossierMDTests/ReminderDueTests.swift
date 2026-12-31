@@ -68,6 +68,21 @@ final class ReminderDueTests: XCTestCase {
         }
     }
 
+    func testAReminderThatIsOffIsNeitherDueNorListed() throws {
+        struct Off: Decodable { var event_type: String; var is_reminder: Bool; var status: String; var remind: Bool; var off: Bool }
+        let json = try fixture()
+        var event = try XCTUnwrap(events(json).first)
+        XCTAssertTrue(event.remind, "absent means on")
+        let rows = try JSONDecoder().decode([Off].self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(json["off"])))
+        XCTAssertFalse(rows.isEmpty)
+        for row in rows {
+            event.event_type = row.event_type; event.is_reminder = row.is_reminder
+            event.status = row.status; event.remind = row.remind
+            XCTAssertEqual(isReminderOff(event), row.off, "\(row)")
+            if !row.remind { XCTAssertFalse(isReminderDue(event, .distantFuture), "\(row)") }
+        }
+    }
+
     func testTheEditorAdoptsAZoneOnlyWhenAsked() throws {
         let event = try XCTUnwrap(events(fixture()).first { $0.id == "h" })
         XCTAssertNil(eventTimezone(event.scheduled_time, existing: event))

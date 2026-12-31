@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.EventOut
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -35,7 +36,7 @@ class ReminderDueTest {
     private val events: List<EventOut> by lazy {
         fixture.getAsJsonArray("events").map { row ->
             val json = row.asJsonObject.deepCopy().apply { addProperty("member_id", "mem-1"); addProperty("title", get("id").asString) }
-            Gson().fromJson(json, EventOut::class.java)
+            AppGson.fromJson(json, EventOut::class.java)
         }
     }
     private fun JsonObject.ids(key: String) = getAsJsonArray(key).map { it.asString }
@@ -81,6 +82,15 @@ class ReminderDueTest {
         }
     }
 
+    @Test fun aReminderThatIsOffIsNeverDue() {
+        fixture.getAsJsonArray("off").map { it.asJsonObject }.forEach { row ->
+            val event = events.first().copy(event_type = row.get("event_type").asString, is_reminder = row.get("is_reminder").asBoolean,
+                status = row.get("status").asString, remind = row.get("remind").asBoolean)
+            assertEquals("$row", row.get("off").asBoolean, isReminderOff(event))
+            assertEquals("$row", event.remind && event.status == "scheduled", isReminderDue(event, Long.MAX_VALUE))
+        }
+    }
+
     @Test fun aReminderMovesToDueNowAtItsTimeWithoutNavigation() {
         val base = "families/$FAMILY_ID"
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya","is_self":true}]""")
@@ -93,8 +103,8 @@ class ReminderDueTest {
         compose.renderScreen(heightDp = 1600) {
             RemindersScreen(api.repository(), testSession(), todayDate = LocalDate.of(2026, 6, 22), clock = clock::get)
         }
-        compose.awaitText("View reminder occurrences")
-        compose.onNodeWithText("View reminder occurrences").performClick()
+        compose.awaitText("Upcoming and past reminders")
+        compose.onNodeWithText("Upcoming and past reminders").performClick()
         compose.awaitText("Upcoming")
         assertEquals(0, compose.countOf("Due now"))
         clock.set(Instant.parse("2026-06-22T20:00:00Z").toEpochMilli())

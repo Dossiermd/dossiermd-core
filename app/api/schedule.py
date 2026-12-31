@@ -14,6 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import Field
 from sqlalchemy import ColumnElement, and_, delete, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -32,8 +33,8 @@ from app.models.share import SharedRecord, ShareStatus
 from app.models.supplement import Supplement, SupplementIntake
 from app.models.treatment import TreatmentCycle
 from app.realtime import publish_change
+from app.schemas import EventCreate as SharedEventCreate
 from app.schemas import (
-    EventCreate,
     EventOut,
     EventResolve,
     EventUpdate,
@@ -70,6 +71,7 @@ from app.services.schedule import (
     is_reminder_event,
     is_stale_handover_nudge,
     lock_event,
+    off_reminder_sql,
     public_event_filters,
     questionnaire_dormant,
     recurs_from,
@@ -108,6 +110,14 @@ _NOTIFICATIONS_LOOKBACK_DAYS = 30
 _NOTIFICATIONS_LIMIT = 200
 
 
+class EventCreate(SharedEventCreate):
+    """What the apps send. The public API can't add an event with its reminder off."""
+
+    remind: bool | None = Field(
+        default=None, description="False adds the event with its reminder off."
+    )
+
+
 def _today() -> datetime.date:
     return datetime.datetime.now(tz=datetime.UTC).date()
 
@@ -143,6 +153,7 @@ def _out(
         effective_private=effective_private,
         event_type=event.event_type,
         is_reminder=is_reminder_event(event),
+        remind=event.schedule_active,
         scheduled_for=event.scheduled_for,
         scheduled_time=event.scheduled_time,
         timezone=event.timezone,
@@ -259,18 +270,21 @@ async def create_calendar_event(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> EventOut:
-    return await _create_calendar_event(family_id, req, request, current, session, redis)
+    return await _create_calendar_event(
+        family_id, req, request, current, session, redis, remind=req.remind is not False
+    )
 
 
 async def _create_calendar_event(
     family_id: uuid.UUID,
-    req: EventCreate,
+    req: SharedEventCreate,
     request: Request,
     current: CurrentUser,
     session: AsyncSession,
     redis: Any,
     *,
     exclude_private: bool = False,
+    remind: bool = True,
 ) -> EventOut:
     # Read before the reservation: losing it may expire the loaded user.
     zone = current.user.timezone
@@ -337,6 +351,7 @@ async def _create_calendar_event(
         recurrence_until=req.recurrence_until,
         recurrence_count=req.recurrence_count,
         is_reminder=bool(req.is_reminder),
+        remind=remind,
         reminder_days_before=req.reminder_days_before,
         record_id=req.record_id,
         metric_type=req.metric_type,
@@ -365,6 +380,9 @@ async def list_calendar_events(
         description="The device's IANA timezone, used for `reminder_due_at` when neither the "
         "event nor the account has one. A name the server doesn't know is ignored.",
     ),
+    include_off: bool = Query(
+        default=False, description="Also list the reminders that are turned off (`remind` false)."
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
@@ -378,6 +396,7 @@ async def list_calendar_events(
         current=current,
         session=session,
         viewer_tz=viewer_tz,
+        include_off=include_off,
     )
 
 
@@ -393,6 +412,7 @@ async def read_calendar_events(
     session: AsyncSession,
     exclude_private: bool = False,
     viewer_tz: str | None = None,
+    include_off: bool = False,
 ) -> list[EventOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
@@ -406,6 +426,8 @@ async def read_calendar_events(
         stmt = stmt.where(CalendarEvent.member_id == member_id)
     if event_status is not None:
         stmt = stmt.where(CalendarEvent.status == event_status)
+    if not include_off:
+        stmt = stmt.where(~off_reminder_sql())
     if start is None and end is None and limit is None:
         # Bounded default: all future events + ~the last year, so listing (and the
         # decrypt loop below) doesn't grow forever with calendar history.
@@ -479,6 +501,11 @@ async def update_calendar_event(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "event not found")
     event = locked
     data = req.model_dump(exclude_unset=True)
+    if "remind" in data and (event.supplement_id or event.treatment_cycle_id):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "This reminder belongs to a dose schedule or a treatment. Turn it on or off there.",
+        )
     if event.treatment_cycle_id is not None:
         # The server owns linked recurrence for every outcome. Full editor bodies
         # can echo an arbitrary end and a null count; neither may become trusted state.
@@ -607,6 +634,7 @@ async def update_calendar_event(
         scheduled_time=data.get("scheduled_time", event.scheduled_time),
         timezone=data.get("timezone", event.timezone),
         reminder_days_before=data.get("reminder_days_before", event.reminder_days_before),
+        remind=data.get("remind"),
         status=data.get("status", event.status),
     )
     # Tier-0 fields update directly.
@@ -633,7 +661,9 @@ async def update_calendar_event(
     ) as cipher:
         current_content = decrypt_event(cipher, event)
         raw_qk = data.get("questionnaire_key", event.questionnaire_key)
-        if new_type == EventType.assessment and (type_changes or raw_qk != event.questionnaire_key):
+        if new_type == EventType.assessment and (
+            type_changes or raw_qk != event.questionnaire_key or data.get("remind")
+        ):
             questionnaire = qcatalog.get(raw_qk or "")
             if questionnaire is not None and not questionnaire.available_for_new:
                 raise HTTPException(

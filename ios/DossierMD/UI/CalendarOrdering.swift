@@ -35,6 +35,12 @@ func reminderLapses(_ event: EventOut) -> Bool {
     isReminderEvent(event) && (event.event_type != "other" || event.recurrence_interval != nil)
 }
 
+/// A reminder that is turned off. An appointment stays planned when its reminder is off.
+/// TWIN: as `isReminderEvent`; the server leaves these out of `GET /events` by default.
+func isReminderOff(_ event: EventOut) -> Bool {
+    !event.remind && event.status == "scheduled" && isReminderEvent(event)
+}
+
 // The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private func dueInstant(_ event: EventOut) -> Date {
     let raw = event.reminder_due_at ?? "\(event.scheduled_for)T00:00:00Z"
@@ -47,9 +53,9 @@ func reminderDueOrder(_ lhs: EventOut, _ rhs: EventOut) -> Bool {
     return left != right ? left < right : lhs.id < rhs.id
 }
 
-/// Due now: its instant has come and nobody has resolved it.
+/// Due now: it is on, its instant has come and nobody has resolved it.
 func isReminderDue(_ event: EventOut, _ now: Date) -> Bool {
-    event.status == "scheduled" && dueInstant(event) <= now
+    event.remind && event.status == "scheduled" && dueInstant(event) <= now
 }
 
 let ANY_TIME_TODAY = "Any time today"

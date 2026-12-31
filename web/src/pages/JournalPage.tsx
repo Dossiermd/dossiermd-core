@@ -33,6 +33,7 @@ import { JournalVisibilityCard } from "@/components/JournalVisibilityCard";
 import { PageHeader } from "@/components/PageHeader";
 import { ReadSection } from "@/components/ReadSection";
 import { WriteGate } from "@/components/WriteGate";
+import { TurnOnReminder } from "@/components/TurnOnReminder";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -1685,8 +1686,9 @@ function JournalReminderCard({ familyId, memberId }: { familyId: string; memberI
   const [time, setTime] = useState("21:00");
 
   const events = useQuery({
-    queryKey: ["events", familyId, memberId],
-    queryFn: () => api.listEvents(familyId, { member_id: memberId }),
+    // The ones turned off too: a second one is never offered beside them.
+    queryKey: ["events", familyId, memberId, "with-off"],
+    queryFn: () => api.listEvents(familyId, { member_id: memberId, include_off: true }),
     enabled: !!familyId && !!memberId,
   });
   // Retained reminders are display only; a current read must authorize create/clear.
@@ -1714,7 +1716,7 @@ function JournalReminderCard({ familyId, memberId }: { familyId: string; memberI
       const created = ack.result;
       // Into the cache first: the re-read below can be slow, and until it lands the cached []
       // would offer "Remind me daily" again under the toast — with the fresh key, a second one.
-      qc.setQueryData<CalendarEvent[]>(["events", familyId, memberId], (rows) => [
+      qc.setQueryData<CalendarEvent[]>(["events", familyId, memberId, "with-off"], (rows) => [
         ...(rows ?? []),
         created,
       ]);
@@ -1743,8 +1745,9 @@ function JournalReminderCard({ familyId, memberId }: { familyId: string; memberI
                 <div key={r.id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex items-center gap-2">
                     <AlarmClock className="size-4 text-muted-foreground" aria-hidden />
-                    Every day{r.scheduled_time ? ` at ${eventTimeLabel(r)}` : ""}
+                    Every day{r.scheduled_time ? ` at ${eventTimeLabel(r)}` : ""}{r.remind === false ? " · off" : ""}
                   </span>
+                  <span className="ml-auto"><TurnOnReminder familyId={familyId} event={r} /></span>
                   <Button variant="ghost" size="sm" onClick={() => clear.mutate(r.id)} disabled={!ready || clear.isPending}>
                     Clear
                   </Button>

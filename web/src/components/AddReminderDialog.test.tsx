@@ -18,8 +18,8 @@ vi.mock("@/lib/featureFlags", async (importOriginal) => ({
 }));
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 vi.mock("@/components/AddSupplementDialog", () => ({
-  AddSupplementDialog: ({ supplement, memberId }: { supplement?: Supplement; memberId: string }) => (
-    <p>{supplement ? `Schedule editor: ${supplement.name}` : "New medication"} for {memberId}</p>
+  AddSupplementDialog: ({ supplement, memberId, kind }: { supplement?: Supplement; memberId: string; kind: string }) => (
+    <p>{supplement ? `Schedule editor: ${supplement.name}` : `New ${kind}`} for {memberId}</p>
   ),
 }));
 
@@ -48,19 +48,19 @@ describe("AddReminderDialog", () => {
   });
   afterEach(cleanup);
 
-  it("offers the four kinds for the chosen person", async () => {
+  it("offers every kind for the chosen person", async () => {
     show("person-2");
     expect((screen.getByLabelText("Person") as HTMLSelectElement).value).toBe("person-2");
-    for (const name of [/^Medication/, /^Appointment/, /^Measurement/, /^Custom/]) {
+    for (const name of [/^Medication/, /^Supplement/, /^Appointment/, /^Measurement/, /^Sleep/, /^Custom/]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
     }
     expect((await axe.run(screen.getByRole("dialog"), { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
   });
 
-  it("hides Medication when that page is off", () => {
+  it("hides the kinds whose page is off", () => {
     state.medications = false;
     show();
-    expect(screen.queryByRole("button", { name: /^Medication/ })).toBeNull();
+    for (const name of [/^Medication/, /^Supplement/, /^Sleep/]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("opens the tracked medication's own schedule and creates no event", async () => {
@@ -80,6 +80,28 @@ describe("AddReminderDialog", () => {
     expect(await screen.findByText("No medications yet.")).toBeTruthy();
     pick(/^Add medication/);
     expect(screen.getByText("New medication for person-2")).toBeTruthy();
+  });
+
+  it("opens a supplement's own schedule, or its form, and creates no event", async () => {
+    state.listSupplements.mockResolvedValue([{ id: "sup-1", name: "Vitamin D", active: true, frequency: "daily", started_on: "2026-01-01" }]);
+    show("person-2");
+    pick(/^Supplement/);
+    expect(await screen.findByRole("button", { name: /^Vitamin D/ })).toBeTruthy();
+    expect(state.listSupplements).toHaveBeenCalledWith("family-1", { member_id: "person-2", kind: "supplement", include_inactive: true });
+    pick(/^Add supplement/);
+    expect(screen.getByText("New supplement for person-2")).toBeTruthy();
+    expect(state.createEvent).not.toHaveBeenCalled();
+  });
+
+  it("has a sleep reminder ready to save: 22:00 every day", async () => {
+    show("person-2");
+    pick(/^Sleep/);
+    expect(screen.queryByLabelText("Type")).toBeNull();
+    pick(/^Add reminder/);
+    await waitFor(() => expect(state.createEvent).toHaveBeenCalledWith("family-1", expect.objectContaining({
+      member_id: "person-2", event_type: "sleep", title: "Log your sleep", scheduled_for: today(), scheduled_time: "22:00",
+      recurrence_interval: 1, recurrence_unit: "day", reminder_days_before: 0,
+    }), expect.anything()));
   });
 
   it("says when the medications could not be read", async () => {

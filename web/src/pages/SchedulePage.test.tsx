@@ -89,12 +89,15 @@ describe("SchedulePage reminder buckets", () => {
     });
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     client.setQueryData(["members", "family-1"], members);
-    client.setQueryData(["events", "family-1"], [
+    client.setQueryData(["events", "family-1", "with-off"], [
       reminder("D", "21:00", "2026-06-22T21:00:00Z"), reminder("C", "20:00", "2026-06-22T20:00:00Z"),
       reminder("B", "08:00", "2026-06-22T08:00:00Z"), reminder("A", null, "2026-06-22T00:00:00Z"),
     ]);
     render(<QueryClientProvider client={client}><MemoryRouter><SchedulePage variant="reminders" /></MemoryRouter></QueryClientProvider>);
-    const order = () => screen.getAllByText(/^(Due now|Upcoming|Reminder \w)$/).map((n) => n.textContent);
+    fireEvent.click(screen.getByRole("button", { name: "Upcoming and past reminders" }));
+    // The rows with a switch are the list of reminders, not their occurrences.
+    const listed = (n: HTMLElement) => n.closest("button")?.nextElementSibling?.getAttribute("role") === "switch";
+    const order = () => screen.getAllByText(/^(Due now|Upcoming|Reminder \w)$/).filter((n) => !listed(n)).map((n) => n.textContent);
     expect(order()).toEqual(["Due now", "Reminder A", "Reminder B", "Upcoming", "Reminder C", "Reminder D"]);
     expect(screen.getByText(/Any time today/)).toBeTruthy();
     act(() => { vi.advanceTimersByTime(11 * 3_600_000 - 21_000); });
@@ -108,7 +111,7 @@ describe("SchedulePage person context", () => {
   it("lists reminders and coming appointments, not custom appointments, for the chosen person", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(["members", "family-1"], members);
-    qc.setQueryData(["events", "family-1"], [
+    qc.setQueryData(["events", "family-1", "with-off"], [
       event("a", "person-2", "Eye clinic"),
       { ...event("b", "person-2", "Change the filter"), event_type: "other", is_reminder: true },
       { ...event("c", "person-2", "Parents evening"), event_type: "other", is_reminder: false },
@@ -166,7 +169,7 @@ describe("SchedulePage person context", () => {
       questionnaire_key: "ad8", recurrence_interval: 1, recurrence_unit: "month",
     };
     queryClient.setQueryData(["members", "family-1"], members);
-    queryClient.setQueryData(["events", "family-1"], [reminder]);
+    queryClient.setQueryData(variant === "reminders" ? ["events", "family-1", "with-off"] : ["events", "family-1"], [reminder]);
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -176,7 +179,8 @@ describe("SchedulePage person context", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("Take AD8")).toBeTruthy();
+    if (variant === "reminders") fireEvent.click(screen.getByRole("button", { name: "Upcoming and past reminders" }));
+    expect(screen.getAllByText("Take AD8").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Delete event" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
