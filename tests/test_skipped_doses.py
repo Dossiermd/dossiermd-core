@@ -62,7 +62,65 @@ async def test_a_skipped_dose_marked_done_in_the_calendar_becomes_taken(client, 
         )
         assert r.status_code == 200, r.text
     row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
-    assert (row["doses_today"], row["skipped_today"]) == (1, 0 if tied else 1)
+    assert (row["doses_today"], row["skipped_today"]) == (1, 0)
+
+
+def _at(clock: str) -> str:
+    return f"{datetime.date.today().isoformat()}T{clock}:00Z"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("slots", "doses", "left", "counts"),
+    [
+        # Skipped by mistake, then logged as taken before the evening dose is due.
+        (["08:00", "20:00"], ["skip 08:00", "take @09:00"], ["20:00"], (1, 0)),
+        (["08:00", "20:00"], ["skip 08:00", "take 08:00 @09:00"], ["20:00"], (1, 0)),
+        (["08:00", "20:00"], ["skip", "take 08:00 @09:00"], ["20:00"], (1, 0)),
+        # The evening dose was due by then: this is that one.
+        (["08:00", "20:00"], ["skip 08:00", "take @20:10"], [], (1, 1)),
+        (["08:00", "20:00"], ["skip 08:00", "take 20:00 @20:10"], [], (1, 1)),
+        # Skipped ahead: the next dose logged is the earlier one.
+        (["08:00", "20:00"], ["skip 20:00", "take @07:50"], [], (1, 1)),
+        # A second device with an old list skips what was already logged, or skips it twice.
+        (["08:00", "20:00"], ["take 08:00 @08:05", "skip 08:00"], ["20:00"], (1, 0)),
+        (["08:00", "20:00"], ["take @08:05", "skip 08:00"], ["20:00"], (1, 0)),
+        (["08:00", "20:00"], ["skip 08:00", "skip 08:00"], ["20:00"], (0, 1)),
+        # Both skipped, one taken after all.
+        (["08:00", "20:00"], ["skip 08:00", "skip 20:00", "take @09:00"], [], (1, 1)),
+        # A dose without a time is still open, and may be this one.
+        (["08:00", None], ["skip 08:00", "take @09:00"], [], (1, 1)),
+    ],
+)
+async def test_one_dose_answers_one_reminder(client, monkeypatch, slots, doses, left, counts):
+    base, sid, h, _, listed = await _dose_day(
+        client, monkeypatch, "skip-once@example.com", [{"time": t} if t else {} for t in slots]
+    )
+    for dose in doses:
+        kind, *rest = dose.split()
+        body = {"taken_on": datetime.date.today().isoformat()}
+        if kind == "skip":
+            body["status"] = "skipped"
+        for word in rest:
+            if word.startswith("@"):
+                body["taken_at"] = _at(word[1:])
+            else:
+                body["reminder_time"] = word
+        await _log(client, base, sid, h, **body)
+    assert await listed() == left
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"]) == counts
+
+
+@pytest.mark.asyncio
+async def test_a_skip_of_a_taken_dose_answers_with_that_dose(client, monkeypatch):
+    base, sid, h, _, _ = await _dose_day(
+        client, monkeypatch, "skip-late@example.com", [{"time": "08:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    taken = await _log(client, base, sid, h, taken_on=day, reminder_time="08:00")
+    late = await _log(client, base, sid, h, status="skipped", taken_on=day, reminder_time="08:00")
+    assert (late["id"], late["status"]) == (taken["id"], "taken")
 
 
 @pytest.mark.asyncio

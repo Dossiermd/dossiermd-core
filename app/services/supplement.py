@@ -21,6 +21,7 @@ import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
@@ -2309,16 +2310,56 @@ async def log_intake(
 
     ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves.
     ``reminder_time`` names it by its clock time instead; a dose whose reminder is gone, or
-    already has its dose that day, is logged without one."""
+    already has its dose that day, is logged without one.
+
+    One dose answers one reminder: a taken dose replaces the skip it makes wrong
+    (``_replaced_skip``), and a skip of a dose that is already answered adds nothing and returns
+    that answer. Either would otherwise count twice and hide the day's next reminder."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
     # Voice can create the regimen and log its first intake in one transaction.
     await session.flush([supp])
     await session.refresh(supp)
-    if reminder_event_id is None and reminder_time is not None:
-        reminder_event_id = await _unanswered_reminder(session, supp, reminder_time, taken_on)
-    reminder = await session.get(CalendarEvent, reminder_event_id) if reminder_event_id else None
+    reminder: CalendarEvent | None = None
+    if reminder_event_id is not None:
+        reminder = await session.get(CalendarEvent, reminder_event_id)
+    elif reminder_time is not None:
+        reminder = next(
+            (
+                e
+                for e in await _reminders_on(session, supp, taken_on)
+                if e.scheduled_time == reminder_time
+            ),
+            None,
+        )
+    # Under the family lock, so two doses can't both take one reminder.
+    day_doses = list(
+        await session.scalars(
+            select(SupplementIntake)
+            .where(
+                SupplementIntake.family_id == supp.family_id,
+                SupplementIntake.supplement_id == supp.id,
+                SupplementIntake.taken_on == taken_on,
+            )
+            .order_by(SupplementIntake.created_at, SupplementIntake.id)
+        )
+    )
+    if day_doses and status == "skipped":
+        answer = await _answer_to(session, supp, reminder, taken_on, day_doses)
+        if answer is not None:
+            return answer
+    elif any(d.status == "skipped" for d in day_doses):
+        skip = await _replaced_skip(session, supp, reminder, taken_on, day_doses, taken_at)
+        if skip is not None:
+            if reminder is None and skip.reminder_event_id is not None:
+                reminder = await session.get(CalendarEvent, skip.reminder_event_id)
+            day_doses.remove(skip)
+            await session.delete(skip)
+            await session.flush()
+    if reminder_event_id is None and reminder is not None:
+        taken_up = any(_answers(d, reminder, taken_on) for d in day_doses)
+        reminder_event_id = None if taken_up else reminder.id
     intake = SupplementIntake(
         family_id=supp.family_id,
         supplement_id=supp.id,
@@ -2329,7 +2370,9 @@ async def log_intake(
         source=source,
         reminder_event_id=reminder_event_id,
         reminder_on=taken_on if reminder_event_id is not None else None,
-        reminder_time=reminder.scheduled_time if reminder is not None else None,
+        reminder_time=reminder.scheduled_time
+        if reminder is not None and reminder_event_id
+        else None,
     )
     session.add(intake)
     await session.flush()
@@ -2354,18 +2397,16 @@ async def log_intake(
     return intake
 
 
-async def _unanswered_reminder(
-    session: AsyncSession, supp: Supplement, clock: str, day: datetime.date
-) -> uuid.UUID | None:
-    """The item's live reminder at ``clock``, unless a dose already answers its ``day``. Under the
-    family lock, so two doses can't both take it."""
+async def _reminders_on(
+    session: AsyncSession, supp: Supplement, day: datetime.date
+) -> list[CalendarEvent]:
+    """The item's live timed reminders for ``day``, one per clock time, earliest first."""
     events = (
         await session.scalars(
             select(CalendarEvent)
             .where(
                 CalendarEvent.family_id == supp.family_id,
                 CalendarEvent.supplement_id == supp.id,
-                CalendarEvent.scheduled_time == clock,
                 CalendarEvent.status == EventStatus.scheduled,
             )
             .order_by(CalendarEvent.id)
@@ -2373,20 +2414,75 @@ async def _unanswered_reminder(
     ).all()
     # A cycle has one event per on-day, all at the same clock time. One already rolled on to its
     # next date still answers for the day it left.
-    event = next(
-        (e for e in events if e.scheduled_for == day),
-        next((e for e in events if recurs_from(e, day)), None),
-    )
-    if event is None:
+    by_time: dict[str, CalendarEvent] = {}
+    for event in sorted(events, key=lambda e: e.scheduled_for != day):
+        clock = event.scheduled_time
+        if clock is None or not _is_clock_time(clock) or clock in by_time:
+            continue
+        if event.scheduled_for == day or recurs_from(event, day):
+            by_time[clock] = event
+    return [by_time[clock] for clock in sorted(by_time)]
+
+
+def _answers(dose: SupplementIntake, reminder: CalendarEvent, day: datetime.date) -> bool:
+    return dose.reminder_event_id == reminder.id and dose.reminder_on == day
+
+
+async def _answer_to(
+    session: AsyncSession,
+    supp: Supplement,
+    reminder: CalendarEvent | None,
+    day: datetime.date,
+    doses: Sequence[SupplementIntake],
+) -> SupplementIntake | None:
+    """The dose that already answers what a skip is for, such as one from a second device whose
+    list is out of date: ``reminder``, or without one the whole ``day``. None: still unanswered."""
+    if reminder is not None:
+        own = next((d for d in doses if _answers(d, reminder, day)), None)
+        if own is not None:
+            return own
+        if (reminder.id, day) not in await covered_dose_reminders(session, [(reminder, day)]):
+            return None
+    elif (supp.id, day) not in await satisfied_supplement_days(session, {(supp.id, day)}):
         return None
-    answered = await session.scalar(
-        select(SupplementIntake.id).where(
-            SupplementIntake.family_id == supp.family_id,
-            SupplementIntake.reminder_event_id == event.id,
-            SupplementIntake.reminder_on == day,
-        )
-    )
-    return event.id if answered is None else None
+    return next((d for d in reversed(doses) if d.status == "taken"), doses[-1])
+
+
+async def _replaced_skip(
+    session: AsyncSession,
+    supp: Supplement,
+    reminder: CalendarEvent | None,
+    day: datetime.date,
+    doses: Sequence[SupplementIntake],
+    taken_at: datetime.datetime | None,
+) -> SupplementIntake | None:
+    """The skip on ``day`` that a dose taken now makes wrong.
+
+    From a reminder: that reminder's own skip, or one that names no reminder and covers it. Logged
+    elsewhere, a dose is the skipped one taken after all, unless another dose was due by then."""
+    skips = sorted((d for d in doses if d.status == "skipped"), key=lambda d: d.reminder_time or "")
+    if reminder is not None:
+        own = next((d for d in doses if _answers(d, reminder, day)), None)
+        if own is not None:
+            return own if own.status == "skipped" else None
+        if (reminder.id, day) not in await covered_dose_reminders(session, [(reminder, day)]):
+            return None
+        return next((d for d in skips if d.reminder_event_id is None), None)
+    schedule = effective_schedule(supp)
+    zone = ZoneInfo(schedule.tz) if schedule is not None and schedule.tz else datetime.UTC
+    local = (taken_at or datetime.datetime.now(datetime.UTC)).astimezone(zone)
+    clock = local.strftime("%H:%M")
+    by_then = clock if local.date() == day else "" if local.date() < day else "24:00"
+    skip = next((d for d in reversed(skips) if (d.reminder_time or "") <= by_then), skips[0])
+    reminders = await _reminders_on(session, supp, day)
+    covered = await covered_dose_reminders(session, [(e, day) for e in reminders])
+    unanswered = [e.scheduled_time or "" for e in reminders if (e.id, day) not in covered]
+    ((target, _),) = (await _doses_by_day(session, {(supp.id, day)})).values()
+    if target - len(doses) > len(unanswered):
+        return None  # a dose without a time is still open
+    if unanswered and unanswered[0] <= max(by_then, skip.reminder_time or ""):
+        return None
+    return skip
 
 
 async def _doses_by_day(

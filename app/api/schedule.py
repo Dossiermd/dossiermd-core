@@ -848,9 +848,7 @@ async def _resolve(
         and earlier_dose.status == "skipped"
         and new_status == EventStatus.completed
     ):
-        # Skipped before, taken after all: the dose logged below replaces the skipped one.
-        await session.delete(earlier_dose)
-        await session.flush()
+        # Skipped before, taken after all: `log_intake` below replaces the skipped one.
         earlier_dose = None
     # The day it is where the event happens; the UTC day for one without a zone.
     event_day = event_local_day(event.timezone, _today(), _now())

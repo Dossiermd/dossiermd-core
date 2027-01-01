@@ -149,6 +149,24 @@ class DoseSlotsTest {
         assertFalse("filed today, for yesterday's reminder", coveredByQueue(slot, listOf(yesterdays), "12:00"))
     }
 
+    @Test fun `a skipped dose taken after all leaves the next reminder standing`() {
+        val twice = dose("08:00", "20:00")
+        fun evening(item: SupplementOut) = upcomingDoseSlots(listOf(item), living, now).first { it.dosesLeft > 0 }
+        val taken = queuedDose("sup-1", now.toEpochMilli())
+        val morning = taken.copy(bodyJson = "{\"reminder_time\":\"08:00\"}")
+        val skip = taken.copy(bodyJson = "{\"reminder_time\":\"08:00\",\"status\":\"skipped\"}")
+        // The skip is on the server, the dose still on the phone.
+        val skipped = evening(twice.copy(skipped_today = 1, answered_times = listOf("08:00")))
+        assertEquals("2026-10-19T20:00:00Z", Instant.ofEpochMilli(skipped.atMs).toString())
+        assertFalse(coveredByQueue(skipped, listOf(taken)))
+        // Both still on the phone, in either order.
+        val open = evening(twice)
+        for (queue in listOf(listOf(skip, taken), listOf(taken, skip), listOf(skip, morning), listOf(skip, skip))) {
+            assertFalse(coveredByQueue(open, queue))
+        }
+        assertTrue("two doses taken", coveredByQueue(open, listOf(morning, taken)))
+    }
+
     @Test fun `the reminder dialog files a late dose on its own day`() {
         val late = Instant.parse("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
         val item = dose("23:59", tz = "Europe/Zurich")

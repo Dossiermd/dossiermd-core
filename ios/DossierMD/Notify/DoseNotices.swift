@@ -61,10 +61,11 @@ func doseNoticeId(_ supplementId: String, _ day: String, _ time: String) -> Stri
     "\(DOSE_NOTICE_PREFIX)\(supplementId):\(day):\(time)"
 }
 
-/// The day in a [doseNoticeId].
-func doseNoticeDay(_ id: String) -> String? {
-    let parts = id.split(separator: ":")
-    return isDoseNoticeId(id) && parts.count == 5 ? String(parts[2]) : nil
+/// The item, day and time in a [doseNoticeId].
+func doseNoticeParts(_ id: String) -> (item: String, day: String, time: String)? {
+    let parts = id.split(separator: ":").map(String.init) // dose:<item>:<day>:<hh>:<mm>
+    guard isDoseNoticeId(id), parts.count == 5 else { return nil }
+    return (parts[1], parts[2], "\(parts[3]):\(parts[4])")
 }
 
 func isDoseNoticeId(_ id: String) -> Bool { id.hasPrefix(DOSE_NOTICE_PREFIX) }
@@ -128,10 +129,12 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
             if let end = item.ended_on, day > end { continue }
             let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
             for time in reminderTimesOn(item, day: day) where due.contains(time) {
-                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.answeredToday : 0,
-                                      answered: offset == 0 ? item.answered_times ?? [] : [])
+                let open = doseCover(item, day: day, time: time, logged: offset == 0 ? item.answeredToday : 0,
+                                     answered: offset == 0 ? item.answered_times ?? [] : [])
                 let at = doseDueAt(day, time, zone)
-                guard cover > 0, at >= from else { continue }
+                guard open > 0, at >= from else { continue }
+                // A dose logged before this one is due may be a skipped one taken after all.
+                let cover = offset == 0 && at > now ? open + item.skipped_today : open
                 out.append(DoseSlot(supplementId: item.id, memberId: item.member_id, memberName: memberName,
                                     title: doseReminderTitle(item, named: at <= now.addingTimeInterval(DOSE_NAMED_AHEAD)),
                                     day: day, time: time, zone: zone, at: at, cover: cover))
@@ -156,7 +159,8 @@ func doseWasShown(_ id: String, scheduled: [String: ScheduledDose], pending: Set
 
 /// Whether doses logged on this phone and not sent yet make this notice unnecessary. Each counts for
 /// the day the server will file it on. One that answers this reminder covers it; one that answers a
-/// later reminder doesn't count. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
+/// later reminder doesn't count. A skip and a taken dose count once together when they may be the same
+/// dose: the server replaces that skip. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
 func doseCovered(_ id: String, _ dose: ScheduledDose, by queued: [OfflineQueue.PendingWrite], familyId: String) -> Bool {
     let parts = id.split(separator: ":").map(String.init) // dose:<item>:<day>:<hh>:<mm>
     guard parts.count == 5 else { return false }
@@ -169,8 +173,12 @@ func doseCovered(_ id: String, _ dose: ScheduledDose, by queued: [OfflineQueue.P
         let atMs = body.taken_at.flatMap { isoMillis($0) } ?? write.capturedAtEpochMs
         let filed = body.taken_on ?? todayIn(dose.zone, now: Date(timeIntervalSince1970: TimeInterval(atMs) / 1000))
         return filed == parts[2] ? body : nil
-    }.map { [nil, parts[2]].contains($0.reminder_on) ? $0.reminder_time : nil }
-    return answers.contains(time) || answers.filter { $0.map { $0 < time } ?? true }.count >= dose.cover
+    }.map { (time: [nil, parts[2]].contains($0.reminder_on) ? $0.reminder_time : nil, skipped: $0.status == "skipped") }
+    if answers.contains(where: { $0.time == time }) { return true }
+    let earlier = answers.filter { $0.time.map { $0 < time } ?? true }
+    let taken = earlier.filter { !$0.skipped }.map(\.time)
+    let skipped = Set(earlier.filter(\.skipped).map(\.time)).filter { $0 == nil || !taken.contains($0) }.count
+    return taken.count + max(0, skipped - taken.filter { $0 == nil }.count) >= dose.cover
 }
 
 /// Dose notices on screen whose dose is no longer due: the feed lists neither the row nor the slot,

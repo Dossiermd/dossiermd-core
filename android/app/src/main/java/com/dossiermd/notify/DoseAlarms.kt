@@ -96,9 +96,11 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
             if (item.started_on?.let { day < it } == true || item.ended_on?.let { day > it } == true ||
                 !isDoseDay(schedule, day)) return@day emptyList()
             reminderTimesOn(item, day).flatMap { time ->
-                val left = if (date == today) doseCover(item, day, time, item.answeredToday, item.answered_times)
+                val open = if (date == today) doseCover(item, day, time, item.answeredToday, item.answered_times)
                     else doseCover(item, day, time, 0)
-                if (left <= 0) return@flatMap emptyList()
+                if (open <= 0) return@flatMap emptyList()
+                // A dose logged before this one is due may be a skipped one taken after all.
+                val left = if (date == today) open + item.skipped_today else open
                 val at = doseDueAt(day, time, zone).toEpochMilli()
                 listOf(DoseSlot(at, item.id, day, zone, left), DoseSlot(at + SECOND_LOOK_MS, item.id, day, zone, 0))
             }.filter { it.atMs > now.toEpochMilli() && it.atMs <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
@@ -107,7 +109,8 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
 
 /** Whether doses logged on this device and still waiting to be sent already cover [slot]'s reminder
  *  at [time]. Each counts for the day the server will file it on, as in `regimenQueuedCounts`. One
- *  that answers this reminder covers it; one that answers a later reminder doesn't count.
+ *  that answers this reminder covers it; one that answers a later reminder doesn't count. A skip and
+ *  a taken dose count once together when they may be the same dose: the server replaces that skip.
  *  TWIN: iOS Notify/DoseNotices.swift `doseCovered`. */
 fun coveredByQueue(
     slot: DoseSlot, queued: List<OfflineQueue.PendingWrite>,
@@ -122,9 +125,12 @@ fun coveredByQueue(
             val at = body.taken_at?.let(::feedInstant) ?: Instant.ofEpochMilli(it.capturedAtEpochMs)
             body.takeIf { _ -> (body.taken_on ?: todayIn(slot.tz, at)) == slot.day }
         }.getOrNull()
-    }.map { body -> body.reminder_time?.takeIf { body.reminder_on in listOf(null, slot.day) } }
-    if (time != null && time in answers) return true
-    return answers.count { it == null || time == null || it < time } >= slot.dosesLeft
+    }.map { body -> body.reminder_time?.takeIf { body.reminder_on in listOf(null, slot.day) } to (body.status == "skipped") }
+    if (time != null && answers.any { it.first == time }) return true
+    val (skips, taken) = answers.filter { (at, _) -> at == null || time == null || at < time }.partition { it.second }
+    val takenTimes = taken.map { it.first }
+    val skipped = skips.map { it.first }.distinct().count { it == null || it !in takenTimes }
+    return taken.size + maxOf(0, skipped - takenTimes.count { it == null }) >= slot.dosesLeft
 }
 
 internal fun encodeDoseSlots(slots: List<DoseSlot>): String =
