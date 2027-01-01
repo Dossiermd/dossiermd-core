@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -84,6 +85,14 @@ class DueDoseSheetTest {
         api.on("$base/notifications", "[${note("lis", "08:00")},${note("met", "09:00")}]")
     }
 
+    /** Lisinopril twice a day, the first dose already taken. */
+    private fun twiceADay() = taken(target = 2)
+
+    private fun taken(target: Int) {
+        api.on("$base/supplements", "[${item("lis", "Lisinopril").replace("\"target_per_day\":1", "\"target_per_day\":$target")}]")
+            .on("$base/supplement-intakes", """[{"id":"taken-1","supplement_id":"lis","member_id":"mem-1","taken_on":"$day","taken_at":"${day}T00:01:00Z","status":"taken"}]""")
+    }
+
     private fun render(role: String = "owner") {
         val session = testSession(role = role)
         val vm = compose.loggedInTestViewModel(api.repository(), session)
@@ -93,9 +102,11 @@ class DueDoseSheetTest {
 
     private fun inSheet(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(DUE_DOSE_SHEET_TAG)))
     private fun sheets() = compose.onAllNodesWithTag(DUE_DOSE_SHEET_TAG).fetchSemanticsNodes().size
-    private fun openRow(name: String) {
+    private fun openRow(name: String, status: String = "") {
         compose.awaitText("Due now")
-        compose.onNode(hasContentDescription("$name 10 mg", substring = true) and hasClickAction()).performScrollTo().performClick()
+        val row = hasContentDescription("$name 10 mg", substring = true) and hasContentDescription(status, substring = true) and hasClickAction()
+        compose.waitUntilShowing(5_000) { compose.onAllNodes(row).fetchSemanticsNodes().size == 1 }
+        compose.onNode(row).performScrollTo().performClick()
         compose.waitUntilShowing(5_000) { sheets() == 1 }
     }
     private fun logged(item: String): List<SupplementIntakeCreate> =
@@ -113,6 +124,80 @@ class DueDoseSheetTest {
         val sent = logged("lis").single()
         assertEquals("08:00" to day.toString(), sent.reminder_time to sent.reminder_on)
         assertNull("the item's own dose is implied", sent.dose)
+    }
+
+    /** A medicine taken twice a day has two rows once the first dose is logged: both are about the
+     *  dose still due, so both open its sheet. */
+    @Test fun aTakenRowOpensTheSheetWhileAnotherDoseIsDue() {
+        twiceADay()
+        render()
+        openRow("Lisinopril", status = "Taken")
+        inSheet("Taken now").assertIsEnabled()
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    @Test fun theDueRowBesideATakenOneOpensTheSheet() {
+        twiceADay()
+        render()
+        openRow("Lisinopril", status = "1 of 2 doses due")
+        inSheet("Taken now").assertIsEnabled()
+    }
+
+    @Test fun aRowTappedRightAfterItsCircleStaysOnToday() {
+        render()
+        compose.awaitText("Due now")
+        compose.onNode(hasContentDescription("Log dose · Lisinopril")).performScrollTo().performClick()
+        compose.awaitText("Undo")
+        openRow("Lisinopril", status = "Pending")
+        inSheet("Nothing left to log today.").assertExists()
+        // Undone in the sheet, the dose is due again there.
+        compose.onAllNodes(hasText("Undo") and hasAnyAncestor(hasTestTag(DUE_DOSE_SHEET_TAG))).onFirst().performClick()
+        compose.awaitText("Taken now")
+        inSheet("Taken now").assertIsEnabled()
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    @Test fun aRowWithNothingLeftSaysSoAndLeadsToItsItem() {
+        pictureDay()
+        taken(target = 1)
+        render()
+        openRow("Lisinopril", status = "Taken")
+        inSheet("Nothing left to log today.").assertExists()
+        compose.onAllNodes(hasText("Taken now")).assertCountEquals(0)
+        compose.captureDialog("due-dose-sheet-nothing-left")
+        inSheet("Open Lisinopril").performClick()
+        compose.waitUntilShowing(5_000) { sheets() == 0 }
+        compose.awaitText("5 weeks")
+    }
+
+    @Test fun anAsNeededItemCanBeLoggedAgainFromItsTakenRow() {
+        taken(target = 1)
+        api.on("$base/supplements", "[${item("lis", "Lisinopril").replace("\"frequency\":\"daily\",\"target_per_day\":1", "\"frequency\":\"as_needed\"")}]")
+        render()
+        openRow("Lisinopril", status = "Taken")
+        inSheet("Taken now").assertIsEnabled()
+    }
+
+    @Test fun aFailedReadNeverOffersATakenDoseAgain() {
+        taken(target = 1)
+        render()
+        openRow("Lisinopril", status = "Taken")
+        inSheet("Nothing left to log today.").assertExists()
+        api.on("$base/supplement-intakes", "{}", 503)
+        val reads = api.requests.count { it == "GET $base/supplement-intakes" }
+        SupplementsRefresh.bump()
+        compose.waitUntilShowing(10_000) { api.requests.count { it == "GET $base/supplement-intakes" } > reads }
+        compose.waitUntilShowing(10_000) { compose.onAllNodes(hasContentDescription("Might already be taken", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        inSheet("Nothing left to log today.").assertExists()
+        compose.onAllNodes(hasText("Taken now")).assertCountEquals(0)
+    }
+
+    @Test fun someoneWhoCannotLogOpensTheItemFromItsRow() {
+        render(role = "viewer")
+        compose.awaitText("Due now")
+        compose.onNode(hasContentDescription("Lisinopril 10 mg", substring = true) and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("5 weeks")
+        assertEquals(0, sheets())
     }
 
     @Test fun skippingTheDoseRecordsItAsSkipped() {
