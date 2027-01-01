@@ -103,13 +103,21 @@ struct FamilyHistoryCapture: View {
     }
 }
 
-/// The history route: the subject is the caller's selection AT ENTRY (validated by the screen against
-/// the roster); a later global selection change does not re-root it. Twin: Android AppRoot "history".
+/// The history route: the subject is the caller's selection at entry (validated by the screen against
+/// the roster). It follows the header's switcher while this page is showing. A page opened for a
+/// relative may select them meanwhile, so coming back selects the subject again. Twin: Android AppRoot
+/// "history".
 struct FamilyHistoryEntryRoute: View {
     let repo: DossierMDRepository
     let session: Session
     let onOpenRelative: (String, String?) -> Void
+    @ObservedObject private var activePerson = ActivePerson.shared
     @State private var subject: String?
+    @State private var showing = false
+
+    private var scope: PersonSelectionScope {
+        PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId)
+    }
 
     init(repo: DossierMDRepository, session: Session, onOpenRelative: @escaping (String, String?) -> Void) {
         self.repo = repo
@@ -122,7 +130,18 @@ struct FamilyHistoryEntryRoute: View {
     }
 
     var body: some View {
-        FamilyHistoryScreen(repo: repo, session: session, subjectMemberId: subject, onOpenRelative: onOpenRelative)
-            .id("\(session.me.id)|\(session.activeFamilyId)|\(subject ?? "")")
+        // The stack keeps the identity, so a new subject's page doesn't count as leaving this one.
+        ZStack {
+            FamilyHistoryScreen(repo: repo, session: session, subjectMemberId: subject, onOpenRelative: onOpenRelative)
+                .id("\(session.me.id)|\(session.activeFamilyId)|\(subject ?? "")")
+        }
+        .onAppear {
+            if let subject, activePerson.scope == scope { activePerson.memberId = subject }
+            showing = true
+        }
+        .onDisappear { showing = false }
+        .onChange(of: activePerson.memberId) { _, memberId in
+            if showing, let memberId, activePerson.scope == scope { subject = memberId }
+        }
     }
 }

@@ -121,4 +121,29 @@ class FamilyHistorySubjectTest {
         assertEquals("mem-2", ActivePerson.memberId)
         assertTrue(roots("$base/family-history").all { it == "mem-2" })
     }
+
+    @Test fun theChipChangesWhoseHistoryIsShown() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.onNodeWithContentDescription("Showing Maya Ellison. Switch person").performClick()
+        compose.onNodeWithText("Robert Ellison", substring = false).performClick()
+        compose.waitUntilShowing(20_000) { roots("$base/family-history").lastOrNull() == "mem-1" }
+        compose.onNodeWithContentDescription("Showing Robert Ellison. Switch person").assertExists()
+        assertEquals("mem-1", ActivePerson.memberId)
+    }
+
+    @Test fun comingBackFromAPageThatSelectedTheRelativeSelectsTheSubjectAgain() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Tom Ellison").performScrollTo().performClick()
+        compose.awaitText("Back to Maya Ellison's family history")
+        // What a tracker opened from the relative's page does.
+        compose.runOnIdle { ActivePerson.memberId = "mem-3" }
+        compose.onNodeWithText("Back to Maya Ellison's family history").performClick()
+        compose.awaitText("Family & heredity")
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
+        compose.settleFakeApi()
+        assertTrue(roots("$base/family-history").all { it == "mem-2" })
+    }
 }

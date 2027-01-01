@@ -322,6 +322,27 @@ class ShellPersonChipTest {
         compose.onNodeWithText("Add a person").assertIsDisplayed()
     }
 
+    /** "Everyone" is no second person: one person leaves nobody to switch to, here as elsewhere. */
+    @Test
+    fun aFamilyOfOneHasNoChipOnAnyRegimenTab() {
+        api.withMedicationIntegrationFixture(day)
+            .on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","is_self":true}]""")
+            .on("$base/treatment-cycles", "[]")
+        render(initialDestination = Dest.Medications.route)
+        compose.awaitText("Metformin 500 mg")
+        fun assertNoSwitcher() {
+            compose.settleFakeApi()
+            compose.onAllNodes(hasContentDescription("Switch person", substring = true)).assertCountEquals(0)
+        }
+        assertNoSwitcher()
+        pill("Supplements").performClick()
+        compose.awaitText("Vitamin D3 1000 IU")
+        assertNoSwitcher()
+        pill("Treatment cycles").performClick()
+        compose.awaitText("No treatments tracked")
+        assertNoSwitcher()
+    }
+
     @Test
     fun theMedicationsChipMenuOffersNoAddForAViewer() {
         api.withMedicationIntegrationFixture(day)
