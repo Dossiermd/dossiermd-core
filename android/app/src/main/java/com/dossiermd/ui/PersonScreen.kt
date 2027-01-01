@@ -3634,7 +3634,7 @@ private fun GiveLoginAccessDialog(
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; close() })
     if (open) FormSheet(
-        write = write, asksToDiscard = invite == null,
+        write = write, page = true, asksToDiscard = invite == null,
         onDismissRequest = requestClose,
         confirmButton = {
             if (invite == null) {

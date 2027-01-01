@@ -1374,10 +1374,11 @@ private fun ConnectLibreViewDialog(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val changed = com.dossiermd.ui.design.LocalFormChanged.current
                         members.forEach { m ->
                             FilterChip(
                                 selected = memberId == m.id,
-                                onClick = { memberId = m.id },
+                                onClick = { changed(); memberId = m.id },
                                 label = { Text(m.display_name) },
                             )
                         }

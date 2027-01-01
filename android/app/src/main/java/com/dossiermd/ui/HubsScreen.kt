@@ -192,7 +192,7 @@ fun NewHubDialog(
     val body = newHubCreate(title, templateKey, recordId)
     val close = leaveGuard(writes, busy = busy, onDismiss = onDismiss)
     if (visible && owner.allowed) FormSheet(
-        write = writes, busy = busy,
+        write = writes, busy = busy, onDiscard = memory::resetFields,
         onDismissRequest = close,
         confirmButton = {
             Button(enabled = body != null && !writes.editsLocked && !OfflineState.offline && !session.featureFlagsError, onClick = {

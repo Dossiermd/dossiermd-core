@@ -302,8 +302,9 @@ private fun EditMembershipDialog(
     onSetRole: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
+    // A chosen role is saved at once: closing loses nothing.
     FormSheet(
-        busy = busy,
+        busy = busy, asksToDiscard = false,
         onDismissRequest = onDismiss,
         confirmButton = {
             OutlinedButton(onClick = onDismiss) { Text("Done") }

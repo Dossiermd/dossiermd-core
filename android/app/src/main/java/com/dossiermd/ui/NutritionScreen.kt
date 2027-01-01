@@ -1458,6 +1458,7 @@ private fun MealsEditorDialog(
                     "Customise your meal slots for how you actually eat — add, rename or remove " +
                         "them (e.g. a baby's feeds, or two meals a day).",
                 )
+                val changed = com.dossiermd.ui.design.LocalFormChanged.current
                 slots.forEachIndexed { i, s ->
                     Row(
                         Modifier.fillMaxWidth(),
@@ -1473,13 +1474,13 @@ private fun MealsEditorDialog(
                         )
                         TextButton(
                             enabled = !write.busy && slots.size > 1,
-                            onClick = { slots.removeAt(i) },
+                            onClick = { changed(); slots.removeAt(i) },
                         ) { Text("✕") }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    OutlinedButton(enabled = !write.busy, onClick = { slots.add("") }) { Text("Add meal") }
-                    TextButton(enabled = !write.busy, onClick = { slots.clear(); slots.addAll(DEFAULT_MEALS) }) { Text("Reset") }
+                    OutlinedButton(enabled = !write.busy, onClick = { changed(); slots.add("") }) { Text("Add meal") }
+                    TextButton(enabled = !write.busy, onClick = { changed(); slots.clear(); slots.addAll(DEFAULT_MEALS) }) { Text("Reset") }
                 }
             }
         },

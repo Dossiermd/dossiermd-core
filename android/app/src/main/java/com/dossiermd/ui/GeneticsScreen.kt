@@ -720,7 +720,7 @@ private fun VariantDialog(
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormSheet(
-        write = createWrite, page = true, busy = busy,
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
             Button(

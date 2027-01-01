@@ -621,7 +621,7 @@ private fun ProviderDialog(
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormSheet(
-        write = createWrite, page = true, busy = busy,
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
             Button(
@@ -693,6 +693,7 @@ private fun ProviderDialog(
                 enabled = !locked,)
                 if (conditions.isNotEmpty()) {
                     MutedText("Linked conditions (optional) — the conditions this provider treats.")
+                    val changed = com.dossiermd.ui.design.LocalFormChanged.current
                     conditions.forEach { r ->
                         val checked = r.id in recordIds
                         // toggleable on the ROW merges the semantics so TalkBack reads
@@ -703,6 +704,7 @@ private fun ProviderDialog(
                                 enabled = !locked,
                                 role = Role.Checkbox,
                                 onValueChange = { on ->
+                                    changed()
                                     if (!locked) recordIds = if (on) recordIds + r.id else recordIds - r.id
                                 },
                             ),

@@ -600,7 +600,7 @@ private fun GrantDialog(
     // FormDialog, not a bare AlertDialog: in the platform's wrap-content dialog width the two
     // floating-label fields below renegotiate that width forever, so the dialog never settled.
     FormSheet(
-        page = true,
+        page = true, busy = busy,
         onDismissRequest = onDismiss,
         confirmButton = {
             Button(
@@ -692,13 +692,14 @@ private fun GrantDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SectionChips(selected: MutableList<String>, available: List<String>) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Only sections this unit's flags allow are offered.
         REPORT_SECTIONS.filter { (key, _) -> key in available }.forEach { (key, label) ->
             val on = selected.contains(key)
             FilterChip(
                 selected = on,
-                onClick = { if (on) selected.remove(key) else selected.add(key) },
+                onClick = { changed(); if (on) selected.remove(key) else selected.add(key) },
                 label = { Text(label) },
                 leadingIcon = if (on) {
                     { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }

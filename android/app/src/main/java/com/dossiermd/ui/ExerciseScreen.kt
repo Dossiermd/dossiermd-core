@@ -1092,9 +1092,10 @@ private fun CreatePlanDialog(
     var notes by remember { mutableStateOf(retained?.notes ?: "") }
     var days by remember { mutableStateOf(retained?.days ?: listOf(WorkoutPlanDayDto(label = "Day 1", routine_id = null))) }
 
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     FormSheet(
-        page = true, busy = write.busy,
-        onDismissRequest = { if (!write.busy) onDismiss() },
+        page = true, write = write,
+        onDismissRequest = close,
         confirmButton = {
             Button(
                 enabled = !saving && name.isNotBlank() && days.any { it.label.isNotBlank() },
@@ -1106,7 +1107,7 @@ private fun CreatePlanDialog(
                 },
             ) { Text(if (write.busy) "Creating…" else "Create") }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
         title = { Text("New training plan") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
@@ -3772,13 +3773,14 @@ private fun CustomExerciseDialog(
     var muscle by remember { mutableStateOf("") }
     val offline = OfflineState.offline
     var save by remember { mutableStateOf(!offline) }
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     FormSheet(
-        busy = write.busy,
-        onDismissRequest = { if (!write.busy) onDismiss() },
+        write = write,
+        onDismissRequest = close,
         confirmButton = {
             Button(enabled = !saving, onClick = { onAdd(mt, muscle.ifBlank { null }, save) }) { Text(if (write.busy) "Saving…" else "Add") }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
         title = { Text("Add “$name”") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {

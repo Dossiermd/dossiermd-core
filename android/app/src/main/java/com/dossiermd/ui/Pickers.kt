@@ -53,6 +53,7 @@ private fun millisToDate(millis: Long?): String = millis?.let {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateField(label: String, value: String, maxDate: String? = null, enabled: Boolean = true, onChange: (String) -> Unit) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     var show by remember { mutableStateOf(false) }
     Box {
         OutlinedTextField(
@@ -91,7 +92,7 @@ fun DateField(label: String, value: String, maxDate: String? = null, enabled: Bo
                 TextButton(
                     // A typed date past the limit counts as no selection: OK would clear the field.
                     enabled = maxDate == null || state.selectedDateMillis != null,
-                    onClick = { onChange(millisToDate(state.selectedDateMillis)); show = false },
+                    onClick = { changed(); onChange(millisToDate(state.selectedDateMillis)); show = false },
                 ) {
                     Text("OK")
                 }
@@ -142,6 +143,7 @@ fun TimeField(
     modifier: Modifier = Modifier,
     onChange: (String) -> Unit,
 ) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     var show by remember { mutableStateOf(false) }
     Box {
         OutlinedTextField(
@@ -176,13 +178,14 @@ fun TimeField(
             onDismissRequest = { show = false },
             confirmButton = {
                 TextButton(onClick = {
+                    changed()
                     onChange(String.format(Locale.US, "%02d:%02d", state.hour, state.minute))
                     show = false
                 }) { Text("OK") }
             },
             dismissButton = {
                 Row2(
-                    onClear = { onChange(""); show = false },
+                    onClear = { changed(); onChange(""); show = false },
                     onCancel = { show = false },
                 )
             },
@@ -259,6 +262,7 @@ const val BIRTH_UNKNOWN_NOTE = "Fine for a relative whose birth date isn't known
 /** Read-only field that opens a tap-a-year grid (fast to reach 1948, unlike a calendar). */
 @Composable
 fun YearField(value: String, enabled: Boolean = true, onChange: (String) -> Unit) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     var show by remember { mutableStateOf(false) }
     Box {
         OutlinedTextField(
@@ -275,7 +279,7 @@ fun YearField(value: String, enabled: Boolean = true, onChange: (String) -> Unit
     if (show && enabled) {
         YearPickerDialog(
             selected = value.toIntOrNull(),
-            onPick = { onChange(it.toString()); show = false },
+            onPick = { changed(); onChange(it.toString()); show = false },
             onDismiss = { show = false },
         )
     }

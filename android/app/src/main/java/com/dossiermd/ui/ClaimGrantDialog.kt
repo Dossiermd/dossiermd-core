@@ -89,7 +89,7 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
         DisposableEffect(Unit) { onDispose { password = ""; code = ""; result = null } }
         val ready = !rosterInFlight.value && !factorInFlight.value && roster?.isSuccess == true && factor?.isSuccess == true
         FormSheet(
-            busy = write.busy,
+            page = true, busy = write.busy, asksToDiscard = result == null,
             onDismissRequest = { if (!write.busy) dismissOwner() },
             title = { Text("Allow a login to claim this person") },
             confirmButton = { OutlinedButton(enabled = !write.busy, onClick = dismissOwner) { Text("Close") } },
@@ -113,10 +113,11 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                             candidates.isEmpty() -> MutedText("There is no other verified login that can claim this person. Invite them to this family and confirm their access first.")
                         }
                         Text("Login")
+                        val changed = com.dossiermd.ui.design.LocalFormChanged.current
                         candidates.forEach { m ->
                             Row {
-                                RadioButton(selected = login == m.user_id, enabled = !write.busy, onClick = { login = m.user_id })
-                                TextButton(enabled = !write.busy, onClick = { login = m.user_id }) { Text("${m.display_name} (${m.email})") }
+                                RadioButton(selected = login == m.user_id, enabled = !write.busy, onClick = { changed(); login = m.user_id })
+                                TextButton(enabled = !write.busy, onClick = { changed(); login = m.user_id }) { Text("${m.display_name} (${m.email})") }
                             }
                         }
                         DossierTextField(value = password, onChange = { password = it }, label = "Your password", password = true, enabled = !write.busy)

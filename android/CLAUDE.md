@@ -183,7 +183,8 @@ medical fact (a dose, an immunisation) asks first.
 
 **Which window.** A form, a list of choices or a record's details is `ui/FormSheet.kt`: a pull-up sheet,
 or a full page (`page = true`) for a long form and for one that shows a link, key or code only once. It
-asks before closing once something was typed. Only a short question, a warning or a password check for
+asks before closing once something was typed, picked or switched; a control of the screen's own reports
+that through `LocalFormChanged`. Only a short question, a warning or a password check for
 one stays centred (`FormDialog`, `ConfirmDialog`).
 
 **Font scale.** Screens are drawn at 1.0× and support 2.0×. Rows grow rather than truncate; trailing

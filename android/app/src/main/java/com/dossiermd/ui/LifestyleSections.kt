@@ -466,6 +466,7 @@ private fun EditWeightGoalDialog(
     }
 
     FormSheet(
+        write = write,
         onDismissRequest = onDismiss,
         confirmButton = {
             Button(

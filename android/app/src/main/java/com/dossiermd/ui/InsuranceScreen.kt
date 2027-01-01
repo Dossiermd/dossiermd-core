@@ -1105,7 +1105,7 @@ private fun PolicyDialog(
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormSheet(
-        write = createWrite, page = true, busy = busy,
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
             Button(
@@ -1227,7 +1227,7 @@ internal fun ClaimDialog(
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormSheet(
-        write = createWrite, page = true, busy = busy,
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
             Button(enabled = !locked && listOf(billed, allowed, insurerPaid, owes).all { it.isBlank() || num(it) != null }, onClick = {
@@ -1334,7 +1334,7 @@ internal fun ExpenseDialog(
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormSheet(
-        write = createWrite, page = true, busy = busy,
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
             Button(

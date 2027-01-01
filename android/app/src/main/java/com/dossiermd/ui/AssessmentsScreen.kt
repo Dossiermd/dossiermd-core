@@ -1030,6 +1030,7 @@ internal fun TakeAssessmentDialog(
             ) {
                 MutedText(def.instructions)
                 QuestionnaireAttribution(def.attribution)
+                val changed = com.dossiermd.ui.design.LocalFormChanged.current
                 def.questions.forEachIndexed { qi, q ->
                     Text("${qi + 1}. ${q.text}", fontWeight = FontWeight.Medium)
                     if (q.input == "count") {
@@ -1071,7 +1072,7 @@ internal fun TakeAssessmentDialog(
                                     else MaterialTheme.colorScheme.surfaceVariant,
                                     RoundedCornerShape(12.dp),
                                 )
-                                .selectable(selected=selected, enabled=!locked, role=Role.RadioButton, onClick={ answers[q.id] = o.value })
+                                .selectable(selected=selected, enabled=!locked, role=Role.RadioButton, onClick={ changed(); answers[q.id] = o.value })
                                 .defaultMinSize(minHeight=48.dp)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,

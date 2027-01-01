@@ -464,6 +464,7 @@ fun RangeMenu(
         var start by remember { mutableStateOf(value.start ?: today.minusDays(14).toString()) }
         var end by remember { mutableStateOf(value.end ?: today.toString()) }
         FormSheet(
+            asksToDiscard = false,
             onDismissRequest = { customOpen = false },
             title = { Text("Custom range") },
             text = {

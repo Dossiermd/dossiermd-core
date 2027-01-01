@@ -1312,7 +1312,7 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
     var done by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     FormSheet(
-        asksToDiscard = !done,
+        busy = busy, asksToDiscard = !done,
         onDismissRequest = onDismiss,
         confirmButton = {
             if (done) {
@@ -1344,10 +1344,11 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("Report a bug, suggest an idea, or tell us what's working.")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val changed = com.dossiermd.ui.design.LocalFormChanged.current
                         categories.forEach { (key, label) ->
                             FilterChip(
                                 selected = category == key,
-                                onClick = { category = key },
+                                onClick = { changed(); category = key },
                                 label = { Text(label) },
                             )
                         }
@@ -2193,6 +2194,7 @@ fun ChangePasswordDialog(
     // The canonical form dialog: the platform's wrap-content width re-measures floating
     // text-field labels without end (design/FormDialog.kt).
     FormSheet(
+        busy = busy,
         onDismissRequest = onDismiss,
         confirmButton = {
             Button(
@@ -2431,6 +2433,7 @@ fun ChangeEmailDialog(
     // The canonical form dialog: the platform's wrap-content width re-measures floating
     // text-field labels without end (design/FormDialog.kt).
     FormSheet(
+        busy = busy, asksToDiscard = pending == null,
         onDismissRequest = dismissOwner,
         confirmButton = {
             if (pending == null) Button(

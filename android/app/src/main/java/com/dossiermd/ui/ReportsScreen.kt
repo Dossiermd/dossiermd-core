@@ -767,13 +767,14 @@ private fun SaveTemplateDialog(onDismiss: () -> Unit, write: FormWriteState, onS
     // A reopened dialog shows the retained attempt's frozen name.
     var name by remember { mutableStateOf(write.snapshot?.decoded<ReportTemplateCreate>()?.name ?: "") }
     val busy = write.editsLocked
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     FormSheet(
-        busy = write.busy,
-        onDismissRequest = { if (!busy) onDismiss() },
+        write = write,
+        onDismissRequest = close,
         confirmButton = {
             Button(enabled = !busy && name.isNotBlank(), shape = RoundedCornerShape(12.dp), onClick = { if (!busy && name.isNotBlank()) onSave(name.trim()) }) { Text(if (write.busy) "Saving…" else "Save") }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = { if (!write.busy) onDismiss() }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
         title = { Text("Save report template") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
@@ -811,7 +812,8 @@ private fun ScheduleDialog(writes: ReportScheduleWrites, repo: DossierMDReposito
         }
     }
     FormSheet(
-        busy = busy,
+        // A create without an answer is kept and shown again, so closing loses nothing.
+        busy = busy, asksToDiscard = !writes.createUnknown,
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
             Button(enabled = !busy, shape = RoundedCornerShape(12.dp), onClick = submit) {
