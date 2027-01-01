@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.*
@@ -172,10 +174,11 @@ class ShellMotionTest {
         compose.mainClock.autoAdvance = false
         tab("Track").performClick()
         compose.waitForIdle()
-        // The restored screen's own header — Sleep's eyebrow, "… · Sleep", drawn before any read.
+        // The restored screen's own header — its title, drawn before any read.
         advanceThroughTabCut {
-            compose.onAllNodesWithText("· Sleep", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(
+                hasText("Sleep", substring = false) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+            ).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(moreReadyText).assertDoesNotExist()
 
