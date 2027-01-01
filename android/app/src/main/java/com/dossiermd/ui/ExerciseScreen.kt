@@ -204,7 +204,7 @@ fun ExerciseScreen(
     if (members == null || members?.isFailure == true || memberId == null) {
         // One read state for all three cases — loading, a failed member read, and a unit whose
         // only people belong to a linked unit (the filtered list is then empty).
-        ScreenColumn("Exercise", eyebrow = "Track · Exercise") {
+        ScreenColumn("Exercise") {
             ListState(members?.map { localMembers }, empty = "Add a person first.") { SectionLoading() }
         }
         return
@@ -400,8 +400,6 @@ fun ExerciseScreen(
     com.dossiermd.ui.design.DossierScreen(
         header = {
             com.dossiermd.ui.design.ScreenHeader(if(isOverview) "Exercise" else viewLabel,
-                eyebrow = "Track · Exercise",
-                intro = if(isOverview) "Week of ${fmtDate(startOfWeekW(todayDate.toString()))}" else null,
                 // The shell places the person chip on every person-scoped route, Exercise
                 // included. This used to fall back to a chip of its own, which made Exercise the
                 // one tracker in the Reproductive/Track group that showed a switcher where its
@@ -607,10 +605,9 @@ fun ExerciseScreen(
         } else if (daySessions.isEmpty()) {
             if (window.isEmpty() && prAll.isEmpty()) {
                 // True first run — the page-level empty state.
-                BlurredPreview(
+                FirstRunCard(
                     title = "No workouts logged yet",
-                    description = "Log a workout to start tracking your training — sessions, volume and progress appear like the preview behind this.",
-                    sample = SampleKind.LIST,
+                    description = "Log a workout to start tracking your training — sessions, volume and progress appear here.",
                 )
             } else {
                 // Non-blocking: the feed + analytics below still render.

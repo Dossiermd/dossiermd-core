@@ -350,8 +350,7 @@ fun InsuranceScreen(
     val claimMemory = rememberCreateFormMemory(repo, fid, "claim")
     val expenseMemory = rememberCreateFormMemory(repo, fid, "expense")
 
-    ScreenColumn("Insurance", eyebrow = "Records",
-        intro = "Policies, claims and what you have paid out of pocket.",
+    ScreenColumn("Insurance",
         footer = if (editable && policiesLoaded) ({
             Button(
                 onClick = { addPolicyOpen = true },
@@ -365,11 +364,11 @@ fun InsuranceScreen(
             policies?.isFailure == true || claims?.isFailure == true || expenses?.isFailure == true ->
                 MutedText("Could not load insurance. Please try again.")
             policyList.isEmpty() && claimList.isEmpty() && expenseList.isEmpty() ->
-                BlurredPreview(icon = Icons.Outlined.Shield, title = "Nothing tracked yet",
+                FirstRunCard(icon = Icons.Outlined.Shield, title = "Nothing tracked yet",
                     description = "Add a policy, then log claims and out-of-pocket costs to see your deductible progress.",
                     // No action here: the pinned footer IS the one "Add policy", and two of them
                     // on one screen is the duplicate affordance the component rule forbids.
-                    sample = SampleKind.LIST)
+                )
             else -> {
                 if (!totalsComplete) MutedText(HISTORY_TOTALS_INCOMPLETE)
                 RecordListBody(insuranceRecordSections(policyList, claimList, expenseList, today().year,
@@ -499,12 +498,11 @@ private fun OverviewTab(
         return
     }
     if (policies.isEmpty() && claims.isEmpty() && expenses.isEmpty()) {
-        BlurredPreview(
+        FirstRunCard(
             icon = Icons.Outlined.Shield,
             title = "Nothing tracked yet",
             description = "Add a policy, then log claims and out-of-pocket costs to see your " +
                 "deductible progress and what's owed back.",
-            sample = SampleKind.LIST,
         )
         return
     }
@@ -645,11 +643,10 @@ private fun PoliciesTab(
     } else if (policies.isEmpty()) {
         // The screen's pinned footer carries the one "Add policy"; this disclosure only manages
         // the policies that exist.
-        BlurredPreview(
+        FirstRunCard(
             icon = Icons.Outlined.Shield,
             title = "No policies yet",
             description = "Keep policy and member numbers at hand, and get a nudge before each renewal.",
-            sample = SampleKind.LIST,
         )
     } else {
         SectionCard("Policies") {
@@ -790,11 +787,10 @@ private fun ClaimsTab(
     if (loading) {
         SectionLoading()
     } else if (claims.isEmpty()) {
-        BlurredPreview(
+        FirstRunCard(
             icon = Icons.Outlined.Description,
             title = "No claims yet",
             description = "Track a claim from submission to payment — billed, allowed, insurer-paid and what you owe.",
-            sample = SampleKind.LIST,
             action = { addButton() },
         )
     } else {
@@ -939,11 +935,10 @@ private fun ExpensesTab(
     if (loading) {
         SectionLoading()
     } else if (expenses.isEmpty()) {
-        BlurredPreview(
+        FirstRunCard(
             icon = Icons.Outlined.Payments,
             title = "No expenses yet",
             description = "Log copays, prescriptions and non-covered costs — and flag the ones you can claim back.",
-            sample = SampleKind.LIST,
             action = { addButton() },
         )
     } else {

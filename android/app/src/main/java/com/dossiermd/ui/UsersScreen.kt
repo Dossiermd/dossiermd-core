@@ -77,7 +77,7 @@ fun UsersScreen(
     var rolesOpen by remember(fid) { mutableStateOf(false) }
     val sharing = rememberSharingAuth(repo, fid)
 
-    ScreenColumn("Users", eyebrow = "More · System", intro = "People who can sign in to this family",
+    ScreenColumn("Users", intro = "People who can sign in to this family",
         trailing = if (canManage(session)) ({ TextButton(onClick = { inviting = true }) { Text("Invite") } }) else null,
     ) {
         FamilyAccessInventory(repo, session, onOpenPerson = onOpenPerson, onOpenHelp = onOpenHelp, onOpenSecurity = onOpenSecurity)

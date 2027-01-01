@@ -175,11 +175,10 @@ private struct OverviewTab: View {
             // Sums over a prefix of the history would understate what was spent.
             MutedText(HISTORY_TOTALS_INCOMPLETE)
         } else if policies.isEmpty && claims.isEmpty && expenses.isEmpty {
-            BlurredPreview(
+            FirstRunCard(
                 title: "Nothing tracked yet",
                 description: "Add a policy, then log claims and out-of-pocket costs to see your " +
                     "deductible progress and what's owed back.",
-                sample: .LIST,
                 icon: "shield"
             )
         } else {
@@ -383,10 +382,9 @@ private struct PoliciesTab: View {
             if loading {
                 CenteredLoader()
             } else if policies.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: "No policies yet",
                     description: "Keep policy and member numbers at hand, and get a nudge before each renewal.",
-                    sample: .LIST,
                     icon: "shield"
                 ) { addButton }
             } else {
@@ -568,10 +566,9 @@ private struct ClaimsTab: View {
             if loading {
                 CenteredLoader()
             } else if claims.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: "No claims yet",
                     description: "Track a claim from submission to payment — billed, allowed, insurer-paid and what you owe.",
-                    sample: .LIST,
                     icon: "doc.text"
                 ) { addButton }
             } else {
@@ -712,10 +709,9 @@ private struct ExpensesTab: View {
             if loading {
                 CenteredLoader()
             } else if expenses.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: "No expenses yet",
                     description: "Log copays, prescriptions and non-covered costs — and flag the ones you can claim back.",
-                    sample: .LIST,
                     icon: "creditcard"
                 ) { addButton }
             } else {

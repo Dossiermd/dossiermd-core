@@ -184,7 +184,6 @@ private fun SleepAuthorizationError(
 ) {
     ScreenColumn(
         "Sleep",
-        eyebrow = "Track · Sleep",
     ) {
         ListReadError(
             "Could not load sleep",
@@ -222,7 +221,7 @@ private fun ScopedSleepScreen(
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     val memberId = requestedMemberId ?: members.firstOrNull()?.id
     if (memberId == null) {
-        ScreenColumn("Sleep", eyebrow = "Track · Sleep") {
+        ScreenColumn("Sleep") {
             ListState(membersState, empty = "No people available.") { }
         }
         return
@@ -443,7 +442,7 @@ private fun ScopedSleepScreen(
         // overview card that owns the chart it changes, and there is no sibling-tracker row any
         // more (the Trends library replaced it). Falls back to the shell's ambient slot (the
         // person chip), same as every other Trends leaf.
-        ScreenColumn("Sleep", eyebrow = "Track · Sleep") {
+        ScreenColumn("Sleep") {
             savedForOther?.let {
                 Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
@@ -459,10 +458,9 @@ private fun ScopedSleepScreen(
                 if (sleepBaseline != null || allEntries.isNotEmpty()) Result.success(allEntries) else entriesState,
                 empty = "No sleep entries yet.",
                 emptyContent = {
-                    BlurredPreview(
+                    FirstRunCard(
                         title = "No sleep logged yet",
-                        description = "Log a night to start tracking your sleep — duration, quality and trends appear like the preview behind this.",
-                        sample = SampleKind.CHART,
+                        description = "Log a night to start tracking your sleep — duration, quality and trends appear here.",
                     )
                 },
                 onRetry = { refresh++ },
@@ -1636,7 +1634,6 @@ private fun SleepNightDestination(
     if (onDismiss != null) BackHandler(onBack = onDismiss)
     ScreenColumn(
         title = fmtDate(entry.night_of).ifBlank { entry.night_of },
-        eyebrow = "Track · Sleep",
         intro = listOfNotNull(
             timing,
             sleepSourceLabel(entry.source, entry.source_app),

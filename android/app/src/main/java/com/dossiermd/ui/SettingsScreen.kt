@@ -187,7 +187,7 @@ private fun SettingsDetail(
     }
     var closeAccountOpen by remember { mutableStateOf(false) }
     var feedbackOpen by remember { mutableStateOf(false) }
-    ScreenColumn(SETTINGS_SECTIONS.first { it.id == panel }.label, eyebrow = "Settings", onBack = onBack,
+    ScreenColumn(SETTINGS_SECTIONS.first { it.id == panel }.label, onBack = onBack,
         focusTitle = !(focusEmailIn && panel == "notifications" && canEdit(session))) {
         TextButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to settings" }) { Text("Back to settings") }
         if (panel == "profile") {

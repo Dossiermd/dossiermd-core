@@ -145,7 +145,6 @@ private fun ApiKeysContent(
     if (rejection != null) {
         ScreenColumn(
             "API keys",
-            eyebrow = "More · System",
             intro = "Keys for scripts and integrations you run yourself.",
             onBack = onBack,
         ) {
@@ -281,7 +280,6 @@ private fun ApiKeysProtectedContent(
     val list: @Composable () -> Unit = {
         ScreenColumn(
             "API keys",
-            eyebrow = "More · System",
             intro = "Keys for scripts and integrations you run yourself.",
             onBack = onBack,
         ) {
@@ -425,7 +423,6 @@ private fun ApiKeyDetail(
     if (!embedded) BackHandler(onBack = onBack)
     ScreenColumn(
         token.name,
-        eyebrow = "More · System · API keys",
         onBack = if (embedded) null else onBack,
     ) {
         if (!embedded && retainedAt != null) {

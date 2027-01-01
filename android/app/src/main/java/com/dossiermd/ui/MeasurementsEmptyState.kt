@@ -26,7 +26,7 @@ internal fun MeasurementsEmptyState(editable: Boolean, onAdd: () -> Unit, onDevi
     backEntry: (@Composable () -> Unit)? = null) {
     val personChip = LocalScreenTrailing.current
     DossierScreen(scrollable=false, header={
-        ScreenHeader("Measurements", eyebrow="Track · Measurements", trailing=personChip)
+        ScreenHeader("Measurements", trailing=personChip)
     }) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val minimumHeight = maxHeight

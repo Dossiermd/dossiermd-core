@@ -552,7 +552,7 @@ class RegimenAdaptiveTest {
 
         compose.waitUntil(5_000) { calls.size == 1 && compose.countOf("Try again") > 0 }
         assertGone(MED_ALPHA_NAME, MED_BETA_NAME, MED_BETA_STORAGE)
-        compose.onNodeWithText("Regimen details.", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("Regimen details", substring = false).assertDoesNotExist()
         compose.onAllNodes(isDialog()).assertCountEquals(0)
         assertCapturedDose(calls.single(), MED_BETA_ID)
 

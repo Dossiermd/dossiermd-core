@@ -115,7 +115,6 @@ fun ImportDataScreen(vm: MainViewModel, session: Session, onOpenDocuments: () ->
         // Names the person the whole page is scoped to — the header chip changes it.
         intro = "Importing for $name — bring readings in from a file you already have. " +
             "The sources and history below are $name's too.",
-        eyebrow = "More · Data",
         onRefresh = { if (!sourceState.loading) sourceRefresh++ },
         refreshing = sourceState.data != null && sourceState.loading,
         banner = sourceState.succeededAt.takeIf { staleSources }?.let { succeededAt ->

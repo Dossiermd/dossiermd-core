@@ -198,15 +198,9 @@ struct TreatmentScreen: View {
         let memberList = membersState.value ?? []
         let memberId = activePerson.memberId ?? session.selfMemberId
             ?? memberList.first { $0.is_self }?.id ?? memberList.first?.id
-        let person = memberList.first { $0.id == memberId }
         let now = today()
 
         ScreenColumn("Treatment cycles") {
-            MutedText(
-                person.map { "Chemo, biologics and infusion regimens for \($0.display_name)." }
-                    ?? "Cycle-based treatment regimens."
-            )
-
             if memberId != nil && editable {
                 Button {
                     addOpen = true
@@ -221,12 +215,11 @@ struct TreatmentScreen: View {
                 empty: "",
                 onRetry: { refresh += 1 },
                 emptyContent: {
-                    BlurredPreview(
+                    FirstRunCard(
                         title: "No treatments tracked",
                         description: "Track a cycle-based regimen — its start, cycle length and " +
                             "number of cycles — to see the current cycle and day, and get " +
                             "infusion-day reminders.",
-                        sample: .LIST,
                         icon: "syringe"
                     )
                 }

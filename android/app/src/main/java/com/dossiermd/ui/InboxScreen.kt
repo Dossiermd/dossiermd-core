@@ -232,7 +232,7 @@ private fun InboxItemContent(repo: DossierMDRepository, session: Session, itemId
     if (missing) {
         // Twin: web InboxItemView retires the form on a trusted API 404. Disposal clears drafts,
         // unmounts dialogs and cancels preview/write scopes; transient failures retain them.
-        ScreenColumn(inboxItemTitle(null, null), eyebrow = "Inbox") {
+        ScreenColumn(inboxItemTitle(null, null)) {
             MutedText("This email is no longer in your Inbox.")
         }
     } else {
@@ -380,7 +380,7 @@ private fun InboxItemForm(
         )
     }
 
-    ScreenColumn(inboxItemTitle(d?.subject, d?.from_address), eyebrow = "Inbox") {
+    ScreenColumn(inboxItemTitle(d?.subject, d?.from_address)) {
         when {
             detailState == null -> CircularProgressIndicator(Modifier.size(20.dp))
             d == null -> InboxReadError(onRefresh)

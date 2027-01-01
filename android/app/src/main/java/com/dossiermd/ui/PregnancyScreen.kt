@@ -334,7 +334,7 @@ private fun PregnancyContent(
             receipt = it; reviewSession = null; if (it.outcome == QuickLogOutcome.SYNCED) refresh++
         })
     }
-    ScreenColumn("Pregnancy", eyebrow = "Track · Life stages") {
+    ScreenColumn("Pregnancy") {
 
         if (memberId == null) {
             ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { SectionLoading() }

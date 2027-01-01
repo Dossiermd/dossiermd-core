@@ -136,7 +136,7 @@ private fun AiAssistantsContent(
     var status by remember { mutableStateOf<String?>(null) }
     val current = data
 
-    ScreenColumn(AI_ASSISTANTS_TITLE, eyebrow = "Settings · Advanced", onBack = onBack) {
+    ScreenColumn(AI_ASSISTANTS_TITLE, onBack = onBack) {
         SectionCard(HOW_TO_CONNECT_HEADING) {
             MutedText(AI_ASSISTANTS_INTRO)
             Text(AI_ASSISTANTS_LIMITS)

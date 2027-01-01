@@ -67,7 +67,7 @@ fun YearReviewScreen(
         ?: memberList?.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Year in review", eyebrow = "More · Data") {
+        ScreenColumn("Year in review") {
             ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
@@ -97,7 +97,7 @@ fun YearReviewScreen(
     val assessments by load(memberId to yearRefresh) { repo.api.assessments(fid, memberId) }
     val supplements by load(memberId to yearRefresh) { repo.api.supplements(fid, memberId) }
 
-    ScreenColumn("Year in review", eyebrow = "More · Data") {
+    ScreenColumn("Year in review") {
         MutedText(
             person?.let { "The last 12 months of ${it.display_name}'s health data, summarised." }
                 ?: "The last 12 months, summarised.",

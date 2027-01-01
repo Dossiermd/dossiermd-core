@@ -72,7 +72,7 @@ internal fun LabPanelDetail(
     val previous = previousLabPanel(panel, history)
     val back = { if (mode == "results") onBack() else mode = "results" }
     if (!embedded) BackHandler(onBack = back)
-    ScreenColumn(panel.panel_name, eyebrow = "Records · Lab results",
+    ScreenColumn(panel.panel_name,
         intro = listOfNotNull(memberName, fmtDate(panel.collected_on), panel.lab_name).joinToString(" · "),
         onBack = if (embedded) null else back, trailing = {
             if (onDelete != null || onEdit != null) Box {

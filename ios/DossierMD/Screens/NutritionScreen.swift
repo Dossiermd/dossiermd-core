@@ -284,12 +284,11 @@ private struct NutritionBody: View {
                     session: session,
                     pageKey: "nutrition",
                     title: "Set your daily goals",
-                    description: "Set your calorie and macro targets, then log meals against them — your day fills in with rings and trends like the preview behind this.",
+                    description: "Set your calorie and macro targets, then log meals against them — your day fills in with rings and trends.",
                     primaryLabel: "Set your daily goals",
                     onPrimary: { present(targetsSheet, from: nil); goalsOpen = true },
                     onSkip: { vm.markOnboarding("nutrition", "skipped") },
-                    icon: "fork.knife",
-                    sample: .RINGS
+                    icon: "fork.knife"
                 )
             } else {
                 // Compact day stepper — the date label between the chevrons IS the date picker (tap
@@ -1216,10 +1215,9 @@ struct PersonNutritionCard: View {
         SectionCard("Nutrition") {
             let todayList = entries.filter { $0.logged_on == today() }
             if entries.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: "Nothing logged yet",
-                    description: "Add a food to any meal — your calorie ring and macros fill in like the preview behind this.",
-                    sample: .RINGS
+                    description: "Add a food to any meal — your calorie ring and macros fill in here."
                 )
             } else {
                 let kcal = todayList.reduce(0.0) { $0 + $1.nutrients.calories }
@@ -1407,10 +1405,9 @@ private struct NutritionTrendCard: View {
             if !known {
                 MutedText(loading ? "Loading…" : "Food trend unknown. Food for some of these days couldn't be loaded.")
             } else if !values.contains(where: { $0 > 0 }) {
-                BlurredPreview(
+                FirstRunCard(
                     title: "Nothing logged yet",
-                    description: "Log food to see your trend over this window — it fills in like the preview behind this.",
-                    sample: .CHART
+                    description: "Log food to see your trend over this window — it fills in here."
                 )
             } else {
                 let minV = 0.0

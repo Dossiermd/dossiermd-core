@@ -235,7 +235,7 @@ fun EpisodesScreen(
         ?: memberList.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Episodes", eyebrow = "Track · Episodes") {
+        ScreenColumn("Episodes") {
             ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { SectionLoading() }
         }
         return
@@ -243,7 +243,7 @@ fun EpisodesScreen(
 
     val person = memberList.firstOrNull { it.id == memberId }
     if (members?.isSuccess != true || person == null || person.linked_unit_name != null || !session.flag("episodes")) {
-        ScreenColumn("Episodes", eyebrow = "Track · Episodes") {
+        ScreenColumn("Episodes") {
             if (members?.isSuccess != true) ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { }
             else MutedText("Episodes are unavailable for this person.")
         }
@@ -286,7 +286,7 @@ fun EpisodesScreen(
     var mutationError by remember(memberId) { mutableStateOf<String?>(null) }
     var ending by remember(memberId) { mutableStateOf<String?>(null) }
 
-    ScreenColumn("Episodes", eyebrow = "Track · Episodes", intro = "When it started, how long, how it felt.") {
+    ScreenColumn("Episodes") {
         if (editable) {
             Button(onClick = { if (addWrite.snapshot == null) reviewEpisode = null; addOpen = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                 Text("Log episode")

@@ -108,7 +108,7 @@ class DocumentDetailOfflineStateTest {
     private fun uncached(large:Boolean) {
         render(large)
         compose.awaitText("Not available on this device")
-        assertDocumentTitleGeometry(22f,25.3f)
+        assertDocumentTitleGeometry(21f,26.25f)
         compose.onNodeWithText("Load when online").assertIsDisplayed()
         // Natural-case semantics text (the uppercase-semantics fix in `SectionLabel`).
         compose.onNodeWithText("In the record").assertDoesNotExist()
@@ -140,7 +140,7 @@ class DocumentDetailOfflineStateTest {
         compose.runOnIdle{OfflineState.markOffline(null)}
         compose.onNodeWithContentDescription("Document page 1").assertIsDisplayed()
         compose.onNodeWithText("Not available on this device").assertDoesNotExist()
-        assertDocumentTitleGeometry(24f,26.4f)
+        assertDocumentTitleGeometry(21f,26.25f)
         compose.capture("document-detail-cached-offline-light")
         compose.onNodeWithContentDescription("Page 2 of 2").performClick()
         compose.awaitText("Page 2 of 2")

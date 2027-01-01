@@ -447,10 +447,9 @@ private struct HubEmptyState: View {
 
     var body: some View {
         if canCustomize {
-            BlurredPreview(
+            FirstRunCard(
                 title: HubCopy.EMPTY_HUB_TITLE,
                 description: HubCopy.EMPTY_BUILD_BODY,
-                sample: .CHART,
                 icon: "square.grid.2x2"
             ) {
                 VStack(spacing: 8) {

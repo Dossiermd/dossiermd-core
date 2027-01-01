@@ -567,10 +567,9 @@ struct ExerciseScreen: View {
         if c.daySessions.isEmpty {
             if c.window.isEmpty && c.prAll.isEmpty {
                 // True first run — the page-level empty state.
-                BlurredPreview(
+                FirstRunCard(
                     title: "No workouts logged yet",
-                    description: "Log a workout to start tracking your training — sessions, volume and progress appear like the preview behind this.",
-                    sample: .LIST
+                    description: "Log a workout to start tracking your training — sessions, volume and progress appear here."
                 )
             } else {
                 // Non-blocking: the feed + analytics below still render.

@@ -198,8 +198,6 @@ private fun AllergiesAccountContent(
 
     ScreenColumn(
         "Allergies & intolerances",
-        eyebrow = "Records",
-        intro = "Severe reactions first — this page is read in a hurry.",
     ) {
         when {
             membersState.loading -> ListReadLoading("Loading people")
@@ -256,8 +254,6 @@ private fun AllergiesAuthorizationError(
 ) {
     ScreenColumn(
         "Allergies & intolerances",
-        eyebrow = "Records",
-        intro = "Severe reactions first — this page is read in a hurry.",
     ) {
         ListReadError(
             "Could not load allergies",
@@ -331,8 +327,6 @@ private fun AllergiesPersonContent(
     val list: @Composable () -> Unit = {
         ScreenColumn(
             "Allergies & intolerances",
-            eyebrow = "Records",
-            intro = "Severe reactions first — this page is read in a hurry.",
             // ONE add control, pinned where the drawings put it, instead of a text link that
             // sits below however many allergies the person has.
             footer = if (editable) ({
@@ -364,11 +358,10 @@ private fun AllergiesPersonContent(
                     if (!complete) MutedText(EMERGENCY_INCOMPLETE)
                     if (shown.isEmpty() && complete) {
                         val privateLeftOut = PrivateOmitted.has(listOf("records"), null)
-                        BlurredPreview(
+                        FirstRunCard(
                             title = if (privateLeftOut) "No allergies or intolerances shown" else "No known allergies or intolerances",
                             description = if (privateLeftOut) "Private entries are left out, so there may be one that isn't on this page."
                             else "Record an allergy or intolerance so it's on hand for you and your clinicians.",
-                            sample = SampleKind.LIST,
                         )
                     } else if (shown.isNotEmpty()) {
                         RecordListBody(
@@ -397,8 +390,6 @@ private fun AllergiesPersonContent(
             key(record.id) {
                 ScreenColumn(
                     record.title,
-                    eyebrow = "Records",
-                    intro = "Allergy or intolerance details.",
                     onBack = onBack,
                     footer = if (editable) ({
                         com.dossiermd.ui.design.Button(

@@ -171,7 +171,7 @@ private fun ScopedAssessmentsScreen(
 
     val person = members.firstOrNull { it.id == memberId }
     if (loadedMembers == null || person == null || person.linked_unit_name != null || !session.flag("assessments")) {
-        ScreenColumn("Assessments", eyebrow = "Track · Assessments") {
+        ScreenColumn("Assessments") {
             if (membersState?.isFailure == true) ReadFactSection(membersState.readFact(), "people", onRetry = { refresh++ }) { }
             else if (loadedMembers == null) ListState(membersState, empty = "No people available.", onRetry = { refresh++ }) { }
             else MutedText("Assessments are unavailable for this person.")
@@ -236,7 +236,7 @@ private fun ScopedAssessmentsScreen(
         }
     }
 
-    ScreenColumn("Assessments", eyebrow = "Track · Assessments",
+    ScreenColumn("Assessments",
         intro = "Standardised screening questionnaires. Screening aids, not diagnoses.") {
         notice?.let { Text(it, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
         if (membersState?.isFailure == true) {
@@ -278,10 +278,9 @@ private fun ScopedAssessmentsScreen(
         val byKey = loadedHistory.groupBy { it.questionnaire_key }
         val sections = catalog.filter { byKey.containsKey(it.key) }
         if (loadedHistory.isEmpty()) {
-            BlurredPreview(
+            FirstRunCard(
                 title = "No assessments yet",
-                description = "Take a standardised questionnaire — your scores and trends appear like the preview behind this.",
-                sample = SampleKind.LIST,
+                description = "Take a standardised questionnaire — your scores and trends appear here.",
             )
         } else {
             sections.forEach { def ->

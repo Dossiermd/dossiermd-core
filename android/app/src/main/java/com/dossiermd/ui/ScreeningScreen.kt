@@ -52,7 +52,7 @@ fun ScreeningScreen(
         ?: memberList.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Screening", eyebrow = "Records") {
+        ScreenColumn("Screening") {
             ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
@@ -68,7 +68,7 @@ fun ScreeningScreen(
     val events by featureLoad(session, emptyList(), memberId to refresh) { repo.api.events(fid, memberId, start = SCREENING_EVENTS_START) }
     val hereditary by featureLoad(session, listOf("family_history"), memberId to refresh) { repo.api.hereditaryRisk(fid, memberId) }
 
-    ScreenColumn("Screening", eyebrow = "Records", intro = "Recall intervals and what is due next.") {
+    ScreenColumn("Screening") {
         if (member == null) {
             // The member id can come from `session.selfMemberId` while the ROSTER read
             // FAILED, in which case this spun for ever waiting for a read that already

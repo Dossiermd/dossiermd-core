@@ -195,7 +195,7 @@ private fun SharingAuthorizationOwner(
     var authorizationGeneration by remember { mutableIntStateOf(0) }
     val rejection = authorizationFailure
     if (rejection != null) {
-        ScreenColumn("Shared links", intro = "Review access outside this family", onBack = onBack, titleVariant = ScreenTitleVariant.PROMINENT) {
+        ScreenColumn("Shared links", onBack = onBack, titleVariant = ScreenTitleVariant.PROMINENT) {
             ListReadError(
                 title = "Shared access could not be loaded",
                 description = "Access to shared links was rejected. Try again before showing protected sharing details.",
@@ -422,7 +422,7 @@ private fun SharingProtectedContent(
         it.kind in setOf("document_link", "report_link") && it.status != "active"
     }
     val activeSchedules = overviewState.data?.report_schedules.orEmpty().size
-    val overviewIntro = if (overviewState.data == null) "Review access outside this family"
+    val overviewIntro = if (overviewState.data == null) null
     else "${activePublicLinks.size + activeSchedules} active · ${closedPublicLinks.size} expired or revoked"
     val listPane: @Composable () -> Unit = {
         ScreenColumn(
@@ -859,7 +859,7 @@ private fun SharingMetadataDetail(
     busy: Boolean,
     onAction: () -> Unit,
 ) {
-    ScreenColumn(item.title, eyebrow = "Shared links", intro = "Access details") {
+    ScreenColumn(item.title) {
         SectionCard("Access details") { SharingMetadataBody(item) }
         if (manageable) {
             if (OfflineState.offline) MutedText("Connect to revoke access or clear sharing history.")
