@@ -635,9 +635,10 @@ private fun TodayScreenContent(
                     onLog = { regimen ->
                         if (canTick && supplements?.isSuccess == true) doseLog.defer(listOf(regimen to 1), captureInstant())
                     },
-                    // A dose still to log opens the sheet that logs it; any other row opens its item.
+                    // Every row, a logged one too, opens the sheet: it is about the item, which may
+                    // have another dose due. The item's own page is one tap further.
                     onOpenRow = { row ->
-                        if (canTick && row.actionable && !doseLog.blockedFor(row.regimen.id)) dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
+                        if (canTick) dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
                         else openRegimen(row.regimen)
                     },
                     onOpenRegimen = ::openRegimen,
@@ -656,6 +657,7 @@ private fun TodayScreenContent(
             dueDose?.let { target ->
                 DueDoseSheet(
                     repo, session, doseLog, target, today.toString(), memberName = firstName,
+                    answeredRows = rows.filter { it.regimen.id == target.item?.id }.takeIf { own -> own.none { it.actionable } }.orEmpty(),
                     onOpenItem = { dueDose = null; openRegimen(it) },
                     onDismiss = { dueDose = null },
                     onSnoozed = { doseMessage = it },
