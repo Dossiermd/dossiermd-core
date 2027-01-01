@@ -183,9 +183,15 @@ async def test_a_write_only_token_neither_changes_nor_reads_a_stored_dose(client
     for _ in range(2):
         r = await client.post(f"/api/v1/supplements/{sid}/log", json=evening, headers=keyed)
         assert r.status_code == 201, r.text
-    await _log(client, base, sid, h, taken_on=day, reminder_time="20:00")
+    at = {"taken_at": _at("20:05")}
+    await _log(client, base, sid, h, taken_on=day, reminder_time="20:00", **at)
     r = await client.post(f"/api/v1/supplements/{sid}/log", json=evening, headers=keyed)
-    assert r.status_code == 409, r.text
+    assert (r.status_code, r.json()["status"], r.json()["taken_at"]) == (201, "skipped", None)
+    # No reminder is left to hide, so one more dose is simply added.
+    r = await client.post(f"/api/v1/supplements/{sid}/log", json={"taken_on": day}, headers=pat)
+    assert r.status_code == 201, r.text
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"]) == (2, 1)
     # A token that may read them too answers the skip itself, as the app does.
     both = ["supplements:read", "supplements:write"]
     pat = _auth(await _mint(client, h["Authorization"].split()[1], both))

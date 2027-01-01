@@ -2318,7 +2318,7 @@ async def log_intake(
     that answer. Either would otherwise count twice and hide the day's next reminder.
 
     ``add_only``: for a caller that may not change what is stored. Where either rule applies it is
-    refused (``DoseAnswered``) and nothing is logged."""
+    refused (``DoseAnswered``) and nothing is logged, unless there is no reminder left to hide."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -2359,11 +2359,14 @@ async def log_intake(
     if status == "taken" and any(d.status == "skipped" for d in day_doses):
         skip = await _replaced_skip(session, supp, reminder, taken_on, day_doses, taken_at)
         if skip is not None:
-            if add_only:
+            if not add_only:
+                if reminder is None and skip.reminder_event_id is not None:
+                    reminder = await session.get(CalendarEvent, skip.reminder_event_id)
+                day_doses.remove(skip)
+            elif reminder is not None or await _unanswered_times(session, supp, taken_on):
                 raise DoseAnswered
-            if reminder is None and skip.reminder_event_id is not None:
-                reminder = await session.get(CalendarEvent, skip.reminder_event_id)
-            day_doses.remove(skip)
+            else:
+                skip = None
     if reminder_event_id is None and reminder is not None:
         taken_up = any(_answers(d, reminder, taken_on) for d in day_doses)
         reminder_event_id = None if taken_up else reminder.id
@@ -2472,6 +2475,14 @@ async def _answer_to(
     return next((d for d in reversed(doses) if d.status == "taken"), doses[-1])
 
 
+async def _unanswered_times(
+    session: AsyncSession, supp: Supplement, day: datetime.date
+) -> list[str]:
+    reminders = await _reminders_on(session, supp, day)
+    covered = await covered_dose_reminders(session, [(e, day) for e in reminders])
+    return [e.scheduled_time or "" for e in reminders if (e.id, day) not in covered]
+
+
 async def _replaced_skip(
     session: AsyncSession,
     supp: Supplement,
@@ -2501,9 +2512,7 @@ async def _replaced_skip(
         if local.date() >= day:
             by_then = local.strftime("%H:%M") if local.date() == day else "24:00"
     skip = next((d for d in reversed(skips) if (d.reminder_time or "") <= by_then), skips[0])
-    reminders = await _reminders_on(session, supp, day)
-    covered = await covered_dose_reminders(session, [(e, day) for e in reminders])
-    unanswered = [e.scheduled_time or "" for e in reminders if (e.id, day) not in covered]
+    unanswered = await _unanswered_times(session, supp, day)
     ((target, _),) = (await _doses_by_day(session, {(supp.id, day)})).values()
     if target - len(doses) > len(unanswered):
         return None  # a dose without a time is still open
