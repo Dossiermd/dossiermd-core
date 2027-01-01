@@ -172,7 +172,7 @@ async def test_a_write_only_token_neither_changes_nor_reads_a_stored_dose(client
     body = {"taken_on": day, "reminder_time": "08:00"}
     for again in (body, {**body, "status": "skipped"}):
         r = await client.post(f"/api/v1/supplements/{sid}/log", json=again, headers=pat)
-        assert (r.status_code, r.json()["error"]["code"]) == (409, "dose_answered"), r.text
+        assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict"), r.text
         assert skip["id"] not in r.text
     row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
     assert (row["doses_today"], row["skipped_today"]) == (0, 1)

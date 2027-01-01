@@ -2318,7 +2318,7 @@ async def log_intake(
     that answer. Either would otherwise count twice and hide the day's next reminder.
 
     ``add_only``: for a caller that may not change what is stored. Where either rule applies it is
-    refused (409 ``dose_answered``) and nothing is logged."""
+    refused (``DoseAnswered``) and nothing is logged."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -2353,14 +2353,14 @@ async def log_intake(
         answer = await _answer_to(session, supp, reminder, taken_on, day_doses)
         if answer is not None:
             if add_only:
-                raise _dose_answered()
+                raise DoseAnswered
             return answer
     skip: SupplementIntake | None = None
     if status == "taken" and any(d.status == "skipped" for d in day_doses):
         skip = await _replaced_skip(session, supp, reminder, taken_on, day_doses, taken_at)
         if skip is not None:
             if add_only:
-                raise _dose_answered()
+                raise DoseAnswered
             if reminder is None and skip.reminder_event_id is not None:
                 reminder = await session.get(CalendarEvent, skip.reminder_event_id)
             day_doses.remove(skip)
@@ -2441,9 +2441,11 @@ async def _reminders_on(
 DOSE_TAKEN_EARLY = datetime.timedelta(hours=1)
 
 
-def _dose_answered() -> HTTPException:
-    message = "That dose was already logged as taken or skipped. Change it in DossierMD."
-    return HTTPException(409, {"code": "dose_answered", "message": message})
+class DoseAnswered(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            409, "That dose was already logged as taken or skipped. Change it in DossierMD."
+        )
 
 
 def _answers(dose: SupplementIntake, reminder: CalendarEvent, day: datetime.date) -> bool:
