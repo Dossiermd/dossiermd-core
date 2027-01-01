@@ -762,7 +762,8 @@ async def test_log_dose_taken_on_uses_schedule_day(client, store, connector_on):
 
 
 async def test_log_dose_leaves_a_skipped_dose_as_it_is(client, store, connector_on):
-    """The assistant only adds: the app turns the skip into the taken dose, this tool must not."""
+    """The assistant only adds. The app turns the skip into the taken dose; this tool says no,
+    because a second entry for that dose would hide the day's next reminder."""
     session_token, fid, member_id, raw = await _writer(client, "mcp-writes-skip@example.com")
     created = await client.post(
         f"/families/{fid}/supplements",
@@ -790,10 +791,12 @@ async def test_log_dose_leaves_a_skipped_dose_as_it_is(client, store, connector_
         "idempotency_key": "dose-entry-skipped",
     }
     preview = await _preview(client, raw, "log_dose", args)
-    written = await _confirm(client, raw, "log_dose", args, preview["preview_token"])
-    assert written["written"] is True, written
-    assert written["id"] != skipped.json()["id"]
-    assert await _count(SupplementIntake, fid) == 2
+    refused = await _confirm(client, raw, "log_dose", args, preview["preview_token"])
+    assert "dose_answered" in str(refused), refused
+    async with db.SessionLocal() as session:
+        kept = await session.get(SupplementIntake, uuid.UUID(skipped.json()["id"]))
+        assert kept is not None and kept.status == "skipped"
+    assert await _count(SupplementIntake, fid) == 1
 
 
 # --- add_event -------------------------------------------------------------------------------

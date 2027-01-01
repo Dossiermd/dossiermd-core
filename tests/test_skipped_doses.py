@@ -163,23 +163,29 @@ async def test_a_skipped_dose_marked_done_on_a_full_day_is_removed(client, monke
 
 @pytest.mark.asyncio
 async def test_a_write_only_token_neither_changes_nor_reads_a_stored_dose(client, monkeypatch):
-    base, sid, h, _, _ = await _dose_day(
+    base, sid, h, _, listed = await _dose_day(
         client, monkeypatch, "skip-token@example.com", [{"time": "08:00"}, {"time": "20:00"}]
     )
     pat = _auth(await _mint(client, h["Authorization"].split()[1], ["supplements:write"]))
     day = datetime.date.today().isoformat()
     skip = await _log(client, base, sid, h, status="skipped", taken_on=day, reminder_time="08:00")
     body = {"taken_on": day, "reminder_time": "08:00"}
-    r = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
-    assert r.status_code == 201, r.text
-    assert r.json()["id"] != skip["id"]
+    for again in (body, {**body, "status": "skipped"}):
+        r = await client.post(f"/api/v1/supplements/{sid}/log", json=again, headers=pat)
+        assert (r.status_code, r.json()["error"]["code"]) == (409, "dose_answered"), r.text
+        assert skip["id"] not in r.text
     row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
-    assert (row["doses_today"], row["skipped_today"]) == (1, 1)
-    r = await client.post(
-        f"/api/v1/supplements/{sid}/log", json={**body, "status": "skipped"}, headers=pat
-    )
+    assert (row["doses_today"], row["skipped_today"]) == (0, 1)
+    assert await listed() == ["20:00"]
+    # Its own skip, marked as taken in the app since: a repeat of the request is not shown that.
+    keyed = {**pat, "Idempotency-Key": str(uuid.uuid4())}
+    evening = {"taken_on": day, "reminder_time": "20:00", "status": "skipped"}
+    for _ in range(2):
+        r = await client.post(f"/api/v1/supplements/{sid}/log", json=evening, headers=keyed)
+        assert r.status_code == 201, r.text
+    await _log(client, base, sid, h, taken_on=day, reminder_time="20:00")
+    r = await client.post(f"/api/v1/supplements/{sid}/log", json=evening, headers=keyed)
     assert r.status_code == 409, r.text
-    assert skip["id"] not in r.text
     # A token that may read them too answers the skip itself, as the app does.
     both = ["supplements:read", "supplements:write"]
     pat = _auth(await _mint(client, h["Authorization"].split()[1], both))

@@ -99,13 +99,19 @@ async def _replayed_intake(
     family_id: uuid.UUID,
     supplement_id: uuid.UUID,
     intake_id: uuid.UUID,
+    status: str,
 ) -> SupplementIntakeOut:
     """The dose a repeated ``Idempotency-Key`` already logged, with no decryption: a write-only
     token never reads stored text back, so ``dose`` is null whatever the first request said.
     The app's log shares the receipts, so the key may name a dose of another item, even a "Keep
-    private" one: that is refused without saying which."""
+    private" one: that is refused without saying which. So is a skip marked as taken since."""
     intake = await session.get(SupplementIntake, intake_id, populate_existing=True)
-    if intake is None or intake.family_id != family_id or intake.supplement_id != supplement_id:
+    if (
+        intake is None
+        or intake.family_id != family_id
+        or intake.supplement_id != supplement_id
+        or intake.status != status
+    ):
         raise HTTPException(409, "Idempotency-Key already used for another or a removed dose")
     return SupplementIntakeOut.model_validate(intake)
 
@@ -151,7 +157,7 @@ async def log_supplement_v1(
     )
     if isinstance(reservation, Replayed):
         return await _replayed_intake(
-            session, caller.family_id, supplement_id, reservation.resource_id
+            session, caller.family_id, supplement_id, reservation.resource_id, req.status
         )
     supp = await get_supplement(session, caller.family_id, supplement_id)
     # No `taken_on`: dated like the app's log.
@@ -168,7 +174,7 @@ async def log_supplement_v1(
         dose=req.dose,
         status=req.status,
         reminder_time=req.reminder_time if req.reminder_on in (None, taken_on) else None,
-        # A write-only token adds: it changes no stored entry and is told of none.
+        # A write-only token changes no stored entry and is shown none, only that there is one.
         add_only=not caller.has_scope("supplements:read"),
     )
     if reservation is not None:
