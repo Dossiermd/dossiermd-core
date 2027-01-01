@@ -4,7 +4,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /** An Undo completion and its eventual durable write share one key. TWIN: iOS CaptureIdentity.swift. */
-class CaptureIdentity(val idempotencyKey: String, val notificationId: String? = null, val sourceDocumentId: String? = null, val capturedAtEpochMs: Long? = null, val ownerGeneration: Long? = null, val frozenBodyJson: String? = null, val userId: String? = null, val familyId: String? = null, val endpoint: String? = null) : AbstractCoroutineContextElement(Key) {
+class CaptureIdentity(val idempotencyKey: String, val sourceDocumentId: String? = null, val capturedAtEpochMs: Long? = null, val ownerGeneration: Long? = null, val frozenBodyJson: String? = null, val userId: String? = null, val familyId: String? = null, val endpoint: String? = null) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<CaptureIdentity>
 }
 

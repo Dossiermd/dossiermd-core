@@ -670,19 +670,17 @@ class OfflineQueueTest {
     }
     @Test fun refusalDetailAndReminderIdentitySurviveRestartAndRetry() = runBlocking {
         val q = queue()
-        val captured = entry(7, "dose").copy(pathSuffix = "doses", notificationId = "reminder-7")
+        val captured = entry(7, "dose").copy(pathSuffix = "doses")
         q.enqueue(captured)
         val detail = """{"detail":{"message":"Already logged","entry_id":"existing"}}"""
         q.setFailure(captured.idempotencyKey, 409, detail)
         val reopened = queue()
         val refused = reopened.snapshot().single()
         assertEquals(detail, refused.failureBody)
-        assertEquals("reminder-7", refused.notificationId)
         assertTrue(!refused.willReplay)
         reopened.setFailure(captured.idempotencyKey, null)
         val retry = reopened.snapshot().single()
         assertNull(retry.failureBody)
-        assertEquals("reminder-7", retry.notificationId)
         assertTrue(retry.willReplay)
     }
 

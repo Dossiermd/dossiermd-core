@@ -304,6 +304,7 @@ struct MainShell: View {
                 compactShell
             }
         }
+        .dueDoseSheet(vm, session, shellMembers.value ?? [], navigate: navigate)
         // Slim shell-owned banner while reads come from the encrypted offline vault
         // (Android renders it under the top app bar; here it tops the whole shell).
         .safeAreaInset(edge: .top, spacing: 0) {

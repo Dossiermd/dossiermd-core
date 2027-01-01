@@ -357,7 +357,7 @@ describe("HomePage — today's doses", () => {
       dose: null, dose_unit: null, doses_today: 0, taken_today: false }]);
     renderHome({ role });
     const card = await screen.findByRole("region", { name: "Your doses today" });
-    const row = within(card).getByRole("link", { name: "No amount" }).parentElement!;
+    const row = within(card).getByRole(role === "owner" ? "button" : "link", { name: "No amount" }).parentElement!;
     expect(row.textContent).not.toMatch(/·\s*·/);
     expect(row.textContent).toMatch(/No amount · /);
   });
@@ -541,7 +541,8 @@ describe("private regimen display", () => {
     renderHome();
     expect((await screen.findAllByText("Kept private")).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/7.5 mg/).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link").some(link => link.getAttribute("href") === `/medications/${SELF.id}?item=m-private`)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Zinnia private name" }));
+    expect((await screen.findByRole("link", { name: "Open Zinnia private name" })).getAttribute("href")).toBe(`/medications/${SELF.id}?item=m-private`);
   });
   it.each(["owner", "viewer"] as const)("withholds another person's private course from %s and missing-self aggregates", async role => {
     members = demoMembers.map(m => ({ ...m, is_self: false, user_id: null }));

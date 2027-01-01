@@ -31,20 +31,6 @@ class CaptureReceiptIdentityTest {
         assertEquals(frozen.frozenBodyJson, seen?.frozenBodyJson)
     }
 
-    @Test fun aReminderIdRidesTheSameAttemptWithoutRekeyingIt() = runBlocking {
-        var seen: CaptureIdentity? = null
-        val receipt = withContext(frozen) {
-            captureWithReceipt("notification-1") { seen = currentCoroutineContext()[CaptureIdentity]; QuickLogOutcome.SYNCED }
-        }
-        assertEquals("runner-key-0001", receipt.key)
-        assertEquals("runner-key-0001", seen?.idempotencyKey)
-        assertEquals("notification-1", seen?.notificationId)
-        assertEquals(frozen.capturedAtEpochMs, seen?.capturedAtEpochMs)
-        assertEquals(frozen.ownerGeneration, seen?.ownerGeneration)
-        assertEquals(frozen.frozenBodyJson, seen?.frozenBodyJson)
-        assertEquals(frozen.endpoint, seen?.endpoint)
-    }
-
     @Test fun outsideTheRunnerEachReceiptMintsItsOwnKey() = runBlocking {
         var seen: String? = null
         val first = captureWithReceipt { seen = currentCoroutineContext()[CaptureIdentity]?.idempotencyKey; QuickLogOutcome.CAPTURED }

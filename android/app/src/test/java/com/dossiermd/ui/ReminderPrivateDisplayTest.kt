@@ -285,15 +285,22 @@ class ReminderPrivateDisplayTest {
         compose.onAllNodesWithText("7.5", substring = true).onFirst().assertExists()
         compose.onNodeWithText("Zinnia other medicine", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Zinnia self medicine 7.5 mg", substring = true).performClick()
+        compose.awaitText("Open Zinnia self medicine")
+        compose.onNodeWithText("Open Zinnia self medicine").performClick()
         assertEquals("medications/mem-1?item=m1", opened)
     }
-    @Test fun notificationSummaryStaysNeutralAndExplicitDialogMatchesPersonAndItem() {
+    @Test fun notificationSummaryStaysNeutralAndTheSheetMatchesPersonAndItem() {
         api.on("families/$FAMILY_ID/notifications", """[{"id":"n1","member_id":"mem-1","member_name":"Maya","kind":"reminder","event_type":"supplement","supplement_id":"m1","title":"Medication reminder","read":false,"scheduled_for":"2026-09-07"}]""")
         api.on("families/$FAMILY_ID/supplements", """[
             {"id":"m1","member_id":"mem-2","name":"Wrong record sentinel","active":true},
             {"id":"m1","member_id":"mem-1","kind":"medication","name":"Zinnia private name","dose":7.5,"dose_unit":"mg","active":true,"frequency":"daily","exclude_from_processing":true}]""")
-        val repo = api.repository()
-        compose.renderScreen { NotificationsScreen(repo, testSession(), {}, {}) }
+        val session = testSession()
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        val sheet = mutableStateOf(false)
+        compose.renderScreen {
+            NotificationsScreen(vm.repo, session, {}, {}, onOpenDose = { sheet.value = true })
+            if (sheet.value) DueDoseSheet(vm.repo, session, rememberDoseLog(vm, session), DueDoseTarget("mem-1"), today.toString(), null, {}, {}, {})
+        }
         compose.awaitText("Medication reminder")
         compose.onNodeWithText("Zinnia private name").assertDoesNotExist()
         compose.onNodeWithText("Medication reminder").performClick()

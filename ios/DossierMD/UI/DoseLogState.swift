@@ -14,7 +14,8 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
     /// stays guarded meanwhile. TWIN: Android DoseLogState.held.
     @Published private(set) var held: [HeldDose] = []
     private var owner: String?
-    private var settledWrites = 0
+    /// How many doses were settled so far: a read that began at the current number has them all.
+    private(set) var settledWrites = 0
     private struct SettledDose { let version: Int; let memberId: String? }
     private var settled: [String: SettledDose] = [:]
     private var blockedKeys: [String: String] = [:]
@@ -61,9 +62,9 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
     /// The committed dose is one frozen keyed attempt through the canonical runner: the Undo echo's
     /// key is the queue key, and Retry resends these exact bytes. TWIN: Android MainViewModel.doseLogFor.
     func deferDose(_ repo: DossierMDRepository, _ user: String, _ family: String, _ regimen: SupplementOut, _ captured: String,
-        body: SupplementIntakeCreate? = nil) {
+        body: SupplementIntakeCreate? = nil, joining: Bool = false) {
         configure(user, family)
-        guard !blockedIds.contains(regimen.id) else { return }
+        guard free(regimen.id, joining) else { return }
         let key = UUID().uuidString
         let intake = body ?? SupplementIntakeCreate(taken_at: captured)
         guard let bodyJson = try? captureBodyJson(intake) else { return }
@@ -74,7 +75,7 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
         deferCapture(entry, regimenId: regimen.id, name: regimen.name, memberId: regimen.member_id, owner: writeOwner,
             onTick: { await repo.holdTicked([entry], generation: writeOwner.epoch) },
             onUndo: { await repo.undoTicked([entry.idempotencyKey]) },
-            onRelease: { repo.releaseTicked([entry.idempotencyKey]) }) { frozen in
+            onRelease: { repo.releaseTicked([entry.idempotencyKey]) }, joining: joining) { frozen in
             await runFormWrite(snapshot: frozen) { snapshot in
                 try await repo.logSupplementIntake(snapshot.owner.familyId, regimen.id,
                     try snapshot.decoded(SupplementIntakeCreate.self), idempotencyKey: snapshot.key)
@@ -82,28 +83,40 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
         }
     }
 
+    /// Whether a dose of [regimenId] may be armed: not while another waits to be saved, except one that
+    /// joins the same undo window.
+    private func free(_ regimenId: String, _ joining: Bool) -> Bool {
+        !blockedIds.contains(regimenId) || (joining && blockedKeys[regimenId].map(undoKeys.contains) == true)
+    }
+
     // The same provisional transaction is used by every checklist; nothing is sent until Undo closes.
     // [onTick] puts the dose on disk meanwhile, held back, so the app closing cannot lose it (true
     // once it is there), and [onUndo] takes it off again. [onRelease] leaves a stored dose whose own send
     // never took it to the queue (true when the queue sends it). TWIN: Android DoseLogState's.
     // [send] is the dose's keyed sender (deferDose's runFormWrite); [owner] the attempt's owner.
+    // [joining] adds the dose to the open undo window, so that one Undo takes back all of them.
     func deferCapture(_ entry: OfflineQueue.PendingWrite, regimenId: String, name: String, memberId: String? = nil,
         owner writeOwner: WriteOwner? = nil, onTick: (() async -> Bool)? = nil, onUndo: (() async -> Void)? = nil,
-        onRelease: (() -> Bool)? = nil, send: @escaping (WriteSnapshot) async -> FormWriteResult) {
-        guard !blockedIds.contains(regimenId) else { return }
-        flush()
+        onRelease: (() -> Bool)? = nil, joining: Bool = false, send: @escaping (WriteSnapshot) async -> FormWriteResult) {
+        guard free(regimenId, joining) else { return }
+        if !joining { flush() }
         let key = entry.idempotencyKey
         provisional.append(entry); blockedIds.insert(regimenId); blockedKeys[regimenId] = key
-        settled.removeValue(forKey: regimenId); undoKeys = [key]
-        message = "\(name) marked taken"
+        settled.removeValue(forKey: regimenId); undoKeys.insert(key)
+        message = undoKeys.count == 1 ? "\(name) marked taken" : "\(undoKeys.count) doses marked taken"
         let capturedOwner = owner
         // Frozen at the tick: the body is the echo's own bytes, the capture moment is now.
         let snapshot = WriteSnapshot(
             owner: writeOwner ?? WriteOwner(epoch: nil, userId: "", familyId: entry.familyId, subjectId: memberId ?? "", endpoint: entry.pathSuffix),
             bodyJson: entry.bodyJson, key: key, capturedAtEpochMs: RetryClock.system.wallMs())
         let ticked = onTick.map { save in Task { @MainActor in await save() } }
-        discard = { Task { @MainActor in if await ticked?.value == true { await onUndo?() } } }
+        let joinedDiscard = discard, joinedCommit = commit
+        discard = {
+            joinedDiscard?()
+            Task { @MainActor in if await ticked?.value == true { await onUndo?() } }
+        }
         commit = { [weak self] in
+            joinedCommit?()
             Task { @MainActor in
                 // The tick's own save first, so it can never come after this one and hold a dose already sent.
                 _ = await ticked?.value
@@ -117,6 +130,7 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
                     result, capturedOwner)
             }
         }
+        timer?.cancel()
         timer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }

@@ -84,7 +84,7 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
   changed (`/digest`) and the Dashboard, and both old routes redirect to `/`. A dark band (the
   app's own `.dark` tokens scoped to that subtree) leads with the one-line answer
   (`lib/home.ts` `homeAnswer`), today's doses (`components/home/TodayDoses`, which logs through
-  `QuickDoseDialog`) and the family timeline (`components/home/NowLine` over
+  `QuickDoseDialog`, and whose due rows open `SupplementReminderDialog`) and the family timeline (`components/home/NowLine` over
   `lib/homeTimeline.ts`, which replays the signal sweep day by day to find when each finding
   began). Below it, "Behind you" (What needs you via `SignalList`, `WhatChanged`, Waiting on you)
   and "Now & ahead" (`ComingUpCard`, `MeasurementSparklines variant="panel"`); every card under the

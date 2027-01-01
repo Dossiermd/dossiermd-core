@@ -247,19 +247,14 @@ internal data class CaptureReceipt(val key: String, val outcome: com.dossiermd.d
         }
     }
 }
-internal suspend fun captureWithReceipt(notificationId: String? = null, write: suspend () -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
+internal suspend fun captureWithReceipt(write: suspend () -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
     // Inside the canonical keyed runner the attempt's own identity (key, frozen bytes, owner)
     // already travels in the context; a fresh key here would turn Retry into a second entry.
     kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]?.let { attempt ->
-        if (notificationId == null || attempt.notificationId == notificationId) return CaptureReceipt(attempt.idempotencyKey, write())
-        // A reminder's id rides the same attempt, so the reminder is marked once it is confirmed.
-        val withReminder = com.dossiermd.data.offline.CaptureIdentity(attempt.idempotencyKey, notificationId,
-            attempt.sourceDocumentId, attempt.capturedAtEpochMs, attempt.ownerGeneration, attempt.frozenBodyJson,
-            attempt.userId, attempt.familyId, attempt.endpoint)
-        return CaptureReceipt(attempt.idempotencyKey, kotlinx.coroutines.withContext(withReminder) { write() })
+        return CaptureReceipt(attempt.idempotencyKey, write())
     }
     val key = java.util.UUID.randomUUID().toString()
-    return CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key, notificationId)) { write() })
+    return CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key)) { write() })
 }
 
 @Composable

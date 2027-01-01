@@ -236,7 +236,7 @@ enum Reminders {
 
     /// The doses logged on this phone that the server may not have yet: the offline queue's, and the
     /// widget's taps the app has not handed to it. A stuck tap may never arrive, so it counts for nothing.
-    private static func loggedHere(_ repo: DossierMDRepository, familyId: String) async -> [OfflineQueue.PendingWrite] {
+    static func loggedHere(_ repo: DossierMDRepository, familyId: String) async -> [OfflineQueue.PendingWrite] {
         // The taps first: one handed over meanwhile is then in both, under the same key.
         let taps = WidgetActionQueue.pending().filter { $0.kind == .dose && !$0.isStuck }
         let queued = await repo.offlineQueue()?.projectionSnapshot() ?? []
@@ -304,7 +304,16 @@ enum Reminders {
         }
         let wanted = dosesToSchedule(open, listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
         let wantedIds = Set(wanted.map(\.id))
-        publication.remove(pending.map(\.identifier).filter { !wantedIds.contains($0) && !covered.contains($0) }, lease: lease)
+        // A snoozed dose waits past its own time ([snoozed]) for as long as it is still due. The regimen
+        // says nothing about a day that is over.
+        let dueIds = Set(due.map(\.id))
+        let snoozed = Set(pending.map(\.identifier).filter { id in
+            guard let dose = scheduled[id], !dose.takenDown, dose.atMs > Int64(now.timeIntervalSince1970 * 1000) else { return false }
+            return dueIds.contains(id) || doseNoticeDay(id).map { $0 < todayIn(dose.zone, now: now) } == true
+        })
+        publication.remove(pending.map(\.identifier).filter {
+            !wantedIds.contains($0) && !covered.contains($0) && !snoozed.contains($0)
+        }, lease: lease)
         let waiting = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
         for slot in wanted {
             guard !Task.isCancelled, publication.isCurrent(lease) else { return }
@@ -342,11 +351,24 @@ enum Reminders {
         await pollNow()
     }
 
-    /// Snoozed on this phone: its notice goes now, and the feed's is posted when the snooze ends.
-    static func snoozed(_ repo: DossierMDRepository, _ n: NotificationOut) {
+    /// Snoozed on this phone for an hour: its notice goes now. A dose's is handed to the system for the
+    /// end of the snooze, because the app may not run then; any other waits for the feed to list it again.
+    /// TWIN: Android notify/Reminders.kt `snoozed`, whose poll arms a wake for that moment.
+    @discardableResult
+    static func snoozed(_ repo: DossierMDRepository, _ n: NotificationOut, now: Date = Date()) -> Task<Void, Never>? {
         let publication = repo.tokens.reminderPublication
-        guard let lease = publication.capture() else { return }
-        publication.remove([n.id] + [doseNoticeId(n)].compactMap { $0 }, lease: lease)
+        guard let lease = publication.capture() else { return nil }
+        let id = doseNoticeId(n)
+        let recorded = id.flatMap { publication.scheduledDoses(lease: lease)?[$0] }
+        publication.remove([n.id] + [id].compactMap { $0 }, lease: lease)
+        guard let id else { return nil }
+        let at = now.addingTimeInterval(3600)
+        let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
+        let notice = notificationRequest(n, familyId: lease.scope.familyId, lockArmed: lockArmed, ownerStamp: lease.requestOwnerStamp)
+        let request = timedRequest(notice, id: id, at: at, lockArmed: lockArmed)
+        let dose = ScheduledDose(atMs: Int64(at.timeIntervalSince1970 * 1000), neutral: lockArmed,
+                                 cover: recorded?.cover ?? 1, zone: recorded?.zone ?? displayZone().identifier)
+        return Task { _ = await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
     }
 
     /// The notice the feed would post for this dose, handed to the system for its time. With an app
@@ -358,6 +380,10 @@ enum Reminders {
                                   due_on: slot.day, event_type: "supplement", supplement_id: slot.supplementId,
                                   title: slot.title, scheduled_for: slot.day, scheduled_time: slot.time)
         let notice = notificationRequest(row, familyId: familyId, lockArmed: lockArmed, ownerStamp: ownerStamp)
+        return timedRequest(notice, id: slot.id, at: slot.at, lockArmed: lockArmed)
+    }
+
+    private static func timedRequest(_ notice: UNNotificationRequest, id: String, at: Date, lockArmed: Bool) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = notice.content.title
         content.body = notice.content.body
@@ -367,9 +393,9 @@ enum Reminders {
         // An exact instant: the phone changing time zone doesn't move it.
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(secondsFromGMT: 0)!
-        let at = utc.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: slot.at)
-        return UNNotificationRequest(identifier: slot.id, content: content,
-                                     trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: false))
+        let moment = utc.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: at)
+        return UNNotificationRequest(identifier: id, content: content,
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: moment, repeats: false))
     }
 
     private static func sameNotice(_ a: UNNotificationContent, _ b: UNNotificationContent) -> Bool {
@@ -748,8 +774,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         }
 
         // Default tap → consume the deep-link (validated against the allowlist in MainShell).
+        // A dose reminder has none: it opens the sheet that logs the dose.
         if let route = info["route"] as? String {
             Task { @MainActor in PendingNav.shared.route = route }
+        } else if let familyId = info["family_id"] as? String, let memberId = info["member_id"] as? String {
+            Task { @MainActor in PendingDose.shared.target = DueDoseTarget(familyId: familyId, memberId: memberId) }
         }
         completionHandler()
     }

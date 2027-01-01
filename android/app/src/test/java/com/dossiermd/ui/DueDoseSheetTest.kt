@@ -1,0 +1,249 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performTextReplacement
+import com.dossiermd.data.NotificationOut
+import com.dossiermd.data.SupplementIntakeCreate
+import com.dossiermd.data.SupplementOut
+import com.google.gson.Gson
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The due-dose sheet through the real shell: from Today's "Due now" row and from a tapped reminder. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class DueDoseSheetTest {
+    @get:Rule val sessionHarnessCleanup = SessionHarnessCleanupRule()
+    @get:Rule val compose = createComposeRule()
+    private val base = "families/$FAMILY_ID"
+    private val api = FakeApi()
+    private var previousZone: String? = null
+    private lateinit var day: LocalDate
+
+    private fun item(id: String, name: String, member: String = "mem-1") =
+        """{"id":"$id","member_id":"$member","kind":"medication","active":true,"name":"$name","dose":10,"dose_unit":"mg","frequency":"daily","target_per_day":1,"started_on":"2026-08-01","timing":"morning"}"""
+    private fun note(item: String, time: String, member: String = "mem-1") =
+        """{"id":"note-$item","kind":"reminder","event_type":"supplement","title":"Take it","member_id":"$member","supplement_id":"$item","due_on":"$day","scheduled_time":"$time"}"""
+
+    @Before fun setup() {
+        previousZone = DateFormatPrefs.timeZone
+        DateFormatPrefs.timeZone = "UTC"
+        day = LocalDate.now(ZoneOffset.UTC)
+        ActivePerson.memberId = "mem-1"
+        PendingNav.route = null
+        PendingDose.clear()
+        OfflineState.markOnline()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        if (!androidx.work.WorkManager.isInitialized()) {
+            androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().build())
+        }
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]""")
+            .on("$base/supplements", "[${item("lis", "Lisinopril")},${item("met", "Metformin")}]")
+            .on("$base/supplement-intakes", "[]")
+            .on("$base/notifications", "[${note("met", "09:00")},${note("lis", "08:00")}]")
+            .on("$base/usage", "{}").on("$base/events", "[]")
+            .onMethod("$base/notifications/note-lis/snooze", "POST", "", statusCode = 204)
+        listOf("lis", "met").forEach {
+            api.onMethod("$base/supplements/$it/log", "POST", """{"id":"srv-$it","supplement_id":"$it","member_id":"mem-1","taken_on":"$day"}""")
+        }
+    }
+
+    @After fun teardown() {
+        api.stop()
+        ActivePerson.memberId = null
+        PendingNav.route = null
+        PendingDose.clear()
+        DateFormatPrefs.timeZone = previousZone
+    }
+
+    /** A set day, so a picture doesn't change with the calendar. */
+    private fun pictureDay() {
+        day = LocalDate.of(2026, 10, 19)
+        api.on("$base/notifications", "[${note("lis", "08:00")},${note("met", "09:00")}]")
+    }
+
+    private fun render(role: String = "owner") {
+        val session = testSession(role = role)
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        compose.renderScreen { MainShell(vm, AuthState.LoggedIn(session), foregroundServices = false, homeToday = { day }) }
+        compose.waitForIdle()
+    }
+
+    private fun inSheet(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(DUE_DOSE_SHEET_TAG)))
+    private fun sheets() = compose.onAllNodesWithTag(DUE_DOSE_SHEET_TAG).fetchSemanticsNodes().size
+    private fun openRow(name: String) {
+        compose.awaitText("Due now")
+        compose.onNode(hasContentDescription("$name 10 mg", substring = true) and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntilShowing(5_000) { sheets() == 1 }
+    }
+    private fun logged(item: String): List<SupplementIntakeCreate> =
+        api.requestBodies.filter { it.first == "POST" && it.second == "$base/supplements/$item/log" }
+            .map { Gson().fromJson(it.third, SupplementIntakeCreate::class.java) }
+
+    @Test fun theRowOpensTheSheetAndOnlyTakenNowLogsTheDose() {
+        render()
+        openRow("Lisinopril")
+        compose.awaitText("Due 8:00 AM")
+        assertTrue("opening the sheet logged a dose", logged("lis").isEmpty())
+        inSheet("Taken now").performClick()
+        compose.waitUntilShowing(5_000) { sheets() == 0 && compose.countOf("Undo") == 1 }
+        compose.waitUntilShowing(15_000) { logged("lis").isNotEmpty() }
+        val sent = logged("lis").single()
+        assertEquals("08:00" to day.toString(), sent.reminder_time to sent.reminder_on)
+        assertNull("the item's own dose is implied", sent.dose)
+    }
+
+    @Test fun aDifferentDoseIsLoggedWithItsTime() {
+        render()
+        openRow("Lisinopril")
+        compose.awaitText("Due 8:00 AM")
+        inSheet("Taken earlier, or a different dose").performClick()
+        inSheet("Dose taken").performTextReplacement("5 mg")
+        inSheet("Log dose").performClick()
+        compose.waitUntilShowing(15_000) { logged("lis").isNotEmpty() }
+        assertEquals("5 mg", logged("lis").single().dose)
+    }
+
+    @Test fun remindMeInAnHourSnoozesTheReminderAndLogsNothing() {
+        render()
+        openRow("Lisinopril")
+        compose.awaitText("Remind me in an hour")
+        inSheet("Remind me in an hour").performClick()
+        compose.waitUntilShowing(5_000) { sheets() == 0 }
+        compose.awaitText("You'll be reminded about Lisinopril in an hour.")
+        assertTrue(api.requestUrls.any { it.contains("note-lis/snooze?minutes=60") })
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    @Test fun aTappedReminderOpensItsOneDueDose() {
+        pictureDay()
+        api.on("$base/notifications", "[${note("lis", "08:00")}]")
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("Due 8:00 AM")
+        compose.captureDialog("due-dose-sheet")
+        inSheet("Remind me in an hour").assertIsEnabled()
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    @Test fun aFailedReadSaysSoAndCanBeTriedAgain() {
+        api.on("$base/supplements", "{}", 503)
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("Couldn't check which doses are due.")
+        api.on("$base/supplements", "[${item("lis", "Lisinopril")},${item("met", "Metformin")}]")
+        compose.onNode(hasText("Try again") and hasAnyAncestor(hasTestTag(DUE_DOSE_SHEET_TAG))).performClick()
+        compose.awaitText("2 doses due")
+    }
+
+    @Test fun aTappedReminderListsEveryDueDoseAndMarksThemTogether() {
+        pictureDay()
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+        compose.captureDialog("due-dose-sheet-several")
+        inSheet("Mark all 2 taken").performClick()
+        compose.awaitText("All marked taken")
+        compose.waitUntilShowing(15_000) { logged("lis").isNotEmpty() && logged("met").isNotEmpty() }
+        assertEquals("08:00", logged("lis").single().reminder_time)
+        assertEquals("09:00", logged("met").single().reminder_time)
+    }
+
+    @Test fun aDoseStillDueStaysListedWhenALaterReadFails() {
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+        api.on("$base/notifications", "{}", 503)
+        compose.onNode(hasContentDescription("Taken · Lisinopril")).performClick()
+        compose.waitUntilShowing(15_000) { logged("lis").isNotEmpty() }
+        compose.awaitText("Couldn't check which doses are due.")
+        compose.awaitText("1 dose due")
+        compose.onNode(hasContentDescription("Taken · Metformin")).assertIsEnabled()
+    }
+
+    @Test fun anotherTappedReminderIsReadWhileTheSheetIsOpen() {
+        api.on("$base/notifications", "[${note("lis", "08:00")}]")
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("Taken now")
+        api.on("$base/notifications", "[${note("lis", "08:00")},${note("met", "09:00")}]")
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+    }
+
+    @Test fun undoMakesTheDoseDueAgain() {
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+        val taken = compose.onNode(hasContentDescription("Taken · Lisinopril"))
+        taken.performClick()
+        compose.awaitText("1 dose due")
+        compose.onAllNodes(hasText("Undo") and hasAnyAncestor(hasTestTag(DUE_DOSE_SHEET_TAG))).onFirst().performClick()
+        compose.awaitText("2 doses due")
+        compose.onNode(hasContentDescription("Taken · Lisinopril")).assertIsEnabled()
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    @Test fun aTappedReminderShowsItsOwnPerson() {
+        api.on("$base/notifications", "[${note("maya", "08:00", "mem-2")}]")
+            .on("$base/supplements", "[${item("maya", "Amoxicillin", "mem-2")}]")
+        render()
+        PendingDose.tapped = "mem-2"
+        compose.awaitText("For Maya")
+        assertEquals("mem-2", ActivePerson.memberId)
+        inSheet("Taken now").assertIsEnabled()
+    }
+
+    @Test fun someoneWhoCannotLogGetsThePersonInstead() {
+        render(role = "viewer")
+        PendingDose.tapped = "mem-1"
+        compose.waitUntilShowing(5_000) { api.requests.any { it.startsWith("GET $base/members/mem-1") || it.contains("records") } }
+        assertEquals(0, sheets())
+        assertNull(PendingDose.open)
+    }
+
+    @Test fun aReminderAlreadyAnsweredSaysSo() {
+        api.on("$base/notifications", "[]")
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("Nothing left to log")
+    }
+
+    @Test fun reminderForTheRowIsTodaysEarliestOpenOne() {
+        val item = Gson().fromJson(
+            """{"id":"x","member_id":"m","name":"X","kind":"medication","schedule":{"v":1,"pattern":"daily","slots":[{"time":"08:00"},{"time":"20:00"}],"tz":"UTC"}}""",
+            SupplementOut::class.java)
+        val now = Instant.parse("2026-12-23T21:00:00Z")
+        fun note(id: String, on: String, at: String) = NotificationOut(id = id, member_id = "m", event_type = "supplement",
+            supplement_id = "x", due_on = on, scheduled_time = at)
+        val doses = dueDoses("m", listOf(item), listOf(note("late", "2026-12-23", "20:00"), note("old", "2026-12-22", "20:00"),
+            note("first", "2026-12-23", "08:00"), note("other", "2026-12-23", "07:00").copy(member_id = "n")))
+        assertEquals(listOf("old", "first", "late"), doses.map { it.note?.id })
+        assertEquals("first", openReminder(item, doses, now)?.id)
+        // Yesterday's is filed on its own day, and its time isn't made up.
+        val late = doses.first().intake(now)
+        assertEquals(listOf("2026-12-22", null, "20:00", "2026-12-22"), listOf(late.taken_on, late.taken_at, late.reminder_time, late.reminder_on))
+    }
+}

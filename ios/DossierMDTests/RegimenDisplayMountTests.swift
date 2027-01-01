@@ -235,8 +235,13 @@ import XCTest
             } else { body = "[]" }
             return .init(status: 200, contentType: "application/json", body: body)
         }
-        let host = DecimalFormHost(NotificationsScreen(repo: repo, session: ReminderOwner().session, onChanged: {}, onNavigate: { _ in }))
-        defer { host.close(); tokens.clear(); RepoStubURLProtocol.reset() }
+        // The shell's sheet opens over the page, as in the app.
+        let session = ReminderOwner().session
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        PendingDose.shared.target = nil
+        let host = DecimalFormHost(NotificationsScreen(repo: repo, session: session, onChanged: {}, onNavigate: { _ in })
+            .dueDoseSheet(vm, session, [], navigate: { _ in }))
+        defer { host.close(); vm.onAppBackgrounded(); PendingDose.shared.target = nil; tokens.clear(); RepoStubURLProtocol.reset() }
         try await host.waitFor { host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains("Medication reminder") } }
         XCTAssertFalse(host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains("Zinnia private name") })
         let label = try XCTUnwrap(host.accessibleObjects.first { ($0.accessibilityLabel ?? "").contains("Medication reminder") && $0.accessibilityTraits.contains(.button) }?.accessibilityLabel)

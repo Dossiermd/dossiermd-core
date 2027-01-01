@@ -817,9 +817,6 @@
       "regionFill": ["( 0.6 + 0.4 * pos ) . toFloat ( )"],
       "regionFill.span": ["( lm ?. let { maxOf ( 1 , it . second - it . first ) } ?: 1 ) . toDouble ( )"]
     },
-    "android/app/src/main/java/com/dossiermd/ui/NotificationsScreen.kt": {
-      "regimenDose.n": ["d . toLong ( ) . toDouble ( )"]
-    },
     "android/app/src/main/java/com/dossiermd/ui/Nutrients.kt": {
       "effectiveTargets": ["goal . calorie_target . toDouble ( )", "goal . carbs_g . toDouble ( )", "goal . fat_g . toDouble ( )", "goal . protein_g . toDouble ( )"]
     },

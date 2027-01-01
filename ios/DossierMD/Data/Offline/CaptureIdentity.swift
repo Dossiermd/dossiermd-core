@@ -6,7 +6,6 @@ struct CaptureStorageError: Error {}
 // TWIN: Android data/offline/CaptureIdentity.kt.
 enum CaptureIdentity {
     @TaskLocal static var idempotencyKey: String?
-    @TaskLocal static var notificationId: String?
     @TaskLocal static var sourceDocumentId: String?
     @TaskLocal static var capturedAtEpochMs: Int64?
     @TaskLocal static var ownerGeneration: Int?
