@@ -1252,6 +1252,7 @@ func recordDetailFact(_ key: String, _ value: String) -> (label: String, value: 
     case "intake_timing": shown = intakeTimingLabel(value)
     case "er_visit": shown = value == "true" ? "Yes" : "No"
     case "pattern": shown = allergyPatternLabel(value) ?? value
+    case "severity": shown = severityLabel(value) ?? value
     default: shown = value
     }
     return (label, shown)

@@ -110,7 +110,7 @@ function ConditionsSummary({
         </div>
         {ongoing.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {resolved.length ? "None current." : privateLeftOut ? PRIVATE_NONE_SHOWN : "None recorded."}
+            {privateLeftOut ? PRIVATE_NONE_SHOWN : resolved.length ? "None current." : "None recorded."}
           </p>
         )}
         <DividedList>

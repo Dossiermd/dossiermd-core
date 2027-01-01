@@ -1,11 +1,12 @@
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_NONE_SHOWN } from "@/lib/privateOmitted";
 import type { MedicalRecord, Member } from "@/lib/types";
 import { MedicalHistoryPage } from "./MedicalHistoryPage";
 
@@ -99,6 +100,19 @@ describe("MedicalHistoryPage over failed reads", () => {
     const allergies = screen.getByRole("region", { name: "Allergies" });
     expect(within(allergies).getByRole("button", { name: "Add an allergy" })).toBeTruthy();
     expect(screen.queryByText(/We can't tell you about/)).toBeNull();
+  });
+
+  it("never says none are recorded when the only allergy is resolved", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([{ ...asthma, record_type: "allergy", title: "Penicillin", ended_on: "2020-02-01" }]);
+    page();
+    const allergies = await screen.findByRole("region", { name: "Allergies" });
+    expect(await within(allergies).findByText("None current.")).toBeTruthy();
+    expect(within(allergies).queryByText("Penicillin")).toBeNull();
+    // A private entry that was left out may be a current one.
+    act(() => notePrivateOmitted("/families/f1/records?member_id=m1", true));
+    expect(within(allergies).getByText(PRIVATE_NONE_SHOWN)).toBeTruthy();
+    expect(within(allergies).queryByText("None current.")).toBeNull();
+    act(() => clearPrivateOmitted());
   });
 
   it("keeps resolved conditions behind their count", async () => {

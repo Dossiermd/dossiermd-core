@@ -100,7 +100,7 @@ private fun isAllergy(type: String) = type == "allergy" || type == "intolerance"
 internal fun recordNotesLabel(type: String): String = if (isAllergy(type)) "What to do" else "Notes"
 
 /** Everything one record says, as label and value, in reading order. Notes are last, except on an
- *  allergy, where what to do comes before the date. An allergy's severity is its tag instead. */
+ *  allergy, where what to do comes before the date. A current allergy's severity is its tag instead. */
 internal fun recordFacts(r: RecordOut): List<Pair<String, String>> {
     val allergy = isAllergy(r.record_type)
     val ended = r.ended_on?.takeIf { it.isNotBlank() }
@@ -110,7 +110,7 @@ internal fun recordFacts(r: RecordOut): List<Pair<String, String>> {
         ended?.let { (if (allergy || r.record_type == "condition") "Resolved" else "Ended") to fmtDate(it) },
     )
     val details = withoutOnsetKeys(r.details).orEmpty()
-        .filter { (key, value) -> value.isNotBlank() && !(allergy && key == "severity") }
+        .filter { (key, value) -> value.isNotBlank() && !(allergy && key == "severity" && recordStatus(r) != "Resolved") }
         .map { (key, value) -> recordDetailFact(key, value) }
     val about = listOfNotNull(
         codedTermLabel(r.code_system, r.code, r.code_display?.takeIf { !it.equals(r.title, ignoreCase = true) })

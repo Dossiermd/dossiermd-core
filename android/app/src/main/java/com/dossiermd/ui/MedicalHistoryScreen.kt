@@ -421,7 +421,12 @@ private fun MedicalHistoryContent(
     val selectedEpisode = (selection as? MedicalHistorySelection.Episode)?.let { selected ->
         episodes.firstOrNull { it.id == selected.id }
     }
-    val summaryError = recordsState.error ?: episodesState.error
+    // Only what was picked decides: a failed episodes read never hides the conditions and allergies.
+    val selectionFailed = when (selection) {
+        null -> false
+        is MedicalHistorySelection.Record -> recordsState.error != null
+        is MedicalHistorySelection.Episode -> episodesState.error != null
+    }
     LaunchedEffect(
         selectedSavedKey,
         recordsState.data,
@@ -436,7 +441,7 @@ private fun MedicalHistoryContent(
             is MedicalHistorySelection.Episode ->
                 episodesState.data != null && selectedEpisode == null
         }
-        if (selection != null && (summaryError != null || disappeared)) {
+        if (selectionFailed || disappeared) {
             selectedSavedKey = null
         }
     }
@@ -453,7 +458,7 @@ private fun MedicalHistoryContent(
         emptyList()
     }
     val open: (MedicalHistorySelection) -> Unit = { selectedSavedKey = it.savedKey }
-    val shownKey = selectedSavedKey.takeIf { summaryError == null }
+    val shownKey = selectedSavedKey.takeUnless { selectionFailed }
 
     // First-run setup is keyed on RECORDS being empty (not the whole timeline) and, when shown,
     // takes over the view (hiding the timeline) — parity with the web MedicalHistoryPage.
@@ -461,10 +466,10 @@ private fun MedicalHistoryContent(
     // `recordsState.data` is null on a failed read, so records alone are honest here. The
     // EPISODES read was not: a person whose records are genuinely empty but whose episodes
     // failed to load got the "Add a condition or diagnosis" wizard over the top of the failure,
-    // and the wizard returns @LazyScreenColumn before the `summaryError` branch below could say
+    // and the wizard returns @LazyScreenColumn before the error branches below could say
     // so. The first run is offered only when nothing in the timeline is in doubt.
     val recEmpty = recordsState.data?.let { it.complete && it.rows.isEmpty() } == true
-    val histFirstRun = memberId != null && recEmpty && summaryError == null &&
+    val histFirstRun = memberId != null && recEmpty && episodesState.error == null &&
         onboardingActive(session, "records")
 
     val cards = memberId?.let { id ->
@@ -511,7 +516,7 @@ private fun MedicalHistoryContent(
             } else {
                 if (recordsState.data?.complete == false) block("records-incomplete") { MutedText(EMERGENCY_INCOMPLETE) }
                 when {
-                    summaryError != null -> block("history-error") {
+                    recordsState.error != null -> block("history-error") {
                         Column {
                             SectionReadError(
                                 "Could not load medical history. Please try again.",
@@ -521,19 +526,19 @@ private fun MedicalHistoryContent(
                             CardLink("Open allergies page") { onOpenAllergies(memberId) }
                         }
                     }
-                    (recordsState.data == null && recordsState.loading) ||
-                        (episodesState.data == null && episodesState.loading) -> block("history-loading") { SectionLoading() }
+                    recordsState.data == null && recordsState.loading -> block("history-loading") { SectionLoading() }
                     else -> block("history-summary") {
                         RecordListBody(cards)
                     }
                 }
-                // Events, lab results and immunisations feed only the timeline. A failed read is
+                // Events, lab results, immunisations and episodes feed only the timeline. A failed read is
                 // not an empty history: name what didn't load (web PersonTimeline names each
                 // failed category) and say "No dated history yet" only once every source landed.
                 val timelineFailed = listOf(
                     "events" to eventsState,
                     "lab results" to labsState,
                     "immunisations" to immsState,
+                    "episodes" to episodesState,
                 ).filter { it.second.error != null && it.second.data == null }.map { it.first }
                 if (timelineFailed.isNotEmpty()) {
                     block("timeline-read-error") {
@@ -587,7 +592,7 @@ private fun MedicalHistoryContent(
                                 entry,
                                 last = i == yearItems.lastIndex,
                                 selected = entry.opens?.takeIf { twoPane }?.let { it.savedKey == shownKey },
-                                onOpen = open.takeIf { summaryError == null },
+                                onOpen = open,
                             )
                         }
                     }
@@ -606,7 +611,7 @@ private fun MedicalHistoryContent(
 
     val detailPane: @Composable (onBack: (() -> Unit)?) -> Unit = { onBack ->
         when {
-            selectedRecord != null && summaryError == null -> {
+            selectedRecord != null && !selectionFailed -> {
                 key(MedicalHistorySelection.Record(selectedRecord.id).savedKey) {
                     ScreenColumn(
                         selectedRecord.title,
@@ -622,7 +627,7 @@ private fun MedicalHistoryContent(
                     }
                 }
             }
-            selectedEpisode != null && summaryError == null -> {
+            selectedEpisode != null && !selectionFailed -> {
                 key(MedicalHistorySelection.Episode(selectedEpisode.id).savedKey) {
                     ScreenColumn(
                         episodeKindLabel(selectedEpisode.kind),
@@ -650,7 +655,7 @@ private fun MedicalHistoryContent(
     // A selected item at phone width is a PUSHED pane, not a modal — android/CLAUDE.md (UI conventions): any list
     // row opens a detail (pushed at phone width, a pane at 840dp). It used to be an AlertDialog
     // whose only action was "Close", which is why a record could be read but never edited.
-    val detailShown = summaryError == null && (selectedRecord != null || selectedEpisode != null)
+    val detailShown = !selectionFailed && (selectedRecord != null || selectedEpisode != null)
     if (twoPane) {
         ListDetailLayout(list = listPane, detail = { detailPane(null) })
     } else if (detailShown) {
@@ -772,7 +777,8 @@ internal fun medicalHistorySections(
 ): List<RecordSection> = buildList {
     fun selected(r: RecordOut) = if (selectionEnabled) selectedKey == MedicalHistorySelection.Record(r.id).savedKey else null
     fun isResolved(r: RecordOut) = recordStatus(r) == "Resolved"
-    fun none(anyResolved: Boolean) = if (anyResolved) "None current." else noAllergiesText(memberId)
+    // A private entry that was left out may be a current one, so that wording comes first.
+    fun none(anyResolved: Boolean) = noAllergiesText(memberId).let { if (anyResolved && it != PRIVATE_NONE_SHOWN) "None current." else it }
 
     val (resolved, ongoing) = records.filter { it.record_type == "condition" }
         .sortedByDescending { recordSortKey(it) }.partition(::isResolved)

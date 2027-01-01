@@ -113,7 +113,7 @@ struct RecordDetailScreen: View {
                 editing = false
                 actions.run("delete|\(r.id)", "Couldn't delete the record.", deleting: true) {
                     try await repo.api.deleteRecord(fid, r.id)
-                } onDone: { dismiss() }
+                } onLanded: { dismiss() } onDone: { retry += 1 }
             }
         )
         .id("\(fid)|\(r.member_id)|\(r.id)|\(repo.tokens.formEpoch())")

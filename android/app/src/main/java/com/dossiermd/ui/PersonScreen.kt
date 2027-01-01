@@ -1968,6 +1968,7 @@ fun recordDetailFact(key: String, value: String): Pair<String, String> {
         "intake_timing" -> intakeTimingLabel(value)
         "er_visit" -> if (value == "true") "Yes" else "No"
         "pattern" -> allergyPatternLabel(value) ?: value
+        "severity" -> severityLabel(value) ?: value
         else -> value
     }
     return label to shown

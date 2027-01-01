@@ -77,6 +77,20 @@ class MedicalHistoryReadErrorTest {
     }
 
     @Test
+    fun aFailedEpisodesReadKeepsTheConditionsAndAllergies() {
+        val api = installEmptyHistory()
+            .on("families/$FAMILY_ID/records", """[{"id":"a1","member_id":"$MEMBER_ID","record_type":"allergy","title":"Peanuts","details":{"reaction":"Anaphylaxis"}}]""")
+            .on("families/$FAMILY_ID/episodes", """{"detail":"Not now"}""", statusCode = 400)
+        compose.renderScreen(widthDp = 412, heightDp = 900) {
+            MedicalHistoryScreen(testViewModel(api.repository()), session())
+        }
+
+        compose.awaitText("We can't tell you about this person's episodes yet — this didn't load. Nothing has been lost.")
+        compose.onNodeWithText("Anaphylaxis").assertExists()
+        assertEquals(0, compose.countOf("Could not load medical history. Please try again."))
+    }
+
+    @Test
     fun everySourceReadLandedEmptyShowsNoDatedHistory() {
         val api = installEmptyHistory()
         compose.renderScreen(widthDp = 412, heightDp = 900) {

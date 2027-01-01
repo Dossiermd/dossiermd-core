@@ -46,9 +46,10 @@ export function AllergiesCard({
   // said only from a read that landed — `?? []` turned a failed or pending read into it.
   const read = readState(records, (rows) =>
     rows
-      .filter((r) => r.member_id === member.id && isAllergyRecord(r) && !r.ended_on)
+      .filter((r) => r.member_id === member.id && isAllergyRecord(r))
       .sort((a, b) => allergySeverityRank(b) - allergySeverityRank(a)),
   );
+  const current = read.state === "pending" || read.state === "unavailable" ? [] : read.value.filter((r) => !r.ended_on);
   const privateLeftOut = usePrivateOmitted(["records"], member.id, familyId);
   const subject = "this person's allergies";
 
@@ -74,9 +75,9 @@ export function AllergiesCard({
             onRetry={() => void records.refetch()}
             checking={false}
           />
-        ) : read.value.length === 0 ? (
+        ) : current.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
-            {privateLeftOut ? PRIVATE_NONE_SHOWN : "None recorded."}
+            {privateLeftOut ? PRIVATE_NONE_SHOWN : read.value.length ? "None current." : "None recorded."}
             {!add && <WriteGate>
               {" "}
               <Link to={`/allergies?member=${member.id}`} className="text-primary hover:underline">
@@ -87,7 +88,7 @@ export function AllergiesCard({
           </p>
         ) : (
           <>
-            {read.value.map((r) => {
+            {current.map((r) => {
               const sev = r.details?.severity ? ALLERGY_SEVERITY[r.details.severity] : null;
               const Icon = allergenIcon(r);
               return (

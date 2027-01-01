@@ -53,7 +53,7 @@ private func isAllergyType(_ type: String) -> Bool { type == "allergy" || type =
 func recordNotesLabel(_ type: String) -> String { isAllergyType(type) ? "What to do" : "Notes" }
 
 /// Everything one record says, as label and value, in reading order. Notes are last, except on an
-/// allergy, where what to do comes before the date. An allergy's severity is its tag instead.
+/// allergy, where what to do comes before the date. A current allergy's severity is its tag instead.
 func recordFacts(_ r: RecordOut) -> [(label: String, value: String)] {
     let allergy = isAllergyType(r.record_type)
     let ended = r.ended_on?.blankToNil
@@ -62,7 +62,7 @@ func recordFacts(_ r: RecordOut) -> [(label: String, value: String)] {
     if let ended { dates.append((allergy || r.record_type == "condition" ? "Resolved" : "Ended", fmtDate(ended))) }
     // Dictionary order isn't preserved in Swift: sorted, so the page reads the same each time.
     let details = (withoutOnsetKeys(r.details) ?? [:]).sorted { $0.key < $1.key }
-        .filter { !$0.value.isBlank && !(allergy && $0.key == "severity") }
+        .filter { !$0.value.isBlank && !(allergy && $0.key == "severity" && recordStatus(r) != "Resolved") }
         .map { recordDetailFact($0.key, $0.value) }
     var about: [(label: String, value: String)] = []
     let display = r.code_display?.lowercased() == r.title.lowercased() ? nil : r.code_display
@@ -101,7 +101,8 @@ struct RecordFactsCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let tag = recordTag(record) { Pill(text: tag.label, tone: tag.tone, foreground: .brandForeground) }
             }
-            ForEach([(label: "Person", value: person)] + recordFacts(record), id: \.label) { fact in
+            // By position: a detail's own key can read like a fixed label.
+            ForEach(Array(([(label: "Person", value: person)] + recordFacts(record)).enumerated()), id: \.offset) { _, fact in
                 Divider().overlay(Color.brandBorder)
                 VStack(alignment: .leading, spacing: 2) {
                     MutedText(fact.label)

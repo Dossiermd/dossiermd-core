@@ -933,14 +933,16 @@ internal fun AddRecordDialog(
                     DeleteRow("record", enabled = !locked && blockedReason == null, onDelete = onDelete)
                 }
                 // The type is chosen on create only; an edit keeps the record's type (twin: web RecordForm).
-                if (existing == null && allowedTypes.size > 1) {
+                // A kept draft of another type stays changeable on a form opened for one type.
+                val offered = (listOf(type) + allowedTypes).distinct().takeIf { type !in allowedTypes } ?: allowedTypes
+                if (existing == null && offered.size > 1) {
                     // A short allowed set IS the segmented control: the Allergies sheet offers exactly
                     // "allergy" and "intolerance".
-                    if (allowedTypes.size <= 3) {
+                    if (offered.size <= 3) {
                         SectionLabel("Type")
-                        SegmentedControl(allowedTypes.map { it to label(it) }, type, onSelect = { if (!locked) type = it }, enabled = !locked)
+                        SegmentedControl(offered.map { it to label(it) }, type, onSelect = { if (!locked) type = it }, enabled = !locked)
                     } else {
-                        SearchablePickerField("Type", type, allowedTypes.map { it to label(it) }, enabled = !locked, onPick = { if (!locked) type = it })
+                        SearchablePickerField("Type", type, offered.map { it to label(it) }, enabled = !locked, onPick = { if (!locked) type = it })
                     }
                 }
                 Column(Modifier.focusRequester(titleFocus)) {

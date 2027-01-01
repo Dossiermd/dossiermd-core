@@ -52,6 +52,17 @@ class MedicalHistoryRedesignTest {
         Assert.assertEquals(listOf("Conditions", "Allergies"), medicalHistorySections("mem-1", emptyList()).map { it.label })
     }
 
+    @Test fun aLeftOutPrivateEntryIsNeverReadAsNoneCurrent() {
+        com.dossiermd.ui.PrivateOmitted.clear()
+        com.dossiermd.ui.PrivateOmitted.note("/families/$FAMILY_ID/records?member_id=mem-1", omitted = true)
+        val over = RecordOut("a", "mem-1", "allergy", title = "Peanuts", ended_on = "2020-02-01")
+        try {
+            compose.setContent { com.dossiermd.ui.design.RecordListBody(medicalHistorySections("mem-1", listOf(over))) }
+            Assert.assertEquals(2, compose.countOf("None shown. Private entries are left out."))
+            Assert.assertEquals(0, compose.countOf("None current."))
+        } finally { com.dossiermd.ui.PrivateOmitted.clear() }
+    }
+
     @Test fun aRecordsFactsReadAsLabelsAndNeverShowReservedKeys() {
         val condition = RecordOut("c", "mem-1", "condition", title = "Type 1 diabetes", occurred_on = "2026-06-11",
             code_system = "ICD-10", code = "E10", code_display = "Type 1 diabetes", body = "Diagnosed at the clinic")
@@ -61,6 +72,9 @@ class MedicalHistoryRedesignTest {
             details = mapOf("severity" to "life-threatening", "reaction" to "Anaphylaxis", "pattern" to "perennial"))
         Assert.assertEquals(listOf("Reaction" to "Anaphylaxis", "Pattern" to "Perennial (year-round)", "What to do" to "Use the pen"), recordFacts(allergy).take(3))
         Assert.assertEquals("Life-threatening" to Tone.CLAY, recordTag(allergy))
+        val over = allergy.copy(ended_on = "2020-02-01")
+        Assert.assertEquals("Resolved" to Tone.MUTED, recordTag(over))
+        Assert.assertTrue("Severity" to "Life-threatening" in recordFacts(over))
         val visit = RecordOut("i", "mem-1", "incident", title = "Fall", details = mapOf("er_visit" to "true"))
         Assert.assertTrue("A&E / ER visit" to "Yes" in recordFacts(visit))
     }

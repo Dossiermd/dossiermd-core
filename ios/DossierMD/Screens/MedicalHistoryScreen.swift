@@ -421,7 +421,9 @@ struct MedicalHistoryScreen: View {
     }
 
     private func noneText(anyResolved: Bool) -> String {
-        anyResolved ? "None current." : noAllergiesText(memberId ?? "")
+        // A private entry that was left out may be a current one, so that wording comes first.
+        let none = noAllergiesText(memberId ?? "")
+        return anyResolved && none != PRIVATE_NONE_SHOWN ? "None current." : none
     }
 
     /// What the person has. Resolved ones open on request. TWIN: Android `medicalHistorySections`;
