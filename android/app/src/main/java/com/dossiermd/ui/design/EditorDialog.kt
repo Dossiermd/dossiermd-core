@@ -87,7 +87,8 @@ fun EditorDialog(
                         EditorFrame(
                             page = true,
                             intro = intro,
-                            onBack = onBack ?: requestClose,
+                            // No arrow where back does nothing, such as beside a key shown once.
+                            onBack = (onBack ?: requestClose).takeIf { properties.dismissOnBackPress },
                             title = title,
                             text = text,
                             confirmButton = confirmButton,
@@ -191,8 +192,8 @@ private fun EditorFrame(
     }
 }
 
-/** The main action fills the line beside the other one; where both don't fit, at a large text size,
- *  they stand under each other at full width. */
+/** The main action fills the line beside the other one, wrapping if it must. Where it would have to
+ *  break a word, at a large text size, they stand under each other at full width. */
 @Composable
 private fun EditorFooter(modifier: Modifier, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
     Layout(
@@ -207,7 +208,7 @@ private fun EditorFooter(modifier: Modifier, confirm: @Composable () -> Unit, di
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val other = parts.getOrNull(1)
         val beside = other?.maxIntrinsicWidth(constraints.maxHeight) ?: 0
-        val stacked = other != null && parts[0].maxIntrinsicWidth(constraints.maxHeight) + gap + beside > width
+        val stacked = other != null && parts[0].minIntrinsicWidth(constraints.maxHeight) + gap + beside > width
         if (stacked) {
             val placed = parts.map { it.measure(loose.copy(minWidth = width)) }
             layout(width, placed.sumOf { it.height } + gap) {

@@ -334,11 +334,12 @@ internal fun McpAccessChoice(
 ) {
     val choices = if (writeOffered) listOf("read", "write") else listOf("read")
     val chosen = if (writeOffered) scope else "read"
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(legend, fontWeight = FontWeight.Medium, modifier = Modifier.semantics { heading() })
         choices.forEach { value ->
             Row(
-                Modifier.fillMaxWidth().selectable(selected = chosen == value, enabled = enabled, role = Role.RadioButton) { onChange(value) },
+                Modifier.fillMaxWidth().selectable(selected = chosen == value, enabled = enabled, role = Role.RadioButton) { changed(); onChange(value) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = chosen == value, onClick = null, enabled = enabled)

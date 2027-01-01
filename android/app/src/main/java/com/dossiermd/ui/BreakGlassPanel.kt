@@ -597,7 +597,7 @@ private fun GrantDialog(
         )
     }
 
-    // FormDialog, not a bare AlertDialog: in the platform's wrap-content dialog width the two
+    // Not a bare AlertDialog: in the platform's wrap-content dialog width the two
     // floating-label fields below renegotiate that width forever, so the dialog never settled.
     FormSheet(
         page = true, busy = busy,
