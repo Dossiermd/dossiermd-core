@@ -21,7 +21,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.ExplanationFenceMoved
 import com.dossiermd.data.offline.OfflinePolicy
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DossierScreen
@@ -704,7 +703,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
             }
         }
     }
-    if (picker != null) AlertDialog(onDismissRequest = { picker = null }, title = { Text(if (picker == "comparison") "Choose an earlier record" else "Add related records") }, text = {
+    if (picker != null) FormSheet(asksToDiscard = false, onDismissRequest = { picker = null }, title = { Text(if (picker == "comparison") "Choose an earlier record" else "Add related records") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search loaded records") })
             if (candidatesFailed) SectionReadError("Couldn't load related records.", onRetry = { scope.launch { loadCandidates(candidatesFailedMore) } })
@@ -736,7 +735,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
             if (shown.size > candidateLimit) TextButton(onClick = { candidateLimit += 10 }) { Text("Show more") }
             if (moreCandidates) TextButton(onClick = { scope.launch { loadCandidates(true) } }) { Text("Load more records") }
         }
-    }, confirmButton = { TextButton(onClick = { picker = null }) { Text("Close") } })
+    }, confirmButton = { OutlinedButton(onClick = { picker = null }) { Text("Close") } })
     val activeEvidence = evidence
     if (activeEvidence != null && original == null) ModalBottomSheet(onDismissRequest = ::closeEvidence) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

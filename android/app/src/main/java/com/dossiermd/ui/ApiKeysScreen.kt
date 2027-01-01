@@ -69,7 +69,6 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CoroutineScope
@@ -627,7 +626,8 @@ internal fun CreateApiKeyDialog(
         (!requiresCode || credentials.code.trim().length in 4..64) &&
         (access != "custom" || customScopes.isNotEmpty())
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = write.busy, asksToDiscard = minted == null,
         title = { Text(if (minted == null) "Create an API key" else "Your new API key") },
         onDismissRequest = { if (!writes.dismissBlocked) { owner.clear(); writes.dismiss() } },
         properties = DialogProperties(

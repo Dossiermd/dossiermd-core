@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -24,7 +25,6 @@ import com.dossiermd.ui.theme.SheetShape
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
 
-/** Opt-in form framing; existing FormDialog callers retain their centered layout. */
 enum class EditorPresentation { Sheet, Page }
 
 /**
@@ -58,6 +58,8 @@ fun EditorDialog(
     sheetMaxHeightFraction: Float = .9f,
     dirty: Boolean = false,
     onDiscard: (() -> Unit)? = null,
+    /** A page's earlier step: its back arrow and the back gesture go there instead of closing. */
+    onBack: (() -> Unit)? = null,
     intro: String? = null,
 ) {
     FocusPresentation { focusModifier ->
@@ -76,7 +78,7 @@ fun EditorDialog(
                     // The dialog's own back callback is added first and would dismiss without asking;
                     // this one is added later, so it answers first — while still honouring a caller
                     // that asked for back to do nothing at all.
-                    BackHandler(enabled = properties.dismissOnBackPress, onBack = requestClose)
+                    BackHandler(enabled = properties.dismissOnBackPress, onBack = onBack ?: requestClose)
                     Surface(
                         modifier = focusModifier.testTag("editor-surface").widthIn(max = maxWidth).fillMaxWidth().fillMaxHeight(),
                         shape = RectangleShape,
@@ -85,7 +87,8 @@ fun EditorDialog(
                         EditorFrame(
                             page = true,
                             intro = intro,
-                            onBack = requestClose,
+                            // No arrow where back does nothing, such as beside a key shown once.
+                            onBack = (onBack ?: requestClose).takeIf { properties.dismissOnBackPress },
                             title = title,
                             text = text,
                             confirmButton = confirmButton,
@@ -100,14 +103,10 @@ fun EditorDialog(
             ModalBottomSheet(
                 modifier = focusModifier,
                 onDismissRequest = {
-                    if (dirty) {
-                        confirmDiscard = true
-                        // The gesture has already swept the sheet away; bring it back so "Keep
-                        // editing" has a form to return to.
-                        scope.launch { sheetState.show() }
-                    } else {
-                        onDismissRequest()
-                    }
+                    if (dirty) confirmDiscard = true else onDismissRequest()
+                    // The gesture has already swept the sheet away; bring it back so "Keep editing"
+                    // has a form to return to, and so does a caller that refused to close.
+                    scope.launch { sheetState.show() }
                 },
                 sheetState = sheetState,
                 shape = SheetShape,
@@ -186,13 +185,45 @@ private fun EditorFrame(
             ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
+        EditorFooter(
             Modifier.testTag("editor-footer").fillMaxWidth().padding(horizontal = Space.gutter, vertical = 12.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.weight(1f)) { confirmButton() }
-            dismissButton?.invoke()
+            confirmButton, dismissButton,
+        )
+    }
+}
+
+/** The main action fills the line beside the other one, wrapping if it must. Where it would have to
+ *  break a word, at a large text size, they stand under each other at full width. */
+@Composable
+private fun EditorFooter(modifier: Modifier, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(propagateMinConstraints = true) { confirm() }
+            if (dismiss != null) Box(propagateMinConstraints = true) { dismiss() }
+        },
+    ) { parts, constraints ->
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val other = parts.getOrNull(1)
+        val beside = other?.maxIntrinsicWidth(constraints.maxHeight) ?: 0
+        val stacked = other != null && parts[0].minIntrinsicWidth(constraints.maxHeight) + gap + beside > width
+        if (stacked) {
+            val placed = parts.map { it.measure(loose.copy(minWidth = width)) }
+            layout(width, placed.sumOf { it.height } + gap) {
+                placed[0].place(0, 0)
+                placed[1].place(0, placed[0].height + gap)
+            }
+        } else {
+            val second = other?.measure(loose)
+            val room = width - (second?.let { it.width + gap } ?: 0)
+            val first = parts[0].measure(loose.copy(minWidth = room, maxWidth = room))
+            val height = maxOf(first.height, second?.height ?: 0)
+            layout(width, height) {
+                first.placeRelative(0, height - first.height)
+                second?.placeRelative(width - second.width, height - second.height)
+            }
         }
     }
 }

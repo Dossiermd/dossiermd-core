@@ -1633,11 +1633,12 @@ fun RenameDocumentDialog(
 ) {
     var name by remember(familyId, doc.id) { mutableStateOf(doc.displayName) }
     val write = rememberFormWrite(listOf(familyId, doc.id, "rename"))
-    FormDialog(
+    FormSheet(
+        busy = write.busy,
         onDismissRequest = { if (!write.busy) onDismiss() },
         title = { Text("Rename document") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText("Give it a name that helps you find it. The original file stays the same.")
                 field(name, "Document name", enabled = !write.busy) { if (it.length <= 400) name = it }
                 MutedText("Up to 400 characters, without slashes or quotes.")
@@ -1646,7 +1647,7 @@ fun RenameDocumentDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !write.busy) { Text("Cancel") } },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !write.busy, onClick = {
+            Button(enabled = name.isNotBlank() && !write.busy, onClick = {
                 write.run("Could not save the name. Try again.", write = {
                     repo.api.updateDocument(familyId, doc.id, com.dossiermd.data.DocumentUpdate(display_name = name))
                 }, onSuccess = { onChanged(); onDismiss() })
@@ -1781,10 +1782,9 @@ fun DocumentRow(
     // an extraction affordance, so it follows the lab_extraction flag.
     val canReparse = gate != ScanGate.REMOVED && labExtraction && !doc.exclude_from_processing && (doc.parse_status == "skipped" || doc.parse_status == "failed")
     if (actionsOpen) {
-        FormDialog(
+        FormSheet(
             onDismissRequest = { actionsOpen = false },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { actionsOpen = false }) { Text("Close") } },
+            confirmButton = { OutlinedButton(onClick = { actionsOpen = false }) { Text("Close") } },
             title = { Text(doc.displayName) },
             text = {
                 androidx.compose.foundation.layout.Column(
@@ -2024,10 +2024,10 @@ fun LinkRecordDialog(
     fun recordLabel(r: RecordOut) =
         "${r.title} · ${r.record_type.replace('_', ' ').replaceFirstChar { it.uppercase() }}"
 
-    FormDialog(
+    FormSheet(
+        busy = linkWrite.busy,
         onDismissRequest = { if (!linkWrite.busy) onDismiss() },
-        confirmButton = {},
-        dismissButton = { TextButton(enabled = !linkWrite.busy, onClick = onDismiss) { Text("Close") } },
+        confirmButton = { OutlinedButton(enabled = !linkWrite.busy, onClick = onDismiss) { Text("Close") } },
         title = { Text("Linked records") },
         text = {
             androidx.compose.foundation.layout.Column(

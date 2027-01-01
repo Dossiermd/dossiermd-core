@@ -42,7 +42,6 @@ import com.dossiermd.data.ReportLinkPrepare
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
@@ -376,9 +375,14 @@ private fun DoctorSharingFlowBody(
     val sectionsReady = memberId != null && !busy && retryReady && canEdit(session) && !OfflineState.offline &&
         sendable.isNotEmpty() && !(cycleIncluded && !cycleAck)
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = busy, asksToDiscard = created == null,
         onDismissRequest = { if (!busy) onDismiss() },
-        modifier = Modifier.testTag("doctor.flow"),
+        onBack = when (step) {
+            DoctorStep.PERSON -> null
+            DoctorStep.SECTIONS -> ({ localStep = DoctorStep.PERSON })
+            DoctorStep.REVIEW, DoctorStep.SHARE -> ({ review.edit() })
+        },
         confirmButton = {
             when (step) {
                 DoctorStep.PERSON -> Button(
@@ -407,23 +411,12 @@ private fun DoctorSharingFlowBody(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") }
-                when (step) {
-                    DoctorStep.PERSON -> Unit
-                    DoctorStep.SECTIONS -> TextButton(enabled = !busy, onClick = { localStep = DoctorStep.PERSON }) {
-                        Text(DoctorSharingCopy.BACK)
-                    }
-                    DoctorStep.REVIEW, DoctorStep.SHARE -> TextButton(enabled = !busy, onClick = { review.edit() }) {
-                        Text(DoctorSharingCopy.BACK)
-                    }
-                }
-            }
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") }
         },
         title = { Text(DoctorSharingCopy.ENTRY) },
         text = {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.testTag("doctor.flow").fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
@@ -488,10 +481,12 @@ private fun DoctorSharingFlowBody(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val changed = com.dossiermd.ui.design.LocalFormChanged.current
                                 conditions.forEach { c ->
                                     FilterChip(
                                         selected = c.id in effectiveConditions,
                                         onClick = {
+                                            changed()
                                             conditionIds = if (c.id in effectiveConditions) effectiveConditions - c.id
                                                 else effectiveConditions + c.id
                                         },

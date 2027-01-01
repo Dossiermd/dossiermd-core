@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import com.dossiermd.ui.design.Dialog
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
 import androidx.compose.material3.Card
@@ -784,7 +783,8 @@ fun SendIntakeLinkDialog(
         }
     }
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = busy, asksToDiscard = created == null,
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
             Button(enabled = !busy && limit != null, onClick = { mint() }) { Text(if (busy) "Creating…" else "Create link") }
