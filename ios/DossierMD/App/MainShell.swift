@@ -575,8 +575,8 @@ struct MainShell: View {
         // final close owns focus (the first appearance is not an arrival).
         .onChange(of: visibleRoute, initial: true) { old, new in
             focusHost.routeChanged(new, arrival: old != new)
-            // Back to a page that names its person: the header names them again. Twin: Android MainShell.
-            adoptValidatedMember(from: new)
+            // Back to a family history: the header names its subject again. Twin: Android MainShell.
+            if parseRoute(new).base == Dest.History.route { adoptValidatedMember(from: new) }
         }
         // A new login or family: cancel every pending return and start a fresh host.
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)") { _, _ in replaceFocusHost() }

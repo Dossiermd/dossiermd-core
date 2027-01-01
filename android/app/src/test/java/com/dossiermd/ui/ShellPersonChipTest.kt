@@ -343,6 +343,16 @@ class ShellPersonChipTest {
         assertNoSwitcher()
     }
 
+    /** With no switcher to pick them, the one person is the page's person: their private item shows. */
+    @Test
+    fun theOnlyPersonsPrivateMedicationShowsWithNoSwitcher() {
+        api.withMedicationIntegrationFixture(day)
+            .on("$base/members", """[{"id":"mem-2","display_name":"Maya Ellison"}]""")
+        render(initialDestination = Dest.Medications.route)
+        compose.awaitText("Private regimen")
+        compose.onAllNodes(hasContentDescription("Switch person", substring = true)).assertCountEquals(0)
+    }
+
     @Test
     fun theMedicationsChipMenuOffersNoAddForAViewer() {
         api.withMedicationIntegrationFixture(day)

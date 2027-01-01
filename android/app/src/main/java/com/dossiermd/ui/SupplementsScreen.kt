@@ -413,7 +413,8 @@ private fun RegimenContent(
     }
     // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
-    val memberId = selectedScope.takeIf { it.isNotBlank() }
+    // One person is that person, not "Everyone": with no switcher, nothing else could pick them.
+    val memberId = selectedScope.takeIf { it.isNotBlank() } ?: memberList.singleOrNull()?.id
     if (members == null) {
         com.dossiermd.ui.design.DossierScreen { MutedText("Loading people…") }
         return
@@ -471,7 +472,7 @@ private fun RegimenContent(
         quickDoseFor = null
     }
     val extRefresh = SupplementsRefresh.version
-    val supplements by load(Triple(fid, selectedScope, "$kind-$refresh-$extRefresh")) {
+    val supplements by load(Triple(fid, memberId, "$kind-$refresh-$extRefresh")) {
         regimenOwnedRequest(onAuthorizationError) {
             repo.api.supplements(fid, memberId, includeInactive = true, kind = kind)
         }
@@ -480,7 +481,7 @@ private fun RegimenContent(
     // supplement logged from it must still show (loggedElsewhere). A failed read only hides those
     // rows: this screen's own list decides everything else.
     val otherKind = if (isMed) "supplement" else "medication"
-    val otherRegimens by load(Triple(fid, selectedScope, "$otherKind-$refresh-$extRefresh")) {
+    val otherRegimens by load(Triple(fid, memberId, "$otherKind-$refresh-$extRefresh")) {
         if (session.flag(if (isMed) "supplements" else "medications")) {
             repo.api.supplements(fid, memberId, kind = otherKind)
         } else emptyList()
@@ -496,7 +497,7 @@ private fun RegimenContent(
         else -> day to day
     }
     // Through the dose state: this read is what releases a settled dose's guard (readIntakes).
-    val todayIntakes by load(Triple(fid, selectedScope, "$day-$refresh-$extRefresh-$intakeWindow")) {
+    val todayIntakes by load(Triple(fid, memberId, "$day-$refresh-$extRefresh-$intakeWindow")) {
         doseLog.readIntakes(memberId) {
             regimenOwnedRequest(onAuthorizationError) {
                 repo.api.supplementIntakes(
@@ -516,7 +517,7 @@ private fun RegimenContent(
             doseReadWindow(listed.value.filter { it.active && !it.course_complete }, day, presentationAt, window)
         else -> day.minusDays(window - 1L) to day
     }
-    val history by load(Triple(fid, selectedScope, "$day-$refresh-$extRefresh-$historyWindow")) {
+    val history by load(Triple(fid, memberId, "$day-$refresh-$extRefresh-$historyWindow")) {
         regimenOwnedRequest(onAuthorizationError) {
             if (OfflineState.shortCircuit) throw java.io.IOException("Exact dose history is unavailable offline")
             kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) {
