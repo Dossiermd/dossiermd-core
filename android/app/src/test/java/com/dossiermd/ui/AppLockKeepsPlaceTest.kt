@@ -15,7 +15,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -70,7 +69,7 @@ class AppLockKeepsPlaceTest {
     private lateinit var api: FakeApi
     private val base = "families/$FAMILY_ID"
     private val typed = "Slept badly, headache since noon."
-    private val field = hasContentDescription("How was your day?") and hasSetTextAction()
+    private val field = hasText("Notes") and hasSetTextAction()
     /** Requests that reached the server with no session. */
     private val anonymous = CopyOnWriteArrayList<String>()
 

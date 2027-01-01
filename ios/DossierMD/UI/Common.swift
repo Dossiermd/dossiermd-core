@@ -517,18 +517,15 @@ struct ExpandSection<Content: View>: View {
 /// Shared outlined-field chrome (the `OutlinedTextField` look): a small label above a
 /// hairline-bordered input row.
 private struct FieldChrome<Input: View>: View {
-    /// nil where a heading above already names the field.
-    let label: String?
+    let label: String
     @ViewBuilder let input: Input
     @Environment(\.onCover) private var onCover
 
     var body: some View {
         VStack(alignment: .leading, spacing: onCover ? 6 : 4) {
-            if let label {
-                Text(label)
-                    .font(onCover ? .subheadline.weight(.semibold) : .caption)
-                    .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
-            }
+            Text(label)
+                .font(onCover ? .subheadline.weight(.semibold) : .caption)
+                .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
             input
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -569,7 +566,7 @@ struct MultilineField: View {
     let label: String
     @Binding var text: String
     var minLines: Int = 3
-    /// An example shown inside the empty field. The label is then only spoken: a heading above shows it.
+    /// An example shown inside the empty field.
     var placeholder: String? = nil
 
     init(_ label: String, text: Binding<String>, minLines: Int = 3, placeholder: String? = nil) {
@@ -580,7 +577,7 @@ struct MultilineField: View {
     }
 
     var body: some View {
-        FieldChrome(label: placeholder == nil ? label : nil) {
+        FieldChrome(label: label) {
             TextField(placeholder ?? label, text: $text, axis: .vertical)
                 .lineLimit(minLines...max(minLines, 6))
                 .accessibilityLabel(label)

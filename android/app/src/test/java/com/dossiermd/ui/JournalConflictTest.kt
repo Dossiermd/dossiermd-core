@@ -105,7 +105,7 @@ class JournalConflictTest {
     private fun render(repo: DossierMDRepository) =
         compose.renderScreen { JournalScreen(repo, session, preselectMemberId = "mem-1", todayDate = today) }
 
-    private val field = (hasContentDescription("How was ", substring = true) or hasContentDescription("Entry for ", substring = true)) and hasSetTextAction()
+    private val field = hasText("Notes") and hasSetTextAction()
     private fun type(text: String) { compose.onNode(field).performScrollTo().performTextReplacement(text) }
     private fun holds(text: String) = compose.waitUntil(10_000) {
         compose.onAllNodes(field and hasText(text)).fetchSemanticsNodes().size == 1

@@ -426,7 +426,7 @@ class CreateFormWriteRetryTest {
     }
     private fun text(label: String, value: String) {
         compose.awaitText(label)
-        val matcher = (hasText(label, substring = false) or hasContentDescription(label)) and hasSetTextAction()
+        val matcher = hasText(label, substring = false) and hasSetTextAction()
         val node = compose.onNode(matcher)
         if (compose.onAllNodes(matcher and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) node.performScrollTo()
         node.performTextReplacement(value)
@@ -435,7 +435,7 @@ class CreateFormWriteRetryTest {
     // the locked state is matched by Disabled too — otherwise every correctly locked control was
     // reported as missing (the clinical cases failed the same way).
     private fun locked(label: String, value: String) {
-        compose.onNode((hasText(label, substring = false) or hasContentDescription(label)) and (hasSetTextAction() or isNotEnabled()))
+        compose.onNode(hasText(label, substring = false) and (hasSetTextAction() or isNotEnabled()))
             .assertIsNotEnabled().assertTextContains(value)
     }
     private fun actionLocked(label: String) {
@@ -1342,10 +1342,10 @@ class CreateFormWriteRetryTest {
                 api.on("$base/journal-entries", "[]").on("$base/sleep-entries", "[]")
             },
             host = { JournalScreen(repo, session, "mem-1", day) },
-            fill = { text("How was your day?", "Fictional café 🌱"); tap("Great") },
+            fill = { text("Notes", "Fictional café 🌱"); tap("Great") },
             // Save waits for the day's own entry to be READ (a whole-day PUT replaces it): tap it once enabled.
             save = { awaitNode(hasText("Save today's entry") and hasClickAction() and isEnabled()); tap("Save today's entry") },
-            locked = { locked("How was your day?", "Fictional café 🌱") }, method = "PUT", status = 200),
+            locked = { locked("Notes", "Fictional café 🌱") }, method = "PUT", status = 200),
         formCase(source("SleepScreen", "ScopedSleepScreen", "logSleep"), "tracking", "sleep-entries", queueAck,
             fixture = { sleepReads() }, host = { SleepScreen(repo, session, "mem-1", openLogger = true) },
             fill = { tap("Just how long"); text("Hours", "8"); text("Journal", "Fictional café 🌱") }, save = { tap("Save") },

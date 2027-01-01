@@ -640,7 +640,7 @@ private struct JournalDayEditor: View {
         let isToday = day == todayIso
         SectionCard {
             HStack(spacing: 8) {
-                SectionLabel(fmtDayHeading(day) + (dayEntry != nil && dayCaptures.isEmpty ? " · Saved" : ""))
+                SectionLabel(fmtDayHeading(day) + (dayEntry != nil && dayCaptures.isEmpty && dayKnown && !editor.dirty ? " · Saved" : ""))
                 Spacer(minLength: 0)
                 if let streakText { Text(streakText).font(.footnote.weight(.semibold)) }
             }
@@ -703,7 +703,7 @@ private struct JournalDayEditor: View {
     @ViewBuilder private var fields: some View {
         VStack(alignment: .leading, spacing: 8) {
             MoodRow(mood: $editor.mood)
-            MultilineField(question, text: $editor.text, minLines: 4, placeholder: promptForDate(day, about: about))
+            MultilineField("Notes", text: $editor.text, minLines: 4, placeholder: promptForDate(day, about: about))
             ClinicalTextError(value: editor.text)
             Text("Tags").font(.footnote).foregroundStyle(Color.brandMutedFg)
             TagPills(editor: $editor, suggestions: 4) { Chip(label: "More tags", selected: false) { tagSheet = true } }
@@ -1073,7 +1073,9 @@ private struct ConditionSheet: View {
                       onRetry: onRetry) { rows in
                 Field("Search", text: $query)
                 let matches = query.isBlank ? rows : rows.filter { $0.title.range(of: query.trimmed, options: .caseInsensitive) != nil }
-                if matches.isEmpty { MutedText("No matches.") }
+                // A partial copy never says that something is not there.
+                if state.value?.complete == false { MutedText(EMERGENCY_INCOMPLETE) }
+                else if matches.isEmpty { MutedText("No matches.") }
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(matches) { r in
                         let chosen = linked.contains(r.id)

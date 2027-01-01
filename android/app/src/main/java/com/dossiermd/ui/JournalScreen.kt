@@ -672,7 +672,7 @@ fun JournalScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Side by side while both fit, else under each other.
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel(fmtDayHeading(day) + if (dayEntry != null && dayCapture == null) " · Saved" else "")
+                    SectionLabel(fmtDayHeading(day) + if (dayEntry != null && dayCapture == null && ready && !editor.dirty) " · Saved" else "")
                     streakText?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
                 }
                 Text(question, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
@@ -683,9 +683,10 @@ fun JournalScreen(
                     enabled = !locked,
                     value = editor.text,
                     onValueChange = { editor.text = it },
+                    label = { Text("Notes") },
                     placeholder = { Text(promptForDate(day, about)) },
                     minLines = 3,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = question },
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 ClinicalTextError(editor.text)
                 // The editor is blank because the day is still loading or could not be read, not
@@ -1245,7 +1246,9 @@ private fun ConditionSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     val matches = records.filter { it.title.contains(query.trim(), ignoreCase = true) }
-                    if (matches.isEmpty()) MutedText("No matches.")
+                    // A partial copy never says that something is not there.
+                    if (state.getOrNull()?.complete == false) MutedText(EMERGENCY_INCOMPLETE)
+                    else if (matches.isEmpty()) MutedText("No matches.")
                     Column {
                         matches.take(CONDITION_ROWS).forEach { r ->
                             val linked = r.id in editor.conditions

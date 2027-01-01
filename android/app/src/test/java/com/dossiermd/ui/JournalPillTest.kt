@@ -75,10 +75,21 @@ class JournalPillTest {
         compose.awaitText("Asthma ✕")
         compose.onNodeWithContentDescription("Unlink Asthma").assertExists()
 
+        compose.onNodeWithText("· Saved", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Save today's entry").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); saves.isNotEmpty() }
         val body = saves.single().third
         org.junit.Assert.assertTrue(body, body.contains("\"tags\":[\"garden\"]") && body.contains("\"record_ids\":[\"r2\"]"))
+    }
+
+    @Test fun savedIsSaidOnlyWhileTheWordsOnScreenAreTheSavedOnes() {
+        api.on("$base/journal-entries", """[{"id":"j1","member_id":"mem-1","entry_date":"2026-09-07","text":"","mood":4,"tags":[],"record_ids":[],"updated_at":"r1"}]""")
+        val repo = api.repository()
+        compose.renderScreen { JournalScreen(repo, testSession(), todayDate = java.time.LocalDate.of(2026, 9, 7)) }
+        compose.awaitText("Monday, September 7 · Saved")
+        compose.onNodeWithText("Great").performScrollTo().performClick()
+        compose.awaitText("Monday, September 7")
+        compose.onNodeWithText("· Saved", substring = true).assertDoesNotExist()
     }
 
     @Test fun aCaregiversPageNamesThePersonNotTheWriter() {

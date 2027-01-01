@@ -14,7 +14,7 @@ import XCTest
     private var session: Session!
     // Read when a test runs: XCTest makes every test object at the start, and a long run can pass midnight.
     private var today: String { LocalDate.now().description }
-    private let label = "How was your day?"
+    private let label = "Notes"
 
     /// The day the stub server holds, and whether it accepts the next save.
     private final class Server: @unchecked Sendable {
@@ -351,7 +351,7 @@ import XCTest
         try await shows(JournalConflictCopy.RESTORED, host)
         try await holds("Half a thought", host)
         try await host.activate(JournalConflictCopy.DISCARD_DRAFT)
-        try await shows(label, host)
+        try await shows("How was your day?", host)
         let after = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         XCTAssertNil(after)
     }

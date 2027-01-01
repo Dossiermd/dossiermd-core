@@ -5,14 +5,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
 import com.dossiermd.data.DossierMDRepository
@@ -106,7 +104,7 @@ class JournalOfflineCaptureTest {
     }
 
     private fun typeToday(text: String) {
-        compose.onNodeWithContentDescription("How was your day?").performScrollTo().performTextReplacement(text)
+        compose.onNodeWithText("Notes").performScrollTo().performTextReplacement(text)
     }
 
     private fun queue(repo: DossierMDRepository) = runBlocking { repo.offlineQueue()!!.snapshot() }
@@ -161,7 +159,7 @@ class JournalOfflineCaptureTest {
         render(repo)
         compose.awaitText(OFFLINE_RECEIPT)
         // Reopened offline, the editor is seeded from the queued body, not from the stale vault.
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction())
+        compose.onNode(hasText("Notes") and hasSetTextAction())
             .assert(hasText("Slept badly, headache all afternoon.", substring = true))
         compose.onAllNodesWithText("Queued", substring = false).onFirst().performScrollTo().assertIsDisplayed()
         assertTrue(api.requests.isEmpty())
@@ -195,7 +193,7 @@ class JournalOfflineCaptureTest {
         }
         render(repo)
         compose.awaitText(OFFLINE_RECEIPT)
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction())
+        compose.onNode(hasText("Notes") and hasSetTextAction())
             .assert(hasText("First capture.", substring = true))
         // The "can't be opened" copy would be wrong here: the day IS the queued capture.
         compose.onNodeWithText(JOURNAL_UNREADABLE_DAY).assertDoesNotExist()
@@ -206,7 +204,7 @@ class JournalOfflineCaptureTest {
         compose.onNodeWithText("Save today's entry").performScrollTo().assertIsNotEnabled()
         assertEquals(1, queue(repo).size)
         assertTrue(api.requests.isEmpty())
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction())
+        compose.onNode(hasText("Notes") and hasSetTextAction())
             .assert(hasText("Amended before it replays.", substring = true))
     }
 
@@ -226,7 +224,7 @@ class JournalOfflineCaptureTest {
         render(repo)
         compose.awaitText(REFUSED_ENTRY_RECEIPT)
         // The refused body is still the person's words and is still shown — it is retained, not lost…
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction())
+        compose.onNode(hasText("Notes") and hasSetTextAction())
             .assert(hasText("A body the server refused.", substring = true))
         // …but Save is withheld, and the reason is said where the button is rather than nowhere.
         compose.awaitText(JOURNAL_UNREADABLE_DAY)
@@ -259,7 +257,7 @@ class JournalOfflineCaptureTest {
         compose.awaitText("Discard")
         compose.onNodeWithText("Retry sync").assertExists()
         compose.onNodeWithText("Discard", substring = false).assertExists()
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction())
+        compose.onNode(hasText("Notes") and hasSetTextAction())
             .assert(hasText("Draft that the server rejects.", substring = true))
         compose.onNodeWithText("Save today's entry").assertIsDisplayed()
     }
@@ -274,7 +272,7 @@ class JournalOfflineCaptureTest {
         render(repo)
         compose.awaitText("How was your day?")
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Old words", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction()).assert(hasText("Old words"))
+        compose.onNode(hasText("Notes") and hasSetTextAction()).assert(hasText("Old words"))
         runBlocking {
             repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite("journal-key", "journal_entry", FAMILY_ID,
                 "journal-entries", """{"member_id":"mem-1","entry_date":"2026-09-07","text":"New words","mood":3,"tags":[],"record_ids":[]}""", 0, method = "PUT"))
@@ -282,7 +280,7 @@ class JournalOfflineCaptureTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("New words", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         runBlocking { repo.offlineQueue()!!.acknowledge("journal-key", "j1") }
         compose.waitForIdle()
-        compose.onNode(hasContentDescription("How was your day?") and hasSetTextAction()).assert(hasText("New words"))
+        compose.onNode(hasText("Notes") and hasSetTextAction()).assert(hasText("New words"))
     }
 
 }
