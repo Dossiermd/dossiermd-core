@@ -72,7 +72,7 @@ from app.services.profile_sync import (
     require_profile_source_write,
 )
 from app.services.schedule import EventContent, create_event
-from app.services.supplement import intake_day, log_intake
+from app.services.supplement import DoseAnswered, intake_day, log_intake
 
 INSTRUCTION = (
     "Show this to the user. Only if they confirm, call again with confirm=true, the same "
@@ -580,15 +580,19 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
             replayed = await _replayed(ctx, prepared, args.idempotency_key)
             assert replayed is not None  # noqa: S101 - the reservation just found its receipt
             return replayed
-        intake = await log_intake(
-            session,
-            supp=await get_supplement(session, fid, args.medication_id),
-            taken_on=taken_on,
-            source=ASSISTANT,
-            principal=current.principal,
-            taken_at=taken_at,
-            dose=dose,
-        )
+        try:
+            intake = await log_intake(
+                session,
+                supp=await get_supplement(session, fid, args.medication_id),
+                taken_on=taken_on,
+                source=ASSISTANT,
+                principal=current.principal,
+                taken_at=taken_at,
+                dose=dose,
+                add_only=True,  # the assistant changes no stored entry (ADR-0055)
+            )
+        except DoseAnswered:
+            raise ToolRefused("dose_answered") from None
         await _record(ctx, prepared, args.idempotency_key, reservation, intake.id)
 
         async def publish() -> None:

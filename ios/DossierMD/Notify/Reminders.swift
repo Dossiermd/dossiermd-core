@@ -226,11 +226,25 @@ enum Reminders {
                   logged < doseTarget(item, day: day) else { continue }
             // The feed lists it, so the doses so far were for other reminders: at least one more must cover it.
             let cover = max(1, doseCover(item, day: day, time: time, logged: logged))
-            earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone)
+            earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone, skips: dose.skips)
+        }
+        // A dose snoozed past midnight: logged or skipped since, on another device too, or its item paused
+        // or gone. The server gives that day's doses without their times, so it stays until all are
+        // answered, and when they can't be read.
+        var settled: Set<String> = []
+        for (id, dose) in publication.scheduledDoses(lease: lease) ?? [:] {
+            guard let regimen, !dose.takenDown, dose.atMs > Int64(now().timeIntervalSince1970 * 1000),
+                  let slot = doseNoticeParts(id), slot.day < todayIn(dose.zone, now: now()) else { continue }
+            guard let item = regimen.supplements.first(where: { $0.id == slot.item }), item.active else {
+                settled.insert(id)
+                continue
+            }
+            guard let logged = try? await io.dosesOn(lease.scope.familyId, item.id, slot.day) else { continue }
+            if logged >= doseTarget(item, day: slot.day) { settled.insert(id) }
         }
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await loggedHere(repo, familyId: lease.scope.familyId)
-        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, earlier: earlier, queued: queued,
+        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, earlier: earlier, settled: settled, queued: queued,
                              queuedBefore: queuedBefore, heldBefore: heldBefore, clock: now)
     }
 
@@ -258,9 +272,10 @@ enum Reminders {
     /// Take down dose notices that are no longer due, and bring the scheduled doses in line with the
     /// regimen: logged, paused, ended, deleted or retimed ones go, the coming ones are scheduled.
     /// [earlier]: held-back doses from a day that is over and that the server still asks for.
+    /// [settled]: snoozed ones from such a day that no longer need their reminder.
     private static func reconcileDoses(_ repo: DossierMDRepository, lease: ReminderLease, feed: [NotificationOut],
                                        regimen: DoseRegimen?, earlier: [String: ScheduledDose],
-                                       queued: [OfflineQueue.PendingWrite],
+                                       settled: Set<String>, queued: [OfflineQueue.PendingWrite],
                                        queuedBefore: [OfflineQueue.PendingWrite], heldBefore: Set<String>,
                                        clock: @Sendable () -> Date) async {
         let now = clock()
@@ -305,11 +320,12 @@ enum Reminders {
         let wanted = dosesToSchedule(open, listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
         let wantedIds = Set(wanted.map(\.id))
         // A snoozed dose waits past its own time ([snoozed]) for as long as it is still due. The regimen
-        // says nothing about a day that is over.
+        // says nothing about a day that is over: [settled] does.
         let dueIds = Set(due.map(\.id))
         let snoozed = Set(pending.map(\.identifier).filter { id in
             guard let dose = scheduled[id], !dose.takenDown, dose.atMs > Int64(now.timeIntervalSince1970 * 1000) else { return false }
-            return dueIds.contains(id) || doseNoticeDay(id).map { $0 < todayIn(dose.zone, now: now) } == true
+            if dueIds.contains(id) { return true }
+            return !settled.contains(id) && doseNoticeParts(id).map { $0.day < todayIn(dose.zone, now: now) } == true
         })
         publication.remove(pending.map(\.identifier).filter {
             !wantedIds.contains($0) && !covered.contains($0) && !snoozed.contains($0)
@@ -367,7 +383,8 @@ enum Reminders {
         let notice = notificationRequest(n, familyId: lease.scope.familyId, lockArmed: lockArmed, ownerStamp: lease.requestOwnerStamp)
         let request = timedRequest(notice, id: id, at: at, lockArmed: lockArmed)
         let dose = ScheduledDose(atMs: Int64(at.timeIntervalSince1970 * 1000), neutral: lockArmed,
-                                 cover: recorded?.cover ?? 1, zone: recorded?.zone ?? displayZone().identifier)
+                                 cover: recorded?.cover ?? 1, zone: recorded?.zone ?? displayZone().identifier,
+                                 skips: recorded?.skips ?? 0)
         return Task { _ = await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
     }
 
@@ -461,7 +478,7 @@ enum Reminders {
             guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
             for request in requests {
                 if let replacement = neutralReminderRequest(request, keepTrigger: true, currentOwnerStamp: lease.requestOwnerStamp) {
-                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true, cover: $0.cover, zone: $0.zone) }
+                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true, cover: $0.cover, zone: $0.zone, skips: $0.skips) }
                     _ = await publication.publish(replacement, lease: lease, recordShown: false, dose: dose)
                 }
             }

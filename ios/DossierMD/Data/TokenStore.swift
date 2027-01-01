@@ -1842,9 +1842,9 @@ final class TokenStore: @unchecked Sendable {
         var out: [String: ScheduledDose] = [:]
         for entry in (pref(scheduledDosesKey) ?? "").split(separator: ";") {
             let parts = entry.split(separator: ",")
-            guard parts.count == 6, let atMs = Int64(parts[1]), let cover = Int(parts[3]) else { continue }
+            guard parts.count == 7, let atMs = Int64(parts[1]), let cover = Int(parts[3]), let skips = Int(parts[6]) else { continue }
             out[String(parts[0])] = ScheduledDose(atMs: atMs, neutral: parts[2] == "1", cover: cover,
-                                                       zone: String(parts[4]), takenDown: parts[5] == "1")
+                                                       zone: String(parts[4]), skips: skips, takenDown: parts[5] == "1")
         }
         return out
     }
@@ -1852,7 +1852,7 @@ final class TokenStore: @unchecked Sendable {
     func setScheduledDoses(_ doses: [String: ScheduledDose]) {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
         let raw = doses.map { id, dose in
-            "\(id),\(dose.atMs),\(dose.neutral ? 1 : 0),\(dose.cover),\(dose.zone),\(dose.takenDown ? 1 : 0)"
+            "\(id),\(dose.atMs),\(dose.neutral ? 1 : 0),\(dose.cover),\(dose.zone),\(dose.takenDown ? 1 : 0),\(dose.skips)"
         }.joined(separator: ";")
         setPref(scheduledDosesKey, raw.isEmpty ? nil : raw)
     }

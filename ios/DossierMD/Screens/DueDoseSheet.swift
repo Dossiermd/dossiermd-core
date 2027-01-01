@@ -161,7 +161,6 @@ struct DueDoseSheet: View {
                                 },
                                 onOpenItem: { onOpenItem(single.item) },
                                 onSnoozed: {
-                                    SupplementsRefresh.shared.bump()
                                     if picked != nil { picked = nil } else {
                                         OfflineState.shared.toast = "You'll be reminded about \(single.item.name) in an hour."
                                         onDismiss()
@@ -323,7 +322,10 @@ private struct OneDueDose: View {
                     wide(busy ? "Saving…" : "Remind me in an hour") {
                         actions.run(note.id, "Could not set the reminder. Try again.") { [repo, familyId] in
                             try await repo.api.snoozeNotification(familyId, note.id, minutes: 60)
-                        } onLanded: { _ = Reminders.snoozed(repo, note) } onDone: { onSnoozed() }
+                        } onLanded: {
+                            _ = Reminders.snoozed(repo, note)
+                            onSnoozed()
+                        } onDone: { SupplementsRefresh.shared.bump() }
                     }
                     .buttonStyle(.bordered)
                     .disabled(blocked || busy)

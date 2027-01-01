@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import DossierMD
 
@@ -55,5 +56,47 @@ final class DueDoseTests: XCTestCase {
         let info = notificationUserInfo(note("first", "2026-12-23", "08:00"), familyId: "f")
         XCTAssertNil(info["route"])
         XCTAssertEqual([info["family_id"], info["member_id"]], ["f", "m"])
+    }
+
+    /// A refused "Remind me in an hour" says so and keeps the sheet; only one that was set is announced.
+    @MainActor
+    func testOnlyAReminderThatWasSetIsAnnounced() async throws {
+        let tokens = TokenStore()
+        try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh"))
+        defer { tokens.clear(); RepoStubURLProtocol.reset(); OfflineState.shared.toast = nil }
+        let notes = String(decoding: try JSONEncoder().encode([note("n1", today(), "08:00")]), as: UTF8.self)
+        let items = #"[{"id":"x","member_id":"m","name":"X","kind":"medication","active":true,"schedule":{"pattern":"daily","slots":[{"time":"08:00"}],"remind":true,"tz":"UTC"}}]"#
+        for status in [404, 409, 204] {
+            OfflineState.shared.toast = nil
+            RepoStubURLProtocol.reset()
+            RepoStubURLProtocol.respond { request in
+                let path = request.url?.path ?? ""
+                if path.hasSuffix("/snooze") {
+                    return .init(status: status, contentType: "application/json", body: status == 204 ? "" : #"{"detail":"Not now"}"#)
+                }
+                let body = path.hasSuffix("/notifications") ? notes : path.hasSuffix("/supplements") ? items : "[]"
+                return .init(status: 200, contentType: "application/json", body: body)
+            }
+            let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
+            let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"),
+                                  activeFamilyId: "f", selfMemberId: "m", role: "owner", flagResolution: .resolved)
+            var dismissed = false
+            let host = DecimalFormHost(DueDoseSheet(
+                repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), session: session,
+                target: DueDoseTarget(familyId: "f", memberId: "m"), memberName: nil,
+                onOpenItem: { _ in }, onDismiss: { dismissed = true }))
+            defer { host.close() }
+            func says(_ text: String) -> Bool { host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains(text) } }
+            try await host.waitFor { says("Remind me in an hour") }
+            try await host.activate("Remind me in an hour")
+            if status == 204 {
+                try await host.waitFor { dismissed }
+                XCTAssertEqual(OfflineState.shared.toast, "You'll be reminded about X in an hour.")
+            } else {
+                try await host.waitFor { says("Try again") }
+                XCTAssertFalse(dismissed, "\(status)")
+                XCTAssertNil(OfflineState.shared.toast, "\(status)")
+            }
+        }
     }
 }

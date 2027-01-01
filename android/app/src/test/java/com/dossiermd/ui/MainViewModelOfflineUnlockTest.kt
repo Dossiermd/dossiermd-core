@@ -755,7 +755,7 @@ class MainViewModelOfflineUnlockTest {
         seedVault(); armPinLock()
         // The fixture's own teardown clears them too, so let it end first.
         compose.runSessionIo { repo.tokens.reminderPublication.currentRetirement?.finish() }
-        compose.runSessionIo { repo.tokens.setDoseSlots("1,2026-10-19,UTC,1,sup-1") }
+        compose.runSessionIo { repo.tokens.setDoseSlots("1,2026-10-19,UTC,1,0,sup-1") }
         lockedViewModel()
         compose.waitUntil(5_000) { ShadowLooper.idleMainLooper(); compose.runSessionIo { repo.tokens.doseSlots() } == null }
     }

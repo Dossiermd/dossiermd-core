@@ -39,9 +39,10 @@ struct DoseSlot: Equatable, Sendable {
     let zone: String
     let at: Date
     let cover: Int
+    var skips = 0
     var id: String { doseNoticeId(supplementId, day, time) }
     func scheduled(neutral: Bool) -> ScheduledDose {
-        ScheduledDose(atMs: Int64(at.timeIntervalSince1970 * 1000), neutral: neutral, cover: cover, zone: zone)
+        ScheduledDose(atMs: Int64(at.timeIntervalSince1970 * 1000), neutral: neutral, cover: cover, zone: zone, skips: skips)
     }
 }
 
@@ -53,6 +54,8 @@ struct ScheduledDose: Equatable, Sendable {
     let neutral: Bool
     let cover: Int
     let zone: String
+    /// The doses skipped that day that one logged later may still replace.
+    var skips = 0
     var takenDown = false
 }
 
@@ -61,10 +64,11 @@ func doseNoticeId(_ supplementId: String, _ day: String, _ time: String) -> Stri
     "\(DOSE_NOTICE_PREFIX)\(supplementId):\(day):\(time)"
 }
 
-/// The day in a [doseNoticeId].
-func doseNoticeDay(_ id: String) -> String? {
-    let parts = id.split(separator: ":")
-    return isDoseNoticeId(id) && parts.count == 5 ? String(parts[2]) : nil
+/// The item and day in a [doseNoticeId].
+func doseNoticeParts(_ id: String) -> (item: String, day: String)? {
+    let parts = id.split(separator: ":").map(String.init) // dose:<item>:<day>:<hh>:<mm>
+    guard isDoseNoticeId(id), parts.count == 5 else { return nil }
+    return (parts[1], parts[2])
 }
 
 func isDoseNoticeId(_ id: String) -> Bool { id.hasPrefix(DOSE_NOTICE_PREFIX) }
@@ -128,13 +132,14 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
             if let end = item.ended_on, day > end { continue }
             let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
             for time in reminderTimesOn(item, day: day) where due.contains(time) {
-                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.answeredToday : 0,
-                                      answered: offset == 0 ? item.answered_times ?? [] : [])
+                let answered = offset == 0 ? item.answered_times ?? [] : []
+                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.answeredToday : 0, answered: answered)
                 let at = doseDueAt(day, time, zone)
                 guard cover > 0, at >= from else { continue }
+                let skips = offset == 0 ? min(item.skipped_today, item.answeredToday - answered.filter { $0 > time }.count) : 0
                 out.append(DoseSlot(supplementId: item.id, memberId: item.member_id, memberName: memberName,
                                     title: doseReminderTitle(item, named: at <= now.addingTimeInterval(DOSE_NAMED_AHEAD)),
-                                    day: day, time: time, zone: zone, at: at, cover: cover))
+                                    day: day, time: time, zone: zone, at: at, cover: cover, skips: skips))
             }
         }
     }
@@ -154,23 +159,37 @@ func doseWasShown(_ id: String, scheduled: [String: ScheduledDose], pending: Set
     return dose.atMs <= Int64(now.timeIntervalSince1970 * 1000)
 }
 
+/// A dose logged this long before a reminder is due is that reminder's.
+/// TWIN: server `DOSE_TAKEN_EARLY` (app/services/supplement.py), Android notify/DoseAlarms.kt.
+private let DOSE_TAKEN_EARLY: TimeInterval = 3600
+
 /// Whether doses logged on this phone and not sent yet make this notice unnecessary. Each counts for
 /// the day the server will file it on. One that answers this reminder covers it; one that answers a
-/// later reminder doesn't count. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
+/// later reminder doesn't count. A dose taken well before this one is due may be a skipped one after
+/// all, which the server then replaces: the two count once together. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
 func doseCovered(_ id: String, _ dose: ScheduledDose, by queued: [OfflineQueue.PendingWrite], familyId: String) -> Bool {
     let parts = id.split(separator: ":").map(String.init) // dose:<item>:<day>:<hh>:<mm>
     guard parts.count == 5 else { return false }
     let time = "\(parts[3]):\(parts[4])"
-    let answers = queued.compactMap { write -> SupplementIntakeCreate? in
+    let answers = queued.compactMap { write -> (time: String?, skipped: Bool, atMs: Int64)? in
         guard write.willReplay, write.kind == "supplement_intake", write.familyId == familyId,
               write.pathSuffix == "supplements/\(parts[1])/log",
               let body = try? JSONDecoder().decode(SupplementIntakeCreate.self, from: Data(write.bodyJson.utf8))
         else { return nil }
         let atMs = body.taken_at.flatMap { isoMillis($0) } ?? write.capturedAtEpochMs
         let filed = body.taken_on ?? todayIn(dose.zone, now: Date(timeIntervalSince1970: TimeInterval(atMs) / 1000))
-        return filed == parts[2] ? body : nil
-    }.map { [nil, parts[2]].contains($0.reminder_on) ? $0.reminder_time : nil }
-    return answers.contains(time) || answers.filter { $0.map { $0 < time } ?? true }.count >= dose.cover
+        guard filed == parts[2] else { return nil }
+        let named = body.reminder_on == nil || body.reminder_on == parts[2]
+        return (time: named ? body.reminder_time : nil, skipped: body.status == "skipped", atMs: atMs)
+    }
+    if answers.contains(where: { $0.time == time }) { return true }
+    let earlier = answers.filter { $0.time.map { $0 < time } ?? true }
+    let taken = earlier.filter { !$0.skipped }, skips = earlier.filter { $0.skipped }
+    let skipped = skips.filter { $0.time == nil }.count
+        + Set(skips.compactMap { $0.time }).subtracting(taken.compactMap { $0.time }).count
+    let wellBefore = Int64(doseDueAt(parts[2], time, dose.zone).addingTimeInterval(-DOSE_TAKEN_EARLY).timeIntervalSince1970 * 1000)
+    let early = taken.filter { $0.time == nil && $0.atMs < wellBefore }.count
+    return taken.count + skipped - min(early, dose.skips + skipped) >= dose.cover
 }
 
 /// Dose notices on screen whose dose is no longer due: the feed lists neither the row nor the slot,

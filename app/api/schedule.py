@@ -843,15 +843,14 @@ async def _resolve(
             status.HTTP_409_CONFLICT,
             {"code": "event_moved", "message": EVENT_MOVED},
         )
+    skipped_dose: SupplementIntake | None = None
     if (
         earlier_dose is not None
         and earlier_dose.status == "skipped"
         and new_status == EventStatus.completed
     ):
-        # Skipped before, taken after all: the dose logged below replaces the skipped one.
-        await session.delete(earlier_dose)
-        await session.flush()
-        earlier_dose = None
+        # Skipped before, taken after all: `log_intake` below makes the skipped one a taken one.
+        skipped_dose, earlier_dose = earlier_dose, None
     # The day it is where the event happens; the UTC day for one without a zone.
     event_day = event_local_day(event.timezone, _today(), _now())
     notifications_changed = is_open and await has_reminder_notifications(session, event)
@@ -895,6 +894,9 @@ async def _resolve(
                     )
                     is not None
                 )
+            elif skipped_dose is not None:
+                # The day already has all its taken doses, so the skip was wrong and adds nothing.
+                await session.delete(skipped_dose)
             if (
                 not is_open
                 and event.scheduled_for == occurrence_day

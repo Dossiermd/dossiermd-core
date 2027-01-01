@@ -761,6 +761,52 @@ async def test_log_dose_taken_on_uses_schedule_day(client, store, connector_on):
     assert await _count(SupplementIntake, fid) == 1
 
 
+async def test_log_dose_leaves_a_skipped_dose_as_it_is(client, store, connector_on):
+    """The assistant only adds. The app turns the skip into the taken dose; this tool says no,
+    because a second entry for that dose would hide the day's next reminder."""
+    session_token, fid, member_id, raw = await _writer(client, "mcp-writes-skip@example.com")
+    # A zone where it is about 05:00, so the evening dose is still ahead at any hour of the test.
+    at = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+    zone = f"Etc/GMT{-((17 - at.hour) % 24 - 12):+d}"
+    day = at.astimezone(zoneinfo.ZoneInfo(zone)).date().isoformat()
+    created = await client.post(
+        f"/families/{fid}/supplements",
+        json={
+            "member_id": str(member_id),
+            "kind": "medication",
+            "name": "Levothyroxine",
+            "schedule": {
+                "pattern": "daily",
+                "slots": [{"time": "08:00"}, {"time": "20:00"}],
+                "remind": True,
+                "tz": zone,
+            },
+        },
+        headers=auth(session_token),
+    )
+    assert created.status_code == 201, created.text
+    medication = created.json()["id"]
+    skipped = await client.post(
+        f"/families/{fid}/supplements/{medication}/log",
+        json={"status": "skipped", "taken_on": day},
+        headers=auth(session_token),
+    )
+    assert skipped.status_code == 201, skipped.text
+    args = {
+        "member_id": str(member_id),
+        "medication_id": medication,
+        "taken_at": at.isoformat(),
+        "idempotency_key": "dose-entry-skipped",
+    }
+    preview = await _preview(client, raw, "log_dose", args)
+    refused = await _confirm(client, raw, "log_dose", args, preview["preview_token"])
+    assert "dose_answered" in str(refused), refused
+    async with db.SessionLocal() as session:
+        kept = await session.get(SupplementIntake, uuid.UUID(skipped.json()["id"]))
+        assert kept is not None and kept.status == "skipped"
+    assert await _count(SupplementIntake, fid) == 1
+
+
 # --- add_event -------------------------------------------------------------------------------
 
 

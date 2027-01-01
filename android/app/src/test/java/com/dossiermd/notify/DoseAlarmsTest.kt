@@ -149,6 +149,36 @@ class DoseSlotsTest {
         assertFalse("filed today, for yesterday's reminder", coveredByQueue(slot, listOf(yesterdays), "12:00"))
     }
 
+    @Test fun `a skipped dose taken after all leaves the next reminder standing`() {
+        val twice = dose("08:00", "20:00")
+        fun evening(item: SupplementOut) = upcomingDoseSlots(listOf(item), living, now).first { it.dosesLeft > 0 }
+        val taken = queuedDose("sup-1", now.toEpochMilli())
+        val morning = taken.copy(bodyJson = "{\"reminder_time\":\"08:00\"}")
+        val skip = taken.copy(bodyJson = "{\"reminder_time\":\"08:00\",\"status\":\"skipped\"}")
+        // The skip is on the server, the dose still on the phone.
+        val skipped = evening(twice.copy(skipped_today = 1, answered_times = listOf("08:00")))
+        assertEquals("2026-10-19T20:00:00Z", Instant.ofEpochMilli(skipped.atMs).toString())
+        assertFalse(coveredByQueue(skipped, listOf(taken)))
+        // Both still on the phone, in either order.
+        val open = evening(twice)
+        for (queue in listOf(listOf(skip, taken), listOf(taken, skip), listOf(skip, morning), listOf(skip, skip))) {
+            assertFalse(coveredByQueue(open, queue))
+        }
+        assertTrue("two doses taken", coveredByQueue(open, listOf(morning, taken)))
+        // Taken shortly before the evening dose is due, or after: it is that one.
+        for (at in listOf("19:50", "20:10")) {
+            val late = taken.copy(capturedAtEpochMs = Instant.parse("2026-10-19T${at}:00Z").toEpochMilli())
+            assertTrue(at, coveredByQueue(skipped, listOf(late)))
+            assertTrue(at, coveredByQueue(open, listOf(skip, late)))
+        }
+        val unnamed = taken.copy(bodyJson = "{\"status\":\"skipped\"}")
+        assertTrue("both skipped", coveredByQueue(open, listOf(unnamed, unnamed)))
+        // Only the evening dose was skipped, ahead of time: a dose taken before it is another one.
+        val noon = upcomingDoseSlots(listOf(dose("14:00", "20:00").copy(skipped_today = 1, answered_times = listOf("20:00"))), living, now)
+            .first { it.dosesLeft > 0 }
+        assertTrue(coveredByQueue(noon, listOf(taken)))
+    }
+
     @Test fun `the reminder dialog files a late dose on its own day`() {
         val late = Instant.parse("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
         val item = dose("23:59", tz = "Europe/Zurich")
@@ -173,7 +203,7 @@ class DoseSlotsTest {
     @Test fun `saved slots read back, and damage reads as none`() {
         val slots = upcomingDoseSlots(listOf(dose("08:00", "20:00")), living, now)
         assertEquals(slots, decodeDoseSlots(encodeDoseSlots(slots)))
-        for (raw in listOf(null, "", "x", "1,2;3", "a,b,c,d,e")) assertEquals(emptyList<DoseSlot>(), decodeDoseSlots(raw))
+        for (raw in listOf(null, "", "x", "1,2;3", "a,b,c,d,e,f")) assertEquals(emptyList<DoseSlot>(), decodeDoseSlots(raw))
     }
 }
 
@@ -234,7 +264,7 @@ class DoseAlarmsTest {
 
     @Test fun aNewSignInNeverInheritsSavedTimes() = runTest {
         ReminderPollFixture().use { f ->
-            f.tokens.setDoseSlots("1,2026-10-19,UTC,1,sup-1")
+            f.tokens.setDoseSlots("1,2026-10-19,UTC,1,0,sup-1")
             f.tokens.save(TokenPair("other", "header.payload.other"))
             assertEquals(null, f.tokens.doseSlots())
         }
@@ -336,7 +366,7 @@ class DoseAlarmsTest {
                 val me = com.dossiermd.ui.testSession().me.copy(country = "GB", time_style = style)
                 f.vault.write("user-1", FAMILY_ID, com.dossiermd.data.offline.VaultDatasets.ME, com.google.gson.Gson().toJson(me))
                 f.tokens.clearShownNotificationIds()
-                f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,sup-1")
+                f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,0,sup-1")
                 f.fireAt(evening)
                 shown += f.context.getSystemService(NotificationManager::class.java).activeNotifications.single()
                     .notification.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString().substringAfterLast(" · ")
@@ -348,7 +378,7 @@ class DoseAlarmsTest {
     /** Without its family keys a new process is refused the feed, and the notice could name nothing. */
     @Test fun anAlarmBringsTheKeysBackBeforeItReadsTheFeed() = runTest {
         ReminderPollFixture(appContext = androidx.test.core.app.ApplicationProvider.getApplicationContext()).use { f ->
-            f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,sup-1")
+            f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,0,sup-1")
             val feedsWhenRestored = mutableListOf<Int>()
             f.repo.scheduleSessionReplay = { feedsWhenRestored += f.feeds.size }
             f.repo.noteReplayAwaitsVaultKeys()
@@ -494,7 +524,7 @@ class DoseAlarmsTest {
 
     @Test fun anAlarmLeavesTheOpeningAppsSessionReadAlone() = runTest {
         for (adopted in listOf(true, false)) ReminderPollFixture(adopted).use { f ->
-            f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,sup-1")
+            f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,0,sup-1")
             f.park(ParkPoint.SESSION)
             val opening = f.scope.async { runCatching { f.repo.loadSession() } }
             f.awaitParked()
@@ -533,7 +563,7 @@ class DoseAlarmsTest {
 
     @Test fun aFailedAlarmLeavesTheReminderToThePoll() = runTest {
         ReminderPollFixture().use { f ->
-            f.tokens.setDoseSlots("1,2026-10-19,UTC,1,sup-1")
+            f.tokens.setDoseSlots("1,2026-10-19,UTC,1,0,sup-1")
             val broken = object : Clock() {
                 override fun getZone() = ZoneOffset.UTC
                 override fun withZone(zone: java.time.ZoneId) = this

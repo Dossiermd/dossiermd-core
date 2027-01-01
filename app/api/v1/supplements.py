@@ -149,10 +149,14 @@ async def log_supplement_v1(
     reservation = await reserve(
         session, request, caller.user.id, queue_endpoint("supplement_intake", caller.family_id)
     )
+    may_read = caller.has_scope("supplements:read")
     if isinstance(reservation, Replayed):
-        return await _replayed_intake(
+        out = await _replayed_intake(
             session, caller.family_id, supplement_id, reservation.resource_id
         )
+        if not may_read:  # the app may have changed the dose since: only what was sent
+            out.status, out.taken_at, out.source = req.status, req.taken_at, req.source
+        return out
     supp = await get_supplement(session, caller.family_id, supplement_id)
     # No `taken_on`: dated like the app's log.
     taken_on = req.taken_on or intake_day(
@@ -168,6 +172,8 @@ async def log_supplement_v1(
         dose=req.dose,
         status=req.status,
         reminder_time=req.reminder_time if req.reminder_on in (None, taken_on) else None,
+        # A write-only token changes no stored entry and is shown none, only that there is one.
+        add_only=not may_read,
     )
     if reservation is not None:
         reservation.resource_id = intake.id

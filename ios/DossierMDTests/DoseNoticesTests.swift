@@ -148,6 +148,34 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertTrue(doseCovered(evening.id, evening.scheduled(neutral: false), by: [now], familyId: "family-1"))
     }
 
+    /// TWIN: Android DoseAlarmsTest `a skipped dose taken after all leaves the next reminder standing`.
+    func testASkippedDoseTakenAfterAllLeavesTheNextReminderStanding() {
+        let twice = ["08:00", "20:00"], evening = "dose:s:2026-12-22:20:00"
+        func covered(_ item: SupplementOut, _ queued: [OfflineQueue.PendingWrite]) -> Bool? {
+            slots([item]).first { $0.id == evening }.map {
+                doseCovered($0.id, $0.scheduled(neutral: false), by: queued, familyId: "family-1")
+            }
+        }
+        let taken = queuedDose(#"{"taken_at":"2026-12-22T06:30:00Z"}"#)
+        let morning = queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"08:00"}"#)
+        let skip = queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"08:00","status":"skipped"}"#)
+        // The skip is on the server, the dose still on the phone.
+        XCTAssertEqual(covered(item(times: twice, extra: ["skipped_today": 1, "answered_times": ["08:00"]]), [taken]), false)
+        // Both still on the phone, in either order.
+        for queue in [[skip, taken], [taken, skip], [skip, morning], [skip, skip]] {
+            XCTAssertEqual(covered(item(times: twice), queue), false)
+        }
+        XCTAssertEqual(covered(item(times: twice), [morning, taken]), true, "two doses taken")
+        // Taken shortly before the evening dose is due, or after: it is that one.
+        for at in ["18:50", "19:10"] {
+            let late = queuedDose(#"{"taken_at":"2026-12-22T\#(at):00Z"}"#)
+            XCTAssertEqual(covered(item(times: twice, extra: ["skipped_today": 1, "answered_times": ["08:00"]]), [late]), true, at)
+            XCTAssertEqual(covered(item(times: twice), [skip, late]), true, at)
+        }
+        let unnamed = queuedDose(#"{"taken_on":"2026-12-22","status":"skipped"}"#)
+        XCTAssertEqual(covered(item(times: twice), [unnamed, unnamed]), true, "both skipped")
+    }
+
     /// TWIN: Android DoseSlotsTest `each logged dose covers the day's earliest reminder`.
     func testEachLoggedDoseCoversTheDaysEarliestReminder() {
         func covers(_ item: SupplementOut, _ logged: Int) -> [Int] {
@@ -439,6 +467,28 @@ final class DoseNoticesTests: XCTestCase {
         f.regimen?.supplements = []
         await f.start().value
         XCTAssertFalse(f.pendingIds.contains(first))
+    }
+
+    /// Snoozed past midnight: the regimen no longer counts that day's doses, so they are asked for.
+    @MainActor
+    func testADoseSnoozedPastMidnightComesBackOnlyWhileUnanswered() async {
+        let late = "dose:s:2026-12-22:23:30"
+        // Two doses that day and one answered: it can't tell which, so the reminder stays.
+        for (times, doses, paused, waits) in [
+            (["23:30"], 0, false, true), (["23:30"], nil, false, true), (["23:30"], 1, false, false), (["23:30"], 0, true, false),
+            (["22:00", "23:30"], 1, false, true), (["22:00", "23:30"], 2, false, false),
+        ] as [([String], Int?, Bool, Bool)] {
+            let f = fixture([item(times: times)])
+            await f.start().value
+            f.fake.fire(late)
+            f.clock = Self.at("2026-12-22T22:35:00Z") // 23:35 in Zurich
+            await Reminders.snoozed(f.repo, row("n1", "2026-12-22", "23:30"), now: f.clock)?.value
+            f.clock = Self.at("2026-12-22T23:05:00Z")
+            f.earlierDoses = doses
+            if paused { f.regimen?.supplements = [] }
+            await f.start().value
+            XCTAssertEqual(f.pendingIds.contains(late), waits, "\(times), doses \(String(describing: doses)), paused \(paused)")
+        }
     }
 
     /// Logged by mistake and removed again, or refused by the server: the system never showed that dose.
