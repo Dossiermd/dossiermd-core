@@ -588,6 +588,7 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
             principal=current.principal,
             taken_at=taken_at,
             dose=dose,
+            add_only=True,  # the assistant changes no stored entry (ADR-0055)
         )
         await _record(ctx, prepared, args.idempotency_key, reservation, intake.id)
 

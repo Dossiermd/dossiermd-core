@@ -168,6 +168,8 @@ async def log_supplement_v1(
         dose=req.dose,
         status=req.status,
         reminder_time=req.reminder_time if req.reminder_on in (None, taken_on) else None,
+        # A write-only token adds: it changes no stored entry and is told of none.
+        add_only=not caller.has_scope("supplements:read"),
     )
     if reservation is not None:
         reservation.resource_id = intake.id

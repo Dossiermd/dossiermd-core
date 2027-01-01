@@ -10,6 +10,7 @@ import pytest
 import app.db as _db
 from app.security.principal import Principal
 from app.services.caregiver import _recent_adherence
+from tests.test_api_v1 import _mint
 from tests.test_supplement_schedule import _auth, _create, _ctx, _dose_day
 from tests.test_supply_api import _listed, _tracked
 
@@ -122,6 +123,68 @@ async def test_a_skip_of_a_taken_dose_answers_with_that_dose(client, monkeypatch
     taken = await _log(client, base, sid, h, taken_on=day, reminder_time="08:00")
     late = await _log(client, base, sid, h, status="skipped", taken_on=day, reminder_time="08:00")
     assert (late["id"], late["status"]) == (taken["id"], "taken")
+
+
+@pytest.mark.asyncio
+async def test_a_skip_taken_after_all_stays_the_same_entry(client, monkeypatch):
+    """A phone that sent both offline keeps the skip until a read holds its id."""
+    base, sid, h, _, _ = await _dose_day(
+        client, monkeypatch, "skip-same-row@example.com", [{"time": "08:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    skip = await _log(client, base, sid, h, status="skipped", taken_on=day)
+    taken = await _log(client, base, sid, h, taken_on=day, taken_at=_at("09:00"), dose="5 mg")
+    assert (taken["id"], taken["status"], taken["dose"]) == (skip["id"], "taken", "5 mg")
+    intakes = await client.get(f"{base}/supplement-intakes", params={"start": day}, headers=h)
+    assert [(i["id"], i["status"], i["dose"]) for i in intakes.json()] == [
+        (skip["id"], "taken", "5 mg")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_dose_marked_done_on_a_full_day_is_removed(client, monkeypatch):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, "skip-full-day@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    await _log(client, base, sid, h, status="skipped", taken_on=day, reminder_time="08:00")
+    for _ in range(2):  # from two devices
+        await _log(client, base, sid, h, taken_on=day, reminder_time="20:00", taken_at=_at("20:05"))
+    for answer in ("missed", "completed"):  # the first moves the reminder on to its next day
+        r = await client.post(
+            f"{base}/events/{events['08:00']}/resolve",
+            json={"status": answer, "scheduled_for": day},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"]) == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_write_only_token_neither_changes_nor_reads_a_stored_dose(client, monkeypatch):
+    base, sid, h, _, _ = await _dose_day(
+        client, monkeypatch, "skip-token@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    pat = _auth(await _mint(client, h["Authorization"].split()[1], ["supplements:write"]))
+    day = datetime.date.today().isoformat()
+    skip = await _log(client, base, sid, h, status="skipped", taken_on=day, reminder_time="08:00")
+    body = {"taken_on": day, "reminder_time": "08:00"}
+    r = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
+    assert r.status_code == 201, r.text
+    assert r.json()["id"] != skip["id"]
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"]) == (1, 1)
+    r = await client.post(
+        f"/api/v1/supplements/{sid}/log", json={**body, "status": "skipped"}, headers=pat
+    )
+    assert r.status_code == 409, r.text
+    assert skip["id"] not in r.text
+    # A token that may read them too answers the skip itself, as the app does.
+    both = ["supplements:read", "supplements:write"]
+    pat = _auth(await _mint(client, h["Authorization"].split()[1], both))
+    r = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
+    assert (r.status_code, r.json()["id"]) == (201, skip["id"]), r.text
 
 
 @pytest.mark.asyncio

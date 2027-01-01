@@ -2301,6 +2301,7 @@ async def log_intake(
     status: str = "taken",
     reminder_event_id: uuid.UUID | None = None,
     reminder_time: str | None = None,
+    add_only: bool = False,
 ) -> SupplementIntake:
     """Record one logged dose, taken or skipped. **Decoupled from reminders**: logging never
     resolves, completes, or advances a calendar reminder — it only writes the intake. A
@@ -2312,9 +2313,12 @@ async def log_intake(
     ``reminder_time`` names it by its clock time instead; a dose whose reminder is gone, or
     already has its dose that day, is logged without one.
 
-    One dose answers one reminder: a taken dose replaces the skip it makes wrong
-    (``_replaced_skip``), and a skip of a dose that is already answered adds nothing and returns
-    that answer. Either would otherwise count twice and hide the day's next reminder."""
+    One dose answers one reminder: a skip that a taken dose makes wrong (``_replaced_skip``)
+    becomes that dose, and a skip of a dose that is already answered adds nothing and returns
+    that answer. Either would otherwise count twice and hide the day's next reminder.
+
+    ``add_only``: for a caller that may not change or read what is stored. The skip stays beside
+    the dose, and a skip of an answered dose is refused."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -2348,34 +2352,40 @@ async def log_intake(
     if day_doses and status == "skipped":
         answer = await _answer_to(session, supp, reminder, taken_on, day_doses)
         if answer is not None:
+            if add_only:
+                raise HTTPException(409, "that dose already has an answer")
             return answer
-    elif any(d.status == "skipped" for d in day_doses):
+    skip: SupplementIntake | None = None
+    if status == "taken" and not add_only and any(d.status == "skipped" for d in day_doses):
         skip = await _replaced_skip(session, supp, reminder, taken_on, day_doses, taken_at)
         if skip is not None:
             if reminder is None and skip.reminder_event_id is not None:
                 reminder = await session.get(CalendarEvent, skip.reminder_event_id)
             day_doses.remove(skip)
-            await session.delete(skip)
-            await session.flush()
     if reminder_event_id is None and reminder is not None:
         taken_up = any(_answers(d, reminder, taken_on) for d in day_doses)
         reminder_event_id = None if taken_up else reminder.id
-    intake = SupplementIntake(
+    # The same row, so a phone that sent both offline finds the skip it sent in its next read.
+    intake = skip or SupplementIntake(
         family_id=supp.family_id,
         supplement_id=supp.id,
         member_id=supp.member_id,
         taken_on=taken_on,
-        taken_at=taken_at,
-        status=status,
-        source=source,
-        reminder_event_id=reminder_event_id,
-        reminder_on=taken_on if reminder_event_id is not None else None,
-        reminder_time=reminder.scheduled_time
-        if reminder is not None and reminder_event_id
-        else None,
     )
+    intake.taken_at = taken_at
+    intake.status = status
+    intake.source = source
+    intake.reminder_event_id = reminder_event_id
+    intake.reminder_on = taken_on if reminder_event_id is not None else None
+    intake.reminder_time = (
+        reminder.scheduled_time if reminder is not None and reminder_event_id else None
+    )
+    if skip is not None:
+        intake.created_at = func.now()  # a supply count since the skip has not seen this dose
     session.add(intake)
     await session.flush()
+    if skip is not None:
+        await session.refresh(intake)
     # A differing dose is revealing like the regimen's dose — store it encrypted.
     if dose and dose.strip():
         async with open_family_cipher(

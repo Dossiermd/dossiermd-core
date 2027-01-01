@@ -761,6 +761,41 @@ async def test_log_dose_taken_on_uses_schedule_day(client, store, connector_on):
     assert await _count(SupplementIntake, fid) == 1
 
 
+async def test_log_dose_leaves_a_skipped_dose_as_it_is(client, store, connector_on):
+    """The assistant only adds: the app turns the skip into the taken dose, this tool must not."""
+    session_token, fid, member_id, raw = await _writer(client, "mcp-writes-skip@example.com")
+    created = await client.post(
+        f"/families/{fid}/supplements",
+        json={
+            "member_id": str(member_id),
+            "kind": "medication",
+            "name": "Levothyroxine",
+            "schedule": {"pattern": "daily", "slots": [{"time": "08:00"}], "tz": "UTC"},
+        },
+        headers=auth(session_token),
+    )
+    assert created.status_code == 201, created.text
+    medication = created.json()["id"]
+    at = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+    skipped = await client.post(
+        f"/families/{fid}/supplements/{medication}/log",
+        json={"status": "skipped", "taken_on": at.date().isoformat()},
+        headers=auth(session_token),
+    )
+    assert skipped.status_code == 201, skipped.text
+    args = {
+        "member_id": str(member_id),
+        "medication_id": medication,
+        "taken_at": at.isoformat(),
+        "idempotency_key": "dose-entry-skipped",
+    }
+    preview = await _preview(client, raw, "log_dose", args)
+    written = await _confirm(client, raw, "log_dose", args, preview["preview_token"])
+    assert written["written"] is True, written
+    assert written["id"] != skipped.json()["id"]
+    assert await _count(SupplementIntake, fid) == 2
+
+
 # --- add_event -------------------------------------------------------------------------------
 
 
