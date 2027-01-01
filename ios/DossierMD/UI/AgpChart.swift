@@ -115,66 +115,75 @@ struct AgpChart: View {
                 if dynamicTypeSize.isAccessibilitySize {
                     yAxisTitle.fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(alignment: .center, spacing: 4) {
+                HStack(alignment: .top, spacing: 4) {
                     // Visible Y-axis title beside the plot, so grouping the Canvas cannot hide it.
                     if !dynamicTypeSize.isAccessibilitySize {
                         yAxisTitle
                             .fixedSize()
                             .rotationEffect(.degrees(-90))
-                            .frame(width: 18)
+                            .frame(width: 18, height: 150)
                     }
                     VStack(alignment: .trailing, spacing: 0) {
                         Text(agpNumber(range.max)).font(.caption2).monospacedDigit()
                         Spacer()
                         Text(agpNumber(range.min)).font(.caption2).monospacedDigit()
                     }
-                    .foregroundStyle(Color.brandMutedFg)
-                    Canvas { ctx, size in
-                        func x(_ minute: Double) -> CGFloat { CGFloat(minute) / 1440 * size.width }
-                        func y(_ v: Double) -> CGFloat { (1 - CGFloat((v - range.min) / (range.max - range.min))) * size.height }
-                        if let low, let high {
-                            let top = y(high)
-                            ctx.fill(Path(CGRect(x: 0, y: top, width: size.width, height: max(0, y(low) - top))),
-                                     with: .color(Color.brandSuccess.opacity(0.12)))
-                        }
-                        for run in agpRuns(usable) {
-                            let points = agpRunPoints(run)
-                            func band(_ lo: KeyPath<AgpSlot, Double?>, _ hi: KeyPath<AgpSlot, Double?>) -> Path {
-                                var path = Path()
-                                for (i, p) in points.enumerated() {
-                                    let point = CGPoint(x: x(p.minute), y: y(p.slot[keyPath: hi]!))
-                                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                                }
-                                for p in points.reversed() { path.addLine(to: CGPoint(x: x(p.minute), y: y(p.slot[keyPath: lo]!))) }
-                                path.closeSubpath()
-                                return path
-                            }
-                            ctx.fill(band(\.p5, \.p95), with: .color(Color.brandPrimary.opacity(0.12)))
-                            ctx.fill(band(\.p25, \.p75), with: .color(Color.brandPrimary.opacity(0.28)))
-                            var median = Path()
-                            for (i, p) in points.enumerated() {
-                                let point = CGPoint(x: x(p.minute), y: y(p.slot.p50!))
-                                if i == 0 { median.move(to: point) } else { median.addLine(to: point) }
-                            }
-                            ctx.stroke(median, with: .color(Color.brandPrimary), lineWidth: 2)
-                        }
-                    }
                     .frame(height: 150)
-                    .accessibilityLabel(textAlternative(usable))
-                }
-                HStack {
-                    ForEach([0, 360, 720, 1080, 1440], id: \.self) { minute in
-                        Text(agpClock(minute)).font(.caption2).monospacedDigit()
-                        if minute != 1440 { Spacer() }
+                    .foregroundStyle(Color.brandMutedFg)
+                    VStack(spacing: 4) {
+                        Canvas { ctx, size in
+                            func x(_ minute: Double) -> CGFloat { CGFloat(minute) / 1440 * size.width }
+                            func y(_ v: Double) -> CGFloat { (1 - CGFloat((v - range.min) / (range.max - range.min))) * size.height }
+                            if let low, let high {
+                                let top = y(high)
+                                ctx.fill(Path(CGRect(x: 0, y: top, width: size.width, height: max(0, y(low) - top))),
+                                         with: .color(Color.brandSuccess.opacity(0.12)))
+                            }
+                            for run in agpRuns(usable) {
+                                let points = agpRunPoints(run)
+                                func band(_ lo: KeyPath<AgpSlot, Double?>, _ hi: KeyPath<AgpSlot, Double?>) -> Path {
+                                    var path = Path()
+                                    for (i, p) in points.enumerated() {
+                                        let point = CGPoint(x: x(p.minute), y: y(p.slot[keyPath: hi]!))
+                                        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                                    }
+                                    for p in points.reversed() { path.addLine(to: CGPoint(x: x(p.minute), y: y(p.slot[keyPath: lo]!))) }
+                                    path.closeSubpath()
+                                    return path
+                                }
+                                ctx.fill(band(\.p5, \.p95), with: .color(Color.brandPrimary.opacity(0.12)))
+                                ctx.fill(band(\.p25, \.p75), with: .color(Color.brandPrimary.opacity(0.28)))
+                                var median = Path()
+                                for (i, p) in points.enumerated() {
+                                    let point = CGPoint(x: x(p.minute), y: y(p.slot.p50!))
+                                    if i == 0 { median.move(to: point) } else { median.addLine(to: point) }
+                                }
+                                ctx.stroke(median, with: .color(Color.brandPrimary), lineWidth: 2)
+                            }
+                        }
+                        .frame(height: 150)
+                        .accessibilityLabel(textAlternative(usable))
+                        AgpClockAxis {
+                            ForEach([0, 360, 720, 1080, 1440], id: \.self) { minute in
+                                Text(agpClock(minute)).font(.caption2).monospacedDigit().fixedSize()
+                                    .opacity(dynamicTypeSize > .xxLarge && minute % 720 != 0 ? 0 : 1)
+                            }
+                        }
+                        .foregroundStyle(Color.brandMutedFg)
                     }
                 }
-                .foregroundStyle(Color.brandMutedFg)
-                .padding(.leading, 40)
                 Text("Time of day")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color.brandMutedFg)
                     .frame(maxWidth: .infinity)
-                Text("Every day in this window on one clock — median line, with the middle 50% and 5–95% of readings shaded. Gaps are times with too few readings.")
+                FlowLayout(spacing: 12) {
+                    key("Median", Color.brandPrimary)
+                    // As drawn: the middle half lies over the 5–95% band.
+                    key("Middle 50%", Color.brandPrimary.opacity(0.37))
+                    key("5–95% of readings", Color.brandPrimary.opacity(0.12))
+                    if low != nil, high != nil { key("Target range", Color.brandSuccess.opacity(0.12)) }
+                }
+                Text("Every day in this window on one clock. Gaps are times with too few readings.")
                     .font(.caption2)
                     .foregroundStyle(Color.brandMutedFg)
                     .fixedSize(horizontal: false, vertical: true)
@@ -183,6 +192,30 @@ struct AgpChart: View {
             Text(AGP_NOT_ENOUGH)
                 .font(.footnote)
                 .foregroundStyle(Color.brandMutedFg)
+        }
+    }
+
+    private func key(_ words: String, _ colour: Color) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 3).fill(colour).frame(width: 12, height: 12).accessibilityHidden(true)
+            Text(words).font(.caption2).foregroundStyle(Color.brandMutedFg)
+        }
+    }
+}
+
+/// The clock under the plot: its labels share the width evenly, each centred on its own hour and
+/// kept inside the edges. TWIN: Android `AgpClockAxis`.
+private struct AgpClockAxis: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (i, label) in subviews.enumerated() {
+            let size = label.sizeThatFits(.unspecified)
+            let centre = bounds.width * CGFloat(i) / CGFloat(max(subviews.count - 1, 1))
+            let x = min(max(centre - size.width / 2, 0), max(bounds.width - size.width, 0))
+            label.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY), proposal: .unspecified)
         }
     }
 }

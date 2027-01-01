@@ -367,7 +367,8 @@ class RegimenAdaptiveTest {
         openAll("medication")
         selectWide(MED_ALPHA_NAME)
         compose.onNodeWithText("History", substring = false).performClick()
-        compose.onNode(hasText("All", substring = false) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasContentDescription("Time range", substring = true) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("All time").performClick()
         compose.waitUntil(5_000) { requested.any { it.first == "2024-01-01" && it.second != null } }
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("${fmtDate("2024-02-03")} — 1 taken · 1 expected", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue("All must request the old interval, rather than certify the server's default year: $requested",
@@ -398,9 +399,6 @@ class RegimenAdaptiveTest {
         compose.onNode(isDialog()).assertExists()
         val historyDay = hasContentDescription("${fmtDate(DAY.minusDays(1).toString())} — 0 taken · 2 expected", substring = true)
         compose.waitUntil(5_000) { compose.onAllNodes(historyDay).fetchSemanticsNodes().isNotEmpty() }
-        // Expose the heatmap vertically before scrolling its horizontal row to the day.
-        compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
-            and hasAnyDescendant(historyDay)).performScrollTo()
         compose.onNode(historyDay).performScrollTo().assertIsDisplayed().performClick()
         compose.awaitText("Dose history")
         assertOnlyGets()

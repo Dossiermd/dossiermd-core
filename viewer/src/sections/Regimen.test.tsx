@@ -511,7 +511,7 @@ it("inspects archived doses older than 366 days without a live history window", 
   meds();
   fireEvent.click(screen.getByRole("button", {name: /Inspect.*Metformin/}));
   const sheet = await screen.findByRole("dialog");
-  expect(sheet.textContent).toContain("1 taken");
+  expect(sheet.textContent).toContain("1 of 2 doses taken");
   expect(sheet.textContent).toContain("Historic amount");
   expect(screen.queryByLabelText("Choose date")).toBeNull();
 });

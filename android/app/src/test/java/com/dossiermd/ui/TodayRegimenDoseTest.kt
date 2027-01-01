@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -175,7 +176,7 @@ class TodayRegimenDoseTest {
         pumpUntil { compose.onAllNodesWithTag("regimen-history-lis").fetchSemanticsNodes().isNotEmpty() && compose.countOf("Due now") == 0 }
         compose.onNodeWithTag("regimen-item-lis").assertIsSelected()
         afterTheFade()
-        compose.onNodeWithText("Close", substring = false).performClick()
+        compose.onNodeWithContentDescription("Drag handle").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.Dismiss) { it() }
         // The segmented "Today" comes before the bottom bar's tab of the same name in the tree.
         compose.onAllNodes(hasText("Today", substring = false) and isSelectable())[0].performClick()
         pumpUntil { rings("Lisinopril") == 1 || compose.onAllNodesWithContentDescription("Open Lisinopril").fetchSemanticsNodes().isNotEmpty() }

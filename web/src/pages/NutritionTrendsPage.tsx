@@ -1,3 +1,4 @@
+import { useNewestInView } from "@/lib/newestInView";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useQuery } from "@tanstack/react-query";
 import { UtensilsCrossed } from "lucide-react";
@@ -18,6 +19,8 @@ import {
   dailyTotals,
   formatMass,
   formatWater,
+  waterUnit,
+  waterToDisplay,
   hydrationDailyMl,
   hydrationMl,
   isHydration,
@@ -292,6 +295,8 @@ function WaterHistoryBars({
   const todayKey = dailyMl[dailyMl.length - 1]?.date;
   const n = dailyMl.length;
   const compact = n > 31;
+  const scroller = useNewestInView<HTMLDivElement>(`${dailyMl[0].date}/${todayKey}`);
+  const shortDate = (d: string) => formatDate(d, { month: "short", day: "numeric" });
   const period = custom ? `${formatDate(dailyMl[0].date)} – ${formatDate(dailyMl[n - 1].date)}` : `Last ${n} day${n === 1 ? "" : "s"}`;
 
   return (
@@ -302,7 +307,8 @@ function WaterHistoryBars({
         </p>
         {avg > 0 && <p className="text-[11px] text-muted-foreground">avg {formatWater(avg, units)}</p>}
       </div>
-      <div className={compact ? "overflow-x-auto" : undefined}>
+      <p className="mb-1 text-[11px] text-muted-foreground">Water volume ({waterUnit(units)}) · 0–{waterToDisplay(max, units).toLocaleString()}</p>
+      <div ref={scroller} className={compact ? "overflow-x-auto" : undefined}>
         <div
           className={cn("relative flex h-24 items-end gap-1", compact ? "min-w-fit" : "w-full")}
           role="img"
@@ -317,7 +323,6 @@ function WaterHistoryBars({
           )}
           {dailyMl.map((d) => {
             const hit = targetMl > 0 && d.ml != null && d.ml >= targetMl;
-            const isToday = d.date === todayKey;
             return (
               <div
                 key={d.date}
@@ -330,7 +335,7 @@ function WaterHistoryBars({
                 <div
                   className={cn(
                     "w-full rounded-md transition-all",
-                    hit ? "bg-sky-500" : isToday ? "bg-sky-400/80" : "bg-sky-400/60",
+                    hit ? "bg-sky-500" : "bg-sky-400/60",
                   )}
                   style={{ height: `${d.ml != null && d.ml > 0 ? Math.max(6, (d.ml / max) * 100) : 0}%` }}
                 />
@@ -339,6 +344,16 @@ function WaterHistoryBars({
           })}
         </div>
       </div>
+      <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+        <span>{shortDate(dailyMl[0].date)}</span>
+        <span>{compact ? "Date · scroll sideways for earlier days" : "Date"}</span>
+        <span>{shortDate(todayKey)}</span>
+      </div>
+      {targetMl > 0 && <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-[3px] bg-sky-500" /> Target reached</span>
+        <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-[3px] bg-sky-400/60" /> Below target</span>
+        <span className="flex items-center gap-1.5"><span aria-hidden="true" className="w-4 border-t border-dashed border-sky-500" /> Target {formatWater(targetMl, units)}</span>
+      </div>}
     </div>
   );
 }

@@ -328,6 +328,8 @@ internal fun WaterHistoryBars(dailyMl: List<Pair<String, Double?>>, targetMl: Do
     val avg = if (logged.isNotEmpty()) logged.average() else null
     val n = dailyMl.size
     val compact = n > 31
+    // A long window opens on the newest day: a start position past the end settles on the end.
+    val newest = remember(dailyMl.firstOrNull()?.first, dailyMl.lastOrNull()?.first) { androidx.compose.foundation.ScrollState(Int.MAX_VALUE) }
     // Water is steel, everywhere — the same tone the glass and the day bar use, resolved from a
     // token rather than three sky-blues that stayed bright on a dark card.
     val water = waterFill()
@@ -371,7 +373,7 @@ internal fun WaterHistoryBars(dailyMl: List<Pair<String, Double?>>, targetMl: Do
             )
         if (compact) {
             Row(
-                trackModifier.horizontalScroll(rememberScrollState()),
+                trackModifier.horizontalScroll(newest),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -405,7 +407,7 @@ internal fun WaterHistoryBars(dailyMl: List<Pair<String, Double?>>, targetMl: Do
             }
         }
         if (compact) {
-            MutedText("${trendDateLabel(dailyMl.first().first)}–${trendDateLabel(dailyMl.last().first)} · scroll horizontally for all days")
+            MutedText("${trendDateLabel(dailyMl.first().first)}–${trendDateLabel(dailyMl.last().first)} · scroll sideways for earlier days")
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 MutedText(trendDateLabel(dailyMl.first().first))
@@ -413,6 +415,7 @@ internal fun WaterHistoryBars(dailyMl: List<Pair<String, Double?>>, targetMl: Do
             }
         }
         MutedText(if (targetMl > 0) "Date · dashed line: ${formatWaterSummary(targetMl, imperial)} target" else "Date")
+        if (targetMl > 0) ColourKey(listOf(hitColor to "Target reached", fillColor to "Below target"))
     }
 }
 

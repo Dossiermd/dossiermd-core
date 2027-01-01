@@ -89,5 +89,12 @@ class AgpSummaryTest {
         compose.onNodeWithText("Time of day").assertExists()
         compose.onNodeWithText("Glucose (mmol/L)").assertExists()
         compose.onNode(hasContentDescription("overlaid on one 24-hour clock", substring = true)).assertExists()
+        // Each time sits under its own hour, where one string of them drifted off the plot.
+        val plot = compose.onNode(hasContentDescription("overlaid on one 24-hour clock", substring = true)).fetchSemanticsNode().boundsInRoot
+        for (hour in listOf(6, 12, 18)) {
+            val time = compose.onNodeWithText(fmtTime(java.time.LocalTime.of(hour, 0))).fetchSemanticsNode().boundsInRoot
+            assertEquals(plot.left + plot.width * hour / 24f, time.center.x, 6f)
+        }
+        for (word in listOf("Median", "Middle 50%", "5–95% of readings", "Target range")) compose.onNodeWithText(word).assertExists()
     }
 }

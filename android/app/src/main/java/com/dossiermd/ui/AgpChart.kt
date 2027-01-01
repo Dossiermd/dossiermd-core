@@ -168,10 +168,10 @@ fun AgpChart(
                 .height(150.dp)
                 .semantics { contentDescription = desc },
         ) {
-            val padLeft = 8f
-            val padRight = 8f
-            val padTop = 8f
-            val padBottom = 8f
+            val padLeft = AGP_PAD
+            val padRight = AGP_PAD
+            val padTop = AGP_PAD
+            val padBottom = AGP_PAD
             val plotW = size.width - padLeft - padRight
             val plotH = size.height - padTop - padBottom
             fun x(minute: Float) = padLeft + (minute / 1440f) * plotW
@@ -206,11 +206,7 @@ fun AgpChart(
         }
         Spacer(Modifier.height(2.dp))
         // Both axes are labelled — the binding chart convention (root CLAUDE.md).
-        Text(
-            text = listOf(0, 360, 720, 1080, 1440).joinToString("      ") { fmtTime(java.time.LocalTime.MIDNIGHT.plusMinutes(it.toLong())) },
-            style = MaterialTheme.typography.labelSmall,
-            color = onSurface,
-        )
+        AgpClockAxis(onSurface)
         // Two titled axes as their own text nodes, then the drawn extent.
         Text(text = "Time of day", style = MaterialTheme.typography.labelSmall, color = onSurface)
         Text(text = agpYAxisTitle(unit), style = MaterialTheme.typography.labelSmall, color = onSurface)
@@ -220,12 +216,42 @@ fun AgpChart(
             color = onSurface,
         )
         Spacer(Modifier.height(2.dp))
-        MutedText(
-            "Every day in this window on one clock — median line, with the middle 50% and " +
-                "5–95% of readings shaded. Gaps are times with too few readings.",
-        )
+        ColourKey(listOfNotNull(
+            primary to "Median",
+            // As drawn: the middle half lies over the 5–95% band.
+            primary.copy(alpha = 0.37f) to "Middle 50%",
+            primary.copy(alpha = 0.12f) to "5–95% of readings",
+            (targetBand to "Target range").takeIf { low != null && high != null },
+        ))
+        MutedText("Every day in this window on one clock. Gaps are times with too few readings.")
     }
 }
+
+/** The clock under the plot, each time centred on its own hour. At large type every other time
+ *  gives way, so none prints over the next. */
+@Composable
+private fun AgpClockAxis(color: Color) {
+    val minutes = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) listOf(0, 720, 1440) else listOf(0, 360, 720, 1080, 1440)
+    androidx.compose.ui.layout.Layout(
+        content = {
+            minutes.forEach {
+                Text(fmtTime(java.time.LocalTime.MIDNIGHT.plusMinutes(it.toLong())), style = MaterialTheme.typography.labelSmall, color = color, softWrap = false, maxLines = 1)
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val labels = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        layout(constraints.maxWidth, labels.maxOf { it.height }) {
+            labels.forEachIndexed { i, label ->
+                val centre = AGP_PAD + minutes[i] / 1440f * (constraints.maxWidth - 2 * AGP_PAD)
+                label.placeRelative((centre - label.width / 2f).toInt().coerceIn(0, (constraints.maxWidth - label.width).coerceAtLeast(0)), 0)
+            }
+        }
+    }
+}
+
+/** The plot's own inset on every side, in pixels. */
+private const val AGP_PAD = 8f
 
 private fun DrawScope.drawAgpBand(
     points: List<Pair<AgpSlot, Float>>,

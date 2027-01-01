@@ -54,18 +54,26 @@ class RegimenInspectionTest {
         compose.awaitText("All regimens"); compose.onNodeWithText("All regimens").performClick()
         compose.awaitText("Example medicine"); compose.onNodeWithText("Example medicine", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("History", substring = false).performScrollTo().performClick()
-        compose.awaitText("Choose date")
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Time range", substring = true).fetchSemanticsNodes().isNotEmpty() }
         inspectDay("2026-09-06", taken = 2)
         compose.awaitText("Time not recorded")
     }
     private fun inspectDay(date: String, taken: Int = 1) {
         val cell = hasContentDescription("${fmtDate(date)} — $taken taken · 1 expected", substring = true)
         compose.waitUntil(5_000) { compose.onAllNodes(cell).fetchSemanticsNodes().isNotEmpty() }
-        // performScrollTo only uses the nearest scroll parent. Expose the whole horizontal
-        // row in the dialog's vertical body before scrolling sideways to the selected day.
-        compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
-            and hasAnyDescendant(cell)).performScrollTo()
-        compose.onNode(cell).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNode(cell).performScrollTo().performClick()
+    }
+    private fun chooseRange(name: String) {
+        compose.onNodeWithContentDescription("Time range", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText(name, substring = false).performClick()
+    }
+    private fun sheet(name: String, started: String, frequency: String = "daily", editable: Boolean = true) {
+        val repo = api.repository()
+        compose.renderScreen {
+            DoseHistorySheet(repo, FAMILY_ID, editable,
+                com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1", name = name, frequency = frequency, started_on = started),
+                "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
+        }
     }
     private fun noWrites() = assertTrue(api.requests.none { it.startsWith("POST ") || it.startsWith("PATCH ") || it.startsWith("DELETE ") })
     // TWIN: web SupplementsPage.test.tsx / iOS DateGridTests — neutral includes today in progress.
@@ -76,93 +84,74 @@ class RegimenInspectionTest {
             supplement_id = supplement.id, member_id = supplement.member_id, taken_on = day.toString()))
         Assert.assertEquals(0, intakeLevelOf(supplement, intakes, day.toString())(day.toString()))
         compose.renderScreen(fontScale = 2f, highContrast = true) {
-            IntakeHeatmap(supplement, intakes, day.minusDays(6), day, onDayTap = {}, personName = "Pat")
+            androidx.compose.foundation.layout.Column {
+                IntakeHeatmap(supplement, intakes, day.minusDays(6), day, onDayTap = {}, personName = "Pat")
+                DoseHistoryKey(asNeeded = false, off = true, unknown = false)
+            }
         }
         compose.onNodeWithContentDescription("${fmtDate(day.toString())} — 1 taken · 2 expected · Pat · Example medicine", substring = true)
             .assertExists()
-        compose.onNodeWithText("Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown")
-            .assertIsDisplayed()
+        for (word in listOf("All taken", "Some taken", "Missed", "Not counted")) compose.onNodeWithText(word).assertIsDisplayed()
         noWrites()
     }
-    @Test fun readOnlyHeatmapKeysAndFocusReturn() {
-        val repo = api.repository()
-        compose.renderScreen(theme = ThemeMode.DARK, fontScale = 2f, highContrast = true) {
-            SupplementHistoryDialog(repo, FAMILY_ID, false,
-                com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1",
-                    name = "Example medicine", frequency = "daily", started_on = "2026-09-01"),
-                "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
-        }
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithContentDescription("${fmtDate("2026-09-06")} — 2 taken · 1 expected", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        // Scroll the history body before the nested horizontal grid; performScrollTo only
-        // addresses the nearest scroll ancestor. The sheet's Go back is a pinned footer.
-        compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.CollectionInfo))
-            .performScrollTo()
-        compose.onNodeWithTag("date-2026-09-06").performScrollTo().assertIsDisplayed().performClick()
+    /** Opens on the five weeks that end today, with today's doses already below them. */
+    @Test fun opensOnTheLastFiveWeeksWithTodaySelected() {
+        sheet("Example medicine", "2026-09-01")
+        compose.awaitText("1 of 6 days")
+        compose.onNodeWithText("all doses taken, since Sep 1", substring = true).assertExists()
+        compose.onNodeWithTag("date-2026-08-10").assertExists() // the Monday four weeks before this one
+        compose.onNodeWithTag("date-2026-08-09").assertDoesNotExist()
+        compose.onNodeWithTag("date-2026-09-07").assertIsSelected()
+        compose.onNodeWithText("Today, Monday, September 7").assertExists()
+        compose.onNodeWithText("0 of 1 dose taken").assertExists()
+        noWrites()
+    }
+    @Test fun calendarKeysMoveByDayAndWeekAndSelectWithoutWriting() {
+        sheet("Example medicine", "2026-09-01", editable = false)
+        inspectDay("2026-09-06", taken = 2)
         compose.awaitText("Time not recorded")
-        compose.onNodeWithText("Go back", substring = false).assertIsDisplayed().performClick()
-        compose.onNodeWithTag("date-2026-09-06").assertIsFocused()
-            .performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }
-        compose.onNodeWithTag("date-2026-09-05").assertIsFocused()
+        compose.onNodeWithTag("date-2026-09-06").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithTag("date-2026-09-06").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }
+        compose.onNodeWithTag("date-2026-08-30").assertIsFocused()
             .performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionLeft) }
         compose.onNodeWithTag("date-2026-08-29").assertIsFocused()
             .performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Enter) }
-        compose.onNodeWithText("0 taken · outside active period").assertExists()
-        compose.onAllNodesWithText("Remove this entry").assertCountEquals(0)
+        compose.awaitText("0 taken · outside active period")
+        compose.onAllNodesWithText("Remove").assertCountEquals(0)
         noWrites()
     }
-    @Test fun futureCustomRangeHasNoHistoryPickerDates() {
-        val bounds = rangeBounds(TimeRangeSel("custom", start = "2026-12-01", end = "2026-12-31"), day)
-        Assert.assertNull(regimenHistoryDates(requireNotNull(bounds.first).toString(), day.toString()))
+    /** The long ranges open on the newest week and step day by day from the card. */
+    @Test fun aLongRangeOpensOnTheNewestWeekAndStepsFromDayToDay() {
+        sheet("Example medicine", "2025-09-01")
+        compose.awaitText("Today, Monday, September 7"); chooseRange("1 year")
+        compose.onNodeWithTag("date-2026-09-07").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Day after").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Day before").performScrollTo().performClick()
+        compose.awaitText("Sunday, September 6")
+        compose.onNodeWithTag("date-2026-09-06").assertIsSelected()
+        compose.onNodeWithText("Earlier days", ignoreCase = true).assertExists()
+        noWrites()
     }
-    @Test fun allForFutureStartHasNoHistoryPickerDates() {
-        val bounds = rangeBounds(TimeRangeSel("all"), day)
-        Assert.assertNull(regimenHistoryDates(bounds.first?.toString() ?: "2026-12-01", day.toString()))
-    }
-    @Test fun historyPickerIncludesTodayWithoutReversingBounds() {
-        Assert.assertEquals("2026-09-07".."2026-09-07", regimenHistoryDates("2026-09-07", "2026-09-07"))
-        Assert.assertEquals("2024-01-01".."2026-09-07", regimenHistoryDates("2024-01-01", "2026-09-07"))
-    }
-    @Test fun allForFutureStartShowsAnEmptyWindowInsteadOfAPicker() {
-        val repo = api.repository()
-        compose.renderScreen {
-            SupplementHistoryDialog(repo, FAMILY_ID, true,
-                com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1", name = "Future medicine", started_on = "2026-12-01"),
-                "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
-        }
-        compose.onNodeWithText("All", substring = false).performScrollTo().performClick()
-        compose.awaitText("No history dates in this range.")
-        compose.onAllNodesWithContentDescription("Choose date picker").assertCountEquals(0)
+    @Test fun anItemThatHasNotStartedShowsNoCountedDays() {
+        api.on("$base/supplement-intakes", "[]")
+        sheet("Future medicine", "2026-12-01")
+        compose.awaitText("No days to count yet")
+        chooseRange("All time")
+        compose.awaitText("No days to count yet")
         noWrites()
     }
     @Test fun allInspectsDosesOlderThan366DaysUsingExplicitBounds() {
         api.onQuery("$base/supplement-intakes", mapOf("start" to "2024-01-01", "end" to day.toString()),
             """[{"id":"old-dose","supplement_id":"regimen","member_id":"mem-1","taken_on":"2024-02-03","taken_at":null,"dose":"Historic amount","source":"manual"}]""")
-        val repo = api.repository()
-        compose.renderScreen {
-            SupplementHistoryDialog(repo, FAMILY_ID, true,
-                com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1", name = "Old medicine", started_on = "2024-01-01"),
-                "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
-        }
-        compose.onNodeWithText("All", substring = false).performScrollTo().performClick()
+        sheet("Old medicine", "2024-01-01")
+        compose.awaitText("Today, Monday, September 7"); chooseRange("All time")
         inspectDay("2024-02-03")
-        compose.awaitText("Historic amount")
-        compose.onNodeWithText("1 taken", substring = true).assertExists()
+        compose.awaitText("Time not recorded · Historic amount")
+        compose.onNodeWithText("1 of 1 dose taken").assertExists()
         noWrites()
     }
-    @Test fun selectionAndDismissWriteNothing() {
-        open(); compose.onNodeWithText("2.5 mg").assertExists(); noWrites()
-        compose.onNodeWithText("Go back", substring = false).assertIsDisplayed().performClick(); noWrites()
-    }
-    @Test fun chooseDateAndDismissAreInspectionOnly() {
-        open()
-        compose.onNodeWithText("Go back", substring = false).assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Choose date picker").performScrollTo().performClick()
-        compose.onNodeWithText("OK", substring = false).performClick()
-        compose.awaitText("Dose history")
-        compose.onNodeWithText("Go back", substring = false).assertIsDisplayed().performClick(); noWrites()
+    @Test fun selectionWritesNothing() {
+        open(); compose.onNodeWithText("08:02 · 2.5 mg").assertExists(); noWrites()
     }
     @Test fun confirmedRemovalTargetsExactIdAndCancellationWritesNothing() {
         open()
@@ -177,7 +166,7 @@ class RegimenInspectionTest {
         compose.awaitText("Time not recorded")
         assertTrue(api.requests.none { it.startsWith("POST ") || it.startsWith("PATCH ") })
     }
-    @Test fun readOnlyStillInspects() { open(editable = false); compose.onAllNodesWithText("Remove this entry").assertCountEquals(0); noWrites() }
+    @Test fun readOnlyStillInspects() { open(editable = false); compose.onAllNodesWithText("Remove").assertCountEquals(0); noWrites() }
     // The "All regimens" row carries the item's supply line, as web's stack card does on every item:
     // the words say low/out (a tone glyph beside them); reading the list writes nothing.
     @Test fun theAllListRowCarriesTheSupplyLine() {
@@ -216,9 +205,9 @@ class RegimenInspectionTest {
             compose.onNode(hasText("Remove this entry") and hasAnyAncestor(hasContentDescription("Remove this entry?.", substring = true))).performClick()
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             compose.runOnIdle { scopeRole = "viewer" }
-            compose.onAllNodesWithTag("regimen-day-sheet").assertCountEquals(0)
+            compose.onAllNodesWithTag("dose-day-card").assertCountEquals(0)
             release.countDown(); compose.waitForIdle()
-            compose.onAllNodesWithTag("regimen-day-sheet").assertCountEquals(0)
+            compose.onAllNodesWithTag("dose-day-card").assertCountEquals(0)
             Assert.assertEquals(1, api.requests.count { it == "DELETE $base/supplement-intakes/intake-0802" })
         } finally { release.countDown() }
     }
@@ -226,7 +215,7 @@ class RegimenInspectionTest {
         open()
         compose.runOnIdle { OfflineState.markOffline(null) }
         try {
-            compose.onAllNodesWithText("Remove this entry").assertCountEquals(0)
+            compose.onAllNodesWithText("Remove").assertCountEquals(0)
             compose.onNodeWithText("Time not recorded").assertExists(); noWrites()
         } finally { compose.runOnIdle { OfflineState.markOnline() } }
     }
@@ -251,22 +240,17 @@ class RegimenInspectionTest {
         Assert.assertEquals("Skipped · 20:00", intakeHistoryDetail(listOf(evening.copy(status = "skipped"))))
         Assert.assertEquals("1 taken · 1 skipped", takenLabel(listOf(morning, evening.copy(status = "skipped"))))
     }
-    @Test fun historyDialogShowsTheRecordedAmountWithoutOpeningTheDay() {
-        val repo = api.repository()
-        compose.renderScreen {
-            SupplementHistoryDialog(repo, FAMILY_ID, false,
-                com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1",
-                    name = "Example medicine", frequency = "daily", started_on = "2026-09-01"),
-                "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
-        }
-        compose.awaitText("${fmtDate("2026-09-06")} · time not recorded, 08:02 · 2.5 mg")
-        compose.onNodeWithContentDescription("Example medicine · 08:02 · 2.5 mg, time not recorded", substring = true).assertExists()
+    @Test fun aDayNamesItsRecordedAmountsBeforeItIsOpened() {
+        sheet("Example medicine", "2026-09-01", editable = false)
+        val cell = hasContentDescription("Example medicine · 08:02 · 2.5 mg, time not recorded", substring = true)
+        compose.waitUntil(5_000) { compose.onAllNodes(cell).fetchSemanticsNodes().isNotEmpty() }
         noWrites()
     }
-    @Test fun historySheetLight() { open(); compose.captureTagged("regimen-day-sheet", "regimen-history-inspection-light"); noWrites() }
+    @Test fun historySheetLight() { open(); compose.captureTagged("regimen-history-regimen", "regimen-history-inspection-light"); noWrites() }
+    @Test fun historySheetYear() { open(); chooseRange("1 year"); compose.captureTagged("regimen-history-regimen", "regimen-history-year"); noWrites() }
     @Test fun historySheetDarkLarge() {
         open(large = true)
         compose.onNodeWithText("Time not recorded").performScrollTo().assertIsDisplayed()
-        compose.captureTagged("regimen-day-sheet", "regimen-history-inspection-dark-large"); noWrites()
+        compose.captureTagged("regimen-history-regimen", "regimen-history-inspection-dark-large"); noWrites()
     }
 }

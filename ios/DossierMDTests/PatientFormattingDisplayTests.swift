@@ -187,14 +187,14 @@ final class PatientFormattingDisplayTests: XCTestCase {
     }
 
     @MainActor func testHistoryInspectionDayUsesTheSameLongHeadingAndUpdatesWhileOpen() async throws {
-        let host = UIHostingController(rootView: RegimenDaySheet(date: "2026-09-12", personName: "Pat",
+        let host = UIHostingController(rootView: DoseDayCard(date: "2026-09-12", today: "2027-01-01", personName: "Pat",
             supplement: SupplementOut(id: "regimen", member_id: "mem-1", name: "Example medicine"),
-            history: .loaded([]), editable: false, busy: false, error: nil, onDismiss: {}, onRemove: { _ in }))
+            history: .loaded([]), editable: false, busy: false, error: nil, onRemove: { _ in }))
         let window = mount(host)
         defer { window.isHidden = true }
-        try await waitFor { self.hasLabel(host.view, "Pat · Example medicine · Saturday, 12 September 2026", exact: true) }
+        try await waitFor { self.hasLabel(host.view, "Saturday, 12 September 2026") }
         DateFormatPrefs.dateStyle = "ymd"
-        try await waitFor { self.hasLabel(host.view, "Pat · Example medicine · Saturday, 2026 September 12", exact: true) }
+        try await waitFor { self.hasLabel(host.view, "Saturday, 2026 September 12") }
     }
 
     @MainActor func testHereditaryAndRecordRowsFormatCivilDatesAcrossMountedAccountChanges() async throws {
