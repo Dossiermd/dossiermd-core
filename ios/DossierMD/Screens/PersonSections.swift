@@ -1215,7 +1215,7 @@ private struct SupplementSummaryRow: View {
             Text(s.name)
                 .font(.body)
                 .fontWeight(.medium)
-            if let next = regimenNextDueLabel(s, s.doses_today, Date()) { MutedText(next) }
+            if let next = regimenNextDueLabel(s, s.answeredToday, Date()) { MutedText(next) }
             let summary = supplementSummary(s)
             if !summary.isEmpty { MutedText(summary) }
             if let url = s.source_url, !url.isEmpty { SourceUrlLink(url) }

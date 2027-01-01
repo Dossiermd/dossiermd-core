@@ -508,10 +508,12 @@ export interface Supplement {
   unii_display: string | null;
   // "Keep private": excluded from reports, the caregiver digest, and the assistant.
   exclude_from_processing: boolean;
-  // taken_today = today's target met; doses_today = #logged today; target_per_day =
+  // taken_today = today's target met; doses_today = #taken today; target_per_day =
   // doses per dose day (the schedule's slot count — weekly is 1); null only for as_needed.
   taken_today: boolean;
   doses_today: number;
+  // Doses skipped today: answered, but not taken. Archives and cached snapshots may predate it.
+  skipped_today?: number;
   target_per_day: number | null;
   // Fraction 0..1: doses taken / doses expected over the active days in the last 30
   // (schedule-aware — non-dose days expect nothing); null for as_needed (no schedule to compare).
@@ -539,8 +541,8 @@ export interface SupplementIntake {
   // A different dose taken for this occurrence (when "taken — adjusted"); null = the
   // regimen's standard dose.
   dose: string | null;
-  // Not on the wire yet (a later status change): missing = taken. Kept optional so a
-  // future "skipped" or unknown status reaches the nutrient evidence instead of being cast away.
+  // "taken" or "skipped"; missing (an older archive) = taken. Kept a string so an unknown
+  // status reaches the nutrient evidence instead of being cast away.
   status?: string | null;
 }
 

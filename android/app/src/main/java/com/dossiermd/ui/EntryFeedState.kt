@@ -132,7 +132,7 @@ private val QUEUED_KINDS: Map<String, QueuedKind> = listOf(
             entry(regimen?.member_id.orEmpty(), date,
                 // Callers supply only aggregate-visible regimens. An omitted private row must
                 // not regain its amount from the queued write body (no iOS/web feed counterpart).
-                listOfNotNull(regimen?.name ?: "Dose", body.dose.takeIf { regimen != null }, "taken").joinToString(" "), "dose", body.source)
+                listOfNotNull(regimen?.name ?: "Dose", body.dose.takeIf { regimen != null }, body.status ?: "taken").joinToString(" "), "dose", body.source)
         }
     },
     QueuedKind("workout", { it.flag("exercise") }) {

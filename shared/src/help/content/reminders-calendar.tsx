@@ -175,9 +175,10 @@ export const articles: HelpArticle[] = [
         <p>
           Tapping a medication or supplement reminder, or a dose that is due on Home, shows{" "}
           <strong>whose dose it is</strong> and the exact regimen. Choose <strong>Taken now</strong>,{" "}
-          <strong>Taken earlier, or a different dose</strong> to change the time or amount, or{" "}
-          <strong>Remind me in an hour</strong>. Nothing is logged until you choose. A reminder with a
-          dose time arrives at that time in the schedule's time zone, not at the start of the day.
+          <strong>Taken earlier, or a different dose</strong> to change the time or amount,{" "}
+          <strong>Remind me in an hour</strong>, or <strong>Skip this dose</strong> if you are not
+          taking it. Nothing is logged until you choose. A skipped dose stops its reminder and counts
+          as not taken. A reminder with a dose time arrives at that time in the schedule's time zone, not at the start of the day.
         </p>
         <ActionRow>
           <HelpAction to="/supplements">Open supplements</HelpAction>

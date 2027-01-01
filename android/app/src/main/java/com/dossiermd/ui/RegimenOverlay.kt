@@ -201,7 +201,7 @@ fun buildRegimenLanes(
 
     // Per-supplement, per-day dose counts.
     val counts = mutableMapOf<String, MutableMap<String, Int>>()
-    for (it in input.intakes) {
+    for (it in input.intakes.filter { it.isTaken }) {
         val day = it.taken_on.take(10)
         val m = counts.getOrPut(it.supplement_id) { mutableMapOf() }
         m[day] = (m[day] ?: 0) + 1

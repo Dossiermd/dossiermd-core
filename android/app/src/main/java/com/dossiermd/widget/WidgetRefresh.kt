@@ -13,6 +13,7 @@ import com.dossiermd.data.EventOut
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.answeredToday
 import com.dossiermd.ui.isReminderEvent
 import com.dossiermd.ui.measurementForAccount
 import com.dossiermd.ui.measurementComputationKey
@@ -415,6 +416,8 @@ internal fun medsSlices(active: List<SupplementOut>, today: String, formatContex
     // outstanding item is below the fold has failed at its one job.
     val meds = active
         .filter { it.id in dueIds || scheduleOf(it, today).pattern == "as_needed" }
+        // The rest of today's doses skipped: neither still due nor taken, so not a row to tick.
+        .filterNot { it.skipped_today > 0 && it.target_per_day?.let { n -> it.doses_today < n && it.answeredToday >= n } == true }
         .sortedWith(compareBy({ it.doses_today >= (it.target_per_day ?: 1) }, { it.name }))
         .take(4)
         .map { s ->
@@ -430,6 +433,7 @@ internal fun medsSlices(active: List<SupplementOut>, today: String, formatContex
                 // confirm it doesn't land (`withDoseLogged`) — the same figures as the tally.
                 dosesToday = s.doses_today,
                 perDay = s.target_per_day,
+                skippedToday = s.skipped_today,
             )
         }
     return MedsSlices(doses, meds)
@@ -711,7 +715,7 @@ private fun WidgetSnapshot.keepingTapCount(tapped: WidgetSnapshot, supplementId:
     val perDay = row.perDay ?: 0
     val missing = minOf(mine, perDay) - minOf(server, perDay)
     return copy(
-        meds = meds.map { if (it.id == supplementId) it.copy(dosesToday = mine, taken = mine >= (it.perDay ?: 1)) else it },
+        meds = meds.map { if (it.id == supplementId) it.copy(dosesToday = mine, taken = mine + it.skippedToday >= (it.perDay ?: 1)) else it },
         doses = doses?.let { if (missing > 0) it.copy(taken = it.taken + missing) else it },
         localDoses = localDoses.orEmpty() + (supplementId to countedAt),
     )

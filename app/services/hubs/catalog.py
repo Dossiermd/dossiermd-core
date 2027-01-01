@@ -203,7 +203,10 @@ async def list_series(
                 (
                     await session.execute(
                         select(SupplementIntake.supplement_id, func.count())
-                        .where(SupplementIntake.supplement_id.in_([s.id for s in supps]))
+                        .where(
+                            SupplementIntake.supplement_id.in_([s.id for s in supps]),
+                            SupplementIntake.status == "taken",
+                        )
                         .group_by(SupplementIntake.supplement_id)
                     )
                 ).all()

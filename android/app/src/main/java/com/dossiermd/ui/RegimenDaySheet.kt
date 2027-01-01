@@ -26,14 +26,17 @@ internal fun regimenInspectionTime(at: String?): String = at?.let { runCatching 
 /** One logged dose in the history: its time, plus the recorded dose when it differed.
  *  TWIN: iOS intakeHistoryLabel; web SupplementsPage IntakeHistory tooltip. */
 internal fun intakeHistoryLabel(entry: SupplementIntakeOut): String =
-    doseChipLabel(regimenInspectionTime(entry.taken_at).replaceFirstChar { it.lowercase() }, entry.dose)
+    doseChipLabel(regimenInspectionTime(entry.taken_at).replaceFirstChar { it.lowercase() }, entry.dose, !entry.isTaken)
+/** A day's count in the history: "1 taken · 1 skipped". */
+internal fun takenLabel(entries: List<SupplementIntakeOut>): String =
+    entries.count { it.isTaken }.let { taken -> "$taken taken${skippedSuffix(entries.size - taken)}" }
 /** A day's line in the recent-doses list: every dose, or only the count when none has a time or
  *  a recorded dose. TWIN: iOS intakeHistoryDetail. */
 internal fun intakeHistoryDetail(entries: List<SupplementIntakeOut>): String =
-    if (entries.all { it.taken_at == null && it.dose.isNullOrBlank() }) "${entries.size} dose${if (entries.size == 1) "" else "s"}"
+    if (entries.all { it.isTaken && it.taken_at == null && it.dose.isNullOrBlank() }) "${entries.size} dose${if (entries.size == 1) "" else "s"}"
     else entries.sortedBy { it.taken_at ?: "" }.joinToString(", ") { intakeHistoryLabel(it) }
-internal fun regimenRemovalDescription(time: String, person: String, item: String, date: String, amount: String?, position: Int, count: Int, duplicate: Boolean): String =
-    (if (time == "Time not recorded") "Remove the dose with time not recorded" else "Remove the $time dose") +
+internal fun regimenRemovalDescription(time: String, person: String, item: String, date: String, amount: String?, position: Int, count: Int, duplicate: Boolean, skipped: Boolean = false): String =
+    (if (time == "Time not recorded") "Remove the ${if (skipped) "skipped " else ""}dose with time not recorded" else "Remove the ${if (skipped) "skipped " else ""}$time dose") +
         " · $person · $item · ${fmtDate(date)}" +
         (if (duplicate) " · ${amount ?: "Amount not recorded"} · entry $position of $count" else "")
 
@@ -47,11 +50,12 @@ internal fun RegimenDaySheet(
     var removalId by remember(date, supplement.id, personName) { mutableStateOf<String?>(null) }
     val rows = history?.getOrNull()?.filter { it.taken_on == date }.orEmpty()
     val expected = doseTargetLabel(supplement, scheduleOf(supplement, date), date)
-    val first = supplement.started_on ?: history?.getOrNull()?.minOfOrNull { it.taken_on } ?: date
+    val first = supplement.started_on ?: history?.getOrNull()?.filter { it.isTaken }?.minOfOrNull { it.taken_on } ?: date
     val outside = date < first || supplement.ended_on?.let { date > it } == true
     fun description(entry: SupplementIntakeOut): String = regimenRemovalDescription(
         regimenInspectionTime(entry.taken_at), personName, supplement.name, date, entry.dose,
         rows.indexOf(entry) + 1, rows.size, rows.count { regimenInspectionTime(it.taken_at) == regimenInspectionTime(entry.taken_at) } > 1,
+        skipped = !entry.isTaken,
     )
     FormDialog(
         onDismissRequest = onDismiss,
@@ -67,10 +71,10 @@ internal fun RegimenDaySheet(
                     onRetry?.let { TextButton(onClick = it, modifier = Modifier.heightIn(min = 44.dp)) { Text("Try again") } }
                 }
                 else -> {
-                    Text("${rows.size} taken · " + if (outside) "outside active period" else expected)
+                    Text(takenLabel(rows) + " · " + if (outside) "outside active period" else expected)
                     rows.forEach { entry ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(regimenInspectionTime(entry.taken_at))
+                            Text(regimenInspectionTime(entry.taken_at).let { if (entry.isTaken) it else "Skipped · $it" })
                             entry.dose?.let { Text(it) }
                             if (editable) OutlinedButton(
                                 enabled = !busy, onClick = { removalId = entry.id },

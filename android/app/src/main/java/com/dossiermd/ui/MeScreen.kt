@@ -69,7 +69,7 @@ private fun doseText(dose: Double?, unit: String?): String? {
  *  due: "Not due today", never "0/1". */
 private fun takingStatus(s: SupplementOut, todayIso: String): String = when {
     s.target_per_day != null && !isDueToday(s, todayIso) -> "Not due today"
-    s.target_per_day != null -> "${s.doses_today}/${s.target_per_day} today"
+    s.target_per_day != null -> "${s.doses_today}/${s.target_per_day} today${skippedSuffix(s.skipped_today)}"
     else -> FREQUENCY_LABELS[s.frequency] ?: s.frequency
 }
 

@@ -260,8 +260,9 @@ private struct MeScreenContent: View {
         let writes = doseProjection.update(captureWrites, Set((baseline ?? []).map(\.id)))
         let intakes = projectIntakes(baseline ?? [], writes, activeMeds + activeSupps, fid, today())
         let taken: [String: Int]? = baseline.map { _ in
-            Dictionary((activeMeds + activeSupps).map { ($0.id, dosesOnScheduleDay($0, intakes, today()).count) }, uniquingKeysWith: { first, _ in first })
+            Dictionary((activeMeds + activeSupps).map { ($0.id, dosesOnScheduleDay($0, intakes, today()).filter(\.isTaken).count) }, uniquingKeysWith: { first, _ in first })
         }
+        let skipped: [String: Int] = Dictionary((activeMeds + activeSupps).map { ($0.id, dosesOnScheduleDay($0, intakes, today()).filter { !$0.isTaken }.count) }, uniquingKeysWith: { first, _ in first })
         let pendingIds = Set(intakes.filter { $0.id.hasPrefix("pending:") }.map(\.supplement_id))
         let recordsIncomplete = records.value?.complete == false
         let allergiesRead = records.map { read in
@@ -413,12 +414,12 @@ private struct MeScreenContent: View {
                         RefusedIntakeReceipts(repo: repo, writes: captureRead.writes,
                             regimens: (medsRead.value ?? []) + (suppsRead.value ?? []), familyId: fid, memberId: me.id)
                         TakingCard(
-                            title: "Medications", read: medsRead, taken: taken, pendingIds: pendingIds, onOpenDue: openDue,
+                            title: "Medications", read: medsRead, taken: taken, skipped: skipped, pendingIds: pendingIds, onOpenDue: openDue,
                             empty: "No active medications.", subject: "your medications",
                             onRetry: { readRefresh += 1 }, onManage: { onOpenMedications(meId) }
                         )
                         TakingCard(
-                            title: "Supplements", read: suppsRead, taken: taken, pendingIds: pendingIds, onOpenDue: openDue,
+                            title: "Supplements", read: suppsRead, taken: taken, skipped: skipped, pendingIds: pendingIds, onOpenDue: openDue,
                             empty: "No active supplements.", subject: "your supplements",
                             onRetry: { readRefresh += 1 }, onManage: { onOpenSupplements(meId) }
                         )
@@ -502,6 +503,7 @@ private struct TakingCard: View {
     let title: String
     let read: LoadState<[SupplementOut]>
     let taken: [String: Int]?
+    let skipped: [String: Int]
     let pendingIds: Set<String>
     /// Opens a dose that is still due; nil for someone who can't log one.
     let onOpenDue: ((SupplementOut) -> Void)?
@@ -516,7 +518,7 @@ private struct TakingCard: View {
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if s.exclude_from_processing { Text("Kept private").font(.caption) }
-            MutedText(takingStatus(s, taken?[s.id]) + (pendingIds.contains(s.id) ? " · Pending" : ""))
+            MutedText(takingStatus(s, taken?[s.id], skipped[s.id] ?? 0) + (pendingIds.contains(s.id) ? " · Pending" : ""))
         }
         .padding(.vertical, 3)
     }
@@ -531,7 +533,7 @@ private struct TakingCard: View {
             ReadFactSection(read, subject: subject, onRetry: onRetry) { items in
                 if items.isEmpty { MutedText(empty) }
                 ForEach(items) { s in
-                    if let onOpenDue, let target = s.target_per_day, let count = taken?[s.id], count < target, isDueToday(s, today()) {
+                    if let onOpenDue, let target = s.target_per_day, let count = taken?[s.id], count + (skipped[s.id] ?? 0) < target, isDueToday(s, today()) {
                         // Still due: the row opens the sheet that logs it.
                         Button { onOpenDue(s) } label: {
                             HStack {
@@ -556,11 +558,11 @@ private struct TakingCard: View {
 /// Today's line for one "taking" row: "n/target today", "Not due today" on a day the schedule
 /// skips (never a 0/1 that reads as a miss), or the frequency label for as-needed items.
 // TWIN: Android TodayScreen.kt dosesTakenLine uses the same projected intakes.
-private func takingStatus(_ s: SupplementOut, _ taken: Int?) -> String {
+private func takingStatus(_ s: SupplementOut, _ taken: Int?, _ skipped: Int) -> String {
     guard let target = s.target_per_day else { return FREQUENCY_LABELS[s.frequency] ?? s.frequency }
     if !isDueToday(s, today()) { return "Not due today" }
     guard let taken else { return "Today’s dose count unavailable" }
-    return "\(taken)/\(target) today"
+    return "\(taken)/\(target) today\(skippedSuffix(skipped))"
 }
 
 private struct AllergyRow: View {

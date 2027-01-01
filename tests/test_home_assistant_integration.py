@@ -11,6 +11,7 @@ The metric map is importable here precisely because `const.py` is kept free of
 
 from __future__ import annotations
 
+import ast
 import functools
 import importlib.util
 import json
@@ -214,7 +215,6 @@ def test_config_flow_steps_and_errors_are_all_translated():
 
 def test_coordinator_consumes_exactly_the_names_only_roster():
     # Execute the real pure snapshot class without importing Home Assistant itself.
-    import ast
     from dataclasses import dataclass, field
     from typing import Any
 
@@ -232,6 +232,20 @@ def test_coordinator_consumes_exactly_the_names_only_roster():
     assert data.member_name("person") == "Alex"
     assert data.member_name("absent") == "Unknown"
     assert data.series_for_member("person") == []
+
+
+def test_a_skipped_dose_is_no_longer_due():
+    tree = ast.parse((_COMPONENT / "sensor.py").read_text())
+    function = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "outstanding_doses"
+    )
+    namespace: dict = {"Any": object}
+    exec(compile(ast.Module([function], []), "sensor.py", "exec"), namespace)  # noqa: S102
+    due = namespace["outstanding_doses"]
+    assert due({"target_per_day": 2, "doses_today": 0, "skipped_today": 1}) == 1
+    assert due({"target_per_day": 2, "doses_today": 1, "skipped_today": 1}) == 0
+    assert due({"target_per_day": None, "taken_today": False, "skipped_today": 1}) == 0
+    assert due({"target_per_day": None, "taken_today": False, "skipped_today": 0}) == 1
 
 
 def _load_api():

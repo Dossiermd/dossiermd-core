@@ -127,6 +127,8 @@ describe("doseChipLabel", () => {
   });
   it("trims the dose", () => {
     expect(doseChipLabel("08:10", " 500 mg ")).toBe("08:10 · 500 mg");
+    expect(doseChipLabel("08:10", null, true)).toBe("Skipped · 08:10");
+    expect(doseChipLabel("logged", null, true)).toBe("Skipped");
   });
 });
 
@@ -135,6 +137,7 @@ describe("removeDoseLabel", () => {
   it("identifies the logged time or falls back to earlier", () => {
     expect(removeDoseLabel("08:10")).toBe("Remove dose logged 08:10");
     expect(removeDoseLabel("09:45")).toBe("Remove dose logged 09:45");
+    expect(removeDoseLabel("09:45", true)).toBe("Remove dose skipped 09:45");
     expect(removeDoseLabel("logged")).toBe("Remove dose logged earlier");
   });
 });

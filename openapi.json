@@ -44898,6 +44898,15 @@
             "title": "Source",
             "type": "string"
           },
+          "status": {
+            "default": "taken",
+            "enum": [
+              "taken",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "taken_at": {
             "anyOf": [
               {
@@ -44952,6 +44961,15 @@
           "source": {
             "default": "manual",
             "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "default": "taken",
+            "enum": [
+              "taken",
+              "skipped"
+            ],
+            "title": "Status",
             "type": "string"
           },
           "supplement_id": {
@@ -45243,6 +45261,11 @@
               }
             ],
             "title": "Schedule From"
+          },
+          "skipped_today": {
+            "default": 0,
+            "title": "Skipped Today",
+            "type": "integer"
           },
           "source_url": {
             "anyOf": [
@@ -100261,6 +100284,15 @@
                 "title": "Source",
                 "type": "string"
               },
+              "status": {
+                "default": "taken",
+                "enum": [
+                  "taken",
+                  "skipped"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
               "taken_at": {
                 "anyOf": [
                   {
@@ -100315,6 +100347,15 @@
               "source": {
                 "default": "manual",
                 "title": "Source",
+                "type": "string"
+              },
+              "status": {
+                "default": "taken",
+                "enum": [
+                  "taken",
+                  "skipped"
+                ],
+                "title": "Status",
                 "type": "string"
               },
               "supplement_id": {
@@ -100574,6 +100615,11 @@
               },
               "schedule": {
                 "$ref": "#/components/schemas/DoseSchedule"
+              },
+              "skipped_today": {
+                "default": 0,
+                "title": "Skipped Today",
+                "type": "integer"
               },
               "source_url": {
                 "anyOf": [

@@ -130,6 +130,7 @@ def adherence_intakes(
         return SupplementIntake.supplement_id.in_([])
     return and_(
         SupplementIntake.supplement_id.in_(day_of),
+        SupplementIntake.status == "taken",
         SupplementIntake.taken_on >= min(day_of.values()) - datetime.timedelta(days=window - 1),
         SupplementIntake.taken_on <= max(day_of.values()),
     )

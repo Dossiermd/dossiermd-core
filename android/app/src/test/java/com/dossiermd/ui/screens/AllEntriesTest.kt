@@ -137,7 +137,8 @@ class AllEntriesTest {
             .on("families/$FAMILY_ID/supplement-intakes", """[
             {"id":"self","supplement_id":"self","member_id":"mem-1","taken_on":"2026-09-07"},
             {"id":"other","supplement_id":"other","member_id":"mem-2","taken_on":"2026-09-07"},
-            {"id":"public","supplement_id":"public","member_id":"mem-2","taken_on":"2026-09-07"}]""")
+            {"id":"public","supplement_id":"public","member_id":"mem-2","taken_on":"2026-09-07"},
+            {"id":"skipped","supplement_id":"public","member_id":"mem-2","taken_on":"2026-09-07","status":"skipped"}]""")
         val repo = api.repository()
         for (role in listOf("owner", "admin", "viewer")) {
             val session = testSession().copy(role = role)
@@ -145,6 +146,7 @@ class AllEntriesTest {
                 val feed = loadEntryFeed(repo, session, "2026-09-01", "2026-09-07", 100, member)
                 Assert.assertEquals("Dose taken", feed.entries.single { it.id == "dose:other" }.title)
                 Assert.assertEquals("Public control taken", feed.entries.single { it.id == "dose:public" }.title)
+                Assert.assertEquals("Public control skipped", feed.entries.single { it.id == "dose:skipped" }.title)
                 Assert.assertFalse(feed.regimens.containsKey("other"))
                 if (member == null) Assert.assertEquals("Self private taken", feed.entries.single { it.id == "dose:self" }.title)
                 val queued = write("supplement_intake", "supplements/other/log", """{"taken_on":"2026-09-07","dose":"7.5 mg"}""")

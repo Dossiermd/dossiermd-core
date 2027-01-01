@@ -630,7 +630,7 @@ private fun RegimenContent(
     // own unknown-state marker) stays available; only the bulk shortcut is withheld.
     val bulkTargets = if (countsKnown) targets.filter { !blockedFor(it.first.id) } else emptyList()
     val expected = active.sumOf { dueTargets[it.id] ?: 0 }
-    val taken = active.sumOf { s -> minOf(dosesBySupp[s.id].orEmpty().size, dueTargets[s.id] ?: 0) }
+    val taken = active.sumOf { s -> minOf(dosesBySupp[s.id].orEmpty().count { it.isTaken }, dueTargets[s.id] ?: 0) }
     val scopeName = memberList.find { it.id == memberId }?.display_name ?: "everyone"
     val configuration = LocalConfiguration.current
     val twoPane = isTwoPane()
@@ -1734,13 +1734,15 @@ private fun LogEarlierDialog(
 private fun nowInstantIso(): String = java.time.format.DateTimeFormatter.ISO_INSTANT.format(java.time.Instant.now())
 
 /** ↔ web lib/supplements.ts doseChipLabel ↔ iOS Screens/SupplementsScreen.swift doseChipLabel */
-internal fun doseChipLabel(time: String, dose: String?): String {
+internal fun doseChipLabel(time: String, dose: String?, skipped: Boolean = false): String {
+    if (skipped) return if (time == "logged") "Skipped" else "Skipped · $time"
     val d = dose?.trim().orEmpty()
     return if (d.isEmpty()) time else "$time · $d"
 }
 
 /** ↔ web lib/supplements.ts removeDoseLabel ↔ iOS Screens/SupplementsScreen.swift removeDoseLabel */
-internal fun removeDoseLabel(time: String): String = "Remove dose logged ${if (time == "logged") "earlier" else time}"
+internal fun removeDoseLabel(time: String, skipped: Boolean = false): String =
+    "Remove dose ${if (skipped) "skipped" else "logged"} ${if (time == "logged") "earlier" else time}"
 
 /** A dose chip's label: the local clock time it was logged, or "logged" when older. */
 private fun doseChipTime(d: SupplementIntakeOut): String {
@@ -2339,16 +2341,17 @@ private fun DoseChips(
     onRemoveDose: (String) -> Unit,
 ) {
     val target = supplement.target_per_day
-    val count = todayDoses.size
+    val count = todayDoses.count { it.isTaken }
+    val skipped = skippedSuffix(todayDoses.size - count)
     // A day the schedule skips has nothing due — "Not due today", never "0/1" (as-needed keeps
     // its own treatment: it has no target).
     val notDue = target != null && !isDueToday(supplement, today())
     val met = !notDue && (if (target != null) count >= target else count > 0)
     val progress = when {
         notDue -> "Not due today"
-        target != null -> "$count/$target today"
-        count > 0 -> "$count logged today"
-        else -> "none logged today"
+        target != null -> "$count/$target today$skipped"
+        count > 0 -> "$count logged today$skipped"
+        else -> "none logged today$skipped"
     }
     // They wrap: a row that scrolled sideways hid the end of the line at large text sizes.
     FlowRow(
@@ -2372,14 +2375,14 @@ private fun DoseChips(
         todayDoses.forEach { d ->
             val time = doseChipTime(d)
             val pending = d.id.startsWith("pending:")
-            DoseChip(doseChipLabel(time, d.dose) + if (pending) " · Pending" else "", time, enabled && !pending) { onRemoveDose(d.id) }
+            DoseChip(doseChipLabel(time, d.dose, !d.isTaken) + if (pending) " · Pending" else "", removeDoseLabel(time, !d.isTaken), enabled && !pending) { onRemoveDose(d.id) }
         }
     }
 }
 
 /** A removable "today's dose" pill: the logged time + a ✕ to undo that one dose. */
 @Composable
-private fun DoseChip(label: String, time: String, enabled: Boolean = true, onRemove: () -> Unit) {
+private fun DoseChip(label: String, removeLabel: String, enabled: Boolean = true, onRemove: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -2395,7 +2398,7 @@ private fun DoseChip(label: String, time: String, enabled: Boolean = true, onRem
                 enabled = enabled,
                 onClick = onRemove,
                 modifier = Modifier.sizeIn(minWidth = Space.hitTarget, minHeight = Space.hitTarget)
-                    .semantics { contentDescription = removeDoseLabel(time) },
+                    .semantics { contentDescription = removeLabel },
             ) {
                 Text("✕", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3683,11 +3686,12 @@ internal fun intakeLevelOf(
     today: String,
     dayKnown: (String) -> Boolean = { true },
 ): (String) -> Int {
-    val countByDay = intakes.groupingBy { it.taken_on }.eachCount()
+    val taken = intakes.filter { it.isTaken }
+    val countByDay = taken.groupingBy { it.taken_on }.eachCount()
     val schedule = scheduleOf(supplement, today)
     // Don't count days before the regimen started as missed (fallback: earliest intake, else
     // today). TWIN: web SupplementsPage IntakeHistory.
-    val effStart = supplement.started_on ?: intakes.minByOrNull { it.taken_on }?.taken_on ?: today
+    val effStart = supplement.started_on ?: taken.minByOrNull { it.taken_on }?.taken_on ?: today
     return { day ->
         if (!dayKnown(day)) -1
         else if (underEarlierSchedule(supplement, day) && schedule.pattern != "as_needed") 0
@@ -3761,9 +3765,9 @@ internal fun IntakeHeatmap(
                                 val lvl = levelOf(iso)
                                 val entries = intakes.filter { it.taken_on == iso }
                                 val expected = doseTargetLabel(supplement, scheduleOf(supplement, statusToday.toString()), iso)
-                                val first = supplement.started_on ?: intakes.minOfOrNull { it.taken_on } ?: statusToday.toString()
+                                val first = supplement.started_on ?: intakes.filter { it.isTaken }.minOfOrNull { it.taken_on } ?: statusToday.toString()
                                 val outside = iso < first || supplement.ended_on?.let { iso > it } == true
-                                val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +
+                                val status = if (lvl < 0) "Dose history unavailable" else takenLabel(entries) + " · " +
                                     if (outside) "outside active period" else expected
                                 val description = "${fmtDate(iso)} — $status · $personName · ${supplement.name}" +
                                     (if (entries.isEmpty()) "" else " · ") + entries.joinToString(", ") { intakeHistoryLabel(it) }
@@ -3823,7 +3827,7 @@ internal fun SupplementHistoryDialog(
     // The regimen's active window: don't count days before it started (or after it ended) as
     // missed. Fall back to the earliest logged intake, else today. TWIN: web SupplementsPage
     // IntakeHistory.
-    val effStart = supplement.started_on ?: list.minByOrNull { it.taken_on }?.taken_on ?: todayStr
+    val effStart = supplement.started_on ?: list.filter { it.isTaken }.minByOrNull { it.taken_on }?.taken_on ?: todayStr
     // Window start from the shared picker; "all" falls back to the regimen start.
     val windowStart = rangeBounds(range, today).first ?: java.time.LocalDate.parse(effStart)
     val historyFocus = rememberDateGridFocus(minOf(windowStart, today).toString(), todayStr, todayStr)
@@ -3845,6 +3849,9 @@ internal fun SupplementHistoryDialog(
     val fullDays = (0 until windowLen).count { levelOf(today.minusDays(it.toLong()).toString()) == 2 }
     val incompleteDays =
         (0 until windowLen).count { levelOf(today.minusDays(it.toLong()).toString()) == 1 }
+    val skipped = (0 until windowLen).sumOf { back ->
+        entriesByDay[today.minusDays(back.toLong()).toString()].orEmpty().count { !it.isTaken }
+    }
 
     // The shared form surface, not a bare AlertDialog: one dialog component per app.
     com.dossiermd.ui.design.FormDialog(
@@ -3875,7 +3882,8 @@ internal fun SupplementHistoryDialog(
                 if (intakes?.isSuccess == true && historyRead.refreshError == null) MutedText(
                     "$fullDays full" +
                         (if (incompleteDays > 0) " · $incompleteDays incomplete" else "") +
-                        " day${if (fullDays + incompleteDays == 1) "" else "s"} $windowLabel" + " — select a day to inspect.",
+                        " day${if (fullDays + incompleteDays == 1) "" else "s"} $windowLabel" +
+                        (if (skipped > 0) " · $skipped ${if (skipped == 1) "dose" else "doses"} skipped" else "") + " — select a day to inspect.",
                 )
                 IntakeHeatmap(
                     supplement,

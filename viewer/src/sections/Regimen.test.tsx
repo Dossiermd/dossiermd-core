@@ -104,7 +104,7 @@ describe("the regimen's two doors", () => {
     fireEvent.click(screen.getByText("Other person"));
     expect(screen.queryByText("This item is no longer available.")).toBeNull();
     expect(document.getElementById("item-first")?.getAttribute("aria-current")).toBeUndefined();
-    const otherHistory = screen.getByRole("region", { name: "Taken" });
+    const otherHistory = screen.getByRole("region", { name: "Dose history" });
     expect(within(otherHistory).getAllByRole("button", { name: /Inspect/ })).toHaveLength(2);
     expect(otherHistory.textContent).toContain("maya-first");
     expect(otherHistory.textContent).toContain("maya-second");
@@ -360,7 +360,7 @@ describe("the regimen's two doors", () => {
   it("lists the intakes and the one-off doses", () => {
     deliverFixtureArchive();
     meds();
-    expect(screen.getByRole("heading", { name: "Taken" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Dose history" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "One-off doses" })).toBeTruthy();
     expect(screen.getByText("Ibuprofen")).toBeTruthy();
     expect(screen.getByText("Headache after the run.")).toBeTruthy();
@@ -370,10 +370,23 @@ describe("the regimen's two doors", () => {
     const [first, ...rest] = FIXTURES.supplement_intakes;
     deliverRegimen(FIXTURES.supplements, [{ ...first, dose: "2.5 mg" }, ...rest]);
     meds();
-    const taken = screen.getByRole("region", { name: "Taken" });
+    const taken = screen.getByRole("region", { name: "Dose history" });
     expect(within(taken).getByRole("columnheader", { name: "Dose" })).toBeTruthy();
     expect(within(taken).getByText("2.5 mg")).toBeTruthy();
     expect(within(taken).getAllByText("Usual dose").length).toBeGreaterThan(0);
+  });
+
+  it("shows a skipped dose as skipped, and as not taken", () => {
+    const [first, ...rest] = FIXTURES.supplement_intakes;
+    const figures = () => screen.queryAllByRole("img", { name: /% of the doses expected/ }).map((r) => r.getAttribute("aria-label"));
+    deliverRegimen(FIXTURES.supplements, rest);
+    meds();
+    const missed = figures();
+    cleanup();
+    deliverRegimen(FIXTURES.supplements, [{ ...first, status: "skipped" }, ...rest]);
+    meds();
+    expect(within(screen.getByRole("region", { name: "Dose history" })).getAllByText("Skipped")).toHaveLength(1);
+    expect(figures()).toEqual(missed);
   });
 
   it("keeps the one-off dose log off the supplements door", () => {

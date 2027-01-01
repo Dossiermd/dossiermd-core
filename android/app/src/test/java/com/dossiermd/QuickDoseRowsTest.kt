@@ -66,6 +66,13 @@ import retrofit2.converter.gson.GsonConverterFactory
  */
 class QuickDoseRowsTest {
     // TWIN: QuickDoseRowsTests.swift. The quick-dose row and its prefill both call doseLine.
+    @Test
+    fun `a skipped dose is named beside today's count`() {
+        val item = SupplementOut("i", "m", name = "Example", frequency = "daily", target_per_day = 1)
+        assertEquals("0 of 1 today · 1 skipped",
+            quickDoseRows(listOf(item), "2026-09-07", emptyMap(), mapOf("i" to 1)).single().status)
+    }
+
     @Test fun quickDoseDisplayNeverTrapsOrClampsLargeOrNonfiniteStoredAmounts() {
         val integers = listOf(
             5.0 to "5", 2.5 to "2.5", 0.0 to "0", -0.0 to "0",

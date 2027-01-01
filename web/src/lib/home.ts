@@ -146,12 +146,13 @@ export interface DoseRow {
   item: Supplement;
   /**
    * due = none taken yet · partial = some · done = target met · off = nothing owed today ·
+   * skipped = none left to answer, at least one of them skipped ·
    * logged = nothing owed today, but a dose was taken anyway (as-needed, or a skipped day).
    */
-  state: "due" | "partial" | "done" | "logged" | "off";
+  state: "due" | "partial" | "done" | "skipped" | "logged" | "off";
 }
 
-const STATE_ORDER: Record<DoseRow["state"], number> = { due: 0, partial: 1, done: 2, logged: 3, off: 4 };
+const STATE_ORDER: Record<DoseRow["state"], number> = { due: 0, partial: 1, done: 2, skipped: 3, logged: 4, off: 5 };
 
 /**
  * Today's doses for one person: what's owed, what's taken, and the ring's totals. An item not due
@@ -177,7 +178,8 @@ export function todayDoses(
     const taken = s.doses_today ?? 0;
     due += target;
     done += Math.min(taken, target);
-    rows.push({ item: s, state: taken >= target ? "done" : taken > 0 ? "partial" : "due" });
+    const answered = taken + (s.skipped_today ?? 0);
+    rows.push({ item: s, state: taken >= target ? "done" : answered >= target ? "skipped" : answered > 0 ? "partial" : "due" });
   }
   rows.sort(
     (x, y) => STATE_ORDER[x.state] - STATE_ORDER[y.state] || x.item.name.localeCompare(y.item.name),

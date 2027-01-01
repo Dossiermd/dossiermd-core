@@ -11,7 +11,7 @@ internal data class PeopleSummaryFact(val label: String, val value: String)
 internal fun peopleDosesDue(rows: List<SupplementOut>, memberId: String, medications: Boolean, supplements: Boolean): Int =
     rows.filter { it.member_id == memberId && it.active && !it.course_complete && !it.exclude_from_processing &&
         ((it.kind == "medication" && medications) || (it.kind == "supplement" && supplements)) }
-        .sumOf { ((it.target_per_day ?: 0) - it.doses_today).coerceAtLeast(0) }
+        .sumOf { ((it.target_per_day ?: 0) - it.answeredToday).coerceAtLeast(0) }
 
 internal fun peoplePreferredMetric(person: MemberDto, self: Boolean, today: LocalDate): String = when {
     self -> "weight"

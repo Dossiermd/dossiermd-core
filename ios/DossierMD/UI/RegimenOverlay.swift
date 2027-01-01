@@ -224,7 +224,7 @@ func buildRegimenLanes(
 
     // Per-supplement, per-day dose counts.
     var counts: [String: [String: Int]] = [:]
-    for it in input.intakes {
+    for it in input.intakes where it.isTaken {
         let day = String(it.taken_on.prefix(10))
         counts[it.supplement_id, default: [:]][day, default: 0] += 1
     }

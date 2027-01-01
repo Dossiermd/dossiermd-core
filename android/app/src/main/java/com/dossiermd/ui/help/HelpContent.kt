@@ -1350,6 +1350,7 @@ private val supplements = listOf(
                     "It's schedule-aware: the target is the doses your schedule expects on each day. A twice-daily supplement needs two doses a day to reach 100%, not one, and days your schedule skips — the days between Monday, Wednesday and Friday doses, or the off days of a cycle — don't count against you.",
                     "A new supplement isn't penalised for days before it started — only the days it was actually active count toward the total. Days it was paused don't count either.",
                     "A dose still due today doesn't count as missed until the day is over.",
+                    "A skipped dose counts as not taken, like a missed one. Your history lists it as Skipped, so you can tell the two apart.",
                     "After you change the schedule, only the days since the change count, so the percentage may go away until there is enough new history.",
                     "An as-needed supplement has no fixed target, so it shows \"As needed\" instead of a percentage.",
                     "A scheduled supplement with no dose due in the last 30 days — say a Monday-only item added on a Wednesday — shows no percentage until a dose falls due.",
@@ -1829,7 +1830,8 @@ private val remindersCalendar = listOf(
             Block.Para(
                 "Tapping a medication or supplement reminder, or a dose that is due on Today, shows whose dose it " +
                     "is and the exact regimen. Choose Taken now, Taken earlier, or a different dose to change the time " +
-                    "or amount, or Remind me in an hour. Nothing is logged until you choose. Tapping the phone's own " +
+                    "or amount, Remind me in an hour, or Skip this dose if you are not taking it. Nothing is logged until " +
+                    "you choose. A skipped dose stops its reminder and counts as not taken. Tapping the phone's own " +
                     "notification opens the same sheet, and lists every dose that is due. A reminder with a dose time " +
                     "arrives at that time in the schedule's time zone, not at the start of the day.",
             ),

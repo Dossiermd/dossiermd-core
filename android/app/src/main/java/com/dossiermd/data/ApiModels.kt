@@ -4019,11 +4019,13 @@ data class SupplementOut(
     val reminder_times: List<String> = emptyList(),
     val notes: String? = null,
     val storage: String? = null, // optional storage instructions ("Keep refrigerated", …)
-    // taken_today = today's target met; doses_today = #logged today; target_per_day =
+    // taken_today = today's target met; doses_today = #taken today; target_per_day =
     // doses per dose day (the schedule's slot count; null only for as_needed).
     val taken_today: Boolean = false,
     val doses_today: Int = 0,
-    // The times of today's reminders that a dose in doses_today was logged from.
+    // Doses skipped today: answered, but not taken.
+    val skipped_today: Int = 0,
+    // The times of today's reminders that a dose in either count was logged from.
     val answered_times: List<String> = emptyList(),
     // The days near today whose reminders are not at reminder_times (one moved on a cycle), by date.
     val reminder_times_by_day: Map<String, List<String>> = emptyMap(),
@@ -4259,9 +4261,13 @@ data class SupplementIntakeOut(
     // adjusted "Taken — adjust" entry); null = took the prescribed dose.
     val dose: String? = null,
     val source: String = "manual",
+    // "taken" or "skipped".
+    val status: String = "taken",
 )
 
 data class SupplementIntakeCreate(
+    // "skipped" for a dose that was not taken; null (omitted) = taken.
+    val status: String? = null,
     val taken_on: String? = null,
     val source: String? = null,
     // ISO-8601 instant of when it was actually taken (for an adjusted intake); the

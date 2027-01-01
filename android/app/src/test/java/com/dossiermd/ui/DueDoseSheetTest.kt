@@ -115,6 +115,29 @@ class DueDoseSheetTest {
         assertNull("the item's own dose is implied", sent.dose)
     }
 
+    @Test fun skippingTheDoseRecordsItAsSkipped() {
+        render()
+        openRow("Lisinopril")
+        compose.awaitText("Due 8:00 AM")
+        inSheet("Skip this dose").performScrollTo().performClick()
+        compose.waitUntilShowing(5_000) { sheets() == 0 && compose.countOf("Lisinopril skipped") == 1 }
+        compose.waitUntilShowing(15_000) { logged("lis").isNotEmpty() }
+        val sent = logged("lis").single()
+        assertEquals(listOf("skipped", "08:00", day.toString()), listOf(sent.status, sent.reminder_time, sent.reminder_on))
+    }
+
+    @Test fun aDoseSkippedFromTheListSaysSoThere() {
+        render()
+        PendingDose.tapped = "mem-1"
+        compose.awaitText("2 doses due")
+        inSheet("Lisinopril").performClick()
+        inSheet("Skip this dose").performScrollTo().performClick()
+        compose.awaitText("1 dose due")
+        inSheet("Skipped").assertExists()
+        compose.onNode(hasContentDescription("Taken · Metformin")).performClick()
+        compose.awaitText("Nothing left to log")
+    }
+
     @Test fun aDifferentDoseIsLoggedWithItsTime() {
         render()
         openRow("Lisinopril")

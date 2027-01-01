@@ -127,7 +127,7 @@ internal suspend fun loadEntryFeed(repo: DossierMDRepository, session: Session, 
                     }
                 }.map {
                     FeedEntry("dose:${it.id}", it.member_id, it.taken_at?.let { time -> if ('T' in time) time else "${it.taken_on}T$time" } ?: it.taken_on,
-                        "${regimens[it.supplement_id]?.name ?: "Dose"} taken", it.source, sourceLabel(it.source, null), if (regimens[it.supplement_id]?.kind == "medication") "medications" else "supplements")
+                        "${regimens[it.supplement_id]?.name ?: "Dose"} ${if (it.isTaken) "taken" else "skipped"}", it.source, sourceLabel(it.source, null), if (regimens[it.supplement_id]?.kind == "medication") "medications" else "supplements")
                 }
             }
         }

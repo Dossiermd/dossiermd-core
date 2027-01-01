@@ -1346,11 +1346,12 @@ func doseTargetLabel(_ supplement: SupplementOut, _ schedule: DoseScheduleDto, _
 /// the item's own schedule and regimen window. Shared by the intake-history dialog and the hub
 /// adherence tile so both colour a day identically. TWIN: android `intakeLevelOf`.
 func intakeLevelOf(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut], _ today: String, dayKnown: @escaping (String) -> Bool = { _ in true }) -> (String) -> Int {
-    let countByDay = Dictionary(grouping: intakes, by: { $0.taken_on }).mapValues { $0.count }
+    let taken = intakes.filter(\.isTaken)
+    let countByDay = Dictionary(grouping: taken, by: { $0.taken_on }).mapValues { $0.count }
     let schedule = scheduleOf(supplement, today)
     // Don't count days before the regimen started as missed (fallback: earliest intake, else
     // today). TWIN: web SupplementsPage IntakeHistory.
-    let effStart = supplement.started_on ?? intakes.map(\.taken_on).min() ?? today
+    let effStart = supplement.started_on ?? taken.map(\.taken_on).min() ?? today
     return { day in
         guard dayKnown(day) else { return -1 }
         if underEarlierSchedule(supplement, day), schedule.pattern != "as_needed" { return 0 }
@@ -1456,9 +1457,9 @@ struct IntakeHeatmap: View {
             let color = lvl < 0 ? Self.none.opacity(0.3) : (lvl == 2 ? Self.full : (lvl == 1 ? Self.partial : Self.none))
             let entries = intakes.filter { $0.taken_on == date }
             let expected = doseTargetLabel(supplement, scheduleOf(supplement, statusToday ?? today), date)
-            let first = supplement.started_on ?? intakes.map(\.taken_on).min() ?? (statusToday ?? today)
+            let first = supplement.started_on ?? intakes.filter(\.isTaken).map(\.taken_on).min() ?? (statusToday ?? today)
             let outside = date < first || supplement.ended_on.map { date > $0 } == true
-            let status = lvl < 0 ? "Dose history unavailable" : "\(entries.count) taken · " +
+            let status = lvl < 0 ? "Dose history unavailable" : "\(takenLabel(entries)) · " +
                 (outside ? "outside active period" : expected)
             let description = "\(fmtDate(date)) — \(status) · \(personName) · \(supplement.name)" +
                 (entries.isEmpty ? "" : " · ") + entries.map(intakeHistoryLabel).joined(separator: ", ")
@@ -1546,7 +1547,7 @@ struct SupplementHistoryDialog: View {
     // start date never paints its whole pre-history orange. TWIN: web SupplementsPage IntakeHistory.
     private var effStart: String {
         supplement.started_on
-            ?? list.min { $0.taken_on < $1.taken_on }?.taken_on
+            ?? list.filter(\.isTaken).min { $0.taken_on < $1.taken_on }?.taken_on
             ?? todayStr
     }
 
@@ -1572,6 +1573,11 @@ struct SupplementHistoryDialog: View {
             if lvl == 2 { f += 1 } else if lvl == 1 { p += 1 }
         }
         return (f, p)
+    }
+
+    private var skippedLabel: String {
+        let n = list.filter { !$0.isTaken && $0.taken_on >= windowStartIso }.count
+        return n == 0 ? "" : " · \(n) dose\(n == 1 ? "" : "s") skipped"
     }
 
     private var windowLabel: String {
@@ -1629,7 +1635,7 @@ struct SupplementHistoryDialog: View {
                             "\(counts.full) full"
                                 + (counts.incomplete > 0 ? " · \(counts.incomplete) incomplete" : "")
                                 + " day\(counts.full + counts.incomplete == 1 ? "" : "s") \(windowLabel)"
-                                + " — select a day to inspect."
+                                + skippedLabel + " — select a day to inspect."
                         ) }
                         heatmap
                         legend

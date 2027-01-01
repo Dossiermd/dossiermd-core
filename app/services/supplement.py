@@ -34,6 +34,7 @@ from app.localization import is_valid_timezone
 from app.models.audit import AuditAction
 from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import (
+    INTAKE_STATUSES,
     Supplement,
     SupplementCatalogItem,
     SupplementIntake,
@@ -371,7 +372,8 @@ def compute_adherence(
     schedule: DoseSchedule | None = None,
 ) -> float | None:
     """Schedule-aware adherence over the last ``window`` days: doses logged / the sum of
-    ``expected_doses(schedule, day)`` across ``scored_days`` (twice-daily needs 2/day for 100%;
+    ``expected_doses(schedule, day)`` across ``scored_days``, a skipped dose counting as not
+    taken (twice-daily needs 2/day for 100%;
     Mon/Wed/Fri expects nothing on the other days; days before the start, in a pause or under an
     older schedule count on neither side). A dose still due ``today`` is not missed yet, so today
     expects no more than was taken. None for as-needed (nothing to be
@@ -2145,13 +2147,15 @@ async def list_supplements(
     # (counting multiple doses per day, since twice/thrice-daily expects more than one).
     window = datetime.timedelta(days=_ADHERENCE_WINDOW - 1)
     daily_counts: dict[uuid.UUID, dict[datetime.date, int]] = {}
+    skipped_today_of: dict[uuid.UUID, int] = {}
     answered_of: dict[uuid.UUID, list[str]] = {}
-    for sid, taken_on, event_id, n in (
+    for sid, taken_on, event_id, intake_status, n in (
         await session.execute(
             select(
                 SupplementIntake.supplement_id,
                 SupplementIntake.taken_on,
                 SupplementIntake.reminder_event_id,
+                SupplementIntake.status,
                 func.count(),
             )
             .where(
@@ -2163,11 +2167,15 @@ async def list_supplements(
                 SupplementIntake.supplement_id,
                 SupplementIntake.taken_on,
                 SupplementIntake.reminder_event_id,
+                SupplementIntake.status,
             )
         )
     ).all():
-        counts = daily_counts.setdefault(sid, {})
-        counts[taken_on] = counts.get(taken_on, 0) + n
+        if intake_status == "taken":
+            counts = daily_counts.setdefault(sid, {})
+            counts[taken_on] = counts.get(taken_on, 0) + n
+        elif taken_on == day_of[sid]:
+            skipped_today_of[sid] = skipped_today_of.get(sid, 0) + n
         if event_id in clock_of and taken_on == day_of[sid]:
             answered_of.setdefault(sid, []).extend([clock_of[event_id]] * n)
     doses_today_of = {s.id: daily_counts.get(s.id, {}).get(day_of[s.id], 0) for s in supps}
@@ -2195,7 +2203,10 @@ async def list_supplements(
                     sid: count_day_zone(schedule, account_tz)
                     for sid, schedule in schedule_of.items()
                 },
-                doses_today=doses_today_of,
+                # A skipped dose isn't needed from the supply today either.
+                doses_today={
+                    sid: n + skipped_today_of.get(sid, 0) for sid, n in doses_today_of.items()
+                },
                 course_complete=complete_of,
             )
             if include_supply
@@ -2248,6 +2259,7 @@ async def list_supplements(
                     **regimen_fields(s, p),
                     taken_today=doses_today >= (target or 1),
                     doses_today=doses_today,
+                    skipped_today=skipped_today_of.get(s.id, 0),
                     target_per_day=target,
                     due_today=is_dose_day(schedule, day),
                     adherence_30d=adherence,
@@ -2285,11 +2297,12 @@ async def log_intake(
     principal: Principal,
     taken_at: datetime.datetime | None = None,
     dose: str | None = None,
+    status: str = "taken",
     reminder_event_id: uuid.UUID | None = None,
     reminder_time: str | None = None,
 ) -> SupplementIntake:
-    """Record one logged dose. **Decoupled from reminders**: logging never resolves,
-    completes, or advances a calendar reminder — it only writes the intake. A
+    """Record one logged dose, taken or skipped. **Decoupled from reminders**: logging never
+    resolves, completes, or advances a calendar reminder — it only writes the intake. A
     reminder's per-day "doneness" is computed from intakes instead (see
     ``covered_dose_reminders`` + ``schedule.advance_due_reminders``), which is
     what stops a single dose from ticking off a differently-dated occurrence.
@@ -2312,6 +2325,7 @@ async def log_intake(
         member_id=supp.member_id,
         taken_on=taken_on,
         taken_at=taken_at,
+        status=status,
         source=source,
         reminder_event_id=reminder_event_id,
         reminder_on=taken_on if reminder_event_id is not None else None,
@@ -2376,7 +2390,10 @@ async def _unanswered_reminder(
 
 
 async def _doses_by_day(
-    session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
+    session: AsyncSession,
+    pairs: set[tuple[uuid.UUID, datetime.date]],
+    *,
+    taken_only: bool = False,
 ) -> dict[tuple[uuid.UUID, datetime.date], tuple[int, list[uuid.UUID | None]]]:
     """Each ``(supplement_id, date)`` pair's dose target and, per dose logged for that date, the
     reminder it answered (None when it was logged elsewhere). The target is the schedule's dose
@@ -2399,6 +2416,7 @@ async def _doses_by_day(
             )
         ).all()
     }
+    statuses = ("taken",) if taken_only else INTAKE_STATUSES
     logged: dict[tuple[uuid.UUID, datetime.date], list[uuid.UUID | None]] = {}
     for sid, day, event_id in (
         await session.execute(
@@ -2409,6 +2427,7 @@ async def _doses_by_day(
             ).where(
                 SupplementIntake.supplement_id.in_(sup_ids),
                 SupplementIntake.taken_on.in_(days),
+                SupplementIntake.status.in_(statuses),
             )
         )
     ).all():
@@ -2422,14 +2441,19 @@ async def _doses_by_day(
 
 
 async def satisfied_supplement_days(
-    session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
+    session: AsyncSession,
+    pairs: set[tuple[uuid.UUID, datetime.date]],
+    *,
+    taken_only: bool = False,
 ) -> set[tuple[uuid.UUID, datetime.date]]:
-    """Of the given ``(supplement_id, date)`` pairs, the subset where the supplement
-    already met its per-day target that date (decoupled model: doneness comes from intakes,
-    not from completing an event)."""
+    """Of the given ``(supplement_id, date)`` pairs, the subset where every dose of that date
+    is answered, taken or skipped (decoupled model: doneness comes from intakes, not from
+    completing an event). ``taken_only`` leaves the skipped ones out."""
     return {
         pair
-        for pair, (target, logged) in (await _doses_by_day(session, pairs)).items()
+        for pair, (target, logged) in (
+            await _doses_by_day(session, pairs, taken_only=taken_only)
+        ).items()
         if len(logged) >= target
     }
 
@@ -2438,9 +2462,9 @@ async def covered_dose_reminders(
     session: AsyncSession, reminders: Iterable[tuple[CalendarEvent, datetime.date]]
 ) -> set[tuple[uuid.UUID, datetime.date]]:
     """Of the given dose reminders, each with the day it is for, the ``(event_id, day)`` pairs that
-    a logged dose already covers. A day whose target is met covers them all. Before that, a dose
-    logged from a reminder covers that reminder, and every other dose, which names no slot, uses
-    up the day's earliest one, after any slots that have no reminder.
+    a logged dose already covers, taken or skipped. A day whose target is met covers them all.
+    Before that, a dose logged from a reminder covers that reminder, and every other dose, which
+    names no slot, uses up the day's earliest one, after any slots that have no reminder.
 
     TWIN: ``doseCover`` (Android notify/DoseAlarms.kt, iOS Notify/DoseNotices.swift)."""
     asked = [(ev, ev.supplement_id, day) for ev, day in reminders if ev.supplement_id is not None]

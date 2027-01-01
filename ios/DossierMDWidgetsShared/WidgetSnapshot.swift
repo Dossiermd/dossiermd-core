@@ -94,7 +94,7 @@ public struct WaterSnap: Codable, Equatable {
 ///
 /// `dosesToday` / `perDay` are the server's `doses_today` / `target_per_day` (nil for a regimen with
 /// no daily target), so a widget tap can be counted in locally (`withDoseLogged`) without guessing:
-/// one tap does not finish a twice-daily dose. Optional, so a row cached before they existed still
+/// one tap does not finish a twice-daily dose, unless the other was skipped (`skippedToday`). Optional, so a row cached before they existed still
 /// decodes — as progress unknown, and then nothing is guessed. Twin: Kotlin `MedSnap`.
 public struct MedSnap: Codable, Equatable {
     public var id: String
@@ -103,13 +103,15 @@ public struct MedSnap: Codable, Equatable {
     public var taken: Bool
     public var dosesToday: Int?
     public var perDay: Int?
-    public init(id: String, time: String, name: String, taken: Bool, dosesToday: Int? = nil, perDay: Int? = nil) {
+    public var skippedToday: Int?
+    public init(id: String, time: String, name: String, taken: Bool, dosesToday: Int? = nil, perDay: Int? = nil, skippedToday: Int? = nil) {
         self.id = id
         self.time = time
         self.name = name
         self.taken = taken
         self.dosesToday = dosesToday
         self.perDay = perDay
+        self.skippedToday = skippedToday
     }
 }
 
@@ -474,7 +476,7 @@ public extension WidgetSnapshot {
     /// tap leaves on the tile until the app's next rebuild replaces it with the server's figure.
     ///
     /// Counted as the rebuild counts it, from the row's own `dosesToday` / `perDay`: the row is
-    /// ticked off only when this was its last dose due today, and the tally moves only for a regimen
+    /// ticked off only when this was its last dose due today (the others taken or skipped), and the tally moves only for a regimen
     /// with a daily target. A row whose progress is unknown is left as it is — ticking it off on a
     /// guess showed a twice-daily dose as done after the first. Twin: Kotlin `withDoseLogged`
     /// (android/…/widget/WidgetData.kt).
@@ -484,7 +486,7 @@ public extension WidgetSnapshot {
         var out = self
         let perDay = meds[i].perDay
         out.meds[i].dosesToday = before + 1
-        out.meds[i].taken = before + 1 >= (perDay ?? 1)
+        out.meds[i].taken = before + 1 + (meds[i].skippedToday ?? 0) >= (perDay ?? 1)
         if var doses = out.doses, before < (perDay ?? 0) {
             doses.taken += 1
             out.doses = doses

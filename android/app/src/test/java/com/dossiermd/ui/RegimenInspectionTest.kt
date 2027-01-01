@@ -248,6 +248,8 @@ class RegimenInspectionTest {
         Assert.assertEquals("time not recorded · 1000 IU (half dose)", intakeHistoryDetail(listOf(dose(null, "1000 IU (half dose)"))))
         Assert.assertEquals("2 doses", intakeHistoryDetail(listOf(dose(null, null), dose(null, " "))))
         Assert.assertEquals("1 dose", intakeHistoryDetail(listOf(dose(null, null))))
+        Assert.assertEquals("Skipped · 20:00", intakeHistoryDetail(listOf(evening.copy(status = "skipped"))))
+        Assert.assertEquals("1 taken · 1 skipped", takenLabel(listOf(morning, evening.copy(status = "skipped"))))
     }
     @Test fun historyDialogShowsTheRecordedAmountWithoutOpeningTheDay() {
         val repo = api.repository()

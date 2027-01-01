@@ -1,0 +1,149 @@
+"""A dose marked as skipped: it answers its reminder, and counts as not taken everywhere else."""
+
+from __future__ import annotations
+
+import datetime
+import uuid
+
+import pytest
+
+import app.db as _db
+from app.security.principal import Principal
+from app.services.caregiver import _recent_adherence
+from tests.test_supplement_schedule import _auth, _create, _ctx, _dose_day
+from tests.test_supply_api import _listed, _tracked
+
+
+async def _log(client, base: str, sid: str, h: dict, **body) -> dict:
+    r = await client.post(f"{base}/supplements/{sid}/log", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_dose_stops_its_reminder_and_is_not_taken(client, monkeypatch):
+    base, sid, h, _, listed = await _dose_day(
+        client, monkeypatch, "skip-feed@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    skipped = await _log(
+        client, base, sid, h, status="skipped", taken_on=day, reminder_time="20:00"
+    )
+    assert skipped["status"] == "skipped"
+    assert await listed() == ["08:00"]
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"], row["taken_today"]) == (0, 1, False)
+    assert row["answered_times"] == ["20:00"]
+    # The other dose is taken, and nothing more is asked for.
+    assert (await _log(client, base, sid, h, taken_on=day))["status"] == "taken"
+    assert await listed() == []
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"], row["taken_today"]) == (1, 1, False)
+    # Undone, it reminds again.
+    r = await client.delete(f"{base}/supplement-intakes/{skipped['id']}", headers=h)
+    assert r.status_code == 204, r.text
+    assert await listed() == ["20:00"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tied", [True, False])
+async def test_a_skipped_dose_marked_done_in_the_calendar_becomes_taken(client, monkeypatch, tied):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, f"skip-then-done-{tied}@example.com", [{"time": "08:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    named = {"reminder_time": "08:00"} if tied else {}
+    await _log(client, base, sid, h, status="skipped", taken_on=day, **named)
+    for _ in range(2):  # the second one adds nothing
+        r = await client.post(
+            f"{base}/events/{events['08:00']}/resolve",
+            json={"status": "completed", "scheduled_for": day},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+    row = (await client.get(f"{base}/supplements", headers=h)).json()[0]
+    assert (row["doses_today"], row["skipped_today"]) == (1, 0 if tied else 1)
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_dose_has_no_amount_and_no_other_status(client):
+    token, unit, me = await _ctx(client, "skip-invalid@example.com")
+    h = _auth(token)
+    sid = (await _create(client, unit, h, {"member_id": me, "name": "Metformin"}))["id"]
+    for body in ({"status": "skipped", "dose": "5 mg"}, {"status": "missed"}):
+        r = await client.post(f"/families/{unit}/supplements/{sid}/log", json=body, headers=h)
+        assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_dose_lowers_adherence_like_a_missed_one(client):
+    token, unit, me = await _ctx(client, "skip-adherence@example.com")
+    h = _auth(token)
+    today = datetime.datetime.now(datetime.UTC).date()
+    day = [(today - datetime.timedelta(days=n)).isoformat() for n in range(21)]
+    items = {
+        name: await _create(
+            client,
+            unit,
+            h,
+            {
+                "member_id": me,
+                "name": name,
+                "started_on": day[20],
+                "schedule": {"pattern": "daily", "slots": [{"time": "08:00"}], "tz": "UTC"},
+            },
+        )
+        for name in ("Skipped", "Missed")
+    }
+    for name, item in items.items():
+        for n in range(1, 21):
+            if n > 5:
+                await _log(client, f"/families/{unit}", item["id"], h, taken_on=day[n])
+            elif name == "Skipped":
+                await _log(
+                    client, f"/families/{unit}", item["id"], h, taken_on=day[n], status="skipped"
+                )
+    rows = (await client.get(f"/families/{unit}/supplements", headers=h)).json()
+    assert [r["adherence_30d"] for r in rows] == [pytest.approx(0.75)] * 2
+    # The carer's figure and the hub chart read the same doses.
+    from app.models.supplement import Supplement
+
+    async with _db.SessionLocal() as session:
+        supps = [await session.get(Supplement, uuid.UUID(i["id"])) for i in items.values()]
+        recent = await _recent_adherence(session, supps, today, None, 14)
+    assert len({r[1] for r in recent.values()}) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_dose_leaves_the_supply_alone(client):
+    token, unit, _, sid = await _tracked(client, "skip-supply@example.com")
+    before = (await _listed(client, token, unit, sid))["supply"]["on_hand"]
+    await _log(client, f"/families/{unit}", sid, _auth(token), status="skipped")
+    assert (await _listed(client, token, unit, sid))["supply"]["on_hand"] == before
+    await _log(client, f"/families/{unit}", sid, _auth(token))
+    assert (await _listed(client, token, unit, sid))["supply"]["on_hand"] < before
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_dose_stays_skipped_in_an_archive(client):
+    from app.export.portable import build_portable_archive
+    from tests.test_portable import _import_into_new_unit
+
+    token, unit, me = await _ctx(client, "skip-archive@example.com")
+    h = _auth(token)
+    sid = (await _create(client, unit, h, {"member_id": me, "name": "Metformin"}))["id"]
+    await _log(client, f"/families/{unit}", sid, h, taken_on="2026-09-07", status="skipped")
+    await _log(client, f"/families/{unit}", sid, h, taken_on="2026-09-08")
+    user_id = (await client.get("/me", headers=h)).json()["id"]
+    async with _db.SessionLocal() as session:
+        spool, _ = await build_portable_archive(session, uuid.UUID(unit), Principal.user(user_id))
+        archive = spool.read()
+        spool.close()
+    h2, unit2 = await _import_into_new_unit(client, archive, "skip-archive-in@example.com")
+    r = await client.get(
+        f"/families/{unit2}/supplement-intakes", params={"start": "2026-09-01"}, headers=h2
+    )
+    assert {i["taken_on"]: i["status"] for i in r.json()} == {
+        "2026-09-07": "skipped",
+        "2026-09-08": "taken",
+    }

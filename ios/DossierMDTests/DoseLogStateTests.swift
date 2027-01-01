@@ -27,6 +27,15 @@ import XCTest
         XCTAssertEqual(writes, 0)
     }
 
+    func testTheUndoLineSaysADoseWasSkipped() {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D", skipped: true) { _ in Self.captured }
+        XCTAssertEqual(state.message, "Vitamin D skipped")
+        state.undo()
+        state.reset()
+    }
+
     /// "Mark all taken", with two doses of one medicine among them.
     func testJoinedDosesShareOneUndoAndAreAllSent() async {
         func dose(_ key: String, _ regimen: String) -> OfflineQueue.PendingWrite {

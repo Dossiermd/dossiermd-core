@@ -220,6 +220,20 @@ describe("todayDoses — the home's dose ring", () => {
     ]);
   });
 
+  it("asks for no more once every dose is taken or skipped, and counts a skipped one as not taken", () => {
+    const d = todayDoses(
+      [
+        supplement({ id: "a", name: "All skipped", doses_today: 0, skipped_today: 1, target_per_day: 1 }),
+        supplement({ id: "b", name: "One left", doses_today: 0, skipped_today: 1, target_per_day: 2 }),
+        supplement({ id: "c", name: "Both", doses_today: 1, skipped_today: 1, target_per_day: 2 }),
+      ],
+      TODAY,
+      SATURDAY,
+    );
+    expect(d.rows.map((r) => [r.item.name, r.state])).toEqual([["One left", "partial"], ["All skipped", "skipped"], ["Both", "skipped"]]);
+    expect([d.done, d.due]).toEqual([1, 5]);
+  });
+
   it("owes nothing for an item that isn't due today and leaves it out of the ring", () => {
     const d = todayDoses(
       [supplement({ id: "m", name: "Metformin", frequency: "custom", schedule: weekdaysOnly })],

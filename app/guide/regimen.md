@@ -61,7 +61,10 @@ boolean `with_food` (back-compat: a legacy `with_food=true` row reads as `intake
 medications carry the same `intake_timing` key in their `details`. `source_url` is an optional
 product/source link. Labels live in one helper per client (`web/src/lib/supplements.ts`;
 a Kotlin `intakeTimingLabel` in `SupplementsScreen.kt`). A `SupplementIntake` is one logged dose (Tier-0: `supplement_id`
-+ `taken_on` + `source`; the sensitive name lives on the supplement). The
++ `taken_on` + `source` + `status`; the sensitive name lives on the supplement). `status` is `taken` or
+`skipped` (`INTAKE_STATUSES`): a skipped dose answers its reminder and carries no amount, but uses no
+supply and counts as not taken in adherence, the caregiver figures and the hubs (whose payloads leave
+it out). The history keeps it as "Skipped". The
 `SupplementCatalogItem` is Tier-0 reference data (NULL `family_id` = a seeded common
 supplement; ~34 are seeded) for quick-add.
 
@@ -165,10 +168,10 @@ the `isDueToday` twin decides from the schedule on the schedule's local day —
 `isDoseDay(scheduleOf(s), todayIn(schedule.tz))`, a zoneless legacy schedule on the viewer's own
 day — so an offline snapshot from yesterday still answers correctly.
 `SupplementOut` carries the effective `schedule` (always present), the derived `frequency`,
-`due_today` (`is_dose_day(schedule, day)` on that day), `doses_today` + `target_per_day` (doses per
+`due_today` (`is_dose_day(schedule, day)` on that day), `doses_today` (taken) and `skipped_today` + `target_per_day` (doses per
 dose DAY = the slot count, so weekly is 1; null only for as-needed) + `taken_today` (`doses_today >=
 (target_per_day or 1)`) + **schedule-aware** `adherence_30d` (`compute_adherence`: `min(1, doses
-logged / Σ expected_doses(schedule, day))` over the days the item was active in the 30 ending on
+taken / Σ expected_doses(schedule, day))` over the days the item was active in the 30 ending on
 that day — twice-daily needs 2 doses/day, Mon/Wed/Fri expects nothing on the other days, a new item
 isn't penalised for days before it started, a pause between two `SupplementSpan`s expects nothing,
 days before `schedule_from` — the day after the last edit that changed the doses — are left out

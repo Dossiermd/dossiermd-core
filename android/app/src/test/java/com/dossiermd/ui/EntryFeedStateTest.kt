@@ -111,6 +111,10 @@ class EntryFeedStateTest {
         val visible = SupplementOut("private", "member", name = "Own medicine")
         assertEquals("Own medicine 7.5 mg taken",
             projectQueuedEntries(pending, session(), mapOf(visible.id to visible)).entries.single().title)
+        val skipped = listOf(queued("supplement_intake", """{"taken_on":"2026-09-07","status":"skipped"}""",
+            path = "supplements/private/log"))
+        assertEquals("Own medicine skipped",
+            projectQueuedEntries(skipped, session(), mapOf(visible.id to visible)).entries.single().title)
     }
 
     /**

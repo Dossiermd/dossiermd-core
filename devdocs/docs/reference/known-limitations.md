@@ -432,9 +432,10 @@ item says what does not work or is simplified and, where there is one, the worka
 
 ## Medications, supplements and reminders
 
-- A dose record has no status. A skipped dose, a missed dose and a dose matched to one reminder
-  slot cannot be told apart from a dose never logged, and the apps do not guess. The phone
-  checklist never marks a slot "Missed" during the day.
+- A dose record says only "taken" or "skipped". A missed dose cannot be told apart from a dose never
+  logged, and the apps do not guess. The phone checklist never marks a slot "Missed" during the day.
+- A skipped dose counts as not taken in adherence. The percentage does not separate it from a missed
+  one; the dose history does.
 - A partial dose counts as a full dose in adherence, reminders and the chart lanes. A partial dose
   logged by voice keeps its real amount on the record.
 - Adherence reads "As needed" only for as-needed items. Any other item without a 30-day figure

@@ -933,7 +933,7 @@ internal fun dosesTakenLine(regimens: List<SupplementOut>, intakes: List<Supplem
     val due = live.associate { it.id to (dueTargetOn(it, day) ?: 0) }
     val expected = due.values.sum()
     if (expected == 0) return null
-    val taken = live.sumOf { minOf(dosesOnScheduleDay(it, intakes, day).size, due[it.id] ?: 0) }
+    val taken = live.sumOf { minOf(dosesOnScheduleDay(it, intakes, day).count { dose -> dose.isTaken }, due[it.id] ?: 0) }
     return "$taken of $expected taken"
 }
 

@@ -1980,6 +1980,7 @@ async def _collect(
                     "member_id": str(it.member_id),
                     "taken_on": it.taken_on.isoformat(),
                     "taken_at": it.taken_at.isoformat() if it.taken_at else None,
+                    "status": it.status,
                     "source": it.source,
                     "dose": dose,
                 }
@@ -4973,6 +4974,7 @@ async def apply_portable_import(
                 taken_at=(
                     datetime.datetime.fromisoformat(it["taken_at"]) if it.get("taken_at") else None
                 ),
+                status="skipped" if it.get("status") == "skipped" else "taken",
                 source=it.get("source", "manual"),
             )
             # The recorded dose, re-encrypted under the new id with its regimen's privacy.

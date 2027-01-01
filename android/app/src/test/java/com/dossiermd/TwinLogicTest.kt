@@ -1055,6 +1055,7 @@ class TwinLogicTest {
     @Test fun `remove dose label identifies the logged time or falls back to earlier`() {
         assertEquals("Remove dose logged 08:10", removeDoseLabel("08:10"))
         assertEquals("Remove dose logged 09:45", removeDoseLabel("09:45"))
+        assertEquals("Remove dose skipped 09:45", removeDoseLabel("09:45", skipped = true))
         assertEquals("Remove dose logged earlier", removeDoseLabel("logged"))
     }
 
@@ -1070,6 +1071,8 @@ class TwinLogicTest {
     }
     @Test fun `dose chip trims recorded dose`() {
         assertEquals("08:10 · 500 mg", doseChipLabel("08:10", " 500 mg "))
+        assertEquals("Skipped · 08:10", doseChipLabel("08:10", null, skipped = true))
+        assertEquals("Skipped", doseChipLabel("logged", null, skipped = true))
     }
 
 
@@ -6640,6 +6643,16 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     // --- widget Meds slices (port twin: ios/DossierMD/Data/WidgetRefresh.swift medsSlices) ---
+
+    @Test
+    fun widget_drops_an_item_whose_remaining_doses_were_skipped() {
+        val item = lisinopril(id = "m", name = "Vitamin D3").copy(target_per_day = 2)
+        fun rows(taken: Int, skipped: Int) =
+            medsSlices(listOf(item.copy(doses_today = taken, skipped_today = skipped)), "2026-09-07").meds.map { it.taken }
+        assertEquals(listOf(false), rows(0, 1))
+        assertEquals(emptyList<Boolean>(), rows(1, 1))
+        assertEquals(listOf(true), rows(2, 1))
+    }
 
     @Test
     fun widget_private_regimen_names_are_neutral() {

@@ -1940,7 +1940,7 @@ private fun SupplementStackSection(
 private fun SupplementSummaryRow(s: SupplementOut, onUnderstand: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(s.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        regimenNextDueLabel(s, s.doses_today, java.time.Instant.now())?.let { MutedText(it) }
+        regimenNextDueLabel(s, s.answeredToday, java.time.Instant.now())?.let { MutedText(it) }
         supplementSummary(s).takeIf { it.isNotBlank() }?.let { MutedText(it) }
         s.source_url?.takeIf { it.isNotBlank() }?.let { SourceUrlLink(it) }
         supplementAdherenceLabel(s).takeIf { it.isNotEmpty() }?.let { MutedText(it) }

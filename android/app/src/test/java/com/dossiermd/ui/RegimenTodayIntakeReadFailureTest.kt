@@ -75,6 +75,17 @@ class RegimenTodayIntakeReadFailureTest {
     }
 
     @Test
+    fun theHeaderDoesNotCountASkippedDoseAsTaken() {
+        api.on("$base/supplement-intakes", "[" + intake("alpha").dropLast(1) + ""","status":"skipped"}]""")
+        val vm = testViewModel(api.repository())
+        compose.renderScreen {
+            SupplementsScreen(vm, testSession(), kind = "medication", preselectMemberId = "mem-1", day = day,
+                captureInstant = { "2026-09-07T12:00:00Z" })
+        }
+        compose.awaitText("0 of 1 taken · Maya Ellison")
+    }
+
+    @Test
     fun theChecklistStillRendersAndLogsADoseWhenTodaysIntakesFailToLoad() {
         val vm = testViewModel(api.repository())
         compose.renderScreen {

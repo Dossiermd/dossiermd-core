@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/badge";
 import { regimenItemPath } from "@/lib/linkedItem";
-import { doseLabel } from "@/lib/supplements";
+import { answeredToday, doseLabel } from "@/lib/supplements";
 import { useQuery } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useNotificationActions } from "@/components/NotificationsBell";
@@ -72,7 +72,7 @@ export function TodayDoses({
   const regimen = `/${rows.some((x) => x.item.kind === "medication") ? "medications" : "supplements"}/${encodeURIComponent(member.id)}`;
   // The first dose still owed gets the row with the log button; the list shows the rest.
   const next = canEdit ? rows.find((x) => x.state === "due" || x.state === "partial") : undefined;
-  const nextDueText = next && !failed ? regimenNextDueLabel(next.item, next.item.doses_today, new Date()) : null;
+  const nextDueText = next && !failed ? regimenNextDueLabel(next.item, answeredToday(next.item), new Date()) : null;
   const nextDose = next ? doseLabel(next.item.dose, next.item.dose_unit) : "";
   const listed = rows.filter((x) => x !== next);
   // The rows past the cap, by kind: each link opens the page that lists them. One link to
@@ -130,7 +130,7 @@ export function TodayDoses({
           )}
           <ul className="flex flex-col gap-1.5">
             {listed.slice(0, MAX_LISTED).map(({ item, state }) => {
-              const nextText = !failed ? regimenNextDueLabel(item, item.doses_today, new Date()) : null;
+              const nextText = !failed ? regimenNextDueLabel(item, answeredToday(item), new Date()) : null;
               const dose = doseLabel(item.dose, item.dose_unit);
               return <li
                 key={item.id}
@@ -139,6 +139,8 @@ export function TodayDoses({
                 <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
                   {state === "done" || state === "logged" ? (
                     <Check className="size-4 text-sage" strokeWidth={3} />
+                  ) : state === "skipped" ? (
+                    <Minus className="size-4 text-muted-foreground" strokeWidth={3} />
                   ) : state === "off" ? (
                     <span className="size-2.5 rounded-full border border-dashed border-muted-foreground" />
                   ) : (

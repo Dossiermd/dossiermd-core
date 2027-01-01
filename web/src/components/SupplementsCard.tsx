@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { regimenNextDueLabel, isDueToday, scheduleOf } from "@/lib/doseSchedule";
 import { readState, sectionReadError } from "@/lib/readState";
 import {
+  answeredToday,
   ADHERENCE_BUILDING,
   regimenHistoryMessage,
   safeHttpUrl,
@@ -117,7 +118,7 @@ function SupplementSummaryRow({
   supplement: Supplement;
 }) {
   const todayIso = today();
-  const nextDueText = regimenNextDueLabel(supplement, supplement.doses_today, new Date());
+  const nextDueText = regimenNextDueLabel(supplement, answeredToday(supplement), new Date());
   const schedule = scheduleOf(supplement, todayIso);
   const sourceUrl = safeHttpUrl(supplement.source_url);
   const courseLabel = supplement.is_course

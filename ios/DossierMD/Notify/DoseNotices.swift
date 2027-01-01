@@ -128,7 +128,7 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
             if let end = item.ended_on, day > end { continue }
             let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
             for time in reminderTimesOn(item, day: day) where due.contains(time) {
-                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.doses_today : 0,
+                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.answeredToday : 0,
                                       answered: offset == 0 ? item.answered_times ?? [] : [])
                 let at = doseDueAt(day, time, zone)
                 guard cover > 0, at >= from else { continue }
