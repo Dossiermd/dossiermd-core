@@ -445,7 +445,7 @@ internal fun deviceHistoryLines(device: DeviceOut, reference: String?): List<Str
 
 @Composable
 private fun DeviceDetails(device: DeviceOut, message: String?, reference: String?) {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column {
         deviceHistoryLines(device, reference).forEach { MutedText(it) }
         if (device.current == true) MutedText("This device")
         message?.let { Text(it) }
@@ -490,7 +490,7 @@ private fun DeviceDialog(
         busy = busy,
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(device.label) },
-        text = { DeviceDetails(device, message, reference) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { DeviceDetails(device, message, reference) } },
         confirmButton = {
             if (device.current != true) {
                 Button(

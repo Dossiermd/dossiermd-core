@@ -384,7 +384,7 @@ class ImportPreviewScreenshotTest {
 
     @Test fun narrowLargeTextFiguresUseOneValueAndLabelRowEach() {
         val p = preview().copy(rows = 3, staged = 1, duplicates = 2, skipped = 4)
-        renderPreview(p, 320, PHONE_HEIGHT_DP, 2f, ThemeMode.LIGHT, highContrast = true)
+        renderPreview(p, 300, PHONE_HEIGHT_DP, 2f, ThemeMode.LIGHT, highContrast = true)
         assertFigures()
         for ((label, value) in importFigureRow(p)) {
             compose.onNodeWithText(label).performScrollTo()
