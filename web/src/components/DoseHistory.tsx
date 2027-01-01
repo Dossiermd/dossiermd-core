@@ -26,8 +26,9 @@ type GridProps = {
   start: string; today: string; selected: string; locked: boolean; navigation: Navigation;
   lookOf: (day: string) => DoseDayLook; describe: (day: string) => string; onSelect: (day: string) => void;
 };
-const RING = "outline outline-2 outline-offset-2 outline-foreground";
-const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:border-[CanvasText] disabled:opacity-50";
+// cn() drops a bare "outline" beside "outline-2", so the style is written out.
+const RING = "[outline-style:solid] outline-2 outline-offset-2 outline-foreground";
+const FOCUS = "forced-colors:border-[CanvasText] disabled:opacity-50";
 
 /** The colour key: each swatch with its icon and its words. */
 export function DoseHistoryKey({ asNeeded, off }: { asNeeded: boolean; off: boolean }) {
@@ -101,7 +102,7 @@ export function DoseYearGrid({ start, today, selected, locked, navigation, lookO
               return <div role="gridcell" aria-rowindex={row + 1} aria-colindex={column + 1} aria-selected={shown ? selected === d : undefined} key={d} className="size-3">
                 {shown && <button {...navigation.button(d)} type="button" disabled={locked} data-history-date={d} onClick={() => onSelect(d)}
                   aria-label={describe(d)} title={describe(d)}
-                  className={cn("block size-3 rounded-[2px] border motion-reduce:transition-none", FOCUS, LOOK[lookOf(d)].cell, selected === d && RING)} />}
+                  className={cn("block size-3 min-h-0 min-w-0 rounded-[2px] border motion-reduce:transition-none", FOCUS, LOOK[lookOf(d)].cell, selected === d && RING)} />}
               </div>;
             })}
           </div>)}

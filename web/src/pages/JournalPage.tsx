@@ -1641,7 +1641,7 @@ function MoodCalendar({
                     onClick={() => onPick?.(iso)}
                     style={color ? { backgroundColor: color } : undefined}
                     className={cn(
-                      "size-3 rounded-[3px] transition-colors",
+                      "size-3 min-h-0 min-w-0 rounded-[3px] transition-colors",
                       !isLogged && "bg-muted hover:bg-muted-foreground/30",
                       isLogged && color == null && "bg-primary/50",
                       iso === todayIso && "ring-1 ring-foreground/60 ring-offset-1",

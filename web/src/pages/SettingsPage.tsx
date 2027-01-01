@@ -340,7 +340,7 @@ function AppearanceCard() {
                 onClick={() => colour.select(value)}
                 className={cn(
                   "size-7 rounded-full ring-1 ring-border transition",
-                  colour.value === value && "outline outline-2 outline-offset-2 outline-primary",
+                  colour.value === value && "[outline-style:solid] outline-2 outline-offset-2 outline-primary",
                 )}
                 style={{ backgroundColor: swatch }}
               />

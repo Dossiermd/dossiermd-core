@@ -980,6 +980,8 @@ describe("C dated inspection", () => {
     expect(await screen.findByText("Time not recorded")).toBeTruthy();
     expect(screen.getByText(/ · 2\.5 mg$/)).toBeTruthy();
     expect(day.closest("[role=gridcell]")!.getAttribute("aria-selected")).toBe("true");
+    // The ring around the chosen day has to survive cn().
+    expect(day.className).toContain("[outline-style:solid] outline-2");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(log).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
   });
@@ -1017,6 +1019,8 @@ describe("C dated inspection", () => {
     await waitFor(() => expect(document.querySelectorAll("[data-history-date]").length).toBe(366));
     const year = screen.getByRole("grid", { name: "Dose history" });
     expect(within(year).getAllByRole("row")).toHaveLength(7);
+    // Buttons are at least 24px by default; here that would print one day over the next.
+    expect(within(year).getAllByRole("button")[0].className).toContain("size-3 min-h-0 min-w-0");
     act(() => document.querySelector<HTMLButtonElement>('[data-history-date="2026-08-29"]')!.focus());
     await user.keyboard("{ArrowUp}"); expect(at()).toBe("2026-08-28");
     await user.keyboard("{ArrowLeft}"); expect(at()).toBe("2026-08-21");
