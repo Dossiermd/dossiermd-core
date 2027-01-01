@@ -2775,8 +2775,9 @@ private fun MainShellContent(
                 val selectedOnArrival = remember(entry, sessionScope) { ActivePerson.memberId }
                 LaunchedEffect(entry, sessionScope) {
                     entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                        // Someone picked in the chip while the page was still arriving stands.
-                        if (ActivePerson.memberId == selectedOnArrival) {
+                        // Someone picked in the chip while the page was still arriving stands. After a restart
+                        // nobody was selected yet, so what is there now is only the shell's default.
+                        if (selectedOnArrival == null || ActivePerson.memberId == selectedOnArrival) {
                             subject?.takeIf { rosterIds?.contains(it) != false }?.let { ActivePerson.memberId = it }
                         }
                         snapshotFlow { ActivePerson.memberId.takeIf { ActivePerson.scope == sessionScope } }

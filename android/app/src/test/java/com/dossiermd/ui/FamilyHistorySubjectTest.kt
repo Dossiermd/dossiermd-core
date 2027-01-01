@@ -1,9 +1,11 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
+import com.dossiermd.ui.theme.DossierMDTheme
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
@@ -179,5 +182,31 @@ class FamilyHistorySubjectTest {
         compose.mainClock.autoAdvance = true
         compose.waitUntilShowing(20_000) { roots("$base/family-history").lastOrNull() == "mem-1" }
         assertEquals("mem-1", ActivePerson.memberId)
+    }
+
+    @Test fun aRestartedAppKeepsTheSubject() {
+        val vm = testViewModel(api.repository())
+        val restoration = StateRestorationTester(compose)
+        RuntimeEnvironment.setQualifiers("+w412dp-h900dp")
+        restoration.setContent {
+            DossierMDTheme {
+                MainShell(vm, AuthState.LoggedIn(testSession()), foregroundServices = false,
+                    initialDestination = RECORDS_ROUTE, homeToday = { LocalDate.of(2026, 10, 16) })
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { ActivePerson.bindScope(sessionScope); ActivePerson.memberId = "mem-2" }
+        compose.settleFakeApi()
+        compose.onNode(hasText("Family history", substring = false) and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        // The selection lives in the process; only the page's own state is saved.
+        compose.runOnIdle { ActivePerson.memberId = null }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitText("Tom Ellison")
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
+        compose.settleFakeApi()
+        assertEquals("mem-2", ActivePerson.memberId)
+        assertEquals("mem-2", roots("$base/family-history").last())
     }
 }
