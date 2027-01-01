@@ -176,7 +176,7 @@ class ShellCrossTabTest {
         render()
         selectSearchHit("medication", "mem-1", "metformin")
         compose.awaitText("Metformin")
-        compose.onNodeWithText("Close", substring = false).performClick() // History sheet, before switching tabs.
+        compose.onNodeWithContentDescription("Drag handle").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.Dismiss) { it() } // History sheet, before switching tabs.
         tab("Records").performClick()
         selectSearchHit("supplement", "mem-2", "s2")
         compose.awaitText("Second person vitamin")
@@ -184,7 +184,7 @@ class ShellCrossTabTest {
         compose.onNodeWithTag("regimen-history-s2").assertExists()
         compose.onNodeWithTag("regimen-history-metformin").assertDoesNotExist()
         assertEquals("mem-2", ActivePerson.memberId)
-        compose.onNodeWithText("Close", substring = false).performClick()
+        compose.onNodeWithContentDescription("Drag handle").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.Dismiss) { it() }
         tab("Records").performClick()
         tab("Track").performClick()
         // The item page came from a search hit pushed onto the Records stack through `goTopWithArgs`, so

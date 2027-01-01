@@ -255,7 +255,7 @@ export function MonthGrid({
             i >= 35 && "border-b-0",
             !inMonth && "bg-[hsl(var(--calendar-outside))] text-muted-foreground",
             "hover:bg-accent/50 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
-            selectedDate === dIso && "outline outline-2 outline-offset-[-2px]",
+            selectedDate === dIso && "[outline-style:solid] outline-2 outline-offset-[-2px]",
             cellClassName?.(d, ctx),
           );
           const inner = (

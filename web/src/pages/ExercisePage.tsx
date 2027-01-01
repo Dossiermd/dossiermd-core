@@ -1,3 +1,5 @@
+import { gridMonthLabels } from "@/lib/doseHistory";
+import { useNewestInView } from "@/lib/newestInView";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -1515,7 +1517,9 @@ function TrainingCalendarCard({
       weeksOnTarget: weeklyGoalStreak(sessions, weeklyTarget, end),
     };
   }, [sessions, days, weeklyTarget]);
+  const scroller = useNewestInView<HTMLDivElement>(`${grid[0][0].date}/${trained > 0}`);
   if (trained === 0) return null;
+  const months = gridMonthLabels(grid.map(wk => wk.map(c => c.date)), grid[0][0].date, todayIso());
   const shade = (c: number) =>
     c <= 0 ? "bg-muted" : c === 1 ? "bg-sage/45" : c === 2 ? "bg-sage/70" : "bg-sage";
   return (
@@ -1528,7 +1532,12 @@ function TrainingCalendarCard({
         <Stat label="Longest" value={`${streak.longest}`} />
         <Stat label="Days trained" value={`${trained}`} />
       </div>
-      <div className="mt-4 overflow-x-auto">
+      <div ref={scroller} className="mt-4 overflow-x-auto">
+        <div className="mb-1 flex gap-[3px]" aria-hidden>
+          {grid.map((wk, i) => (
+            <span key={wk[0].date} className={cn("flex w-[11px] flex-none whitespace-nowrap text-[10px] leading-none text-ink-3", i >= grid.length - 2 && "justify-end")}>{months.get(i)}</span>
+          ))}
+        </div>
         <div className="flex gap-[3px]" aria-hidden>
           {grid.map((wk, i) => (
             <div key={i} className="flex flex-col gap-[3px]">

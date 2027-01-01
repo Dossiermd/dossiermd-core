@@ -1,3 +1,5 @@
+import { gridMonthLabels } from "@/lib/doseHistory";
+import { useNewestInView } from "@/lib/newestInView";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import type { Schemas } from "@/lib/schema";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -1587,8 +1589,6 @@ function MoodSparkline({ points }: { points: { date: string; mood: number }[] })
   );
 }
 
-const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /** The last ~13 weeks as a GitHub-style week-column heatmap, coloured by that day's MOOD
  *  (Daylio idiom): rough→great ramp, a neutral swatch for a logged day with no rating.
  *  Clicking a day loads it into the editor, when there is one. */
@@ -1611,20 +1611,16 @@ function MoodCalendar({
   const weeks: (string | null)[][] = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
   const count = days.reduce((n, d) => n + (logged.has(d) ? 1 : 0), 0);
-  const monthOf = (week: (string | null)[]): string => {
-    const first = week.find(Boolean);
-    if (!first) return "";
-    const dt = new Date(`${first}T00:00:00`);
-    return dt.getDate() <= 7 ? MONTH_ABBR[dt.getMonth()] : "";
-  };
+  const months = gridMonthLabels(weeks.map(week => week.filter(d => d !== null)), days[0], todayIso);
+  const scroller = useNewestInView<HTMLDivElement>(todayIso);
 
   return (
     <div className="mt-3">
-      <div className="overflow-x-auto">
-        <div className="flex gap-1 text-[10px] text-muted-foreground">
-          {weeks.map((week, wi) => (
-            <div key={wi} className="w-3 text-center">
-              {monthOf(week)}
+      <div ref={scroller} className="overflow-x-auto">
+        <div className="flex gap-1 text-[10px] text-muted-foreground" aria-hidden="true">
+          {weeks.map((_, wi) => (
+            <div key={wi} className={cn("flex w-3 flex-none whitespace-nowrap", wi >= weeks.length - 2 && "justify-end")}>
+              {months.get(wi)}
             </div>
           ))}
         </div>
@@ -1645,7 +1641,7 @@ function MoodCalendar({
                     onClick={() => onPick?.(iso)}
                     style={color ? { backgroundColor: color } : undefined}
                     className={cn(
-                      "size-3 rounded-[3px] transition-colors",
+                      "size-3 min-h-0 min-w-0 rounded-[3px] transition-colors",
                       !isLogged && "bg-muted hover:bg-muted-foreground/30",
                       isLogged && color == null && "bg-primary/50",
                       iso === todayIso && "ring-1 ring-foreground/60 ring-offset-1",

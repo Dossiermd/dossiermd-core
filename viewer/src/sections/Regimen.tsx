@@ -383,8 +383,8 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
           </TBody>
         </Table>
       </div>
-      {selected && selectedRow && <RegimenDaySheet open onOpenChange={v => { if (!v) setSelected(null); }} date={selected.taken_on}
-        personName={name(selectedRow.member_id)} supplement={selectedRow} history={{state: "known", value: intakes.filter(i => i.supplement_id === selectedRow.id)}} canEdit={false} />}
+      {selected && selectedRow && <RegimenDaySheet onClose={() => setSelected(null)} date={selected.taken_on}
+        personName={name(selectedRow.member_id)} supplement={selectedRow} intakes={intakes.filter(i => i.supplement_id === selectedRow.id)} />}
     </section>
   );
 }

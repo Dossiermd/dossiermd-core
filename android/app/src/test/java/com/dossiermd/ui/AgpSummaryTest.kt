@@ -89,5 +89,25 @@ class AgpSummaryTest {
         compose.onNodeWithText("Time of day").assertExists()
         compose.onNodeWithText("Glucose (mmol/L)").assertExists()
         compose.onNode(hasContentDescription("overlaid on one 24-hour clock", substring = true)).assertExists()
+        // Each time sits under its own hour, where one string of them drifted off the plot.
+        val plot = compose.onNode(hasContentDescription("overlaid on one 24-hour clock", substring = true)).fetchSemanticsNode().boundsInRoot
+        for (hour in listOf(6, 12, 18)) {
+            val time = compose.onNodeWithText(fmtTime(java.time.LocalTime.of(hour, 0))).fetchSemanticsNode().boundsInRoot
+            assertEquals(plot.left + plot.width * hour / 24f, time.center.x, 6f)
+        }
+        for (word in listOf("Median", "Middle 50%", "5–95% of readings", "Target range")) compose.onNodeWithText(word).assertExists()
+    }
+
+    /** 12-hour times at a larger type printed over each other on a phone. */
+    @Test fun theClockUnderThePatternNeverOverlaps() {
+        DateFormatPrefs.apply(AccountFormatPreferences(country = "US", timezone = "UTC"))
+        try {
+            val slots = agpSlotsFromSummary(wireProfile(listOf(listOf(0, 47, 14, 14))))
+            compose.renderScreen(widthDp = 328, fontScale = 1.3f) { AgpChart(slots, "mmol/L", low = null, high = null) }
+            val times = compose.onAllNodes(hasText("AM", substring = true) or hasText("PM", substring = true)).fetchSemanticsNodes()
+                .filter { it.layoutInfo.isPlaced }.map { it.boundsInRoot }.sortedBy { it.left }
+            org.junit.Assert.assertTrue(times.size >= 3)
+            times.zipWithNext { a, b -> org.junit.Assert.assertTrue("$a $b", a.right <= b.left) }
+        } finally { DateFormatPrefs.clear() }
     }
 }
