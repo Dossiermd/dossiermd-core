@@ -152,6 +152,7 @@ internal fun AddMemberDialog(
                         enabled = !locked, placeholder = RELATIONSHIP_PLACEHOLDER,
                         onPick = {
                             term = it
+                            pickedAnchor = anchorId // a change to the roster must not take back the person shown
                             relationOption(it)?.sex?.let { s -> sex = s }
                         })
                 }, second = if (term == NO_RELATIONSHIP) null else ({

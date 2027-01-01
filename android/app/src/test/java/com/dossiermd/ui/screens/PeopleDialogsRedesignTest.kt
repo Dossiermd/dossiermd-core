@@ -222,8 +222,11 @@ class PeopleDialogsRedesignTest {
     /** With one person tracked there is nobody else to choose. */
     @Test fun theOnlyPersonIsAlreadyChosenAsOf() {
         var saved: FamilyMemberCreate? = null
-        compose.renderScreen { AddMemberDialog(listOf(robert), null, {}, { body -> saved = body }) }
+        val roster = androidx.compose.runtime.mutableStateListOf(robert)
+        compose.renderScreen { AddMemberDialog(roster.toList(), null, {}, { body -> saved = body }) }
         selectRelation("Mother")
+        roster += iris // someone else is added meanwhile: the choice shown stays
+        compose.awaitText("will be added as Robert Ellison's mother")
         compose.onNodeWithText("Pre-filled from the relation.").assertExists()
         compose.onNodeWithText("Intersex").performScrollTo().performClick()
         compose.onNodeWithText("Pre-filled from the relation.").assertDoesNotExist()

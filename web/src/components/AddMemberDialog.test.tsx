@@ -681,6 +681,23 @@ describe("AddMemberDialog relationship choice", () => {
     expect(within(dialog).getByText("This person will be added as your wife")).toBeTruthy();
   });
 
+  it("keeps the only person as Of when someone else is added meanwhile", () => {
+    const qc = new QueryClient();
+    const view = (members: Member[]) => (
+      <QueryClientProvider client={qc}>
+        <AddMemberDialog familyId="f1" members={members} open hideTrigger />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view([me]));
+    fireEvent.change(screen.getByLabelText("Relationship"), { target: { value: "Father" } });
+    rerender(view([me, { id: "tom", display_name: "Tom" } as Member]));
+    expect((screen.getByLabelText("Of") as HTMLSelectElement).value).toBe("me");
+    // A chosen person who is gone is asked for again, never swapped for whoever is left.
+    fireEvent.change(screen.getByLabelText("Of"), { target: { value: "tom" } });
+    rerender(view([me]));
+    expect((screen.getByLabelText("Of") as HTMLSelectElement).value).toBe("");
+  });
+
   it("says the sex was pre-filled only while that is true", () => {
     const { dialog } = openDialog();
     expect(within(dialog).queryByText(/Pre-filled/)).toBeNull();

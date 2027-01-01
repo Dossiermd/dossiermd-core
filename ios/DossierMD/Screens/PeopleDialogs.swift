@@ -177,6 +177,7 @@ struct AddMemberDialog: View {
                         options: RELATION_OPTIONS.map { ($0.label, $0.label) } + [(NO_RELATIONSHIP, NO_RELATIONSHIP_LABEL)],
                         onPick: { t in
                             term = t
+                            pickedAnchor = anchorId // a change to the roster must not take back the person shown
                             if let s = relationOption(t)?.sex { sex = s }
                         },
                         placeholder: RELATIONSHIP_PLACEHOLDER

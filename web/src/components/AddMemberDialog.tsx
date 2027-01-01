@@ -145,7 +145,7 @@ export function AddMemberDialog({
     ? targetId
     : defaultAnchorId && members.some((m) => m.id === defaultAnchorId) ? defaultAnchorId
       // The only person is the only possible answer; with several, nobody is chosen for you.
-      : members.length === 1 ? members[0].id : "";
+      : targetId === "" && members.length === 1 ? members[0].id : "";
   const target = members.find((m) => m.id === resolvedTargetId);
 
   // Existing relationships, to preview who "share parents" will also touch.
@@ -196,6 +196,8 @@ export function AddMemberDialog({
 
   const onRelationChange = (label: string) => {
     setRelationLabel(label);
+    // Keep the person shown: a live update to the roster must not take back a default.
+    setTargetId(resolvedTargetId);
     // Pre-select sex at birth from a gendered term (Father→male, Mother→female…).
     const opt = RELATION_OPTIONS.find((o) => o.label === label);
     if (opt?.sex) setSex(opt.sex);
