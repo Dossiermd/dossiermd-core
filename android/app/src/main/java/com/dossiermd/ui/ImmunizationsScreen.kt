@@ -885,11 +885,11 @@ fun ImmunizationsScreen(
     }
     }
     marking?.let { (dose, givenOn, brand) ->
-        com.dossiermd.ui.design.FormDialog(
+        FormSheet(
             onDismissRequest = { marking = null },
             title = { Text("Record ${dose.vaccine.name} — ${dose.dose.label}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MutedText("When was this dose given?")
                     DateField("Date given", givenOn, maxDate = currentDay.toString()) { marking = Triple(dose, it, brand) }
                     BrandChoice(dose.vaccine, brand) { marking = Triple(dose, givenOn, it) }
@@ -897,7 +897,7 @@ fun ImmunizationsScreen(
                 }
             },
             confirmButton = {
-                TextButton(enabled = givenOn.isNotBlank() && !OfflineState.offline, onClick = {
+                Button(enabled = givenOn.isNotBlank() && !OfflineState.offline, onClick = {
                     marking = null
                     markGiven(dose, givenOn, brand.ifEmpty { null })
                 }) { Text("Record dose") }

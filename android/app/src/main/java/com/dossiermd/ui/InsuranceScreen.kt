@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import com.dossiermd.ui.design.ConfirmDialog
-import com.dossiermd.ui.design.FormDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1105,10 +1104,11 @@ private fun PolicyDialog(
 
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !locked,
                 onClick = {
                     onSave(
@@ -1226,10 +1226,11 @@ internal fun ClaimDialog(
 
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
-            TextButton(enabled = !locked && listOf(billed, allowed, insurerPaid, owes).all { it.isBlank() || num(it) != null }, onClick = {
+            Button(enabled = !locked && listOf(billed, allowed, insurerPaid, owes).all { it.isBlank() || num(it) != null }, onClick = {
                 val body = InsuranceClaimCreate(
                     member_id = if (draftMode) null else memberId.ifBlank { null },
                     policy_id = policyId.ifBlank { null },
@@ -1332,10 +1333,11 @@ internal fun ExpenseDialog(
 
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !locked,
                 onClick = {
                     val body = MedicalExpenseCreate(
@@ -1345,7 +1347,7 @@ internal fun ExpenseDialog(
                         expense_date = expenseDate,
                         category = category,
                         reimbursable = reimbursable,
-                        amount = parsedAmount ?: return@TextButton,
+                        amount = parsedAmount ?: return@Button,
                         currency = opt(currency),
                         paid_to = opt(paidTo),
                         reimbursed_amount = if (reimbursable) num(reimbursed) else null,

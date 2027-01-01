@@ -64,4 +64,19 @@ class NativeSecurityQueueTest {
     @Test fun queuedReportCreateIsRefusedAfterRetirement() = queuedWrite("create")
     @Test fun queuedReportReplacementIsRefusedAfterRetirement() = queuedWrite("replace")
     @Test fun queuedApiKeyCreateIsRefusedAfterRetirement() = queuedWrite("key")
+
+    /** Closing keeps what was typed for the template; discarding doesn't. */
+    @Test fun aDiscardedScheduleForgetsItsRecipient() {
+        val writes = ReportScheduleWrites(CoroutineScope(StandardTestDispatcher()))
+        val template = ReportTemplateOut("t", "mem-1", "Report", created_at = "2026-10-12")
+        writes.open(template)
+        writes.email = "typo@example.test"
+        writes.dismissCreate()
+        writes.open(template)
+        assertEquals("typo@example.test", writes.email)
+        writes.discardCreate()
+        writes.dismissCreate()
+        writes.open(template)
+        assertEquals("", writes.email)
+    }
 }

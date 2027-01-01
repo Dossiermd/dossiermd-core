@@ -830,7 +830,7 @@ private fun SharingMetadataDialog(
     onDismiss: () -> Unit,
     onAction: () -> Unit,
 ) {
-    FormDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
         title = { Text(item.title) },
         text = {
@@ -841,7 +841,7 @@ private fun SharingMetadataDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Done") } },
         dismissButton = if (manageable) {
             {
                 TextButton(enabled = !OfflineState.offline, onClick = onAction) {

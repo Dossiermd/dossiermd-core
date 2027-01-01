@@ -16,10 +16,13 @@ fun Switch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-) = androidx.compose.material3.Switch(
-    checked, onCheckedChange, modifier, enabled = enabled,
-    colors = SwitchDefaults.colors(
-        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    ),
-)
+) {
+    val changed = LocalFormChanged.current
+    androidx.compose.material3.Switch(
+        checked, onCheckedChange?.let { change -> { on -> changed(); change(on) } }, modifier, enabled = enabled,
+        colors = SwitchDefaults.colors(
+            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    )
+}

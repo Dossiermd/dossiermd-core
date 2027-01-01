@@ -181,6 +181,12 @@ Reduce-motion drops everything to a cross-fade.
 A detail view of a user-entered record opens as a sheet where Edit lives; deleting a recorded
 medical fact (a dose, an immunisation) asks first.
 
+**Which window.** A form, a list of choices or a record's details is `ui/FormSheet.kt`: a pull-up sheet,
+or a full page (`page = true`) for a long form and for one that shows a link, key or code only once. It
+asks before closing once something was typed, picked or switched; a control of the screen's own reports
+that through `LocalFormChanged`. Only a short question, a warning or a password check for
+one stays centred (`FormDialog`, `ConfirmDialog`).
+
 **Font scale.** Screens are drawn at 1.0× and support 2.0×. Rows grow rather than truncate; trailing
 metadata moves under the title once it no longer fits; past 1.6× the bar drops its labels for icons
 at a 56dp target. Status tags keep their tone and their size.

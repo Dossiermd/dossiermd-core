@@ -68,6 +68,32 @@ class LabPanelWriteRetryTest {
         assertEquals(1, api.createKeys("$base/lab-panels").size)
     }
 
+    @Test fun aRefusedCreateThatIsDiscardedReopensAsAFreshEntry() {
+        api.onMethod("$base/lab-panels", "POST", gson.toJson(mapOf("detail" to "Check the value")), 422)
+        val repo = api.repository()
+        compose.renderScreen {
+            val visible = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+            androidx.compose.material3.Button(onClick = { visible.value = true }) { androidx.compose.material3.Text("Add lab panel") }
+            PersistedLabPanelDialog(repo, FAMILY_ID, "mem-1", LabCatalog(), visible = visible.value,
+                onDismiss = { visible.value = false }, onSaved = {}, session = testSession())
+        }
+        compose.awaitText("Analyte name")
+        compose.onNodeWithText("Analyte name").performTextInput("Wrong analyte")
+        compose.onNodeWithText("Value", substring = false).performTextInput("6.2")
+        compose.onNodeWithText("Save results").performClick()
+        compose.awaitText("Check the value")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Add lab panel").performClick()
+        compose.awaitText("Analyte name")
+        compose.onNodeWithText("Wrong analyte").assertDoesNotExist()
+        compose.onNodeWithText("Check the value").assertDoesNotExist()
+        // An added row is a change too.
+        compose.onNodeWithText("Add analyte").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Discard your changes?").assertExists()
+    }
+
     // TWIN: iOS CreateFormWriteRetryTests.testClinicalLabSuccessReopensAsAFreshEntry / web AddLabPanelDialog.test.tsx.
     @Test fun acknowledgedCreateReopensWithFreshFieldsAndANewKey() {
         api.onMethod("$base/lab-panels", "POST", gson.toJson(panel), 201)

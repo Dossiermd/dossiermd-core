@@ -50,7 +50,6 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
@@ -277,7 +276,8 @@ private fun CreateTokenControl(repo: DossierMDRepository, session: Session, endp
     Button(onClick = { open = true }) { Text(CREATE_TOKEN) }
     if (!open) return
     val minted = token.minted
-    FormDialog(
+    FormSheet(
+        page = true, busy = busy, asksToDiscard = minted == null,
         title = { Text(if (minted == null) CREATE_TOKEN else TOKEN_ONCE_TITLE) },
         onDismissRequest = { if (!busy && minted == null) { open = false; reset() } },
         properties = DialogProperties(
@@ -334,11 +334,12 @@ internal fun McpAccessChoice(
 ) {
     val choices = if (writeOffered) listOf("read", "write") else listOf("read")
     val chosen = if (writeOffered) scope else "read"
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(legend, fontWeight = FontWeight.Medium, modifier = Modifier.semantics { heading() })
         choices.forEach { value ->
             Row(
-                Modifier.fillMaxWidth().selectable(selected = chosen == value, enabled = enabled, role = Role.RadioButton) { onChange(value) },
+                Modifier.fillMaxWidth().selectable(selected = chosen == value, enabled = enabled, role = Role.RadioButton) { changed(); onChange(value) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = chosen == value, onClick = null, enabled = enabled)

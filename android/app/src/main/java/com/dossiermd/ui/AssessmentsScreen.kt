@@ -55,10 +55,8 @@ import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.QuestionnaireCatalogOut
 import com.dossiermd.data.QuestionnaireDefOut
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.SectionReadError
@@ -529,16 +527,16 @@ private fun AssessmentReminderDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
-    if (open) AlertDialog(
+    if (open) FormSheet(
+        write = write, busy = saving, asksToDiscard = false,
         onDismissRequest = dismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(enabled = !saving, onClick = dismiss) { Text("Cancel") } },
+        confirmButton = { OutlinedButton(enabled = !saving, onClick = dismiss) { Text("Cancel") } },
         title = { Text("Assessment reminders") },
         text = {
             val def = catalog.firstOrNull { it.key == picked?.key && canStartQuestionnaire(it) }
             val editing = def?.let { scheduled[it.key] }
             Column(
-                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 // These reads decide a write, so retained display data cannot unlock a series.
@@ -656,13 +654,13 @@ private fun ScheduleRetakeDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
-    if (open) AlertDialog(
+    if (open) FormSheet(
+        write = write, busy = saving, asksToDiscard = false,
         onDismissRequest = dismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(enabled = !saving, onClick = dismiss) { Text("No thanks") } },
+        confirmButton = { OutlinedButton(enabled = !saving, onClick = dismiss) { Text("No thanks") } },
         title = { Text("Track $shortName over time?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MutedText(
                     "Get a reminder to re-take this on a schedule. Each re-take is charted " +
                         "against this one — overall score and per-question — so you can see changes.",
@@ -839,10 +837,10 @@ fun QuestionnairePickerDialog(
     onDismiss: () -> Unit,
     title: String = "Take a questionnaire",
 ) {
-    AlertDialog(
+    FormSheet(
+        asksToDiscard = false,
         onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text(title) },
         text = {
             Column(
@@ -970,7 +968,8 @@ internal fun TakeAssessmentDialog(
 
     val locked = createWrite?.editsLocked ?: saving
     val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true,
         onDismissRequest = close,
         confirmButton = {
             // Keep the live summary and actions visible while the questions scroll.
@@ -998,7 +997,7 @@ internal fun TakeAssessmentDialog(
                 failureRevision = createWrite?.failureRevision ?: 0,
                 onStartNewAfterReview = createWrite?.takeIf { it.phase == WritePhase.PARKED }?.let { { it.startNewAfterReview() } })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(modifier = Modifier.weight(1f), enabled = !saving, onClick = {
+                    OutlinedButton(modifier = Modifier.weight(1f), enabled = !saving, onClick = {
                         if (createWrite?.snapshot != null) close() else if (defaultKey == null) { onDraftChanged(); key = null } else close()
                     }) {
                         Text(if (defaultKey == null) "Back" else "Cancel")
@@ -1026,13 +1025,12 @@ internal fun TakeAssessmentDialog(
         title = { Text(def.name) },
         text = {
             Column(
-                Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
+                Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MutedText(def.instructions)
                 QuestionnaireAttribution(def.attribution)
+                val changed = com.dossiermd.ui.design.LocalFormChanged.current
                 def.questions.forEachIndexed { qi, q ->
                     Text("${qi + 1}. ${q.text}", fontWeight = FontWeight.Medium)
                     if (q.input == "count") {
@@ -1074,7 +1072,7 @@ internal fun TakeAssessmentDialog(
                                     else MaterialTheme.colorScheme.surfaceVariant,
                                     RoundedCornerShape(12.dp),
                                 )
-                                .selectable(selected=selected, enabled=!locked, role=Role.RadioButton, onClick={ answers[q.id] = o.value })
+                                .selectable(selected=selected, enabled=!locked, role=Role.RadioButton, onClick={ changed(); answers[q.id] = o.value })
                                 .defaultMinSize(minHeight=48.dp)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
