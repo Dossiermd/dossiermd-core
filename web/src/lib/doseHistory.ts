@@ -94,9 +94,10 @@ export function doseHistorySummary(days: { day: string; look: DoseDayLook }[], a
   ];
 }
 
-/** "1 of 2 doses taken", or the count beside why nothing was expected. */
-export function doseDaySummary(item: Regimen, entries: readonly Intake[], date: string, outside: boolean): string {
-  const schedule = scheduleOf(item, date);
+/** "1 of 2 doses taken", or the count beside why nothing was expected. `today` anchors a schedule with
+ *  no start, as it does for the grid. */
+export function doseDaySummary(item: Regimen, entries: readonly Intake[], date: string, outside: boolean, today: string): string {
+  const schedule = scheduleOf(item, today);
   const due = doseTarget(item, schedule, date) ?? 0;
   const taken = entries.filter(isTaken).length;
   const skipped = skippedSuffix(entries.length - taken);

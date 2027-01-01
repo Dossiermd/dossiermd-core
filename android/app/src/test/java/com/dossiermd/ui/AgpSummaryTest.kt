@@ -97,4 +97,17 @@ class AgpSummaryTest {
         }
         for (word in listOf("Median", "Middle 50%", "5–95% of readings", "Target range")) compose.onNodeWithText(word).assertExists()
     }
+
+    /** 12-hour times at a larger type printed over each other on a phone. */
+    @Test fun theClockUnderThePatternNeverOverlaps() {
+        DateFormatPrefs.apply(AccountFormatPreferences(country = "US", timezone = "UTC"))
+        try {
+            val slots = agpSlotsFromSummary(wireProfile(listOf(listOf(0, 47, 14, 14))))
+            compose.renderScreen(widthDp = 328, fontScale = 1.3f) { AgpChart(slots, "mmol/L", low = null, high = null) }
+            val times = compose.onAllNodes(hasText("AM", substring = true) or hasText("PM", substring = true)).fetchSemanticsNodes()
+                .filter { it.layoutInfo.isPlaced }.map { it.boundsInRoot }.sortedBy { it.left }
+            org.junit.Assert.assertTrue(times.size >= 3)
+            times.zipWithNext { a, b -> org.junit.Assert.assertTrue("$a $b", a.right <= b.left) }
+        } finally { DateFormatPrefs.clear() }
+    }
 }

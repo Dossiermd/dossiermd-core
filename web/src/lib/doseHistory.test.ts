@@ -27,8 +27,13 @@ describe("dose history", () => {
     const item = { frequency: "twice_daily", target_per_day: 2, started_on: "2026-12-30", ended_on: null, reminder_times: [] } as never;
     const look = doseDayLooks(item, [{ taken_on: "2026-12-31" }, { taken_on: "2027-01-01" }, { taken_on: "2026-12-30", status: "skipped" }], "2027-01-01");
     expect(["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"].map(look)).toEqual(["off", "missed", "some", "off"]);
-    expect(doseDaySummary(item, [{ taken_on: "2026-12-31" }], "2026-12-31", false)).toBe("1 of 2 doses taken");
-    expect(doseDaySummary(item, [], "2026-12-29", true)).toBe("0 taken · outside active period");
+    expect(doseDaySummary(item, [{ taken_on: "2026-12-31" }], "2026-12-31", false, "2027-01-01")).toBe("1 of 2 doses taken");
+    expect(doseDaySummary(item, [], "2026-12-29", true, "2027-01-01")).toBe("0 taken · outside active period");
+  });
+  it("reads a weekly item with no start from the same day in the card as in the grid", () => {
+    const weekly = { frequency: "weekly", started_on: null, ended_on: null, reminder_times: [] } as never;
+    expect(doseDaySummary(weekly, [], "2026-12-29", false, "2027-01-01")).toBe("0 taken · not scheduled");
+    expect(doseDaySummary(weekly, [], "2026-12-25", false, "2027-01-01")).toBe("0 of 1 dose taken");
   });
   it("leads with the days that count", () => {
     const days = [

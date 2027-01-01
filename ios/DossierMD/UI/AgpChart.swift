@@ -163,11 +163,10 @@ struct AgpChart: View {
                         }
                         .frame(height: 150)
                         .accessibilityLabel(textAlternative(usable))
-                        AgpClockAxis {
-                            ForEach([0, 360, 720, 1080, 1440], id: \.self) { minute in
-                                Text(agpClock(minute)).font(.caption2).monospacedDigit().fixedSize()
-                                    .opacity(dynamicTypeSize > .xxLarge && minute % 720 != 0 ? 0 : 1)
-                            }
+                        // Where five times have no room, the quarter hours of the day give way.
+                        ViewThatFits(in: .horizontal) {
+                            clock([0, 360, 720, 1080, 1440])
+                            clock([0, 720, 1440])
                         }
                         .foregroundStyle(Color.brandMutedFg)
                     }
@@ -195,6 +194,14 @@ struct AgpChart: View {
         }
     }
 
+    private func clock(_ minutes: [Int]) -> some View {
+        AgpClockAxis {
+            ForEach(minutes, id: \.self) { minute in
+                Text(agpClock(minute)).font(.caption2).monospacedDigit().fixedSize()
+            }
+        }
+    }
+
     private func key(_ words: String, _ colour: Color) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 3).fill(colour).frame(width: 12, height: 12).accessibilityHidden(true)
@@ -207,7 +214,19 @@ struct AgpChart: View {
 /// kept inside the edges. TWIN: Android `AgpClockAxis`.
 private struct AgpClockAxis: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(width: proposal.width ?? needed(sizes.map(\.width)), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    /// The width at which no label touches the next: the first and last sit inside the edges.
+    private func needed(_ widths: [CGFloat]) -> CGFloat {
+        var step: CGFloat = 0
+        for i in widths.indices.dropFirst() {
+            let left = i == 1 ? widths[0] : widths[i - 1] / 2
+            let right = i == widths.count - 1 ? widths[i] : widths[i] / 2
+            step = max(step, left + right + 4)
+        }
+        return step * CGFloat(max(widths.count - 1, 1))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

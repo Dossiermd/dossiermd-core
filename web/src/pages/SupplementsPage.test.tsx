@@ -84,6 +84,7 @@ function renderPage({
   intakes = [],
   route,
   flags = {},
+  onClient,
 }: {
   kind?: "supplement" | "medication";
   onboarding?: Me["onboarding"];
@@ -92,6 +93,7 @@ function renderPage({
   intakes?: SupplementIntake[];
   route?: string;
   flags?: Record<string, boolean>;
+  onClient?: (qc: QueryClient) => void;
 } = {}) {
   vi.spyOn(api, "listSupplements").mockResolvedValue(supplements);
   vi.spyOn(api, "listSupplementIntakes").mockResolvedValue(intakes);
@@ -103,7 +105,7 @@ function renderPage({
       onboarding,
       role,
       route,
-      seed: (qc) => qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], flags),
+      seed: (qc) => { qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], flags); onClient?.(qc); },
     },
   );
 }
@@ -959,9 +961,9 @@ describe("C dated inspection", () => {
     {id: "intake-0802", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: "2026-09-06T07:02:00Z", dose: "2.5 mg", source: "manual"},
     {id: "intake-date-only", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: null, dose: null, source: "manual"},
   ];
-  async function open(role: Role = "owner") {
+  async function open(role: Role = "owner", onClient?: (qc: QueryClient) => void) {
     setUserFormatPreferences({ timezone: "Europe/London" });
-    renderPage({role, supplements: [row], onboarding: {medications: "done"}});
+    renderPage({role, supplements: [row], onboarding: {medications: "done"}, onClient});
     vi.mocked(api.listSupplementIntakes).mockResolvedValue(records);
     // The first read may already have started: retry via invalidation is avoided by waiting for
     // the populated history fixture supplied before the asynchronous supplements read resolves.
@@ -1047,6 +1049,28 @@ describe("C dated inspection", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith("fam_demo", "intake-0802"));
     await waitFor(() => expect(screen.queryByText(/ · 2\.5 mg$/)).toBeNull());
     expect(screen.getByText("Time not recorded")).toBeTruthy(); expect(log).not.toHaveBeenCalled();
+  });
+  // Another device's dose refetches the history: the open question and the grid must stay.
+  it("keeps the confirmation open and blocked while the history refreshes", async () => {
+    const remove = vi.spyOn(api, "deleteSupplementIntake");
+    let client!: QueryClient;
+    await open("owner", qc => { client = qc; });
+    fireEvent.click(screen.getAllByRole("button", {name: "Remove"})[1]);
+    let finish!: (rows: SupplementIntake[]) => void;
+    vi.mocked(api.listSupplementIntakes).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    act(() => { void client.invalidateQueries({queryKey: ["supplements"]}); });
+    const confirm = () => within(screen.getByRole("dialog", {name: "Remove this entry?"})).getByRole<HTMLButtonElement>("button", {name: /Remove this entry/});
+    await waitFor(() => expect(confirm().disabled).toBe(true));
+    expect(screen.queryByText("Loading…")).toBeNull();
+    finish(records);
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(remove).not.toHaveBeenCalled();
+  });
+  it("reads an item with no start date back to its first dose, so the weeks since are not hidden", async () => {
+    renderPage({supplements: [{...row, started_on: null}], onboarding: {medications: "done"}});
+    vi.mocked(api.listSupplementIntakes).mockImplementation(async (_family, params) =>
+      params?.start && params.start <= "2026-07-01" ? [{...records[0], taken_on: "2026-07-01"}] : []);
+    expect(await screen.findByText("0 of 28 days")).toBeTruthy();
   });
   it("offers no removal in read-only history", async () => {
     await open("viewer");

@@ -996,7 +996,8 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   const current = () => live.current && epoch.current === sessionEpoch();
   const rangeStart = doseHistoryStart(range, today);
   // Explicit dates override the API's default year: "All time" must never show a year's rows as complete.
-  const requestStart = [rangeStart ?? supplement.started_on ?? "1900-01-01", today].sort()[0];
+  // With no start date the first dose ever taken is the start, so every range reads back to it.
+  const requestStart = supplement.started_on ? [rangeStart ?? supplement.started_on, today].sort()[0] : "1900-01-01";
   const intakes = useQuery({
     queryKey: ["supplements", familyId, "intakes", supplement.id, requestStart, today],
     queryFn: async () => {
@@ -1006,7 +1007,8 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
     },
     enabled: open && !retired,
   });
-  const history = currentRead(intakes);
+  // A refresh keeps the last rows, the open day and an open question on screen.
+  const history: ReadState<SupplementIntake[]> = intakes.isError ? { state: "unavailable" } : readState(intakes);
   const writing = useIsMutating({ mutationKey: intakeMutationKey(familyId, supplement.id) }) > 0;
   const remove = useMutation({
     mutationKey: intakeMutationKey(familyId, supplement.id),
@@ -1074,7 +1076,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
                 <DoseHistoryKey asNeeded={asNeeded} off={range !== "5w"} />
               </div>
               {!retired && <DoseDayCard date={selected} today={today} personName={personName} supplement={supplement} history={history}
-                canEdit={canEdit && !writing && !intakes.isFetching} onRemove={id => remove.mutateAsync(id)}
+                canEdit={canEdit} waiting={writing || intakes.isFetching} onRemove={id => remove.mutateAsync(id)}
                 steps={range === "5w" ? undefined : { first: start, onSelect: select }} />}
             </div>
             {range !== "5w" && earlier.length > 0 && (
@@ -1083,7 +1085,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
                 <ul className="divide-y border-t text-[13px]">
                   {earlier.map(({ day }) => (
                     <li key={day} className="flex justify-between gap-4 py-2.5">
-                      <span>{formatDate(day, { weekday: "short", month: "short", day: "numeric" })}</span>
+                      <span>{formatDate(day, { weekday: "short", month: "short", day: "numeric", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) })}</span>
                       <span className="text-right text-muted-foreground">{doseTimes(day) || "Missed"}</span>
                     </li>
                   ))}

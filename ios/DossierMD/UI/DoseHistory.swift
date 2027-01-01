@@ -111,9 +111,10 @@ func outsideRegimen(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut
     return date < first || (supplement.ended_on.map { date > $0 } ?? false)
 }
 
-/// "1 of 2 doses taken", or the count beside why nothing was expected.
-func doseDaySummary(_ supplement: SupplementOut, _ entries: [SupplementIntakeOut], _ date: String, outside: Bool) -> String {
-    let schedule = scheduleOf(supplement, date)
+/// "1 of 2 doses taken", or the count beside why nothing was expected. `today` anchors a schedule
+/// with no start, as it does for the grid.
+func doseDaySummary(_ supplement: SupplementOut, _ entries: [SupplementIntakeOut], _ date: String, outside: Bool, today: String) -> String {
+    let schedule = scheduleOf(supplement, today)
     let due = doseTarget(supplement, schedule, date) ?? 0
     let taken = entries.filter(\.isTaken).count
     if outside || due == 0 || taken > due {
@@ -401,7 +402,7 @@ struct DoseDayCard: View {
         switch history {
         case .loading: return "Loading dose history…"
         case .failed: return "Dose history is unavailable for this day."
-        case .loaded(let all): return doseDaySummary(supplement, rows, date, outside: outsideRegimen(supplement, all, date, fallback: date))
+        case .loaded(let all): return doseDaySummary(supplement, rows, date, outside: outsideRegimen(supplement, all, date, fallback: today), today: today)
         }
     }
 
@@ -485,14 +486,20 @@ struct DoseHistorySheet: View {
 
     /// The item's own day, which can be ahead of the account's: a dose filed on it shows here.
     private var todayStr: String { scheduleDayOf(supplement, today()) }
-    private var selected: String { selectedDate ?? todayStr }
+    /// A day outside the range shown gives way to today.
+    private var selected: String {
+        guard let selectedDate, selectedDate >= windowStart, selectedDate <= todayStr else { return todayStr }
+        return selectedDate
+    }
 
     private var windowStart: String {
         let first = supplement.started_on ?? list.filter(\.isTaken).map(\.taken_on).min() ?? todayStr
         return min(doseHistoryStart(range, todayStr) ?? first, todayStr)
     }
     private var requestStart: String {
-        min(doseHistoryStart(range, todayStr) ?? supplement.started_on ?? "1900-01-01", todayStr)
+        // With no start date the first dose ever taken is the start, so every range reads back to it.
+        guard let started = supplement.started_on else { return "1900-01-01" }
+        return min(doseHistoryStart(range, todayStr) ?? started, todayStr)
     }
 
     private func dayKnown(_ day: String) -> Bool { known && coverage?.contains(day) != false }
@@ -501,11 +508,6 @@ struct DoseHistorySheet: View {
         let levelOf = intakeLevelOf(supplement, list, todayStr, dayKnown: { dayKnown($0) })
         let takenOn = Dictionary(grouping: list.filter(\.isTaken), by: { $0.taken_on }).mapValues { $0.count }
         return { doseDayLook(levelOf($0), taken: takenOn[$0] ?? 0) }
-    }
-
-    private func choose(_ next: String) {
-        range = next
-        if let start = doseHistoryStart(next, todayStr), selected < start { selectedDate = nil }
     }
 
     /// Only confirmation supplies an id. Offline removal is never queued.
@@ -537,7 +539,7 @@ struct DoseHistorySheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
                             MutedText("Dose history · \(personName)").frame(maxWidth: .infinity, alignment: .leading)
-                            MenuPicker(label: "Time range", showLabel: false, options: DOSE_HISTORY_RANGES, selected: range, onSelect: choose)
+                            MenuPicker(label: "Time range", showLabel: false, options: DOSE_HISTORY_RANGES, selected: range, onSelect: { range = $0 })
                         }
                         leading(days, start)
                         history(days, start, look)
@@ -625,7 +627,7 @@ private struct EarlierDoseDays: View {
                 ForEach(earlier, id: \.self) { day in
                     Divider()
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("\(fmtWeekdayName(LocalDate.parse(day)?.dayOfWeek ?? 1)) \(fmtShortDate(day))").font(.subheadline)
+                        Text("\(fmtWeekdayName(LocalDate.parse(day)?.dayOfWeek ?? 1)) \(day.prefix(4) == today.prefix(4) ? fmtShortDate(day) : fmtDate(day))").font(.subheadline)
                         MutedText(byDay[day].map(intakeHistoryDetail) ?? "Missed")
                             .multilineTextAlignment(.trailing)
                             .frame(maxWidth: .infinity, alignment: .trailing)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -32,7 +33,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
@@ -96,9 +99,10 @@ internal fun doseHistorySummary(days: List<Pair<String, DoseDayLook>>, asNeeded:
     return figure to listOfNotNull("${if (asNeeded) "with a dose" else "all doses taken"}, since $since", extra).joinToString(" · ")
 }
 
-/** "1 of 2 doses taken", or the count beside why nothing was expected. */
-internal fun doseDaySummary(supplement: SupplementOut, entries: List<SupplementIntakeOut>, date: String, outside: Boolean): String {
-    val schedule = scheduleOf(supplement, date)
+/** "1 of 2 doses taken", or the count beside why nothing was expected. [today] anchors a schedule with
+ *  no start, as it does for the grid. */
+internal fun doseDaySummary(supplement: SupplementOut, entries: List<SupplementIntakeOut>, date: String, outside: Boolean, today: String): String {
+    val schedule = scheduleOf(supplement, today)
     val due = doseTarget(supplement, schedule, date) ?: 0
     val taken = entries.count { it.isTaken }
     if (outside || due == 0 || taken > due) return takenLabel(entries) + " · " + if (outside) "outside active period" else doseTargetLabel(supplement, schedule, date)
@@ -176,7 +180,7 @@ private fun DoseCalendar(
                 // The month is named where it changes. Large type has room for the number only; the card below names the day.
                 val label = if (!largeText && (date == start || date.dayOfMonth == 1)) fmtShortDate(iso) else date.dayOfMonth.toString()
                 if (date > today) {
-                    Box(Modifier.weight(1f).heightIn(min = 46.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) { MutedCentred(label) }
+                    Box(Modifier.weight(1f).heightIn(min = 46.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) { FittedLabel(label, MaterialTheme.colorScheme.onSurfaceVariant) }
                 } else key(iso) {
                     val look = lookOf(iso)
                     val style = look.style()
@@ -199,7 +203,7 @@ private fun DoseCalendar(
                             },
                         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, color = style.ink, maxLines = 1, softWrap = false)
+                        FittedLabel(label, style.ink)
                         style.icon?.let { Icon(it, contentDescription = null, tint = if (look == DoseDayLook.SOME) style.line else style.ink, modifier = Modifier.size(14.dp)) }
                     }
                 }
@@ -208,6 +212,13 @@ private fun DoseCalendar(
         DateGridAnnouncement(focus.announcement)
     }
 }
+
+/** A day's name, shrunk to its cell: a cut-off "Aug 10" would read as another date. */
+@Composable
+private fun FittedLabel(text: String, color: Color) = Text(
+    text, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize, stepSize = 0.5.sp),
+)
 
 @Composable
 private fun MutedCentred(text: String, modifier: Modifier = Modifier) = Text(
@@ -315,7 +326,7 @@ internal fun DoseDayCard(
                 MutedText(when {
                     history == null -> "Loading dose history…"
                     history.isFailure -> "Dose history is unavailable for this day."
-                    else -> doseDaySummary(supplement, rows, date, outsideRegimen(supplement, all, date, date))
+                    else -> doseDaySummary(supplement, rows, date, outsideRegimen(supplement, all, date, today), today)
                 })
             }
             if (steps) {
@@ -361,13 +372,14 @@ internal fun DoseHistorySheet(
 ) {
     var refresh by remember { mutableStateOf(0) }
     val todayStr = today.toString()
-    var selectedDate by remember(familyId, supplement.id, personName) { mutableStateOf(todayStr) }
+    var picked by remember(familyId, supplement.id, personName) { mutableStateOf(todayStr) }
     val removal = rememberFormWrite(listOf(repo, familyId, supplement.id, personName))
     var live by remember { mutableStateOf(true) }
     DisposableEffect(Unit) { onDispose { live = false } }
     var range by remember { mutableStateOf("5w") }
     val rangeStart = doseHistoryStart(range, today)
-    val requestStart = minOf(rangeStart?.toString() ?: supplement.started_on ?: "1900-01-01", todayStr)
+    // With no start date the first dose ever taken is the start, so every range reads back to it.
+    val requestStart = supplement.started_on?.let { minOf(rangeStart?.toString() ?: it, todayStr) } ?: "1900-01-01"
     val historyRead = loadRetained<IntakeHistoryRead>(listOf(familyId, supplement.id, requestStart, todayStr), refresh) {
         regimenOwnedRequest(onAuthorizationError) { repo.supplementIntakesCovered(familyId, supplement.id, requestStart, todayStr) }
     }
@@ -378,6 +390,7 @@ internal fun DoseHistorySheet(
     val list = intakes?.getOrNull()?.rows.orEmpty()
     val first = supplement.started_on ?: list.filter { it.isTaken }.minOfOrNull { it.taken_on } ?: todayStr
     val windowStart = minOf(rangeStart ?: LocalDate.parse(first), today)
+    val selectedDate = picked.takeIf { it in windowStart.toString()..todayStr } ?: todayStr
     val focus = rememberDateGridFocus(windowStart.toString(), todayStr, todayStr)
     val dayKnown: (String) -> Boolean = { day -> known && coverage?.contains(day) != false }
     val levelOf = intakeLevelOf(supplement, list, todayStr, dayKnown)
@@ -385,7 +398,7 @@ internal fun DoseHistorySheet(
     val lookOf: (String) -> DoseDayLook = { doseDayLook(levelOf(it), takenOn[it] ?: 0) }
     val days = generateSequence(windowStart) { it.plusDays(1) }.takeWhile { it <= today }.map { it.toString() to lookOf(it.toString()) }.toList()
     val asNeeded = scheduleOf(supplement, todayStr).pattern == "as_needed"
-    val select: (String) -> Unit = { selectedDate = it; focus.active = it }
+    val select: (String) -> Unit = { picked = it; focus.active = it }
 
     // Only a confirmed entry id reaches this connected-only writer; selection never queues.
     fun removeEntry(id: String) {
@@ -405,7 +418,7 @@ internal fun DoseHistorySheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SheetHeader(supplement.name, listOf("Dose history", personName).filter { it.isNotBlank() }.joinToString(" · "), Modifier.weight(1f))
-                ChoiceMenu("Time range", DOSE_HISTORY_RANGES, range) { range = it; if (selectedDate < (doseHistoryStart(it, today)?.toString() ?: selectedDate)) select(todayStr) }
+                ChoiceMenu("Time range", DOSE_HISTORY_RANGES, range) { range = it }
             }
             when {
                 intakes == null -> MutedText("Loading dose history…")
@@ -442,6 +455,10 @@ internal fun DoseHistorySheet(
     }
 }
 
+/** "Mon 7 Sep", with the year once it is another one. */
+private fun weekdayAndDate(day: String, today: String): String =
+    fmtWeekdayName(LocalDate.parse(day).dayOfWeek.value) + " " + if (day.take(4) == today.take(4)) fmtShortDate(day) else fmtDate(day)
+
 /** The fortnight before today, newest first, with each day's times and recorded amounts. */
 @Composable
 private fun EarlierDoseDays(days: List<Pair<String, DoseDayLook>>, intakes: List<SupplementIntakeOut>, today: String) {
@@ -450,11 +467,11 @@ private fun EarlierDoseDays(days: List<Pair<String, DoseDayLook>>, intakes: List
     if (earlier.isEmpty()) return
     Column {
         SectionLabel("Earlier days", Modifier.padding(bottom = 6.dp))
-        earlier.forEach { (day, _) ->
+        earlier.map { (day, _) -> weekdayAndDate(day, today) to (byDay[day]?.let(::intakeHistoryDetail) ?: "Missed") }.forEach { (heading, doses) ->
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${fmtWeekdayName(LocalDate.parse(day).dayOfWeek.value)} ${fmtShortDate(day)}", style = MaterialTheme.typography.bodyMedium)
-                Text(byDay[day]?.let(::intakeHistoryDetail) ?: "Missed", Modifier.weight(1f), textAlign = TextAlign.End,
+                Text(heading, style = MaterialTheme.typography.bodyMedium)
+                Text(doses, Modifier.weight(1f), textAlign = TextAlign.End,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

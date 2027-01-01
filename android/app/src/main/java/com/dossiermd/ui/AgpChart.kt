@@ -227,11 +227,11 @@ fun AgpChart(
     }
 }
 
-/** The clock under the plot, each time centred on its own hour. At large type every other time
- *  gives way, so none prints over the next. */
+/** The clock under the plot, each time centred on its own hour. Where five times have no room, the
+ *  quarter hours of the day give way. TWIN: iOS `AgpClockAxis`. */
 @Composable
 private fun AgpClockAxis(color: Color) {
-    val minutes = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) listOf(0, 720, 1440) else listOf(0, 360, 720, 1080, 1440)
+    val minutes = listOf(0, 360, 720, 1080, 1440)
     androidx.compose.ui.layout.Layout(
         content = {
             minutes.forEach {
@@ -241,11 +241,13 @@ private fun AgpClockAxis(color: Color) {
         modifier = Modifier.fillMaxWidth(),
     ) { measurables, constraints ->
         val labels = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val xs = labels.mapIndexed { i, label ->
+            val centre = AGP_PAD + minutes[i] / 1440f * (constraints.maxWidth - 2 * AGP_PAD)
+            (centre - label.width / 2f).toInt().coerceIn(0, (constraints.maxWidth - label.width).coerceAtLeast(0))
+        }
+        val fits = (1 until labels.size).all { xs[it - 1] + labels[it - 1].width + 4.dp.roundToPx() <= xs[it] }
         layout(constraints.maxWidth, labels.maxOf { it.height }) {
-            labels.forEachIndexed { i, label ->
-                val centre = AGP_PAD + minutes[i] / 1440f * (constraints.maxWidth - 2 * AGP_PAD)
-                label.placeRelative((centre - label.width / 2f).toInt().coerceIn(0, (constraints.maxWidth - label.width).coerceAtLeast(0)), 0)
-            }
+            labels.forEachIndexed { i, label -> if (fits || i % 2 == 0) label.placeRelative(xs[i], 0) }
         }
     }
 }

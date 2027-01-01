@@ -31,6 +31,13 @@ import UIKit
                        [.all, .some, .missed, .off, .unknown])
     }
 
+    func testAWeeklyItemWithNoStartReadsTheSameInTheCardAndTheGrid() {
+        var weekly = SupplementOut(id: "s", member_id: "m", name: "N")
+        weekly.frequency = "weekly"
+        XCTAssertEqual(doseDaySummary(weekly, [], "2026-12-29", outside: false, today: "2027-01-01"), "0 taken · not scheduled")
+        XCTAssertEqual(doseDaySummary(weekly, [], "2026-12-25", outside: false, today: "2027-01-01"), "0 of 1 dose taken")
+    }
+
     func testTheLeadingFigureCountsOnlyDaysThatCount() {
         let previous = DateFormatPrefs.dateStyle
         DateFormatPrefs.dateStyle = "dmy"

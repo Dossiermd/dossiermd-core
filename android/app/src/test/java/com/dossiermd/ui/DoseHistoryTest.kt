@@ -39,6 +39,12 @@ class DoseHistoryTest {
             listOf(doseDayLook(2, 1), doseDayLook(1, 1), doseDayLook(1, 0), doseDayLook(0, 0), doseDayLook(-1, 0)))
     }
 
+    @Test fun aWeeklyItemWithNoStartReadsTheSameInTheCardAndTheGrid() {
+        val weekly = com.dossiermd.data.SupplementOut(id = "s", member_id = "m", name = "N", frequency = "weekly")
+        assertEquals("0 taken · not scheduled", doseDaySummary(weekly, emptyList(), "2026-12-29", false, "2027-01-01"))
+        assertEquals("0 of 1 dose taken", doseDaySummary(weekly, emptyList(), "2026-12-25", false, "2027-01-01"))
+    }
+
     @Test fun theLeadingFigureCountsOnlyDaysThatCount() {
         DateFormatPrefs.apply(AccountFormatPreferences(country = "GB", timezone = "Europe/London", date_style = "dmy", time_style = "h24"))
         try {

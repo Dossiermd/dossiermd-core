@@ -116,9 +116,11 @@ export type DoseHistoryRegimen = Parameters<typeof scheduleOf>[0] & Parameters<t
 
 /** What was recorded on one day. Looking writes nothing; removing an entry asks first. Shared with
  *  the offline viewer. */
-export function DoseDayCard({ date, today, personName, supplement, history, canEdit, onRemove, steps }: {
+export function DoseDayCard({ date, today, personName, supplement, history, canEdit, waiting = false, onRemove, steps }: {
   date: string; today: string; personName: string; supplement: DoseHistoryRegimen;
   history: ReadState<readonly DoseHistoryIntake[]>; canEdit: boolean;
+  /** A read or write is under way: what is open stays open, and nothing can be removed until it ends. */
+  waiting?: boolean;
   onRemove?: (intakeId: string) => Promise<void>;
   /** The day before and after buttons: the first day they reach, and what they do. */
   steps?: { first: string; onSelect: (day: string) => void };
@@ -130,6 +132,8 @@ export function DoseDayCard({ date, today, personName, supplement, history, canE
   const descriptionId = useId();
   const all = history.state === "known" ? history.value : [];
   const rows = all.filter(i => i.taken_on === date).sort((a, b) => (a.taken_at ?? "").localeCompare(b.taken_at ?? ""));
+  // The offline viewer has no today.
+  const anchor = today || date;
   const heading = formatDate(date, { weekday: "long", month: "long", day: "numeric", ...(date.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
   const time = (i: DoseHistoryIntake) => i.taken_at ? formatTime(i.taken_at) : "Time not recorded";
   const removalDescription = (i: DoseHistoryIntake, index: number) => {
@@ -139,7 +143,7 @@ export function DoseDayCard({ date, today, personName, supplement, history, canE
   // An entry of another day is never the one being confirmed.
   const selected = removal?.date === date ? rows.find(i => i.id === removal.id) : undefined;
   async function confirmRemoval() {
-    if (!selected || !canEdit || !onRemove || busy) return;
+    if (!selected || !canEdit || !onRemove || busy || waiting) return;
     setBusy(true); setError(null);
     try { await onRemove(selected.id); setRemoval(null); }
     catch { setError("Could not remove this entry. Try again."); }
@@ -152,7 +156,7 @@ export function DoseDayCard({ date, today, personName, supplement, history, canE
           <p className="font-semibold">{date === today ? "Today, " : ""}{heading}</p>
           <p className="text-[13px] text-muted-foreground">
             {history.state === "pending" ? "Loading dose history…" : history.state === "unavailable" ? "Dose history is unavailable for this day."
-              : doseDaySummary(supplement, rows, date, outsideRegimen(supplement, all, date, date))}
+              : doseDaySummary(supplement, rows, date, outsideRegimen(supplement, all, date, anchor), anchor)}
           </p>
         </div>
         {steps && <>
@@ -165,13 +169,13 @@ export function DoseDayCard({ date, today, personName, supplement, history, canE
           <span>{[!isTaken(intake) && "Skipped", time(intake), intake.dose?.trim()].filter(Boolean).join(" · ")}</span>
           {canEdit && onRemove && <>
             <span id={`${descriptionId}-${index}`} className="sr-only">{removalDescription(intake, index)}</span>
-            <Button variant="ghost" className="min-h-11 text-primary" aria-describedby={`${descriptionId}-${index}`} disabled={busy} onClick={() => { setError(null); setRemoval({ id: intake.id, date }); }}>Remove</Button>
+            <Button variant="ghost" className="min-h-11 text-primary" aria-describedby={`${descriptionId}-${index}`} disabled={busy || waiting} onClick={() => { setError(null); setRemoval({ id: intake.id, date }); }}>Remove</Button>
           </>}
         </li>)}
       </ul>}
       <ConfirmDialog contentClassName="motion-reduce:data-[state=open]:animate-none [&_button]:min-h-11 [&_button]:h-auto [&_button]:whitespace-normal break-words" overlayClassName="motion-reduce:data-[state=open]:animate-none" open={!!selected && (canEdit || busy)} onOpenChange={v => { if (!v) setRemoval(null); }} title="Remove this entry?"
         description={selected ? removalDescription(selected, rows.indexOf(selected)) : ""}
-        confirmLabel="Remove this entry" cancelLabel="Go back" destructive loading={busy} onConfirm={() => void confirmRemoval()}>
+        confirmLabel="Remove this entry" cancelLabel="Go back" destructive loading={busy || waiting} onConfirm={() => void confirmRemoval()}>
         {error && <p role="alert">{error}</p>}
       </ConfirmDialog>
     </section>
