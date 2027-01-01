@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -53,7 +54,6 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadError
@@ -1362,11 +1362,11 @@ private fun ConnectLibreViewDialog(
     var region by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText(subtitle)
                 if (members.size > 1) {
                     Text("Whose data?", style = MaterialTheme.typography.bodyMedium)
@@ -1412,7 +1412,7 @@ private fun ConnectLibreViewDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = memberId.isNotBlank() && email.isNotBlank() && password.isNotBlank(),
                 onClick = {
                     error = null

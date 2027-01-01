@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.OutlinedButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,6 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
@@ -82,9 +82,9 @@ internal fun AddReminderDialog(
         )
         return
     }
-    FormDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } },
         dismissButton = if (kind != null) ({ TextButton(onClick = { choosing = null }) { Text("Back") } }) else null,
         title = { Text(if (kind != null) "Which $kind?" else "Add a reminder") },
         text = {

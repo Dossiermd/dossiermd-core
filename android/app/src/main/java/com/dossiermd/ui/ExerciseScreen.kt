@@ -1092,10 +1092,11 @@ private fun CreatePlanDialog(
     var notes by remember { mutableStateOf(retained?.notes ?: "") }
     var days by remember { mutableStateOf(retained?.days ?: listOf(WorkoutPlanDayDto(label = "Day 1", routine_id = null))) }
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = write.busy,
         onDismissRequest = { if (!write.busy) onDismiss() },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = !saving && name.isNotBlank() && days.any { it.label.isNotBlank() },
                 onClick = {
                     val cleaned = days.filter { it.label.isNotBlank() }
@@ -2249,11 +2250,12 @@ private fun WorkoutGoalDialog(
     var maxHr by remember { mutableStateOf(goal.max_hr_override?.toString() ?: "") }
     var restingHr by remember { mutableStateOf(goal.resting_hr?.toString() ?: "") }
     val offline = OfflineState.offline
-    FormDialog(
+    FormSheet(
+        busy = saving,
         onDismissRequest = { if (!saving) onDismiss() },
         confirmButton = {
-            TextButton(enabled = !saving && !offline, onClick = {
-                if (OfflineState.offline || saving) return@TextButton
+            Button(enabled = !saving && !offline, onClick = {
+                if (OfflineState.offline || saving) return@Button
                 onSave(
                     WorkoutGoalUpdate(
                         weekly_sessions_target = sessions.toIntOrNull() ?: goal.weekly_sessions_target,
@@ -3770,10 +3772,11 @@ private fun CustomExerciseDialog(
     var muscle by remember { mutableStateOf("") }
     val offline = OfflineState.offline
     var save by remember { mutableStateOf(!offline) }
-    FormDialog(
+    FormSheet(
+        busy = write.busy,
         onDismissRequest = { if (!write.busy) onDismiss() },
         confirmButton = {
-            TextButton(enabled = !saving, onClick = { onAdd(mt, muscle.ifBlank { null }, save) }) { Text(if (write.busy) "Saving…" else "Add") }
+            Button(enabled = !saving, onClick = { onAdd(mt, muscle.ifBlank { null }, save) }) { Text(if (write.busy) "Saving…" else "Add") }
         },
         dismissButton = { TextButton(enabled = !write.busy, onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Add “$name”") },
@@ -3869,10 +3872,11 @@ private fun WorkoutFinishSummary(
             .distinct()
     }
     // FormDialog: a text field in a wrap-content AlertDialog remeasures without end.
-    FormDialog(
+    FormSheet(
+        busy = busy, asksToDiscard = false,
         onDismissRequest = { if (!busy) onBack() },
         confirmButton = {
-            TextButton(enabled = !busy && !write.editsLocked && !lengthMissing, onClick = onDone) {
+            Button(enabled = !busy && !write.editsLocked && !lengthMissing, onClick = onDone) {
                 Text(if (busy || write.busy) "Saving…" else if (error != null) "Retry save" else "Done")
             }
         },

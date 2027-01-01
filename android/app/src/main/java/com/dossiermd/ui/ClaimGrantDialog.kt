@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.OutlinedButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import org.json.JSONObject
@@ -88,11 +88,11 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
         })
         DisposableEffect(Unit) { onDispose { password = ""; code = ""; result = null } }
         val ready = !rosterInFlight.value && !factorInFlight.value && roster?.isSuccess == true && factor?.isSuccess == true
-        FormDialog(
+        FormSheet(
+            busy = write.busy,
             onDismissRequest = { if (!write.busy) dismissOwner() },
             title = { Text("Allow a login to claim this person") },
-            confirmButton = {},
-            dismissButton = { TextButton(enabled = !write.busy, onClick = dismissOwner) { Text("Close") } },
+            confirmButton = { OutlinedButton(enabled = !write.busy, onClick = dismissOwner) { Text("Close") } },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("Choose the login that belongs to this person. They will use a one-time code to link their login to this record. You cannot authorize your own claim.")

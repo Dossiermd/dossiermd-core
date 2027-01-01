@@ -47,7 +47,6 @@ import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
@@ -720,10 +719,11 @@ private fun VariantDialog(
 
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = busy,
         onDismissRequest = close,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !locked,
                 onClick = {
                     onSave(

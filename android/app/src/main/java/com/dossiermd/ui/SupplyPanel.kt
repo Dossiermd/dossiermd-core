@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +47,6 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.SupplyOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
@@ -271,11 +272,12 @@ private fun StockDialog(
         { write.snapshot?.decoded<StockEventIn>()?.let { send(it) } }
     } else null
     val close = leaveGuard(write, busy = write.busy, onDismiss = onClose)
-    FormDialog(
+    FormSheet(
+        write = write,
         onDismissRequest = close,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stockDialogDescription(supplement.name, unit), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DecimalField(

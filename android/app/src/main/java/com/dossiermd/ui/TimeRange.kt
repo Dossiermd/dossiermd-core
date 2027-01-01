@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.Button
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,7 +41,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.DropdownMenu
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
@@ -461,17 +463,17 @@ fun RangeMenu(
         val today = todayDate()
         var start by remember { mutableStateOf(value.start ?: today.minusDays(14).toString()) }
         var end by remember { mutableStateOf(value.end ?: today.toString()) }
-        FormDialog(
+        FormSheet(
             onDismissRequest = { customOpen = false },
             title = { Text("Custom range") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DateField(label = "From", value = start, onChange = { start = it })
                     DateField(label = "To", value = end, onChange = { end = it })
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = { customOpen = false; onChange(TimeRangeSel("custom", start, end)) },
                     enabled = start.isNotBlank() && end.isNotBlank(),
                 ) { Text("Apply") }

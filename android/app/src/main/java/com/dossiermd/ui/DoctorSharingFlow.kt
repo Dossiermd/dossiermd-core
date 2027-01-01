@@ -42,7 +42,6 @@ import com.dossiermd.data.ReportLinkPrepare
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
@@ -376,9 +375,9 @@ private fun DoctorSharingFlowBody(
     val sectionsReady = memberId != null && !busy && retryReady && canEdit(session) && !OfflineState.offline &&
         sendable.isNotEmpty() && !(cycleIncluded && !cycleAck)
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = busy, asksToDiscard = created == null,
         onDismissRequest = { if (!busy) onDismiss() },
-        modifier = Modifier.testTag("doctor.flow"),
         confirmButton = {
             when (step) {
                 DoctorStep.PERSON -> Button(
@@ -423,7 +422,7 @@ private fun DoctorSharingFlowBody(
         title = { Text(DoctorSharingCopy.ENTRY) },
         text = {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.testTag("doctor.flow").fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(

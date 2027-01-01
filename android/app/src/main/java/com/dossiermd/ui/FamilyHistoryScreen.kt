@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
@@ -379,9 +378,9 @@ internal fun HereditaryDetailBody(
 
 @Composable
 private fun HereditaryDetailDialog(rows: List<HereditaryRow>, onDismiss: () -> Unit) {
-    FormDialog(onDismissRequest = onDismiss,
+    FormSheet(onDismissRequest = onDismiss,
         title = { Text(rows.first().title) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Close") } },
         text = {
             HereditaryDetailBody(rows, Modifier.verticalScroll(rememberScrollState()))
         })

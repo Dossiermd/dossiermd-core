@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -442,7 +445,7 @@ internal fun deviceHistoryLines(device: DeviceOut, reference: String?): List<Str
 
 @Composable
 private fun DeviceDetails(device: DeviceOut, message: String?, reference: String?) {
-    Column {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
         deviceHistoryLines(device, reference).forEach { MutedText(it) }
         if (device.current == true) MutedText("This device")
         message?.let { Text(it) }
@@ -483,13 +486,14 @@ private fun DeviceDialog(
     onDismiss: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    FormDialog(
+    FormSheet(
+        busy = busy,
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(device.label) },
         text = { DeviceDetails(device, message, reference) },
         confirmButton = {
             if (device.current != true) {
-                TextButton(
+                Button(
                     enabled = !actionsBlocked,
                     onClick = onSignOut,
                     modifier = Modifier.semantics {

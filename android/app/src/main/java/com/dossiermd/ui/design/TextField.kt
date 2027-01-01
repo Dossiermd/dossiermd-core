@@ -46,6 +46,9 @@ import com.dossiermd.ui.theme.Space
  *  button is cream. It stands here because the operator app compiles this file without the cover. */
 internal val LocalOnCover = staticCompositionLocalOf { false }
 
+/** Told when the person types into a field: a form sheet then asks before it closes. */
+internal val LocalFieldTyped = staticCompositionLocalOf<() -> Unit> { {} }
+
 /**
  * The one text-input field style across the app: a label above a bordered, rounded
  * surface. Lifted from the login screen's [BasicTextField]-based field, which is the only one of
@@ -126,9 +129,10 @@ fun OutlinedTextField(
     minLines: Int = 1,
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val typed = LocalFieldTyped.current
     BasicTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { typed(); onValueChange(it) },
         modifier = modifier.fillMaxWidth().fieldError(isError),
         enabled = enabled,
         readOnly = readOnly,
@@ -162,9 +166,10 @@ fun OutlinedTextField(
     singleLine: Boolean = false,
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val typed = LocalFieldTyped.current
     BasicTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { if (it.text != value.text) typed(); onValueChange(it) },
         modifier = modifier.fillMaxWidth().fieldError(isError),
         enabled = enabled,
         textStyle = fieldTextStyle(enabled),

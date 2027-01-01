@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,7 +37,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.dossiermd.ui.design.WriteError
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.design.SectionReadError
@@ -184,10 +184,11 @@ private fun EditSocialHistoryDialog(
         )
     }
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = write.busy,
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(enabled = !write.busy && !invalid, onClick = { save() }) {
+            Button(enabled = !write.busy && !invalid, onClick = { save() }) {
                 Text(if (write.busy) "Saving…" else "Save")
             }
         },
@@ -464,10 +465,10 @@ private fun EditWeightGoalDialog(
         )
     }
 
-    FormDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = !write.busy && (parseNumber(target) ?: 0.0) > 0,
                 onClick = { save() },
             ) {
@@ -477,7 +478,7 @@ private fun EditWeightGoalDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Weight goal") },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 write.error?.let {
                     WriteError(it)
                 }

@@ -24,7 +24,6 @@ import com.dossiermd.ui.theme.SheetShape
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
 
-/** Opt-in form framing; existing FormDialog callers retain their centered layout. */
 enum class EditorPresentation { Sheet, Page }
 
 /**
@@ -100,14 +99,10 @@ fun EditorDialog(
             ModalBottomSheet(
                 modifier = focusModifier,
                 onDismissRequest = {
-                    if (dirty) {
-                        confirmDiscard = true
-                        // The gesture has already swept the sheet away; bring it back so "Keep
-                        // editing" has a form to return to.
-                        scope.launch { sheetState.show() }
-                    } else {
-                        onDismissRequest()
-                    }
+                    if (dirty) confirmDiscard = true else onDismissRequest()
+                    // The gesture has already swept the sheet away; bring it back so "Keep editing"
+                    // has a form to return to, and so does a caller that refused to close.
+                    scope.launch { sheetState.show() }
                 },
                 sheetState = sheetState,
                 shape = SheetShape,
@@ -191,7 +186,7 @@ private fun EditorFrame(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.weight(1f)) { confirmButton() }
+            Box(Modifier.weight(1f), propagateMinConstraints = true) { confirmButton() }
             dismissButton?.invoke()
         }
     }

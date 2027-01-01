@@ -50,7 +50,6 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
@@ -277,7 +276,8 @@ private fun CreateTokenControl(repo: DossierMDRepository, session: Session, endp
     Button(onClick = { open = true }) { Text(CREATE_TOKEN) }
     if (!open) return
     val minted = token.minted
-    FormDialog(
+    FormSheet(
+        page = true, busy = busy, asksToDiscard = minted == null,
         title = { Text(if (minted == null) CREATE_TOKEN else TOKEN_ONCE_TITLE) },
         onDismissRequest = { if (!busy && minted == null) { open = false; reset() } },
         properties = DialogProperties(

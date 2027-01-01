@@ -54,7 +54,6 @@ import com.dossiermd.security.OutwardSeal
 import com.dossiermd.security.TnoCrypto
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
@@ -600,7 +599,8 @@ private fun GrantDialog(
 
     // FormDialog, not a bare AlertDialog: in the platform's wrap-content dialog width the two
     // floating-label fields below renegotiate that width forever, so the dialog never settled.
-    FormDialog(
+    FormSheet(
+        page = true,
         onDismissRequest = onDismiss,
         confirmButton = {
             Button(

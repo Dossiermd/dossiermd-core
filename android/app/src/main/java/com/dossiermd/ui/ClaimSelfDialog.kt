@@ -1,5 +1,9 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
@@ -8,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.ClaimSelfRequest
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 
@@ -23,11 +26,12 @@ fun ClaimSelfDialog(repo: DossierMDRepository, familyId: String, memberId: Strin
         DisposableEffect(Unit) { onDispose { code = "" } }
         val target = member?.getOrNull()
         val stale = target?.user_id != null
-        FormDialog(
+        FormSheet(
+            busy = write.busy, asksToDiscard = success == null,
             onDismissRequest = { if (!write.busy) { code = ""; onDismiss() } },
             title = { Text("Link your login") },
             confirmButton = {
-                TextButton(enabled = !write.busy && target != null && !stale && code.isNotBlank() && success == null, onClick = {
+                Button(enabled = !write.busy && target != null && !stale && code.isNotBlank() && success == null, onClick = {
                     val token = code.trim()
                     write.run("Could not complete the claim.", {
                         try {
@@ -39,7 +43,7 @@ fun ClaimSelfDialog(repo: DossierMDRepository, familyId: String, memberId: Strin
             },
             dismissButton = { TextButton(enabled = !write.busy, onClick = { code = ""; onDismiss() }) { Text("Close") } },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("An archive suggestion is not permission to claim a person. Ask another family owner or admin for a claim code for your login. Linking removes your empty starter profile.")
                     when {
                         member == null -> CircularProgressIndicator()

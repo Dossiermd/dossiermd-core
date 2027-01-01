@@ -28,7 +28,8 @@ internal fun formDialogProperties(properties: DialogProperties) = DialogProperti
 )
 
 /**
- * Form surface with the screen's 18dp gutters and a 560dp tablet cap. The platform's
+ * A short question, centred on the screen. A form or a detail view is a `FormSheet`.
+ * Its surface has the screen's 18dp gutters and a 560dp tablet cap. The platform's
  * wrap-content dialog width can repeatedly remeasure floating text-field labels;
  * sizing the content once avoids that negotiation and keeps long forms readable.
  * Material still owns focus, dismissal, colours, typography and the 24dp theme shape.

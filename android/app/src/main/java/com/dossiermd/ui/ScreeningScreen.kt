@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +12,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.dossiermd.ui.design.SectionReadError
-import com.dossiermd.ui.design.FormDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -261,10 +263,11 @@ internal fun ScheduleScreeningDialog(def: ScreeningDef, onDismiss: () -> Unit, b
     var leaving by remember { mutableStateOf(false) }
     val dismiss = { if (!busy) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
-    if (open) FormDialog(
+    if (open) FormSheet(
+        write = write, busy = busy,
         onDismissRequest = dismiss,
         confirmButton = {
-            TextButton(
+            Button(
                 // No past dates — a past "scheduled" event never counts as booked cover (the
                 // twins filter scheduled_for >= today), so it would be a silent no-op.
                 enabled = !locked && date.isNotBlank() && date >= today(),
@@ -274,7 +277,7 @@ internal fun ScheduleScreeningDialog(def: ScreeningDef, onDismiss: () -> Unit, b
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Cancel") } },
         title = { Text("Schedule ${def.label.lowercase()}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormActionMessage(write?.error ?: error, onRetry = if (write?.canRetry == true) ({ write.retry() }) else null, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
                 MutedText(
                     "Adds a calendar event with a 30-day reminder" +

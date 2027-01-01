@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
@@ -145,10 +146,10 @@ private fun InviteDialog(
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
-    if (open) FormDialog(
-        onDismissRequest = requestClose,
+    if (open) FormSheet(
+        write = write, onDismissRequest = requestClose,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = email.isNotBlank() && !locked,
                 onClick = { onInvite(email.trim(), role, memberId) },
             ) { Text("Send invite") }

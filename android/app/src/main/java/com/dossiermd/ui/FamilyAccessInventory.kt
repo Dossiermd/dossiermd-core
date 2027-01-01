@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -212,11 +214,11 @@ private fun FamilyAccessInventoryContent(
             text = { InviteLinkResult(invitation) },
             confirmButton = { TextButton(onClick = { actWrite.clear(); resent = null }) { Text("Done") } })
     }
-    inviteActions?.takeIf { manager }?.let { invitation -> FormDialog(onDismissRequest = { if (!actWrite.busy) { actWrite.clear(); inviteActions = null } }, title = { Text(invitation.email) },
-        text = { Column { MutedText("${roleLabel(invitation.role)} · expires ${fmtDate(invitation.expires_at)}"); actWrite.error?.let { WriteError(it) } } },
+    inviteActions?.takeIf { manager }?.let { invitation -> FormSheet(busy = actWrite.busy, onDismissRequest = { if (!actWrite.busy) { actWrite.clear(); inviteActions = null } }, title = { Text(invitation.email) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { MutedText("${roleLabel(invitation.role)} · expires ${fmtDate(invitation.expires_at)}"); actWrite.error?.let { WriteError(it) } } },
         // Resend mints a FRESH link and returns it once — the one way to a link for an invite whose
         // create was answered by a replay (token null) — so it is kept, not thrown away.
-        confirmButton = { TextButton(enabled = !actWrite.busy, onClick = {
+        confirmButton = { Button(enabled = !actWrite.busy, onClick = {
             var fresh: InvitationOut? = null
             act(onSuccess = { inviteActions = null; resent = fresh }, deadlineMs = SHARING_WRITE_DEADLINE_MS) { fresh = sharing.runSharing { stepUp -> repo.api.resendInvitation(fid, invitation.id, stepUp) } }
         }) { Text("Resend") } },
@@ -300,10 +302,11 @@ private fun EditMembershipDialog(
     onSetRole: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
-    FormDialog(
+    FormSheet(
+        busy = busy,
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            OutlinedButton(onClick = onDismiss) { Text("Done") }
         },
         dismissButton = if (membership.is_self) null else ({
             TextButton(onClick = onRemove, enabled = !busy) {

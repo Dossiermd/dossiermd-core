@@ -763,12 +763,13 @@ internal fun CreateMealPresetDialog(
 
     val values = mapOf("calories" to calories, "protein_g" to protein, "carbs_g" to carbs, "fat_g" to fat)
     val validNumbers = values.values.none { nutritionNumberError(it) != null }
-    FormDialog(
+    FormSheet(
+        write = createWrite, page = true, busy = busy,
         onDismissRequest = close,
         confirmButton = {
             if (name.isNotBlank()) {
-                TextButton(enabled = !locked && validNumbers, onClick = {
-                    if (!validNumbers || locked) return@TextButton
+                Button(enabled = !locked && validNumbers, onClick = {
+                    if (!validNumbers || locked) return@Button
                     val captured = MealPresetCreate(
                             name = name.trim(),
                             meal = meal,
@@ -783,7 +784,7 @@ internal fun CreateMealPresetDialog(
         title = { Text("New saved meal") },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FormActionMessage(createWrite?.error, onRetry = createWrite.retryAction,
                     failureRevision = createWrite?.failureRevision ?: 0, onStartNewAfterReview = createWrite.startNewAction)
@@ -1343,11 +1344,12 @@ fun NutritionTargetsDialog(
     val validNumbers = listOf(cal, protein, carbs, fat).none { it.isNotBlank() && it.toIntOrNull() == null } &&
         nutritionNumberError(water) == null && edits.values.none { nutritionNumberError(it) != null }
 
-    FormDialog(
+    FormSheet(
+        page = true, busy = write.busy,
         onDismissRequest = { if (!write.busy) onDismiss() },
         confirmButton = {
-            TextButton(enabled = !write.busy && validNumbers, onClick = {
-                if (!validNumbers) return@TextButton
+            Button(enabled = !write.busy && validNumbers, onClick = {
+                if (!validNumbers) return@Button
                 val targets = HashMap<String, Double>()
                 for (k in SECONDARY_MACROS + MICRO_KEYS) {
                     val s = edits[k]
@@ -1397,7 +1399,7 @@ fun NutritionTargetsDialog(
                     }
                 } else {
                     Column(
-                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (write.busy) MutedText(preset) else ChipRow(DRI_PRESETS.map { it.value to it.label }, preset) { preset = it }
@@ -1433,10 +1435,11 @@ private fun MealsEditorDialog(
 ) {
     val write = rememberFormWrite("MealsEditorDialog")
     val slots = remember { mutableStateListOf<String>().apply { addAll(mealsFor(goal)) } }
-    FormDialog(
+    FormSheet(
+        busy = write.busy,
         onDismissRequest = { if (!write.busy) onDismiss() },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = !write.busy && slots.any { it.isNotBlank() },
                 onClick = {
                     val captured = slots.map { it.trim() }.filter { it.isNotBlank() }
@@ -1448,7 +1451,7 @@ private fun MealsEditorDialog(
         title = { Text("Meals") },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 write.error?.let { WriteError(it) }
                 MutedText(

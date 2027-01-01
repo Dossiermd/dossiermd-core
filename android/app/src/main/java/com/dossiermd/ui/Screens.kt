@@ -126,7 +126,6 @@ import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
 import com.dossiermd.security.checkRecoveryPhrase
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
@@ -513,9 +512,9 @@ internal fun EventDetailDialog(
         leaving = false
         onDismiss()
     })
-    com.dossiermd.ui.design.FormDialog(
-        onDismissRequest = requestDismiss,
-        confirmButton = { TextButton(enabled = !busy && write?.busy != true, onClick = requestDismiss) { Text("Close") } },
+    FormSheet(
+        write = write, onDismissRequest = requestDismiss,
+        confirmButton = { OutlinedButton(enabled = !busy && write?.busy != true, onClick = requestDismiss) { Text("Close") } },
         title = { Text(LocalRegimenEventDisplay.current(e).title) },
         text = {
             androidx.compose.runtime.key(e.id) {
@@ -1312,13 +1311,14 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    FormSheet(
+        asksToDiscard = !done,
         onDismissRequest = onDismiss,
         confirmButton = {
             if (done) {
-                TextButton(onClick = onDismiss) { Text("Done") }
+                OutlinedButton(onClick = onDismiss) { Text("Done") }
             } else {
-                TextButton(
+                Button(
                     enabled = message.isNotBlank() && !busy,
                     onClick = {
                         scope.launch {
@@ -1341,7 +1341,7 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
             if (done) {
                 MutedText("Your feedback was sent to the team. Thank you.")
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("Report a bug, suggest an idea, or tell us what's working.")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         categories.forEach { (key, label) ->
@@ -2192,15 +2192,15 @@ fun ChangePasswordDialog(
 
     // The canonical form dialog: the platform's wrap-content width re-measures floating
     // text-field labels without end (design/FormDialog.kt).
-    com.dossiermd.ui.design.FormDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("password", retryNow)),
                 onClick = {
-                    if (busy || owner.busy || !owner.ready && !retries.canRetry("password")) return@TextButton
+                    if (busy || owner.busy || !owner.ready && !retries.canRetry("password")) return@Button
                     passwordError = AuthMessages.newPasswordLengthError(next)
-                    if (passwordError != null) return@TextButton
+                    if (passwordError != null) return@Button
                     // Read once: a lock empties the fields while this runs.
                     val oldPassword = current
                     val newPassword = next
@@ -2377,12 +2377,11 @@ private fun VerifyEmailDialog(
     onDismiss: () -> Unit,
     onIssued: () -> Unit = {},
 ) {
-    com.dossiermd.ui.design.FormDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Verify email") },
-        text = { EmailCodeField(repo, email, enabled, changingEmail = false, onConfirmed = onVerified, onIssued = onIssued) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { EmailCodeField(repo, email, enabled, changingEmail = false, onConfirmed = onVerified, onIssued = onIssued) } },
     )
 }
 
@@ -2431,13 +2430,13 @@ fun ChangeEmailDialog(
 
     // The canonical form dialog: the platform's wrap-content width re-measures floating
     // text-field labels without end (design/FormDialog.kt).
-    com.dossiermd.ui.design.FormDialog(
+    FormSheet(
         onDismissRequest = dismissOwner,
         confirmButton = {
-            if (pending == null) TextButton(
+            if (pending == null) Button(
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("email", retryNow)),
                 onClick = {
-                    if (!valid || busy || owner.busy || (!owner.ready && !retries.canRetry("email"))) return@TextButton
+                    if (!valid || busy || owner.busy || (!owner.ready && !retries.canRetry("email"))) return@Button
                     val password = current // read once: a lock empties the field while this runs
                     busy = true
                     error = null
@@ -2481,7 +2480,7 @@ fun ChangeEmailDialog(
         dismissButton = { TextButton(onClick = dismissOwner) { Text("Cancel") } },
         title = { Text("Change email") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText(
                     "You'll be signed out; sign back in with the new address. Both your old and " +
                         "new addresses are emailed to confirm.",
@@ -2599,11 +2598,12 @@ fun IntimacyDialog(
         )
     }
 
-    com.dossiermd.ui.design.FormDialog(
+    FormSheet(
+        write = write, asksToDiscard = receipt == null,
         // Covers the scrim tap and Back: neither may abandon a write already in flight, and an
         // unresolved one asks first.
         onDismissRequest = close,
-        confirmButton = { if (receipt != null) TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { if (receipt != null) Button(onClick = onDismiss) { Text("Done") } },
         dismissButton = {
             if (receipt == null) {
                 TextButton(onClick = close, enabled = !write.busy) { Text("Cancel") }
@@ -2611,7 +2611,7 @@ fun IntimacyDialog(
         },
         title = { Text("Log intimacy") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The add sheet is reached from anywhere and names whoever is selected there,
                 // which is not who this writes for, so say whose log it is.
                 memberName?.let { MutedText("For $it.") }

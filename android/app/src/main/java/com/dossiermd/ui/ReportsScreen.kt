@@ -767,7 +767,8 @@ private fun SaveTemplateDialog(onDismiss: () -> Unit, write: FormWriteState, onS
     // A reopened dialog shows the retained attempt's frozen name.
     var name by remember { mutableStateOf(write.snapshot?.decoded<ReportTemplateCreate>()?.name ?: "") }
     val busy = write.editsLocked
-    FormDialog(
+    FormSheet(
+        busy = write.busy,
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
             Button(enabled = !busy && name.isNotBlank(), shape = RoundedCornerShape(12.dp), onClick = { if (!busy && name.isNotBlank()) onSave(name.trim()) }) { Text(if (write.busy) "Saving…" else "Save") }
@@ -809,7 +810,8 @@ private fun ScheduleDialog(writes: ReportScheduleWrites, repo: DossierMDReposito
             runCatching { recipientFocus.requestFocus() }
         }
     }
-    FormDialog(
+    FormSheet(
+        busy = busy,
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
             Button(enabled = !busy, shape = RoundedCornerShape(12.dp), onClick = submit) {

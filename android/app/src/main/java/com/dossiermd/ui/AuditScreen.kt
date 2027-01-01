@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.Button
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -28,7 +29,6 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.historyPage
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.CentredState
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.LazyCardRow
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
@@ -425,7 +425,7 @@ private fun AuditResults(
     if (twoPane) ListDetailLayout(list = listPane, detail = detailPane) else listPane()
 
     if (!twoPane) selectedEntry?.let { entry ->
-        FormDialog(
+        FormSheet(
             onDismissRequest = { onSelectEntry(null) },
             title = { Text(auditActionLabel(entry.action)) },
             text = {
@@ -435,7 +435,7 @@ private fun AuditResults(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { onSelectEntry(null) }) { Text("Close") }
+                OutlinedButton(onClick = { onSelectEntry(null) }) { Text("Close") }
             },
         )
     }
@@ -444,7 +444,7 @@ private fun AuditResults(
         exportJob?.cancel()
         exportOpen = false
     }
-    if (exportOpen) FormDialog(
+    if (exportOpen) FormSheet(
         onDismissRequest = closeExport,
         title = { Text("Export activity") },
         text = {
@@ -462,7 +462,7 @@ private fun AuditResults(
             TextButton(onClick = closeExport) { Text("Cancel") }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = !exporting,
                 onClick = {
                     val actionTarget = requestTarget

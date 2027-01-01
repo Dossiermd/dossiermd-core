@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadError
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -192,7 +191,8 @@ fun NewHubDialog(
     val busy = writes.busy
     val body = newHubCreate(title, templateKey, recordId)
     val close = leaveGuard(writes, busy = busy, onDismiss = onDismiss)
-    if (visible && owner.allowed) FormDialog(
+    if (visible && owner.allowed) FormSheet(
+        write = writes, busy = busy,
         onDismissRequest = close,
         confirmButton = {
             Button(enabled = body != null && !writes.editsLocked && !OfflineState.offline && !session.featureFlagsError, onClick = {
@@ -210,7 +210,7 @@ fun NewHubDialog(
         title = { Text(HubCopy.NEW_HUB) },
         text = {
             Column(
-                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(
