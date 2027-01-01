@@ -42,36 +42,16 @@ private struct HistoryItem: Hashable {
     let title: String
     let kind: String
     var dateLabel: String? = nil
+    var opens: HistoryTarget? = nil
 }
 
-private func prettyType(_ s: String) -> String {
-    let spaced = s.replacingOccurrences(of: "_", with: " ")
-    guard let first = spaced.first else { return spaced }
-    return String(first).uppercased() + String(spaced.dropFirst())
+/// What a timeline row opens: a record has its own page, an episode a sheet.
+private enum HistoryTarget: Hashable {
+    case record(String)
+    case episode(String)
 }
 
-/// Category → editorial tone + icon for the timeline spine (mirrors web PersonTimeline).
-/// SF Symbol names are the ImageVector platform substitution (PORTING.md).
-private func categoryStyle(_ kind: String) -> (Tone, String) {
-    let k = kind.lowercased()
-    if k.contains("condition") { return (.CLAY, "heart") }
-    if k.contains("medication") { return (.PLUM, "pills") }
-    if k.contains("allerg") || k.contains("intoleran") { return (.OCHRE, "exclamationmark.triangle") }
-    if k.contains("lab") || k.contains("test") { return (.STEEL, "testtube.2") }
-    if k.contains("measurement") { return (.SAGE, "chart.xyaxis.line") }
-    if k.contains("immunis") || k.contains("immuniz") || k.contains("vaccin") { return (.TEAL, "syringe") }
-    if k.contains("procedure") || k.contains("surg") { return (.STEEL, "cross.case") }
-    if k.contains("incident") { return (.CLAY, "bandage") }
-    if k.contains("episode") { return (.SAGE, "bolt") }
-    if k.contains("supplement") { return (.SAGE, "pills") }
-    if k.contains("appointment") || k.contains("visit") || k.contains("screening") { return (.TEAL, "calendar") }
-    return (.MUTED, "calendar")
-}
-
-/// Conditions shown before the pinned summary collapses behind "Show all".
-private let conditionsPreview = 6
-
-/// The "when" descriptor for a problem-list row: an open condition reads "since <start>",
+/// The "when" descriptor for a problem-list row: an open condition reads "Since <start>",
 /// a closed one a "<start> → <end>" range. "~" marks a best-guess date.
 /// TWIN: web `MedicalHistoryPage.tsx` `conditionWhen`.
 private func conditionWhen(_ r: RecordOut) -> String {
@@ -79,12 +59,11 @@ private func conditionWhen(_ r: RecordOut) -> String {
     let end = (r.ended_on?.isEmpty == false) ? fmtDate(r.ended_on) : ""
     if !start.isEmpty && !end.isEmpty { return "\(start) → \(end)" }
     if !end.isEmpty { return end }
-    if !start.isEmpty { return "since \(start)" }
+    if !start.isEmpty { return "Since \(start)" }
     return ""
 }
 
-/// Standalone "Medical history" screen: a person picker + a pinned "Conditions & diagnoses"
-/// problem list, then everything on one chronological, year-grouped timeline with a
+/// Standalone "Medical history" screen: the person's conditions and allergies, then everything on one chronological, year-grouped timeline with a
 /// category-icon spine (conditions/procedures/visits, calendar events, lab panels,
 /// immunisations, episodes). Mirrors web `MedicalHistoryPage` / `PersonTimeline`.
 struct MedicalHistoryScreen: View {
@@ -94,6 +73,7 @@ struct MedicalHistoryScreen: View {
     var preselectMemberId: String? = nil
     var onOpenConditionHub: (String) -> Void = { _ in }
     var onOpenAllergies: (String) -> Void = { _ in }
+    var onOpenRecord: (String) -> Void = { _ in }
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     @ObservedObject private var activePerson = ActivePerson.shared
@@ -101,7 +81,15 @@ struct MedicalHistoryScreen: View {
     @State private var addOpen = false
     @State private var addOpenRevision = 0
     @State private var refresh = 0
-    @State private var showAllConditions = false
+    /// Which card's Add was pressed: nil is the timeline's, for any record.
+    @State private var addType: String?
+    @State private var showResolved = false
+    @State private var category = ""
+    @State private var openedEpisode: EpisodeOut?
+    @State private var editEpisode: EpisodeOut?
+    @State private var hubs: LoadState<[HubSummaryOut]> = .loading
+    @ObservedObject private var hubsRefresh = HubsRefresh.shared
+    @ObservedObject private var privateOmitted = PrivateOmitted.shared
     @State private var membersState: LoadState<[MemberDto]> = .loading
     // Preferred coding vocabulary for the record dialog's coded-concept autocomplete.
     @State private var taxonomyState: LoadState<String> = .loading
@@ -129,18 +117,18 @@ struct MedicalHistoryScreen: View {
     private var timeline: [HistoryItem] {
         var items: [HistoryItem] = []
         for r in recordsState.value?.rows ?? [] {
-            items.append(HistoryItem(date: recordSortKey(r), title: r.title, kind: prettyType(r.record_type), dateLabel: recordDateLabel(r)))
+            items.append(HistoryItem(date: recordSortKey(r), title: r.title, kind: recordKindLabel(r.record_type), dateLabel: recordDateLabel(r), opens: .record(r.id)))
         }
         for e in eventsState.value ?? [] {
             // Recurring self-log nudges (supplement doses, measurement/sleep/cycle/check-in/
             // assessment reminders — e.g. "Take Vitamin C") are a living schedule, not medical
             // history — they belong in the Reminders tab, never the history timeline.
             if !e.scheduled_for.isEmpty && !isReminderEvent(e) {
-                let kind = prettyType(e.event_type) + (e.status != "scheduled" ? " · \(prettyType(e.status))" : "")
+                let kind = recordKindLabel(e.event_type) + (e.status != "scheduled" ? " · \(recordKindLabel(e.status))" : "")
                 items.append(
                     HistoryItem(
                         date: e.scheduled_for,
-                        title: e.title.isEmpty ? prettyType(e.event_type) : e.title,
+                        title: e.title.isEmpty ? recordKindLabel(e.event_type) : e.title,
                         kind: kind
                     )
                 )
@@ -151,7 +139,7 @@ struct MedicalHistoryScreen: View {
                 items.append(
                     HistoryItem(
                         date: p.collected_on,
-                        title: p.panel_name.isEmpty ? prettyType(p.panel_type) : p.panel_name,
+                        title: p.panel_name.isEmpty ? recordKindLabel(p.panel_type) : p.panel_name,
                         kind: "Lab panel"
                     )
                 )
@@ -171,7 +159,8 @@ struct MedicalHistoryScreen: View {
                 HistoryItem(
                     date: episodeDay(e),
                     title: episodeKindLabel(e.kind),
-                    kind: "Episode · \(episodeDuration(e))"
+                    kind: "Episode, \(episodeDuration(e))",
+                    opens: .episode(e.id)
                 )
             )
         }
@@ -183,28 +172,31 @@ struct MedicalHistoryScreen: View {
             .map { $0.element }
     }
 
-    /// The pinned problem list. The stream below is (correctly) EVERYTHING dated, which for an
-    /// active person means routine appointments outnumber diagnoses many times over and push the
-    /// actual medical history off the bottom — a "Medical history" screen has to open with what a
-    /// medical history is FOR. Nothing is hidden: every condition here also appears below.
-    /// Ordering is clinical rather than purely chronological — active first (newest first), then
-    /// resolved (newest first). TWIN: web `MedicalHistoryPage.tsx` `ConditionsSummary`.
+    /// What the person has, newest first. Everything here is also on the timeline below.
     private var conditions: [RecordOut] {
-        (recordsState.value?.rows ?? [])
-            .filter { $0.record_type == "condition" }
-            .sorted { a, b in
-                let ra = a.ended_on != nil ? 1 : 0
-                let rb = b.ended_on != nil ? 1 : 0
-                if ra != rb { return ra < rb }
-                return recordSortKey(a) > recordSortKey(b)
-            }
+        (recordsState.value?.rows ?? []).filter { $0.record_type == "condition" }.sorted { recordSortKey($0) > recordSortKey($1) }
+    }
+
+    private var allergies: [RecordOut] {
+        (recordsState.value?.rows ?? []).filter { $0.record_type == "allergy" || $0.record_type == "intolerance" }
+    }
+
+    /// The kinds on this timeline, in the order they are offered as filters.
+    private var categories: [String] {
+        let present = Set(timeline.map { historyCategory($0.kind).label })
+        return HISTORY_CATEGORIES.filter(present.contains)
+    }
+
+    private func openAdd(_ type: String? = nil) {
+        addType = type
+        addOpen = true
     }
 
     /// Group by year (items already newest-first, so years descend), preserving order.
-    private var yearGroups: [(String, [HistoryItem])] {
+    private func yearGroups(_ shown: [HistoryItem]) -> [(String, [HistoryItem])] {
         var order: [String] = []
         var groups: [String: [HistoryItem]] = [:]
-        for item in timeline {
+        for item in shown {
             let year = String(item.date.prefix(4))
             if groups[year] == nil { order.append(year) }
             groups[year, default: []].append(item)
@@ -237,25 +229,39 @@ struct MedicalHistoryScreen: View {
     }
 
     var body: some View {
+        page
+        .sheet(item: $openedEpisode) { e in
+            EpisodeDetailSheet(
+                repo: repo, session: session, episode: e, editable: canEdit(session) && !e.id.hasPrefix("pending:"),
+                onEdit: {
+                    openedEpisode = nil
+                    Task { @MainActor in
+                        // SwiftUI can't present a sheet while another is dismissing.
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        editEpisode = e
+                    }
+                },
+                onDismiss: { openedEpisode = nil }
+            )
+        }
+        .sheet(item: $editEpisode) { e in
+            EditEpisode(repo: repo, session: session, episode: e) { changed in
+                editEpisode = nil
+                if changed { refresh += 1 }
+            }
+        }
+        .onChange(of: memberId) { _, _ in openedEpisode = nil; editEpisode = nil; showResolved = false; category = "" }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            openedEpisode = nil; editEpisode = nil
+        }
+    }
+
+    private var page: some View {
         let editable = canEdit(session) // read-only viewers get no write affordances
         let memberId = self.memberId
         let histFirstRun = memberId != nil && recEmpty && onboardingActive(session, "records")
 
-        LazyScreenColumn("Medical history") {
-            if let memberId { Button("Allergies") { onOpenAllergies(memberId) } }
-            MutedText(
-                "Everything on one timeline — conditions, procedures & surgery, visits, episodes, " +
-                "immunisations, tests, scans and outcomes."
-            )
-            // Add a condition/diagnosis straight from the history view (parity with the web page).
-            if editable && memberId != nil {
-                Button {
-                    addOpen = true
-                } label: {
-                    Text("Add a record").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.brandProminent)
-            }
+        return LazyScreenColumn("Medical history") {
             if memberId == nil {
                 MutedText("Add a person to start tracking.")
             } else if histFirstRun {
@@ -266,22 +272,18 @@ struct MedicalHistoryScreen: View {
                     title: "Add a condition or diagnosis",
                     description: "Record conditions, procedures, visits and more — your medical timeline builds up here.",
                     primaryLabel: "Add a condition or diagnosis",
-                    onPrimary: { addOpen = true },
+                    onPrimary: { openAdd() },
                     onSkip: { vm.markOnboarding("records", "skipped") },
                     icon: "heart"
                 )
+                // Nothing recorded yet can still be an allergy, which is not a diagnosis to set up.
+                allergiesCard(memberId, editable: editable)
             } else {
                 if recordsState.value?.complete == false { MutedText(EMERGENCY_INCOMPLETE) }
-                // Pinned first — a person with no diagnoses recorded (a small history, or a
-                // brand-new one) gets no card at all rather than an empty one.
-                if !conditions.isEmpty {
-                    ConditionsSummaryCard(
-                        conditions: conditions,
-                        repo: repo, session: session, onOpenHub: onOpenConditionHub,
-                        showAll: showAllConditions,
-                        onToggleShowAll: { showAllConditions.toggle() }
-                    )
-                }
+                // An unfinished read says so above: an empty card must not say "None recorded" then.
+                let complete = recordsState.value?.complete == true
+                if complete || !conditions.isEmpty { conditionsCard(editable: editable) }
+                if complete || !allergies.isEmpty || recordsState.error != nil { allergiesCard(memberId, editable: editable) }
                 // A failed source read is said where its rows are — above what the other sources
                 // showed, or instead of them — never as "No dated history yet".
                 let gate = historyGate
@@ -292,6 +294,11 @@ struct MedicalHistoryScreen: View {
                         onRetry: { retryRead { refresh += 1 } }
                     )
                 }
+                HStack {
+                    SectionLabel("Timeline")
+                    Spacer(minLength: 0)
+                    if editable { AddAction(name: "Add a record") { openAdd() } }
+                }
                 if timeline.isEmpty {
                     if case .empty = gate {
                         FirstRunCard(
@@ -300,21 +307,25 @@ struct MedicalHistoryScreen: View {
                         )
                     }
                 } else {
-                    // The label makes it explicit that the summary above is a pin, not a filter:
-                    // appointments, tests, scans and immunisations are all still here.
-                    SectionLabel("Full timeline")
+                    let offered = categories
+                    let chosen = offered.contains(category) ? category : ""
+                    if offered.count > 1 {
+                        ChipRow(options: [("", "All")] + offered.map { ($0, $0) }, selected: chosen) { category = $0 }
+                    }
                     // Timeline items carry no stable unique id, so entries use positional keys
                     // (safe for this static, non-reordering list).
-                    ForEach(yearGroups, id: \.0) { year, yearItems in
+                    ForEach(yearGroups(timeline.filter { chosen.isEmpty || historyCategory($0.kind).label == chosen }), id: \.0) { year, yearItems in
                         Text(year.isEmpty ? RecordCopy.yearGroupUnknown : year)
-                            .font(.subheadline)
+                            .font(.system(.title3, design: .serif))
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.brandMutedFg)
+                            .accessibilityAddTraits(.isHeader)
                             .padding(.top, 6)
-                            .padding(.bottom, 4)
                         ForEach(Array(yearItems.enumerated()), id: \.offset) { i, entry in
-                            TimelineEntry(item: entry, last: i == yearItems.count - 1)
+                            TimelineEntry(item: entry, last: i == yearItems.count - 1, onOpen: open)
                         }
+                    }
+                    if timeline.count <= 3, historySources.allSatisfy({ $0.landed }) {
+                        MutedText("Visits, lab results, vaccines and procedures join this as you add them.")
                     }
                 }
                 if let memberId {
@@ -347,11 +358,17 @@ struct MedicalHistoryScreen: View {
                         if session.onboarding["records"] == nil { vm.markOnboarding("records", "done") }
                     },
                     preferredTaxonomy: preferred,
+                    defaultType: addType ?? "condition",
+                    allowedTypes: addAllowedTypes,
                     memberName: members.first(where: { $0.id == memberId })?.display_name,
                     isPresented: $addOpen
                 )
-                .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)")
+                .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)|\(addType ?? "")")
             }
+        }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(conditions.isEmpty)|\(hubsRefresh.layout)", session: session, flags: ["condition_hubs"], into: $hubs) {
+            guard let memberId = self.memberId, !conditions.isEmpty else { return [] }
+            return try await repo.api.memberHubs(fid, memberId)
         }
         .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
         .loadTask(id: fid, into: $taxonomyState) {
@@ -388,150 +405,109 @@ struct MedicalHistoryScreen: View {
             return window.items
         }
     }
-}
+    private var addAllowedTypes: [String] {
+        switch addType {
+        case "condition": return ["condition"]
+        case "allergy": return ["allergy", "intolerance"]
+        default: return GENERIC_RECORD_TYPES
+        }
+    }
 
-/// The pinned "Conditions & diagnoses" card — the person's problem list, above the
-/// chronological stream. TWIN: web `MedicalHistoryPage.tsx` `ConditionsSummary`.
-private struct ConditionsSummaryCard: View {
-    let conditions: [RecordOut]
-    let repo: DossierMDRepository
-    let session: Session
-    let onOpenHub: (String) -> Void
-    @ObservedObject private var refresh = HubsRefresh.shared
-    @State private var hubs: LoadState<[HubSummaryOut]> = .loading
-    let showAll: Bool
-    let onToggleShowAll: () -> Void
+    private func open(_ target: HistoryTarget) {
+        switch target {
+        case .record(let id): onOpenRecord(id)
+        case .episode(let id): openedEpisode = episodesState.value?.first { $0.id == id }
+        }
+    }
 
-    var body: some View {
-        let activeCount = conditions.filter { $0.ended_on == nil }.count
-        let resolvedCount = conditions.count - activeCount
-        let summaryParts: [String?] = [
-            activeCount > 0 ? "\(activeCount) active" : nil,
-            resolvedCount > 0 ? "\(resolvedCount) resolved" : nil,
-        ]
-        let summary = summaryParts.compactMap { $0 }.joined(separator: " · ")
-        let visible = showAll ? conditions : Array(conditions.prefix(conditionsPreview))
-        SectionCard("Conditions & diagnoses") {
-            if !summary.isEmpty { MutedText(summary) }
-            ForEach(Array(visible.enumerated()), id: \.element.id) { i, r in
-                ConditionRow(record: r, last: i == visible.count - 1)
-                if session.flag("condition_hubs"), let hub = hubForRecord(hubs.value ?? [], r.id), !hub.hidden {
-                    Button("Open \(hub.title) →") { onOpenHub(hub.id) }.font(.subheadline)
-                }
+    private func noneText(anyResolved: Bool) -> String {
+        anyResolved ? "None current." : noAllergiesText(memberId ?? "")
+    }
+
+    /// What the person has. Resolved ones open on request. TWIN: Android `medicalHistorySections`;
+    /// web `MedicalHistoryPage.tsx` `ConditionsSummary`.
+    private func conditionsCard(editable: Bool) -> some View {
+        let resolved = conditions.filter { recordStatus($0) == "Resolved" }
+        let ongoing = conditions.filter { recordStatus($0) != "Resolved" }
+        return SectionCard("Conditions", action: {
+            if editable { AddAction(name: "Add a condition") { openAdd("condition") } }
+        }) {
+            ForEach(showResolved ? ongoing + resolved : ongoing) { r in
+                let tag = recordTag(r)
+                let hub = hubForRecord(hubs.value ?? [], r.id).flatMap { $0.hidden ? nil : $0 }
+                RowItem(title: r.title, subtitle: conditionWhen(r), onClick: { onOpenRecord(r.id) },
+                        leading: { KindTile(kind: "condition") },
+                        trailing: { if let tag { Pill(text: tag.label, tone: tag.tone, foreground: .brandForeground) } })
+                    .below {
+                        if let hub { CardLink(text: "Open \(hubPageName(hub, r.title))") { onOpenConditionHub(hub.id) } }
+                    }
             }
-            if conditions.count > conditionsPreview {
-                Button {
-                    onToggleShowAll()
-                } label: {
-                    Text(showAll ? "Show fewer" : "Show all \(conditions.count)")
-                        .font(.caption)
-                        .fontWeight(.semibold)
+            if ongoing.isEmpty { MutedText(noneText(anyResolved: !resolved.isEmpty)) }
+            if !resolved.isEmpty {
+                Button { showResolved.toggle() } label: {
+                    Text(showResolved ? "Hide resolved" : "\(resolved.count) resolved")
+                        .font(.subheadline).fontWeight(.semibold).frame(minHeight: 44)
                 }
             }
         }
-        .loadTask(id: "\(session.me.id)|\(session.activeFamilyId)|\(conditions.first?.member_id ?? "")|\(refresh.layout)|\(session.flag("condition_hubs"))|history-hubs", into: $hubs) {
-            guard session.flag("condition_hubs"), let mid = conditions.first?.member_id else { return [] }
-            return try await repo.api.memberHubs(session.activeFamilyId, mid)
+    }
+
+    /// What the person reacts to, worst first. A failed records read keeps the link: that page has its own read.
+    private func allergiesCard(_ memberId: String?, editable: Bool) -> some View {
+        let current = allergies.filter { recordStatus($0) != "Resolved" }
+            .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
+        return SectionCard("Allergies", action: {
+            if editable { AddAction(name: "Add an allergy") { openAdd("allergy") } }
+        }) {
+            ForEach(current) { r in
+                let about = [r.details?["reaction"].flatMap { $0.isBlank ? nil : $0 }, severityLabel(r.details?["severity"])].compactMap { $0 }.joined(separator: " · ")
+                RowItem(title: r.title, subtitle: about.isEmpty ? recordKindLabel(r.record_type) : about,
+                        onClick: { onOpenRecord(r.id) }, leading: { KindTile(kind: "allergy") })
+            }
+            if current.isEmpty, recordsState.value?.complete == true { MutedText(noneText(anyResolved: !allergies.isEmpty)) }
+            CardLink(text: "Open allergies page") { if let memberId { onOpenAllergies(memberId) } }
         }
     }
 }
 
-/// One problem-list row: status dot + title + "since <date> · <coded term>" + Active/Resolved.
-private struct ConditionRow: View {
-    let record: RecordOut
-    let last: Bool
-
-    var body: some View {
-        let status = recordStatus(record)
-        let resolved = status == "Resolved"
-        // Hereditary stands out (clay); a resolved condition is muted, an active one sage.
-        let tone: Tone = record.is_hereditary ? .CLAY : (resolved ? .MUTED : .SAGE)
-        let when = conditionWhen(record)
-        let metaParts: [String?] = [
-            when.isEmpty ? nil : when,
-            codedTermLabel(record.code_system, record.code, record.code_display),
-        ]
-        let meta = metaParts.compactMap { $0 }.joined(separator: " · ")
-        HStack(alignment: .center, spacing: 0) {
-            Circle()
-                .fill(toneColor(tone))
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(record.title)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                if !meta.isEmpty { MutedText(meta) }
-            }
-            .padding(.leading, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(status)
-                    .font(.caption)
-                    .foregroundStyle(resolved ? Color.brandMutedFg : toneColor(.SAGE))
-                if record.is_hereditary {
-                    Text("Hereditary")
-                        .font(.caption2)
-                        .foregroundStyle(toneColor(.OCHRE))
-                }
-            }
-        }
-        .padding(.vertical, 6)
-        if !last {
-            Rectangle()
-                .fill(Color.brandBorder)
-                .frame(height: 1)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// One timeline row: a tone-coloured category icon on a vertical spine + title + coloured
-/// "date · Category" meta line.
+/// One timeline row: its kind's tile on a vertical spine, the title and "date · kind". A record or an
+/// episode opens.
 private struct TimelineEntry: View {
     let item: HistoryItem
     let last: Bool
-
-    private var tone: Tone { categoryStyle(item.kind).0 }
-    private var icon: String { categoryStyle(item.kind).1 }
+    let onOpen: (HistoryTarget) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(toneTint(tone))
-                    .frame(width: 28, height: 28)
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundStyle(toneColor(tone))
-            }
-            .frame(width: 36, alignment: .center)
-            .accessibilityHidden(true)
+        if let target = item.opens {
+            Button { onOpen(target) } label: { row }.buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: .top, spacing: 12) {
+            KindTile(kind: item.kind)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.subheadline)
                     .fontWeight(.medium)
-                HStack(spacing: 0) {
-                    Text("\(item.dateLabel ?? fmtDate(item.date)) · ")
-                        .font(.caption)
-                        .foregroundStyle(Color.brandMutedFg)
-                    Text(item.kind)
-                        .font(.caption)
-                        .foregroundStyle(toneColor(tone))
-                }
+                Text("\(item.dateLabel ?? fmtDate(item.date)) · \(item.kind)")
+                    .font(.caption)
+                    .foregroundStyle(Color.brandMutedFg)
             }
-            .padding(.leading, 10)
             .padding(.bottom, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .contentShape(Rectangle())
         .background(alignment: .topLeading) {
             // Spine connecting to the next entry (skipped on the last of a year).
             if !last {
                 Rectangle()
                     .fill(Color.brandBorder)
                     .frame(width: 2)
-                    .padding(.top, 28)
-                    .padding(.leading, 17)
+                    .padding(.top, 34)
+                    .padding(.leading, 16)
                     .accessibilityHidden(true)
             }
         }

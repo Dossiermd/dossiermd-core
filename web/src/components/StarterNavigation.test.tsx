@@ -114,7 +114,7 @@ it("viewerCanChooseMenuButCannotWriteHealthOrManageFamily", async () => {
   await h.followJourney(["More features"]);
   await act(async () => { fireEvent.click(screen.getByRole("switch", {name: "Show Journal in the menu"})); });
   await waitFor(() => expect(h.confirmedHidden).toEqual(["future_key"]));
-  await h.followJourney(["nav:Medical history", "page:Allergies"]);
+  await h.followJourney(["nav:Medical history", "page:Manage allergies"]);
   expect(h.location()).toBe("/allergies?member=mem_self");
   expect(screen.queryByRole("button", {name: /Add allergy/})).toBeNull();
   await h.followJourney(["Settings", "section:Family & access"]);

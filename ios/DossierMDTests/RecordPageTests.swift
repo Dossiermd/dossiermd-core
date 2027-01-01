@@ -102,6 +102,47 @@ import XCTest
         XCTAssertEqual(opened, ["document letter-1", "collection study-1"])
     }
 
+    func testRecordPageOpensTheConditionsOwnPageAndItsEditForm() async throws {
+        RecoveryURLProtocol.route("/members/member-1/hubs", .init(body: #"[{"id":"hub-1","member_id":"member-1","record_id":"condition-1","title":"Breathing — Asthma"}]"#))
+        var session = try session()
+        session.featureFlags["condition_hubs"] = true
+        let shown = session
+        let host = DecimalFormHost(AnyView(RecordDetailScreen(repo: fixture.repository, session: shown, recordId: "condition-1",
+            onOpenDocument: { _ in }, onOpenCollection: { _ in }, onOpenHub: { self.opened.append("hub \($0)") })
+            .environment(\.currentFeatureSession, { shown })))
+        defer { host.close() }
+        try await host.waitFor { self.button(host, "Breathing page") != nil }
+        try tap(host, "Breathing page")
+        XCTAssertEqual(opened, ["hub hub-1"])
+        XCTAssertNotNil(button(host, "Edit"))
+        // The record has notes, so there is nothing to offer.
+        XCTAssertNil(button(host, "Add a note"))
+    }
+
+    /// TWIN: Android MedicalHistoryRedesignTest.
+    func testRecordFactsReadInOrder() throws {
+        func record(_ json: String) throws -> RecordOut { try JSONDecoder().decode(RecordOut.self, from: Data(json.utf8)) }
+        let condition = try record(#"{"id":"c","member_id":"m","record_type":"condition","title":"Type 1 diabetes","body":"Pump","occurred_on":"2026-06-11","code_system":"icd10","code":"E10","code_display":"type 1 diabetes"}"#)
+        XCTAssertEqual(recordFacts(condition).map(\.label), ["Since", "Code", "Notes"])
+        XCTAssertEqual(recordFacts(condition)[1].value, "ICD-10 E10")
+        XCTAssertEqual(recordTag(condition)?.label, "Ongoing")
+        let allergy = try record(#"{"id":"a","member_id":"m","record_type":"allergy","title":"Peanuts","body":"Use the pen","details":{"reaction":"Anaphylaxis","severity":"life-threatening","pattern":"perennial"}}"#)
+        XCTAssertEqual(recordFacts(allergy).map(\.label), ["Pattern", "Reaction", "What to do", "First noticed"])
+        XCTAssertEqual(recordFacts(allergy)[0].value, "Perennial (year-round)")
+        XCTAssertEqual(recordTag(allergy)?.label, "Life-threatening")
+        let procedure = try record(#"{"id":"p","member_id":"m","record_type":"procedure","title":"Appendectomy","occurred_on":"2020-02-01"}"#)
+        XCTAssertEqual(recordFacts(procedure).map(\.label), ["Procedure date"])
+        XCTAssertNil(recordTag(procedure))
+    }
+
+    func testEveryTimelineKindHasAFilter() {
+        for (kind, label) in [("Condition", "Conditions"), ("Intolerance", "Allergies"), ("Lab panel", "Tests"), ("Immunisation", "Vaccines"),
+                              ("Episode, 2 h", "Episodes"), ("Appointment · Completed", "Visits"), ("Note", "Other")] {
+            XCTAssertEqual(historyCategory(kind).label, label)
+            XCTAssertTrue(HISTORY_CATEGORIES.contains(label))
+        }
+    }
+
     func testFailedLinkedDocumentsKeepTheRecordAndNeverSayNone() async throws {
         RecoveryURLProtocol.route(linksPath, refused, .init(body: "{}"))
         let host = try recordPage()

@@ -1955,7 +1955,10 @@ private fun SupplementSummaryRow(s: SupplementOut, onUnderstand: (() -> Unit)? =
  * The key is humanized generically (`_`→space, capitalised); a few keys whose
  * *values* are enums (e.g. `intake_timing`) are humanized via their shared label
  * helper so a medication doesn't read "intake timing: with_food". */
-fun recordDetailLine(key: String, value: String): String {
+fun recordDetailLine(key: String, value: String): String =
+    recordDetailFact(key, value).let { (label, shown) -> "$label: $shown" }
+
+fun recordDetailFact(key: String, value: String): Pair<String, String> {
     val label = when (key) {
         "er_visit" -> "A&E / ER visit"
         else -> key.replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -1963,9 +1966,10 @@ fun recordDetailLine(key: String, value: String): String {
     val shown = when (key) {
         "intake_timing" -> intakeTimingLabel(value)
         "er_visit" -> if (value == "true") "Yes" else "No"
+        "pattern" -> allergyPatternLabel(value) ?: value
         else -> value
     }
-    return "$label: $shown"
+    return label to shown
 }
 
 @Composable

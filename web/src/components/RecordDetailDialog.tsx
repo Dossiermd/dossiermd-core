@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Tag, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useUnit } from "@/providers/UnitProvider";
@@ -19,7 +19,8 @@ import {
 import { Spinner } from "@/components/ui/feedback";
 import { RecordForm } from "@/components/RecordForm";
 import { api, ApiError, sessionIdentity } from "@/lib/api";
-import { hubPath } from "@/lib/hubEditor";
+import { ALLERGY_SEVERITY, allergyPatternLabel, isAllergyRecord } from "@/lib/allergies";
+import { hubPageName, hubPath } from "@/lib/hubEditor";
 import { useMemberHubs } from "@/lib/useHubs";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { Link } from "react-router-dom";
@@ -29,6 +30,7 @@ import {
   recordDateRangeLabel,
   recordFormSavable,
   recordFormValue,
+  recordStatus,
   recordUpdateBody,
   type RecordFormValue,
 } from "@/lib/records";
@@ -79,6 +81,19 @@ function RecordDetailContent({
   }, [record]);
 
   const isMed = (record?.record_type ?? "") === "medication";
+  const allergy = !!record && isAllergyRecord(record);
+  const severity = allergy ? ALLERGY_SEVERITY[record?.details?.severity ?? ""] : undefined;
+  const resolved = !!record && recordStatus(record) === "Resolved";
+  // The one word that matters first: whether it is over, or how bad it is. TWIN: Android and iOS `recordTag`.
+  const status: { label: string; variant: "secondary" | "warning" | "destructive" } | null = resolved
+    ? { label: "Resolved", variant: "secondary" }
+    : record?.record_type === "condition"
+      ? { label: "Ongoing", variant: "warning" }
+      : severity ?? null;
+  const since = record?.record_type === "condition" && !record.ended_on && recordDateGroup(record).kind !== "unknown";
+  const details = Object.entries(stripReservedOnsetKeys(record?.details)).filter(([k]) => !(severity && !resolved && k === "severity"));
+  const notesLabel = allergy ? "What to do" : "Notes";
+  const coded = record && codedTermLabel(record.code_system, record.code, record.code_display);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["records", familyId] });
@@ -128,6 +143,7 @@ function RecordDetailContent({
             <DialogHeader>
               <DialogTitle ref={heading} tabIndex={-1} className="flex flex-wrap items-center gap-2">
                 {editing ? "Edit record" : record.title}
+                {!editing && status && <Badge variant={status.variant}>{status.label}</Badge>}
                 {!editing && record.is_hereditary && <Badge variant="warning">Hereditary</Badge>}
                 {!editing && record.exclude_from_processing && (
                   <Badge variant="outline">Private</Badge>
@@ -135,20 +151,8 @@ function RecordDetailContent({
               </DialogTitle>
               <DialogDescription>
                 {titleCase(record.record_type)}
-                {record.code ? ` · ${record.code_system?.toUpperCase()} ${record.code}` : ""}
               </DialogDescription>
             </DialogHeader>
-
-            {!editing && hubFlag("condition_hubs") && recordHub && (
-              <Link
-                to={hubPath(recordHub.id)}
-                onClick={() => onOpenChange(false)}
-                className="mt-2 inline-flex w-fit items-center rounded-md border bg-accent px-3 py-1.5 text-sm font-medium text-primary hover:opacity-90"
-              >
-                Open {recordHub.title} hub →
-              </Link>
-            )}
-
 
             {!editing && (
               <UnderstandRecordButton
@@ -175,7 +179,7 @@ function RecordDetailContent({
             ) : (
               <>
                 <dl className="mt-2 space-y-2.5 text-sm">
-                  <Row label="When">
+                  <Row label={since ? "Since" : "When"}>
                     {recordDateRangeLabel(record)}
                     {!record.ended_on && isMed && recordDateGroup(record).kind !== "unknown" ? " (ongoing)" : ""}
                   </Row>
@@ -184,30 +188,46 @@ function RecordDetailContent({
                   {showsOnsetField(record.record_type, record) && (
                     <Row label={ONSET_COPY.field}>{onsetAgeLabel(record)}</Row>
                   )}
-                  {Object.entries(stripReservedOnsetKeys(record.details)).map(([k, v]) => (
+                  {details.map(([k, v]) => (
                     <Row
                       key={k}
                       label={
                         k === "intake_timing" ? "Take with food" : k === "er_visit" ? "A&E / ER visit" : titleCase(k)
                       }
                     >
-                      {k === "intake_timing" ? intakeTimingLabel(v) || v : k === "er_visit" ? (v === "true" ? "Yes" : "No") : v}
+                      {k === "intake_timing" ? intakeTimingLabel(v) || v : k === "er_visit" ? (v === "true" ? "Yes" : "No") : allergy && k === "pattern" ? allergyPatternLabel(v) : v}
                     </Row>
                   ))}
+                  {coded && <Row label="Code">{coded.replace(/^Coded as /, "")}</Row>}
                   {record.is_hereditary && (
                     <Row label="Inheritance">{titleCase(record.inheritance_pattern ?? "unknown")}</Row>
                   )}
-                  {record.body && (
-                    <Row label="Notes">
+                  {record.body ? (
+                    <Row label={notesLabel}>
                       <span className="whitespace-pre-wrap">{record.body}</span>
                     </Row>
+                  ) : (
+                    <WriteGate>
+                      <Row label={notesLabel}>
+                        <button type="button" className="font-medium text-primary hover:underline" onClick={() => setEditing(true)}>
+                          Add a note
+                        </button>
+                      </Row>
+                    </WriteGate>
                   )}
                 </dl>
-                {codedTermLabel(record.code_system, record.code, record.code_display) && (
-                  <div className="mt-3 flex items-start gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                    <Tag className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                    <span>{codedTermLabel(record.code_system, record.code, record.code_display)}</span>
-                  </div>
+                {hubFlag("condition_hubs") && recordHub && (
+                  <Link
+                    to={hubPath(recordHub.id)}
+                    onClick={() => onOpenChange(false)}
+                    className="mt-4 flex items-center gap-3 rounded-md border p-3 transition-colors hover:border-primary/40"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">{hubPageName(recordHub.title, record.title)}</span>
+                      <span className="block text-xs text-muted-foreground">Everything tracked for this condition</span>
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
                 )}
                 {/* Read for every role (outside the write gate); metadata only. */}
                 <RecordDocumentLinks familyId={familyId} recordId={record.id} />

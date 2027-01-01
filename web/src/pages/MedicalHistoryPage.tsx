@@ -1,10 +1,11 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useQuery } from "@tanstack/react-query";
-import { Stethoscope } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronRight, Heart, Plus, Stethoscope } from "lucide-react";
+import { forwardRef, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AddRecordDialog } from "@/components/AddRecordDialog";
+import { AllergiesCard } from "@/components/AllergiesCard";
 import { PollReadError } from "@/components/PollReadError";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSetup } from "@/components/PageSetup";
@@ -12,80 +13,74 @@ import { PersonTimeline } from "@/components/PersonTimeline";
 import { RecordDetailDialog } from "@/components/RecordDetailDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
-import { DividedList, Dot, ListRow, SectionCard, type Tone } from "@/components/ui/section";
+import { DividedList, IconTile, ListRow, SectionCard } from "@/components/ui/section";
 import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api } from "@/lib/api";
+import { useFeatureFlags } from "@/lib/featureFlags";
+import { hubPageName, hubPath } from "@/lib/hubEditor";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { useShouldShowSetup } from "@/lib/onboarding";
+import { PRIVATE_NONE_SHOWN, usePrivateOmitted } from "@/lib/privateOmitted";
 import { readState, sectionReadError, type ReadState } from "@/lib/readState";
 import { codedTermLabel, recordDateGroup, recordDateLabel, recordDateRangeLabel, recordStatus } from "@/lib/records";
-import type { MedicalRecord } from "@/lib/types";
+import type { MedicalRecord, Member } from "@/lib/types";
+import { useMemberHubs } from "@/lib/useHubs";
 import { today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
-/** Conditions shown before the pinned summary collapses behind "Show all". */
-const CONDITIONS_PREVIEW = 6;
-
-/** The "when" descriptor for a problem-list row: an open condition reads "since <start>",
+/** The "when" descriptor for a problem-list row: an open condition reads "Since <start>",
  *  a closed one the canonical range; a year stays a year and an undated one says so. */
 function conditionWhen(record: MedicalRecord): string {
   if (record.ended_on) return recordDateRangeLabel(record);
   const start = recordDateLabel(record);
-  return recordDateGroup(record).kind === "unknown" ? start : `since ${start}`;
+  return recordDateGroup(record).kind === "unknown" ? start : `Since ${start}`;
 }
 
 /**
- * The pinned problem list — this person's conditions & diagnoses, always at the top.
- *
- * Why it exists: the chronological stream below is (correctly) *everything* dated, which for
- * an active person means routine appointments — physio, exercise classes — outnumber diagnoses
- * many times over and push the actual medical history off the bottom of the page. A page called
- * "Medical history" has to open with what a medical history is FOR. Nothing is hidden or
- * removed by this: every condition here also appears in the timeline below, and the timeline's
- * category filter chips are untouched.
- *
- * Ordering is clinical rather than purely chronological — ACTIVE conditions first (newest
- * first), then resolved ones (newest first). In a problem list a resolved recent complaint
- * must not outrank a long-standing ongoing diagnosis.
- *
- * Rows are the shared `ListRow` primitive (one concept, one component) opening the canonical
- * `RecordDetailDialog` — the same dialog the timeline entries open.
+ * This person's conditions, always above the timeline: the stream below is everything dated, so
+ * routine appointments would otherwise push the diagnoses off the page. Ongoing ones are all
+ * shown, newest first; resolved ones open on request. Every one is also on the timeline.
+ * TWIN: Android `medicalHistorySections` and iOS `MedicalHistoryScreen.swift`.
  */
 function ConditionsSummary({
   familyId,
+  member,
   records,
   onRetry,
 }: {
   familyId: string;
+  member: Member;
   records: ReadState<MedicalRecord[]>;
   onRetry: () => void;
 }) {
   useFormatPreferences();
-  const [showAll, setShowAll] = useState(false);
+  const flag = useFeatureFlags();
+  const hubsOn = flag("condition_hubs");
+  const hubs = useMemberHubs(familyId, hubsOn ? member.id : "");
+  const privateLeftOut = usePrivateOmitted(["records"], member.id, familyId);
+  const [showResolved, setShowResolved] = useState(false);
   const [detail, setDetail] = useState<MedicalRecord | null>(null);
 
   const rows = records.state === "known" ? records.value : null;
-  const conditions = useMemo(() => {
-    const rank = (r: MedicalRecord) => (r.ended_on ? 1 : 0); // active (0) before resolved (1)
-    return (rows ?? [])
-      .filter((r) => r.record_type === "condition")
-      .sort(
-        (a, b) =>
-          rank(a) - rank(b) || (b.occurred_on ?? "").localeCompare(a.occurred_on ?? ""),
-      );
-  }, [rows]);
+  const conditions = useMemo(
+    () =>
+      (rows ?? [])
+        .filter((r) => r.record_type === "condition")
+        .sort((a, b) => (b.occurred_on ?? "").localeCompare(a.occurred_on ?? "")),
+    [rows],
+  );
 
   // A read that FAILED is not "no diagnoses": returning null there dropped the problem list off
   // the page without a word. It keeps its place and says what it could not read.
   if (records.state === "unavailable")
     return (
-      <section aria-label="Conditions and diagnoses" className="mb-4">
+      <section aria-label="Conditions" className="mb-4">
         <SectionCard>
           <h2 className="mb-3 font-serif text-lg font-semibold tracking-tight text-foreground">
-            Conditions &amp; diagnoses
+            Conditions
           </h2>
           <PollReadError
             message={sectionReadError("this person's conditions")}
@@ -96,68 +91,67 @@ function ConditionsSummary({
       </section>
     );
 
-  // A person with no diagnoses recorded (a small history, or a brand-new one) gets no pinned
-  // section at all rather than an empty card — the timeline below stands on its own (and says
-  // "Checking" while the shared records read is still pending).
-  if (conditions.length === 0) return null;
+  // The timeline below says "Checking" while the shared records read is still pending.
+  if (!rows) return null;
 
   const day = today();
-  const activeCount = conditions.filter((r) => recordStatus(r, day) !== "Resolved").length;
-  const summary = [
-    activeCount ? `${activeCount} ongoing` : null,
-    conditions.length - activeCount ? `${conditions.length - activeCount} resolved` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const visible = showAll ? conditions : conditions.slice(0, CONDITIONS_PREVIEW);
+  const isResolved = (r: MedicalRecord) => recordStatus(r, day) === "Resolved";
+  const ongoing = conditions.filter((r) => !isResolved(r));
+  const resolved = conditions.filter(isResolved);
 
   return (
-    <section aria-label="Conditions and diagnoses" className="mb-4">
+    <section aria-label="Conditions" className="mb-4">
       <SectionCard>
-        <div className="mb-3">
-          <h2 className="font-serif text-lg font-semibold tracking-tight text-foreground">
-            Conditions &amp; diagnoses
-          </h2>
-          <p className="text-[12px] font-medium text-muted-foreground">{summary}</p>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="font-serif text-lg font-semibold tracking-tight text-foreground">Conditions</h2>
+          <WriteGate>
+            <AddRecordDialog familyId={familyId} member={member} allowedTypes={["condition"]} trigger={<AddButton name="Add a condition" />} />
+          </WriteGate>
         </div>
+        {ongoing.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {resolved.length ? "None current." : privateLeftOut ? PRIVATE_NONE_SHOWN : "None recorded."}
+          </p>
+        )}
         <DividedList>
-          {visible.map((r) => {
-            const status = recordStatus(r, day);
-            const resolved = status === "Resolved";
+          {(showResolved ? [...ongoing, ...resolved] : ongoing).map((r) => {
             const coded = codedTermLabel(r.code_system, r.code, r.code_display);
-            // Hereditary stands out (clay); a resolved condition is muted, an active one sage.
-            const tone: Tone = r.is_hereditary ? "clay" : resolved ? "muted" : "sage";
+            const hub = hubsOn ? hubs.data?.find((h) => h.record_id === r.id && !h.hidden) : undefined;
             return (
-              <ListRow
-                key={r.id}
-                onClick={() => setDetail(r)}
-                leading={<Dot tone={tone} />}
-                title={r.title}
-                subtitle={[conditionWhen(r), coded].filter(Boolean).join(" · ") || undefined}
-                trailing={
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    {resolved ? (
-                      <Badge className="border-transparent bg-muted text-muted-foreground">
-                        {status}
-                      </Badge>
-                    ) : (
-                      <Badge variant="success">{status}</Badge>
-                    )}
-                    {r.is_hereditary && <Badge variant="warning">Hereditary</Badge>}
-                  </div>
-                }
-              />
+              <div key={r.id}>
+                <ListRow
+                  onClick={() => setDetail(r)}
+                  leading={<IconTile tone="clay"><Heart /></IconTile>}
+                  title={r.title}
+                  subtitle={[conditionWhen(r), coded].filter(Boolean).join(" · ") || undefined}
+                  trailing={
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {isResolved(r) ? <Badge variant="secondary">Resolved</Badge> : <Badge variant="warning">Ongoing</Badge>}
+                      {r.is_hereditary && <Badge variant="outline">Hereditary</Badge>}
+                    </div>
+                  }
+                />
+                {hub && (
+                  <Link
+                    to={hubPath(hub.id)}
+                    className="flex items-center justify-between border-t py-2.5 text-sm font-semibold text-primary hover:underline"
+                  >
+                    Open {hubPageName(hub.title, r.title)}
+                    <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+                  </Link>
+                )}
+              </div>
             );
           })}
         </DividedList>
-        {conditions.length > CONDITIONS_PREVIEW && (
+        {resolved.length > 0 && (
           <button
             type="button"
-            onClick={() => setShowAll((v) => !v)}
-            aria-expanded={showAll}
+            onClick={() => setShowResolved((v) => !v)}
+            aria-expanded={showResolved}
             className="mt-3 text-[12px] font-semibold text-primary hover:underline"
           >
-            {showAll ? "Show fewer" : `Show all ${conditions.length}`}
+            {showResolved ? "Hide resolved" : `${resolved.length} resolved`}
           </button>
         )}
       </SectionCard>
@@ -170,6 +164,14 @@ function ConditionsSummary({
     </section>
   );
 }
+
+/** "+ Add" on a card; `name` says what it adds to a screen reader. Spreads the dialog trigger's props. */
+const AddButton = forwardRef<HTMLButtonElement, { name: string }>(({ name, ...props }, ref) => (
+  <Button ref={ref} variant="ghost" size="sm" aria-label={name} {...props}>
+    <Plus /> Add
+  </Button>
+));
+AddButton.displayName = "AddButton";
 
 export function MedicalHistoryPage() {
   const { activeUnit } = useUnit();
@@ -187,7 +189,7 @@ export function MedicalHistoryPage() {
   const { activeMember } = useMemberRoute({ basePath: "/history", selfId });
   const member = members.data?.find((m) => m.id === activeMember);
 
-  // This person's records drive three things: the pinned "Conditions & diagnoses" summary,
+  // This person's records drive three things: the Conditions card,
   // the first-run setup, and (a web↔Android parity fix) the header add-button this page
   // previously lacked. Deliberately the SAME query `PersonTimeline` uses, so
   // the summary and the timeline below share one request rather than issuing two.
@@ -206,10 +208,7 @@ export function MedicalHistoryPage() {
       <PageHeader
         title="Medical history"
         actions={
-          <>
-            <Link className={buttonVariants({variant: "outline"})} to={`/allergies?member=${activeMember}`}>Allergies</Link>
-            {member && <WriteGate><AddRecordDialog familyId={activeUnit.id} member={member} primary /></WriteGate>}
-          </>
+          member && <WriteGate><AddRecordDialog familyId={activeUnit.id} member={member} primary /></WriteGate>
         }
       />
 
@@ -232,28 +231,44 @@ export function MedicalHistoryPage() {
       )}
 
       {member ? (
-        !histFirstRun && (
-          <>
+        <>
+          {!histFirstRun && (
             <ConditionsSummary
               familyId={activeUnit.id}
+              member={member}
               records={recordsRead}
               onRetry={() => void records.refetch()}
             />
-            {/* Everything dated, newest first, with the category filter chips — unchanged.
-                The label makes it explicit that the summary above is a pin, not a filter:
-                appointments, documents and tests are all still here. */}
-            <section aria-label="Full timeline">
-              <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-3">
-                Full timeline
-              </h2>
+          )}
+          {/* Also on the first run: a person with no diagnosis can still have an allergy. */}
+          <section aria-label="Allergies" className="mb-4">
+            <AllergiesCard
+              familyId={activeUnit.id}
+              member={member}
+              add={
+                <WriteGate>
+                  <AddRecordDialog
+                    familyId={activeUnit.id}
+                    member={member}
+                    defaultType="allergy"
+                    allowedTypes={["allergy", "intolerance"]}
+                    trigger={<AddButton name="Add an allergy" />}
+                  />
+                </WriteGate>
+              }
+            />
+          </section>
+          {!histFirstRun && (
+            <section aria-label="Timeline">
+              <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-3">Timeline</h2>
               <PersonTimeline
                 familyId={activeUnit.id}
                 memberId={activeMember}
                 memberName={member.display_name}
               />
             </section>
-          </>
-        )
+          )}
+        </>
       ) : roster.state === "unavailable" ? (
         // Queries do not retry, so a rejected roster is not loading either: the skeleton here
         // stood forever over it. Say so, and offer the way out.

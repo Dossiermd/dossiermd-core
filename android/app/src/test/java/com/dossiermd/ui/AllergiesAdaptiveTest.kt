@@ -417,7 +417,7 @@ class AllergiesAdaptiveTest {
         compose.awaitText(SECOND_TITLE)
 
         compose.onNode(hasText(FIRST_TITLE) and isSelectable()).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Notes (optional)", substring = false)
             .performTextReplacement(PERSON_BOUNDARY_DRAFT)
         compose.onNodeWithText(PERSON_BOUNDARY_DRAFT, substring = false).assertExists()
@@ -437,7 +437,7 @@ class AllergiesAdaptiveTest {
 
         compose.onNode(hasText(SECOND_PERSON_TITLE) and isSelectable()).performClick()
         compose.onNodeWithText(SECOND_PERSON_NOTE, substring = false).assertExists()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Notes (optional)", substring = false)
             .performTextReplacement(ROLE_BOUNDARY_DRAFT)
         installFamily(
@@ -469,7 +469,7 @@ class AllergiesAdaptiveTest {
         assertUnselectedWithoutDetail(ROLE_TITLE, ROLE_NOTE)
         compose.onNode(hasText(ROLE_TITLE) and isSelectable()).performClick()
         compose.onNodeWithText(ROLE_NOTE, substring = false).assertExists()
-        compose.onNodeWithText("Edit", substring = false).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Edit").assertDoesNotExist()
         compose.onNodeWithText("Add allergy or intolerance", substring = false)
             .assertDoesNotExist()
         assertOnlyGets()
@@ -493,7 +493,7 @@ class AllergiesAdaptiveTest {
         compose.awaitText(SECOND_TITLE)
 
         compose.onNode(hasText(SECOND_TITLE) and isSelectable()).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Notes (optional)", substring = false)
             .performTextReplacement(PENDING_DRAFT)
         compose.onNode(
@@ -605,7 +605,7 @@ class AllergiesAdaptiveTest {
         compose.awaitText(SECOND_TITLE)
 
         compose.onNode(hasText(SECOND_TITLE) and isSelectable()).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Notes (optional)", substring = false)
             .performTextReplacement(AUTH_EDIT_NOTE)
         compose.onNode(
@@ -666,7 +666,7 @@ class AllergiesAdaptiveTest {
         compose.awaitText(SECOND_TITLE)
 
         compose.onNode(hasText(SECOND_TITLE) and isSelectable()).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Notes (optional)", substring = false)
             .performTextReplacement(CATALOG_AUTH_DRAFT)
         compose.awaitText(CATALOG_AUTH_DRAFT)
@@ -742,7 +742,7 @@ class AllergiesAdaptiveTest {
         compose.awaitText(SECOND_TITLE)
 
         compose.onNode(hasText(SECOND_TITLE) and isSelectable()).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Notes (optional)", substring = false)
             .performTextReplacement(UPDATED_SECOND_NOTE)
         compose.onNode(
@@ -790,7 +790,7 @@ class AllergiesAdaptiveTest {
         compose.awaitText(SECOND_TITLE)
 
         compose.onNode(hasText(SECOND_TITLE) and isSelectable()).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.onNodeWithText("Delete record", substring = false)
             .performScrollTo()
             .performClick()
@@ -845,17 +845,16 @@ class AllergiesAdaptiveTest {
         compose.onNodeWithText("Allergy", substring = false).assertExists()
         compose.onNodeWithText("Reaction", substring = false).assertExists()
         compose.onNodeWithText(FIRST_REACTION, substring = false).assertExists()
-        compose.onNodeWithText("Severity", substring = false).assertExists()
         // The severity word is also the LIST row's status tag when both panes are on screen,
-        // so this is "at least one", scoped by the SEVERITY label above it.
+        // so this is "at least one".
         compose.onAllNodesWithText("Life-threatening", substring = false).onLast().assertExists()
         compose.onNodeWithText("Pattern", substring = false).assertExists()
         compose.onNodeWithText("Episodic", substring = false).assertExists()
         compose.onNodeWithText("Advice", substring = false).assertExists()
         compose.onNodeWithText(FIRST_ADVICE, substring = false).assertExists()
-        compose.onNodeWithText("Recorded", substring = false).assertExists()
+        compose.onNodeWithText("First noticed", substring = false).assertExists()
         compose.onNodeWithText("2026-08-14", substring = false).assertExists()
-        compose.onNodeWithText("Edit", substring = false).assertExists()
+        compose.onNodeWithContentDescription("Edit").assertExists()
     }
 
     private fun assertSecondRealDetail() {
@@ -864,15 +863,14 @@ class AllergiesAdaptiveTest {
         compose.onNodeWithText("Intolerance", substring = false).assertExists()
         compose.onNodeWithText("Reaction", substring = false).assertExists()
         compose.onNodeWithText(SECOND_REACTION, substring = false).assertExists()
-        compose.onNodeWithText("Severity", substring = false).assertExists()
         compose.onAllNodesWithText("Moderate", substring = false).onLast().assertExists()
         compose.onNodeWithText("Pattern", substring = false).assertExists()
         compose.onNodeWithText("Perennial (year-round)", substring = false).assertExists()
         compose.onNodeWithText("Advice", substring = false).assertExists()
         compose.onNodeWithText(SECOND_ADVICE, substring = false).assertExists()
-        compose.onNodeWithText("Recorded", substring = false).assertExists()
+        compose.onNodeWithText("First noticed", substring = false).assertExists()
         compose.onNodeWithText("2026-07-04", substring = false).assertExists()
-        compose.onNodeWithText("Edit", substring = false).assertExists()
+        compose.onNodeWithContentDescription("Edit").assertExists()
     }
 
     private fun assertUnselectedWithoutDetail(row: String, note: String) {
@@ -949,6 +947,7 @@ class AllergiesAdaptiveTest {
         )
         .on(usagePath(familyId), "{}")
         .on(catalogPath(familyId), """{"concepts":[]}""")
+        .withEmptyDocumentLinks(familyId, firstRecords, secondRecords, allRecords)
 
     private fun membersPath(familyId: String = FAMILY_ID) = "families/$familyId/members"
 

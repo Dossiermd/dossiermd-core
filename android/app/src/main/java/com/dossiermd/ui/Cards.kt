@@ -134,7 +134,7 @@ fun SectionCard(
 /** A header action keeps its 48dp touch target but takes only about the height of its words, so a
  *  card with an action has the same header height as one without. A plain status line is not a touch
  *  target and keeps its own height. */
-private fun Modifier.trimTouchTarget(): Modifier = layout { measurable, constraints ->
+internal fun Modifier.trimTouchTarget(): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val target = 48.dp.roundToPx()
     val height = when {

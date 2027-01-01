@@ -118,8 +118,6 @@ class MedicalHistoryReadErrorTest {
         compose.renderScreen(widthDp = 412, heightDp = 900) {
             MedicalHistoryScreen(testViewModel(api.repository()), session())
         }
-        compose.awaitText("Full timeline")
-        compose.onNodeWithText("Full timeline").performScrollTo().performClick()
         compose.awaitText("dose 1")
         assertEquals(0, compose.countOf(EMPTY_TITLE))
         // The year heading and the row itself.

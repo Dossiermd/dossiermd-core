@@ -1,6 +1,6 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { AlertTriangle } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PollReadError } from "@/components/PollReadError";
 import { RecordDetailDialog } from "@/components/RecordDetailDialog";
@@ -24,7 +24,16 @@ import { cn } from "@/lib/utils";
 
 /** Read-only summary of a person's allergies & intolerances on their profile — mirrors the
  *  Supplements / Measurements cards. Add/edit lives on the Allergies page (one home). */
-export function AllergiesCard({ familyId, member }: { familyId: string; member: Member }) {
+export function AllergiesCard({
+  familyId,
+  member,
+  add,
+}: {
+  familyId: string;
+  member: Member;
+  /** An add form for a page that is not one tap from the Allergies page's own. */
+  add?: ReactNode;
+}) {
   const [detail, setDetail] = useState<MedicalRecord | null>(null);
   // Scope to this person's records (not the whole family's) — allergies/intolerances are two
   // record types, so we can't push a single record_type filter, but member_id already bounds it.
@@ -49,9 +58,12 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
         <CardTitle className="flex items-center gap-2">
           <AlertTriangle className="size-4 text-muted-foreground" /> Allergies &amp; intolerances
         </CardTitle>
-        <Link to={`/allergies?member=${member.id}`} className="py-2 text-sm font-medium text-primary hover:underline">
-          Manage allergies
-        </Link>
+        <div className="flex items-center gap-2">
+          {add}
+          <Link to={`/allergies?member=${member.id}`} className="py-2 text-sm font-medium text-primary hover:underline">
+            Manage allergies
+          </Link>
+        </div>
       </CardHeader>
       <CardContent className="space-y-2">
         {read.state === "pending" ? (
@@ -65,13 +77,13 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
         ) : read.value.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
             {privateLeftOut ? PRIVATE_NONE_SHOWN : "None recorded."}
-            <WriteGate>
+            {!add && <WriteGate>
               {" "}
               <Link to={`/allergies?member=${member.id}`} className="text-primary hover:underline">
                 Add on the Allergies page
               </Link>
               .
-            </WriteGate>
+            </WriteGate>}
           </p>
         ) : (
           <>

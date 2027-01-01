@@ -194,7 +194,7 @@ final class StarterNavigationTests: XCTestCase {
         defer { h.close() }
         try await h.activate("Menu")
         try await h.activate("Medical history")
-        try await h.activate("Allergies")
+        try await h.activate("Open allergies page")
         try await h.assertHeading("Allergies & intolerances")
         h.assertSelectedPerson("member-1")
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
