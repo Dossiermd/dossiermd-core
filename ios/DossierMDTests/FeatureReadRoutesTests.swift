@@ -32,18 +32,6 @@ import XCTest
             }
         }
     }
-    private final class HistoryPath: ObservableObject { @Published var routes: [String] = [] }
-    private struct HistoryStack: View {
-        @ObservedObject var path: HistoryPath
-        let repo: DossierMDRepository
-        let session: Session
-        var body: some View {
-            NavigationStack(path: $path.routes) {
-                FamilyHistoryEntryRoute(repo: repo, session: session, onOpenRelative: { _, _ in })
-                    .navigationDestination(for: String.self) { _ in Text("A page over the history") }
-            }
-        }
-    }
     private func variants(_ base: Session, _ flag: String) throws -> [Session] {
         var pending = base; pending.flagResolution = .pending
         var error = base; error.flagResolution = .error
@@ -861,31 +849,6 @@ import XCTest
         clock.advance()
         for _ in 0..<40 { await Task.yield() }
         XCTAssertEqual(RecoveryURLProtocol.count("/condition-catalog"), 1)
-    }
-    /// The header's switcher changes whose history it is, until the page is left; coming back selects
-    /// the subject again. Twin: Android FamilyHistorySubjectTest.
-    func testTheHistoryPageFollowsTheSwitcherWhileItShows() async throws {
-        let shell = try await SettingsShellHarness.open(usageCase: "family", hidden: []); defer { shell.close() }
-        let session = try base(shell); let owner = Owner(session); let person = ActivePerson.shared
-        person.bindScope(PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId))
-        person.memberId = "member-1"
-        defer { person.clear() }
-        func root() -> String? {
-            RecoveryURLProtocol.requests().last { $0.url?.path.hasSuffix("/family-history") == true }
-                .flatMap { URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "root_member_id" }?.value }
-        }
-        let path = HistoryPath()
-        await mount(shell, owner) { s in AnyView(HistoryStack(path: path, repo: shell.fixture.repository, session: s)) }
-        try await waitUntil { root() == "member-1" }
-        person.memberId = "member-2"
-        try await waitUntil { root() == "member-2" }
-        path.routes = ["relative"]
-        try await shell.assertText("A page over the history")
-        person.memberId = "member-1"
-        for _ in 0..<40 { await Task.yield() }
-        path.routes = []
-        try await waitUntil { person.memberId == "member-2" }
-        XCTAssertEqual(root(), "member-2")
     }
     /// A refused read hides what the other reads brought. Twin: Android FamilyHistoryAuthorizationOwner.
     func testARefusedFamilyHistoryReadShowsNoProtectedSection() async throws {

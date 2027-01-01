@@ -125,6 +125,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -2763,16 +2764,20 @@ private fun MainShellContent(
             }
             appComposable("history") { entry ->
                 // The subject is the caller's selection at entry (validated by the screen against the
-                // roster). It follows the header's chip while this page is open. A page opened for a
-                // relative may select them meanwhile, so coming back selects the subject again.
+                // roster). It follows the header's chip. A page opened for a relative may select them
+                // meanwhile, so coming back selects the subject again. Both only while this page is the
+                // settled one: it is also composed while it leaves and during a back swipe.
                 val sessionScope = PersonSelectionScope(state.session.me.id, state.session.activeFamilyId)
                 var subject: String? by rememberSaveable(entry.id, sessionScope.userId, sessionScope.familyId) {
                     mutableStateOf(ActivePerson.memberId?.takeIf { ActivePerson.scope == sessionScope })
                 }
-                LaunchedEffect(entry.id, sessionScope) {
-                    subject?.takeIf { shellMemberIds?.contains(it) != false }?.let { ActivePerson.memberId = it }
-                    snapshotFlow { ActivePerson.memberId.takeIf { ActivePerson.scope == sessionScope } }
-                        .collect { if (it != null) subject = it }
+                val rosterIds by rememberUpdatedState(shellMemberIds)
+                LaunchedEffect(entry, sessionScope) {
+                    entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        subject?.takeIf { rosterIds?.contains(it) != false }?.let { ActivePerson.memberId = it }
+                        snapshotFlow { ActivePerson.memberId.takeIf { ActivePerson.scope == sessionScope } }
+                            .collect { if (it != null) subject = it }
+                    }
                 }
                 FamilyHistoryScreen(vm.repo, state.session,
                     onOpenTree = { nav.navigate("family-tree") },

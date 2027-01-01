@@ -249,7 +249,8 @@ struct MainShell: View {
             return
         }
         path = []
-        rootRoute = dest
+        // A family history keeps its subject: a page opened from it may select someone else.
+        rootRoute = dest == Dest.History.route ? routeReplacingMember(dest, with: activePerson.memberId ?? "") ?? dest : dest
         sidebarSelection = navigationOwnerRoute(dest)
         adoptValidatedMember(from: dest)
     }
@@ -265,7 +266,8 @@ struct MainShell: View {
         // cancelled. Give that request a fresh entry while ordinary redraws keep consumption.
         assessmentRequestGeneration = nextAssessmentRequestGeneration(for: route, current: assessmentRequestGeneration)
         adoptValidatedMember(from: route)
-        if navGroups.flatMap(\.dests).contains(where: { $0.ownsRoute(route) }) {
+        // A relative opened from a family history goes back to it, so that page is pushed.
+        if !route.hasPrefix("history/person/"), navGroups.flatMap(\.dests).contains(where: { $0.ownsRoute(route) }) {
             goTop(route)
         } else {
             path.append(route)
@@ -573,6 +575,8 @@ struct MainShell: View {
         // final close owns focus (the first appearance is not an arrival).
         .onChange(of: visibleRoute, initial: true) { old, new in
             focusHost.routeChanged(new, arrival: old != new)
+            // Back to a page that names its person: the header names them again. Twin: Android MainShell.
+            adoptValidatedMember(from: new)
         }
         // A new login or family: cancel every pending return and start a fresh host.
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)") { _, _ in replaceFocusHost() }

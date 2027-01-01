@@ -103,6 +103,7 @@ class FamilyHistorySubjectTest {
         compose.waitForIdle()
         // The caller deliberately selected [selected] before opening family history.
         compose.runOnIdle { ActivePerson.bindScope(sessionScope); ActivePerson.memberId = selected }
+        compose.settleFakeApi() // Records reads again for them, and its rows move
         compose.onNode(hasText("Family history", substring = false) and hasClickAction()).performScrollTo().performClick()
     }
 
@@ -141,6 +142,21 @@ class FamilyHistorySubjectTest {
         // What a tracker opened from the relative's page does.
         compose.runOnIdle { ActivePerson.memberId = "mem-3" }
         compose.onNodeWithText("Back to Maya Ellison's family history").performClick()
+        compose.awaitText("Family & heredity")
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
+        compose.settleFakeApi()
+        assertTrue(roots("$base/family-history").all { it == "mem-2" })
+    }
+
+    @Test fun aPageOpenedOverTheHistorySelectsItsPersonWithoutMovingTheSubject() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        // Opened straight from the history: both pages are composed while one leaves.
+        compose.runOnIdle { PendingNav.route = "measurements/mem-3" }
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-3" }
+        compose.settleFakeApi()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.awaitText("Family & heredity")
         compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
         compose.settleFakeApi()

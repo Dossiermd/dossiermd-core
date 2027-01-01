@@ -25,8 +25,8 @@ func familyHistorySubject(_ candidate: String?, selfMemberId: String?, rosterIds
 }
 
 /// A relative opened from a family history, carrying the subject so Back returns to it and the
-/// global person selection is untouched (base "history" is not a member-scoped route, so MainShell
-/// never adopts it). Twin: Android `familyHistoryPersonRoute`; web `/people/<relative>?historySubject=`.
+/// global person selection is untouched (only the bare "history" page is member-scoped, so MainShell
+/// never adopts the relative). Twin: Android `familyHistoryPersonRoute`; web `/people/<relative>?historySubject=`.
 func familyHistoryPersonRoute(_ relativeId: String, subjectId: String?) -> String {
     let enc: (String) -> String = { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_.~"))) ?? $0 }
     return "history/person/\(enc(relativeId))" + (subjectId.map { "?subject=\(enc($0))" } ?? "")
@@ -99,49 +99,6 @@ struct FamilyHistoryCapture: View {
                 submitLabel: FamilyHistoryCopy.saveRelative
             )
             .id("\(session.me.id)|\(familyId)|\(subjectId ?? "")|history-relative")
-        }
-    }
-}
-
-/// The history route: the subject is the caller's selection at entry (validated by the screen against
-/// the roster). It follows the header's switcher while this page is showing. A page opened for a
-/// relative may select them meanwhile, so coming back selects the subject again. Twin: Android AppRoot
-/// "history".
-struct FamilyHistoryEntryRoute: View {
-    let repo: DossierMDRepository
-    let session: Session
-    let onOpenRelative: (String, String?) -> Void
-    @ObservedObject private var activePerson = ActivePerson.shared
-    @State private var subject: String?
-    @State private var showing = false
-
-    private var scope: PersonSelectionScope {
-        PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId)
-    }
-
-    init(repo: DossierMDRepository, session: Session, onOpenRelative: @escaping (String, String?) -> Void) {
-        self.repo = repo
-        self.session = session
-        self.onOpenRelative = onOpenRelative
-        let scope = PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId)
-        _subject = State(initialValue: MainActor.assumeIsolated {
-            ActivePerson.shared.scope == scope ? ActivePerson.shared.memberId : nil
-        })
-    }
-
-    var body: some View {
-        // The stack keeps the identity, so a new subject's page doesn't count as leaving this one.
-        ZStack {
-            FamilyHistoryScreen(repo: repo, session: session, subjectMemberId: subject, onOpenRelative: onOpenRelative)
-                .id("\(session.me.id)|\(session.activeFamilyId)|\(subject ?? "")")
-        }
-        .onAppear {
-            if let subject, activePerson.scope == scope { activePerson.memberId = subject }
-            showing = true
-        }
-        .onDisappear { showing = false }
-        .onChange(of: activePerson.memberId) { _, memberId in
-            if showing, let memberId, activePerson.scope == scope { subject = memberId }
         }
     }
 }
