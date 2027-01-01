@@ -35,7 +35,8 @@ struct AddMemberDialog: View {
 
     @State private var name = ""
     @State private var term = UNSELECTED_RELATIONSHIP
-    @State private var anchorId: String
+    // Empty until the person picks.
+    @State private var pickedAnchor = UNSELECTED_RELATIONSHIP
     @State private var sex = ""
     @State private var birthDate = ""
     @State private var birthYear = ""
@@ -57,6 +58,7 @@ struct AddMemberDialog: View {
     @State private var ackChecked = false
     // The create key, busy guard and last error — minted with the fields above, gone with them.
     @State private var submit = CreateSubmit()
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         members: [MemberDto],
@@ -78,11 +80,13 @@ struct AddMemberDialog: View {
         self.submitLabel = submitLabel
         self.onDismiss = onDismiss
         self.onSave = onSave
-        self._anchorId = State(initialValue: initialRelationshipAnchor(defaultAnchorId, members.map(\.id)))
         self._managedAcked = State(initialValue: UserDefaults.standard.bool(forKey: "managed_person_ack"))
     }
 
     private var rel: RelationOption? { relationOption(term) }
+    private var anchorId: String {
+        pickedAnchor.isEmpty ? initialRelationshipAnchor(defaultAnchorId, members.map(\.id)) : pickedAnchor
+    }
 
     private var datesProblem: String? {
         lifeDatesProblem(birthDate: birthDate, birthYear: birthYear, deceased: deceased, deceasedOn: deceasedOn,
@@ -140,7 +144,7 @@ struct AddMemberDialog: View {
     private func clearRetainedDraft() {
         submit.clear()
         name = ""; birthDate = ""; birthYear = ""; birthUnknown = false; deceasedOn = ""; cause = ""
-        anchorId = initialRelationshipAnchor(defaultAnchorId, members.map(\.id))
+        pickedAnchor = UNSELECTED_RELATIONSHIP
         term = UNSELECTED_RELATIONSHIP; sex = ""
         deceased = false; deceasedApprox = false; ackChecked = false
         isPresented?.wrappedValue = false
@@ -162,31 +166,43 @@ struct AddMemberDialog: View {
             onDismiss: onDismiss,
             onSave: save
         ) {
-            Field("Name", text: $name)
             if !members.isEmpty {
-            MutedText("Relationship")
-            // One chip per shared choice plus the deliberate no-edge choice; nothing is preselected.
-            if term == UNSELECTED_RELATIONSHIP { MutedText(RELATIONSHIP_PLACEHOLDER) }
-            ChipRow(options: RELATION_OPTIONS.map { ($0.label, $0.label) } + [(NO_RELATIONSHIP, NO_RELATIONSHIP_LABEL)], selected: term) { t in
-                term = t
-                if let s = relationOption(t)?.sex { sex = s }
-            }
-            if term != NO_RELATIONSHIP {
-                MutedText("…of")
-                if anchorId == UNSELECTED_RELATIONSHIP { MutedText(RELATIONSHIP_ANCHOR_PLACEHOLDER) }
-                ChipRow(options: members.map { ($0.id, $0.display_name) }, selected: anchorId) { anchorId = $0 }
-            }
-            // The preview names the relationship only once it is chosen (relationshipPreview).
-            if let anchor = members.first(where: { $0.id == anchorId }), rel != nil {
-                MutedText(relationshipPreview(name, term, anchor.display_name, anchor.is_self))
-            } else if term == NO_RELATIONSHIP {
-                MutedText(relationshipPreview(name, term, "", false))
-            }
+                // Side by side as on Android; enlarged text gives each field the full width.
+                let pair = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                pair {
+                    // Nothing is preselected; "No relationship recorded" is a deliberate choice.
+                    SearchablePickerField(
+                        label: "Relation", value: term,
+                        options: RELATION_OPTIONS.map { ($0.label, $0.label) } + [(NO_RELATIONSHIP, NO_RELATIONSHIP_LABEL)],
+                        onPick: { t in
+                            term = t
+                            if let s = relationOption(t)?.sex { sex = s }
+                        },
+                        placeholder: RELATIONSHIP_PLACEHOLDER
+                    )
+                    if term != NO_RELATIONSHIP {
+                        SearchablePickerField(
+                            label: "Of", value: anchorId,
+                            options: (members.filter(\.is_self) + members.filter { !$0.is_self }).map { ($0.id, $0.display_name) },
+                            onPick: { pickedAnchor = $0 },
+                            placeholder: RELATIONSHIP_ANCHOR_PLACEHOLDER,
+                            sheetTitle: RELATIONSHIP_ANCHOR_QUESTION,
+                            hints: Dictionary(uniqueKeysWithValues: members.filter(\.is_self).map { ($0.id, "You") }),
+                            people: true
+                        )
+                    }
+                }
+                // The preview names the relationship only once it is chosen (relationshipPreview).
+                if let anchor = members.first(where: { $0.id == anchorId }), rel != nil {
+                    preview(relationshipPreview(name, term, anchor.display_name, anchor.is_self))
+                } else if term == NO_RELATIONSHIP {
+                    preview(relationshipPreview(name, term, "", false))
+                }
             } else {
                 MutedText("Start this family's first person record. You can add relationships after another person is added.")
             }
-            MutedText("Sex at birth")
-            ChipRow(options: SEXES, selected: sex) { sex = $0 }
+            Field("Full name", text: $name)
             BirthDateField(
                 birthDate: birthDate,
                 birthYear: birthYear,
@@ -199,6 +215,17 @@ struct AddMemberDialog: View {
                 unknown: birthUnknown,
                 onUnknownChange: { birthUnknown = $0 }
             )
+            VStack(alignment: .leading, spacing: 6) {
+                MutedText("Sex at birth")
+                ChipRow(options: SEXES, selected: sex) { sex = $0 }
+                if let prefilled = rel?.sex, !members.isEmpty, prefilled == sex { MutedText("Pre-filled from the relation.") }
+            }
+            if !members.isEmpty && rel?.relation == "sibling" {
+                ToggleRow(label: "Half sibling", checked: !fullSibling, subtitle: "Shares one parent") { fullSibling = !$0 }
+            }
+            if !members.isEmpty && (rel?.relation == "parent" || rel?.relation == "sibling") {
+                ToggleRow(label: "Biological relative", checked: biological) { biological = $0 }
+            }
             ToggleRow(label: "Deceased", checked: deceased) { deceased = $0 }
             if deceased {
                 DateField("Date of passing (optional)", value: deceasedOn) { deceasedOn = $0 }
@@ -216,24 +243,32 @@ struct AddMemberDialog: View {
                     }
                 }
             }
-            if !members.isEmpty && rel?.relation == "sibling" {
-                ToggleRow(label: "Full sibling (share parents)", checked: fullSibling) { fullSibling = $0 }
-            }
-            if !members.isEmpty && (rel?.relation == "parent" || rel?.relation == "sibling") {
-                ToggleRow(label: "Biological relative", checked: biological) { biological = $0 }
-            }
             if !managedAcked {
-                ToggleRow(
-                    label: "I'm recording health information about another person. I'm their parent " +
+                Toggle(isOn: $ackChecked) {
+                    Text("I'm recording health information about another person. I'm their parent " +
                         "or guardian, have their consent, or it's family-history information " +
-                        "it's appropriate for me to keep.",
-                    checked: ackChecked
-                ) { ackChecked = $0 }
+                        "it's appropriate for me to keep.")
+                        .font(.subheadline)
+                }
+                .toggleStyle(CheckboxToggleStyle())
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.brandCard))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.brandBorder, lineWidth: 1))
             }
         }
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in clearRetainedDraft() }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
+    }
+
+    private func preview(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel("Relation", tone: .TEAL)
+            Text(text).font(.headline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.brandAccent))
     }
 }
 

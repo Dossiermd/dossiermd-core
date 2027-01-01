@@ -37,9 +37,8 @@ class FirstPersonRedesignTest {
         compose.onNodeWithText("Year of birth").performScrollTo().performTouchInput { click() }
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(LocalDate.now().year - 1987)
         compose.onNodeWithText("1987").performClick()
-        compose.onNodeWithText("Sex at birth").performScrollTo().performTouchInput { click() }
-        // The picker's "Unknown" option (the birth-date field also offers an "Unknown" chip).
-        compose.onAllNodesWithText("Unknown", substring = false).onLast().performClick()
+        // The sex pill, not the birth date's "Unknown" above it.
+        compose.onAllNodesWithText("Unknown", substring = false).onLast().performScrollTo().performClick()
         compose.onNodeWithText("Add First").assertIsEnabled()
     }
     @Test fun firstPersonWritesNoInventedRelationshipAndConsumesQuickAddOnce() {
@@ -83,7 +82,7 @@ class FirstPersonRedesignTest {
         api.on("$base/members", roster)
         api.onMethod("$base/members", "POST", """{"id":"sibling","display_name":"Submitted Sister"}""")
         render()
-        compose.awaitText("Described by their relation to someone you track")
+        compose.awaitText("Full name")
         // Not onNodeWithText("Relation"): the SectionCard title wrapping this field is now
         // ALSO announced as "Relation" in natural case (Common.kt SectionLabel a11y fix), so a
         // bare text match is ambiguous between the heading and the picker. The picker's own

@@ -29,6 +29,8 @@ struct DateField: View {
     let value: String
     var min: String? = nil
     var max: String? = nil
+    /// False where the same words already stand above the field; VoiceOver still says them.
+    var showLabel = true
     let onChange: (String) -> Void
     @State private var show = false
 
@@ -37,12 +39,14 @@ struct DateField: View {
         value: String,
         min: String? = nil,
         max: String? = nil,
+        showLabel: Bool = true,
         onChange: @escaping (String) -> Void
     ) {
         self.label = label
         self.value = value
         self.min = min
         self.max = max
+        self.showLabel = showLabel
         self.onChange = onChange
     }
 
@@ -50,7 +54,7 @@ struct DateField: View {
         Button {
             show = true
         } label: {
-            ReadOnlyField(label: label, display: fmtDate(value), placeholder: "Pick a date")
+            ReadOnlyField(label: showLabel ? label : "", display: fmtDate(value), placeholder: "Pick a date")
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -293,7 +297,7 @@ struct BirthDateField: View {
                 }
             }
             if precision == "date" {
-                DateField("Date of birth", value: birthDate) { d in
+                DateField("Date of birth", value: birthDate, showLabel: false) { d in
                     onChange(d, String(d.prefix(4)))
                 }
             } else if precision == "year" {

@@ -813,7 +813,7 @@ class ActualShellRedesignTest {
         compose.awaitText("Add a person")
         compose.onNodeWithText("Add a person", substring = false).performClick()
         compose.onNode(isDialog()).assertExists()
-        compose.awaitText("Described by their relation to someone you track")
+        compose.awaitText("Full name")
         compose.waitUntil { PendingAdd.target == null }
         compose.onNodeWithText("Cancel", substring = false).performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
@@ -828,7 +828,7 @@ class ActualShellRedesignTest {
         compose.awaitText("Add a person")
         compose.onNodeWithText("Add a person", substring = false).performClick()
         compose.onNode(isDialog()).assertExists()
-        compose.awaitText("Described by their relation to someone you track")
+        compose.awaitText("Full name")
         Assert.assertTrue(api.requests.none { it.startsWith("POST ") })
     }
 

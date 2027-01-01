@@ -1477,7 +1477,7 @@ class CreateFormWriteRetryTest {
         viewModel()
     }
     private fun fillRelative() { tap("Add a person"); chooseRelationship("Father"); chooseAnchor(); text("Full name", "Fictional relative"); date("Date of birth", "01011980") }
-    // The tree passes no anchor: "Of" starts empty and is chosen deliberately.
+    // The tree passes no anchor: "Of" starts on the only person; choosing them again changes nothing.
     private fun chooseAnchor() {
         awaitNode(hasContentDescription("Of picker")); compose.onNodeWithContentDescription("Of picker").performTouchInput { click() }
         compose.onAllNodesWithText("Fictional person").onLast().performClick()

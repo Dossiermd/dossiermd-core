@@ -13,10 +13,17 @@ struct SearchablePickerField: View {
     var placeholder: String = "Tap to choose"
     var supportingText: String? = nil
     var keywords: [String: [String]] = [:]
+    /// The list's own heading, where the field's label says too little on its own.
+    var sheetTitle: String? = nil
+    /// A quiet note at the end of an option's row, by value.
+    var hints: [String: String] = [:]
+    /// Draws each option's avatar before it: the options are people.
+    var people = false
     @State private var show = false
 
     init(label: String, value: String, sections: [PickerSection], onPick: @escaping (String) -> Void,
-         placeholder: String = "Tap to choose", supportingText: String? = nil, keywords: [String: [String]] = [:]) {
+         placeholder: String = "Tap to choose", supportingText: String? = nil, keywords: [String: [String]] = [:],
+         sheetTitle: String? = nil, hints: [String: String] = [:], people: Bool = false) {
         self.label = label
         self.value = value
         self.sections = sections
@@ -24,13 +31,18 @@ struct SearchablePickerField: View {
         self.placeholder = placeholder
         self.supportingText = supportingText
         self.keywords = keywords
+        self.sheetTitle = sheetTitle
+        self.hints = hints
+        self.people = people
     }
 
     /// `options` pairs a value with its display label.
     init(label: String, value: String, options: [(String, String)], onPick: @escaping (String) -> Void,
-         placeholder: String = "Tap to choose", supportingText: String? = nil, keywords: [String: [String]] = [:]) {
+         placeholder: String = "Tap to choose", supportingText: String? = nil, keywords: [String: [String]] = [:],
+         sheetTitle: String? = nil, hints: [String: String] = [:], people: Bool = false) {
         self.init(label: label, value: value, sections: [PickerSection(title: nil, options: options)], onPick: onPick,
-                  placeholder: placeholder, supportingText: supportingText, keywords: keywords)
+                  placeholder: placeholder, supportingText: supportingText, keywords: keywords,
+                  sheetTitle: sheetTitle, hints: hints, people: people)
     }
 
     var body: some View {
@@ -49,11 +61,11 @@ struct SearchablePickerField: View {
         .accessibilityLabel(label)
         .accessibilityValue(display.isEmpty ? placeholder : display)
         .sheet(isPresented: $show) {
-            SearchPickerSheet(title: label, sections: sections, value: value, keywords: keywords,
+            SearchPickerSheet(title: sheetTitle ?? label, sections: sections, value: value, keywords: keywords,
                 onPick: { picked in
                     onPick(picked)
                     show = false
-                })
+                }, hints: hints, people: people)
                 .environment(\.onCover, false)
         }
     }
@@ -71,6 +83,7 @@ struct SearchPickerSheet: View {
     var searchLabel = "Search"
     /// A quiet note at the end of an option's row, by value.
     var hints: [String: String] = [:]
+    var people = false
     var createLabel: ((String) -> String)? = nil
     var onCreate: ((String) -> Void)? = nil
     @State private var query = ""
@@ -131,7 +144,7 @@ struct SearchPickerSheet: View {
                 Button("Cancel") { dismiss() }
             }
             .padding(.horizontal)
-            Field(searchLabel, text: $query)
+            Field(searchLabel, text: $query, showLabel: false)
                 .padding(.horizontal)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -181,6 +194,7 @@ struct SearchPickerSheet: View {
             onPick(row.value)
         } label: {
             HStack {
+                if people { GeneratedCircle(name: row.label, size: 32).accessibilityHidden(true) }
                 Text(row.label).font(.body)
                 Spacer()
                 if let hint = hints[row.value] {

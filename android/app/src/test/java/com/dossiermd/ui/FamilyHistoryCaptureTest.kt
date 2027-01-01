@@ -61,7 +61,7 @@ class FamilyHistoryCaptureTest {
     private fun saveRelative(name: String = "Tom Ellison", relation: String = "Father") {
         choose(relation)
         compose.onNodeWithText("Full name").performTextReplacement(name)
-        compose.onNodeWithText("Unknown").performScrollTo().performClick()
+        compose.onAllNodesWithText("Unknown").onFirst().performScrollTo().performClick()
         compose.onNodeWithText("Save relative").assertIsEnabled().performClick()
         compose.awaitText("Relevant to blood relatives")
     }
@@ -72,7 +72,7 @@ class FamilyHistoryCaptureTest {
 
     @Test fun relationshipIsChosenNeverDefaulted() {
         open()
-        compose.onNodeWithText("Choose relationship").assertExists()
+        compose.onNodeWithText(RELATIONSHIP_PLACEHOLDER).assertExists()
         compose.onNodeWithText("Save relative").assertIsNotEnabled()
         compose.captureDialog("family-history-capture-choose-relationship-light")
         Assert.assertEquals(0, posts("$base/members"))
@@ -119,10 +119,9 @@ class FamilyHistoryCaptureTest {
         choose("No relationship recorded")
         compose.onNodeWithText("Full name").performTextReplacement("Tom Ellison")
         compose.awaitText("Tom Ellison will be added with no relationship recorded")
-        compose.onNodeWithContentDescription("Sex at birth picker").performScrollTo().performTouchInput { click() }
-        compose.onNodeWithText("Male").performClick()
-        compose.onNodeWithText("Unknown").performScrollTo().performClick()
-        compose.onNodeWithText("Described by their relation to someone you track").performScrollTo()
+        compose.onNodeWithText("Male", substring = false).performScrollTo().performClick()
+        compose.onAllNodesWithText("Unknown").onFirst().performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Relation picker").performScrollTo()
         compose.captureDialog("family-history-capture-no-edge-dark")
         compose.onNodeWithText("Save relative").performClick()
         compose.awaitText("Relevant to blood relatives")

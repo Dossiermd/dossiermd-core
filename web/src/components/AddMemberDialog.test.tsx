@@ -456,7 +456,7 @@ const openAndFill = (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: /add person/i }));
   const dialog = screen.getByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: name } });
-  fireEvent.change(within(dialog).getByLabelText(/sex at birth/i), { target: { value: "female" } });
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Female" }));
   fireEvent.change(dialog.querySelector("#bdf-input")!, { target: { value: "1990-04-01" } });
 };
 
@@ -532,7 +532,7 @@ describe("AddMemberDialog create key", () => {
     fireEvent.click(screen.getByRole("button", { name: "I've checked saved history" }));
     fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jane" } });
-    fireEvent.change(screen.getByLabelText(/sex at birth/i), { target: { value: "female" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Female" }));
     fireEvent.change(screen.getByRole("dialog").querySelector("#bdf-input")!, { target: { value: "1990-04-01" } });
     await submitAndWait(2);
 
@@ -601,16 +601,16 @@ describe("AddMemberDialog create key", () => {
 describe("AddMemberDialog relationship choice", () => {
   const tom = { id: "tom", display_name: "Tom", is_self: false } as Member;
 
-  it("starts on a disabled Choose relationship placeholder and offers No relationship recorded", () => {
+  it("starts on a disabled placeholder and offers No relationship recorded", () => {
     const { dialog } = openDialog();
     const select = within(dialog).getByLabelText("Relationship") as HTMLSelectElement;
     expect(select.value).toBe("");
-    const placeholder = within(select).getByRole("option", { name: "Choose relationship" }) as HTMLOptionElement;
+    const placeholder = within(select).getByRole("option", { name: "Choose" }) as HTMLOptionElement;
     expect(placeholder.disabled).toBe(true);
     expect(within(select).getByRole("option", { name: "No relationship recorded" })).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Pat" } });
     fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), { target: { value: "1950-05-01" } });
-    fireEvent.change(within(dialog).getByLabelText("Sex at birth"), { target: { value: "male" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Male" }));
     expect(submit(dialog).disabled).toBe(true);
   });
 
@@ -620,7 +620,7 @@ describe("AddMemberDialog relationship choice", () => {
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Pat" } });
     fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "none" } });
     expect(within(dialog).getByText("Pat will be added with no relationship recorded")).toBeTruthy();
-    fireEvent.change(within(dialog).getByLabelText("Sex at birth"), { target: { value: "male" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Male" }));
     fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), { target: { value: "1950-05-01" } });
     fireEvent.click(submit(dialog));
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
@@ -663,7 +663,7 @@ describe("AddMemberDialog relationship choice", () => {
     const { dialog } = openDialog(vi.fn(), [me, tom]);
     const of = within(dialog).getByLabelText("Of") as HTMLSelectElement;
     expect(of.value).toBe("");
-    expect((within(of).getByRole("option", { name: "Choose person" }) as HTMLOptionElement).disabled).toBe(true);
+    expect((within(of).getByRole("option", { name: "Choose" }) as HTMLOptionElement).disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Pat" } });
     fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "Father" } });
     fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), { target: { value: "1950-05-01" } });
@@ -672,6 +672,22 @@ describe("AddMemberDialog relationship choice", () => {
     fireEvent.change(of, { target: { value: "tom" } });
     expect(within(dialog).getByText("Pat will be added as Tom's father")).toBeTruthy();
     expect(submit(dialog).disabled).toBe(false);
+  });
+
+  it("starts Of on the only person there is", () => {
+    const { dialog } = openDialog();
+    expect((within(dialog).getByLabelText("Of") as HTMLSelectElement).value).toBe("me");
+    fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "Wife" } });
+    expect(within(dialog).getByText("This person will be added as your wife")).toBeTruthy();
+  });
+
+  it("says the sex was pre-filled only while that is true", () => {
+    const { dialog } = openDialog();
+    expect(within(dialog).queryByText(/Pre-filled/)).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "Wife" } });
+    expect(within(dialog).getByText(/Pre-filled from the relationship/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Intersex" }));
+    expect(within(dialog).queryByText(/Pre-filled/)).toBeNull();
   });
 
   it("ignores a foreign caller anchor", () => {

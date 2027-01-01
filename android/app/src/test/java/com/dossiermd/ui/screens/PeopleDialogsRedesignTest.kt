@@ -60,7 +60,7 @@ class PeopleDialogsRedesignTest {
         enterBirthYear(1961)
         compose.onAllNodes(isToggleable()).onFirst().performScrollTo().performClick()
         // Return to the relationship-led top before recording the real populated editor.
-        compose.onNodeWithText("Described by their relation to someone you track").performScrollTo()
+        compose.onNodeWithContentDescription("Relation picker").performScrollTo()
         compose.waitForIdle()
         compose.captureDialog("person-add-redesign")
         compose.onNodeWithText("Add Iris").assertIsEnabled().performClick()
@@ -80,7 +80,7 @@ class PeopleDialogsRedesignTest {
         selectRelation("Father")
         compose.onNodeWithText("Full name").performTextReplacement("Arthur Ellison")
         enterBirthYear(1930)
-        compose.onNodeWithText("Described by their relation to someone you track").performScrollTo()
+        compose.onNodeWithContentDescription("Relation picker").performScrollTo()
         compose.waitForIdle()
         compose.captureDialog("person-add-redesign-dark")
         compose.onNodeWithText("Add Arthur").performClick()
@@ -90,7 +90,7 @@ class PeopleDialogsRedesignTest {
     }
 
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-    @Test fun enlargedConsentSwitchRemainsReachableAndControlsSave() {
+    @Test fun enlargedConsentCheckboxRemainsReachableAndControlsSave() {
         prefs.edit().putBoolean("managed_person_ack", false).commit()
         var saved = false
         compose.renderScreen(fontScale = 2f) {
@@ -107,13 +107,15 @@ class PeopleDialogsRedesignTest {
         enterBirthYear(1930)
         compose.onNodeWithText("Add Arthur").assertIsNotEnabled()
         val consent = compose.onAllNodes(isToggleable()).onLast()
+        consent.assertIsOff().assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Checkbox))
         consent.performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Add Arthur").assertIsEnabled()
         compose.onNodeWithText("I'm recording health information about another person.", substring = true)
             .performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         compose.captureDialog("person-add-consent-redesign-large-text")
-        compose.onNodeWithText("Described by their relation to someone you track").performScrollTo()
+        compose.onNodeWithContentDescription("Relation picker").performScrollTo()
         compose.waitForIdle()
         compose.captureDialog("person-add-redesign-large-text")
         compose.onNodeWithText("Add Arthur").performClick()
@@ -163,13 +165,12 @@ class PeopleDialogsRedesignTest {
     @Test fun relationshipStartsUnselectedAndNoEdgeIsDeliberate() {
         var saved: FamilyMemberCreate? = null
         compose.renderScreen { AddMemberDialog(listOf(robert), robert.id, {}, { body -> saved = body }) }
-        compose.onNodeWithText("Choose relationship").assertExists()
+        compose.onNodeWithText(RELATIONSHIP_PLACEHOLDER).assertExists()
         compose.onNodeWithText("Full name").performTextReplacement("Arthur Ellison")
         enterBirthYear(1930)
-        compose.onNodeWithContentDescription("Sex at birth picker").performScrollTo().performTouchInput { click() }
-        compose.onNodeWithText("Male").performClick()
+        compose.onNodeWithText("Male", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Add Arthur").assertIsNotEnabled()
-        compose.onNodeWithText("Described by their relation to someone you track").performScrollTo()
+        compose.onNodeWithContentDescription("Relation picker").performScrollTo()
         compose.onNodeWithContentDescription("Relation picker").performTouchInput { click() }
         compose.onNodeWithText("Search").performTextInput("No rel")
         compose.onNodeWithText("No relationship recorded").performClick()
@@ -186,7 +187,7 @@ class PeopleDialogsRedesignTest {
         selectRelation("Mother")
         compose.onNodeWithText("Full name").performTextReplacement("Rose Ellison")
         compose.onNodeWithText("Add Rose").assertIsNotEnabled()
-        compose.onNodeWithText("Unknown").performScrollTo().performClick()
+        compose.onAllNodesWithText("Unknown").onFirst().performScrollTo().performClick()
         compose.onNodeWithText(BIRTH_UNKNOWN_NOTE).assertExists()
         compose.onNodeWithText("Add Rose").assertIsEnabled().performClick()
         Assert.assertNull(saved?.birth_date)
@@ -199,17 +200,37 @@ class PeopleDialogsRedesignTest {
      *  is chosen; "No relationship recorded" needs none. */
     @Test fun withoutACallerAnchorADirectRelationNeedsAChosenAnchor() {
         var saved: FamilyMemberCreate? = null
-        compose.renderScreen { AddMemberDialog(listOf(robert), null, {}, { body -> saved = body }) }
+        compose.renderScreen { AddMemberDialog(listOf(iris, robert.copy(is_self = true)), null, {}, { body -> saved = body }) }
         compose.onNodeWithContentDescription("Relation picker").performTouchInput { click() }
         compose.onNodeWithText("Father").performClick()
         compose.onNodeWithText("Full name").performTextReplacement("Arthur Ellison")
         enterBirthYear(1930)
         compose.onNodeWithText("Add Arthur").assertIsNotEnabled()
         compose.onNodeWithText(RELATIONSHIP_ANCHOR_PLACEHOLDER).assertExists()
-        compose.onNodeWithText("Described by their relation to someone you track").performScrollTo()
+        compose.onNodeWithContentDescription("Relation picker").performScrollTo()
         compose.onNodeWithContentDescription("Of picker").performTouchInput { click() }
-        compose.onAllNodesWithText("Robert Ellison").onLast().performClick()
+        compose.onNodeWithText(RELATIONSHIP_ANCHOR_QUESTION).assertExists()
+        // You come first, and say so.
+        val self = compose.onNode(hasText("Robert Ellison") and hasText("You"))
+        Assert.assertTrue(self.getUnclippedBoundsInRoot().top < compose.onNodeWithText("Iris Ellison").getUnclippedBoundsInRoot().top)
+        compose.captureDialog("person-add-of-picker")
+        self.performClick()
         compose.onNodeWithText("Add Arthur").assertIsEnabled().performClick()
         Assert.assertEquals("robert", saved?.relationship?.other_member_id)
+    }
+
+    /** With one person tracked there is nobody else to choose. */
+    @Test fun theOnlyPersonIsAlreadyChosenAsOf() {
+        var saved: FamilyMemberCreate? = null
+        compose.renderScreen { AddMemberDialog(listOf(robert), null, {}, { body -> saved = body }) }
+        selectRelation("Mother")
+        compose.onNodeWithText("Pre-filled from the relation.").assertExists()
+        compose.onNodeWithText("Intersex").performScrollTo().performClick()
+        compose.onNodeWithText("Pre-filled from the relation.").assertDoesNotExist()
+        compose.onNodeWithText("Full name").performTextReplacement("Rose Ellison")
+        compose.onAllNodesWithText("Unknown").onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Add Rose").performClick()
+        Assert.assertEquals("robert", saved?.relationship?.other_member_id)
+        Assert.assertEquals("intersex", saved?.sex)
     }
 }

@@ -52,7 +52,15 @@ private fun millisToDate(millis: Long?): String = millis?.let {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, value: String, maxDate: String? = null, enabled: Boolean = true, onChange: (String) -> Unit) {
+fun DateField(
+    label: String,
+    value: String,
+    maxDate: String? = null,
+    enabled: Boolean = true,
+    /** False where the same words already stand above the field; it is still announced by them. */
+    showLabel: Boolean = true,
+    onChange: (String) -> Unit,
+) {
     val changed = com.dossiermd.ui.design.LocalFormChanged.current
     var show by remember { mutableStateOf(false) }
     Box {
@@ -62,7 +70,7 @@ fun DateField(label: String, value: String, maxDate: String? = null, enabled: Bo
             onValueChange = {},
             readOnly = true,
             enabled = enabled,
-            label = { Text(label) },
+            label = if (showLabel) ({ Text(label) }) else null,
             placeholder = { Text("Pick a date") },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -231,7 +239,7 @@ fun BirthDateField(
     var lastExactDate by remember { mutableStateOf("") }
     fun restored(year: String) = lastExactDate.takeIf { it.isNotBlank() && it.take(4) == year }.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MutedText("Date of birth" + if (required) "" else " (optional)")
+        PillLabel("Date of birth" + if (required) "" else " (optional)")
         val choices = listOf("date" to "Exact date", "year" to "Year only") + if (allowUnknown) listOf("unknown" to "Unknown") else emptyList()
         ChipRow(choices, precision, enabled = enabled) { p ->
             val wasUnknown = precision == "unknown"
@@ -249,7 +257,7 @@ fun BirthDateField(
             }
         }
         when (precision) {
-            "date" -> DateField("Date of birth", birthDate, enabled = enabled) { d -> onChange(d, d.take(4)) }
+            "date" -> DateField("Date of birth", birthDate, enabled = enabled, showLabel = false) { d -> onChange(d, d.take(4)) }
             "year" -> YearField(birthYear, enabled = enabled) { y -> onChange("", y) }
             else -> MutedText(BIRTH_UNKNOWN_NOTE)
         }

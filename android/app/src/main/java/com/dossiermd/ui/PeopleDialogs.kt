@@ -1,16 +1,20 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import com.dossiermd.ui.design.EditorDialog
 import com.dossiermd.ui.design.EditorPresentation
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Tone
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -58,7 +63,9 @@ internal fun AddMemberDialog(
     // TWIN: iOS PeopleDialogs.swift AddMemberDialog @State.
     var name by rememberSaveable { mutableStateOf("") }
     var term by rememberSaveable { mutableStateOf(UNSELECTED_RELATIONSHIP) }
-    var anchorId by rememberSaveable { mutableStateOf(initialRelationshipAnchor(defaultAnchorId, members.map { it.id })) }
+    // Empty until the person picks; the roster can arrive after this form does.
+    var pickedAnchor by rememberSaveable { mutableStateOf(UNSELECTED_RELATIONSHIP) }
+    val anchorId = pickedAnchor.ifEmpty { initialRelationshipAnchor(defaultAnchorId, members.map { it.id }) }
     val rel = relationOption(term)
     var sex by rememberSaveable { mutableStateOf("") }
     var birthDate by rememberSaveable { mutableStateOf("") }
@@ -136,16 +143,9 @@ internal fun AddMemberDialog(
         text = {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (members.isNotEmpty()) {
-                MutedText("Described by their relation to someone you track")
-                // The preview names the relationship only once it is chosen (relationshipPreview).
-                val anchor = members.find { it.id == anchorId }
-                if (term == NO_RELATIONSHIP || (rel != null && anchor != null)) SectionCard("Relation", tone = Tone.TEAL) {
-                    Text(relationshipPreview(name, term, anchor?.display_name.orEmpty(), anchor?.is_self == true),
-                        style = MaterialTheme.typography.titleMedium)
-                }
                 PersonFieldPair(first = {
                     SearchablePickerField("Relation", term,
                         RELATION_OPTIONS.map { it.label to it.label } + (NO_RELATIONSHIP to NO_RELATIONSHIP_LABEL),
@@ -154,17 +154,30 @@ internal fun AddMemberDialog(
                             term = it
                             relationOption(it)?.sex?.let { s -> sex = s }
                         })
-                }, second = {
-                    if (term != NO_RELATIONSHIP) SearchablePickerField("Of", anchorId, members.map { it.id to it.display_name }, enabled = !locked,
+                }, second = if (term == NO_RELATIONSHIP) null else ({
+                    SearchablePickerField("Of", anchorId, members.sortedByDescending { it.is_self }.map { it.id to it.display_name }, enabled = !locked,
                         placeholder = RELATIONSHIP_ANCHOR_PLACEHOLDER,
-                        onPick = { anchorId = it })
-                })
+                        sheetTitle = RELATIONSHIP_ANCHOR_QUESTION,
+                        hints = members.filter { it.is_self }.associate { it.id to "You" },
+                        leading = { GeneratedCircle(it, 32.dp) },
+                        onPick = { pickedAnchor = it })
+                }))
+                // The preview names the relationship only once it is chosen (relationshipPreview).
+                val anchor = members.find { it.id == anchorId }
+                if (term == NO_RELATIONSHIP || (rel != null && anchor != null)) SectionCard("Relation", tone = Tone.TEAL) {
+                    Text(relationshipPreview(name, term, anchor?.display_name.orEmpty(), anchor?.is_self == true),
+                        style = MaterialTheme.typography.titleMedium)
+                }
                 } else MutedText("Start this family's first person record. You can add relationships after another person is added.")
                 field(name, "Full name", enabled = !locked) { name = it }
                 BirthDateField(birthDate, birthYear, { d, y -> birthDate = d; birthYear = y }, required = true, enabled = !locked,
                     allowUnknown = true, unknown = birthUnknown, onUnknownChange = { birthUnknown = it })
-                SearchablePickerField("Sex at birth", sex, SEXES, enabled = !locked, onPick = { sex = it },
-                    supportingText = if (members.isEmpty()) "Choose the recorded sex at birth." else "Pre-filled from the relation.")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PillLabel("Sex at birth")
+                    ChipRow(SEXES, sex, enabled = !locked) { sex = it }
+                    if (members.isEmpty()) MutedText("Choose the recorded sex at birth.")
+                    else if (rel?.sex != null && rel.sex == sex) MutedText("Pre-filled from the relation.")
+                }
                 if (members.isNotEmpty() && rel?.relation == "sibling") {
                     ToggleRow("Half sibling", !fullSibling, enabled = !locked) { fullSibling = !it }
                     MutedText("Shares one parent")
@@ -188,11 +201,13 @@ internal fun AddMemberDialog(
                     }
                 }
                 if (!managedAcked) {
-                    ToggleRow(
+                    ConsentRow(
                         "I'm recording health information about another person. I'm their parent " +
                             "or guardian, have their consent, or it's family-history information " +
                             "it's appropriate for me to keep.",
                         ackChecked, enabled = !locked,
+                        modifier = Modifier.clip(ControlShape).background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, ControlShape).padding(12.dp),
                     ) { ackChecked = it }
                 }
             }
@@ -271,7 +286,7 @@ fun EditMemberDialog(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 field(name, "Name", enabled = !saving) { name = it }
-                MutedText("Sex at birth")
+                PillLabel("Sex at birth")
                 ChipRow(SEXES, sex, enabled = !saving) { sex = it }
                 BirthDateField(birthDate, birthYear, { d, y -> birthDate = d; birthYear = y })
                 MutedText("Blood type (shown on the emergency card)")
@@ -397,13 +412,13 @@ internal fun AddRelationshipDialog(
 
 /** Compact paired fields at normal size; enlarged text gets the full dialog width. */
 @Composable
-private fun PersonFieldPair(first: @Composable () -> Unit, second: @Composable () -> Unit) {
+private fun PersonFieldPair(first: @Composable () -> Unit, second: (@Composable () -> Unit)?) {
     if (LocalDensity.current.fontScale > 1.3f) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { first(); second() }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { first(); second?.invoke() }
     } else {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) { first() }
-            Box(Modifier.weight(1f)) { second() }
+            if (second != null) Box(Modifier.weight(1f)) { second() }
         }
     }
 }

@@ -104,13 +104,14 @@ final class RelationshipsTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(none)) as? [String: Any])["relationship"])
     }
 
-    /// Review: no caller anchor means an EMPTY anchor (never self or the first member); a
+    /// Review: no caller anchor means an EMPTY anchor once there are several people; a
     /// caller-supplied anchor is kept only when it is in the roster. Twin: Android RelationshipsTest.
     func testTheAnchorDefaultsToEmptyAndHonoursOnlyAValidatedCallerAnchor() {
         XCTAssertEqual(UNSELECTED_RELATIONSHIP, initialRelationshipAnchor(nil, ["self", "alex"]))
         XCTAssertEqual(UNSELECTED_RELATIONSHIP, initialRelationshipAnchor("foreign", ["self", "alex"]))
         XCTAssertEqual("alex", initialRelationshipAnchor("alex", ["self", "alex"]))
-        XCTAssertFalse(relationshipChoiceReady("Father", initialRelationshipAnchor(nil, ["self"]), ["self"]))
+        XCTAssertFalse(relationshipChoiceReady("Father", initialRelationshipAnchor(nil, ["self", "alex"]), ["self", "alex"]))
+        XCTAssertEqual("self", initialRelationshipAnchor(nil, ["self"]), "The only person is the only possible answer")
         XCTAssertTrue(relationshipChoiceReady(NO_RELATIONSHIP, initialRelationshipAnchor(nil, ["self"]), ["self"]))
     }
 }

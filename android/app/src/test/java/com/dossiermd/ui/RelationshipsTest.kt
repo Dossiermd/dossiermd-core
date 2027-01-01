@@ -93,13 +93,19 @@ class RelationshipsTest {
         }
     }
 
-    /** Review: no caller anchor means an EMPTY anchor (a deliberate choice, never self or the
-     *  first member); a caller-supplied anchor is kept only when it is in the roster. */
-    @Test fun `the anchor defaults to empty and honours only a validated caller anchor`() {
+    /** Review: with several people, no caller anchor means an EMPTY anchor (a deliberate choice,
+     *  never self or the first member); a caller-supplied anchor is kept only when it is in the roster. */
+    @Test fun `the anchor defaults to empty with several people and honours only a validated caller anchor`() {
         assertEquals(UNSELECTED_RELATIONSHIP, initialRelationshipAnchor(null, listOf("self", "alex")))
         assertEquals(UNSELECTED_RELATIONSHIP, initialRelationshipAnchor("foreign", listOf("self", "alex")))
         assertEquals("alex", initialRelationshipAnchor("alex", listOf("self", "alex")))
-        assertEquals(false, relationshipChoiceReady("Father", initialRelationshipAnchor(null, listOf("self")), listOf("self")))
+        assertEquals(false, relationshipChoiceReady("Father", initialRelationshipAnchor(null, listOf("self", "alex")), listOf("self", "alex")))
         assertEquals(true, relationshipChoiceReady(NO_RELATIONSHIP, initialRelationshipAnchor(null, listOf("self")), listOf("self")))
+    }
+
+    @Test fun `the only person there is starts as the anchor`() {
+        assertEquals("self", initialRelationshipAnchor(null, listOf("self")))
+        assertEquals("self", initialRelationshipAnchor("foreign", listOf("self")))
+        assertEquals(UNSELECTED_RELATIONSHIP, initialRelationshipAnchor(null, emptyList()))
     }
 }

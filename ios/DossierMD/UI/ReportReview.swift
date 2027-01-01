@@ -385,9 +385,10 @@ struct ReportReview: View {
                 .accessibilityIdentifier(idPrefix.map { "\($0).renderer-hold" } ?? "")
             }
             if reviewNeedsAcknowledgment(review.state) {
-                ToggleRow(label: ReportReviewCopy.HEREDITARY_ACK, checked: review.state.acknowledgedHereditary) {
-                    review.acknowledge($0)
+                Toggle(isOn: Binding(get: { review.state.acknowledgedHereditary }, set: { review.acknowledge($0) })) {
+                    Text(ReportReviewCopy.HEREDITARY_ACK).font(.subheadline)
                 }
+                .toggleStyle(CheckboxToggleStyle())
             }
             if review.state.phase == .review {
                 Button(continueLabel) { review.proceed() }

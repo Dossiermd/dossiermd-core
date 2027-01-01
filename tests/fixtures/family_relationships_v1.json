@@ -4,10 +4,10 @@
   "unselected": "",
   "no_edge": "none",
   "copy": {
-    "placeholder": "Choose relationship",
+    "placeholder": "Choose",
     "no_edge_label": "No relationship recorded",
     "empty_name": "This person",
-    "anchor_placeholder": "Choose person"
+    "anchor_placeholder": "Choose"
   },
   "choices": [
     {

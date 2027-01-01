@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +68,10 @@ fun SearchablePickerField(
     placeholder: String = "Tap to choose",
     supportingText: String? = null,
     keywords: Map<String, List<String>> = emptyMap(),
-) = SearchablePickerField(label, value, listOf(PickerSection(null, options)), onPick, enabled, placeholder, supportingText, keywords)
+    sheetTitle: String = label,
+    hints: Map<String, String> = emptyMap(),
+    leading: (@Composable (label: String) -> Unit)? = null,
+) = SearchablePickerField(label, value, listOf(PickerSection(null, options)), onPick, enabled, placeholder, supportingText, keywords, sheetTitle, hints, leading)
 
 @Composable
 @JvmName("SectionedPickerField")
@@ -80,6 +84,12 @@ internal fun SearchablePickerField(
     placeholder: String = "Tap to choose",
     supportingText: String? = null,
     keywords: Map<String, List<String>> = emptyMap(),
+    /** The list's own heading, where the field's label says too little on its own. */
+    sheetTitle: String = label,
+    /** A quiet note at the end of an option's row, by value. */
+    hints: Map<String, String> = emptyMap(),
+    /** Drawn before each option, such as a person's avatar; the words beside it name the option. */
+    leading: (@Composable (label: String) -> Unit)? = null,
 ) {
     val changed = com.dossiermd.ui.design.LocalFormChanged.current
     var show by remember { mutableStateOf(false) }
@@ -108,10 +118,12 @@ internal fun SearchablePickerField(
     }
     if (show) {
         SearchPickerSheet(
-            title = label,
+            title = sheetTitle,
             sections = sections,
             value = value,
             keywords = keywords,
+            hints = hints,
+            leading = leading,
             onPick = { changed(); onPick(it); show = false },
             onDismiss = { show = false },
         )
@@ -149,6 +161,7 @@ internal fun SearchPickerSheet(
     searchLabel: String = "Search",
     /** A quiet note at the end of an option's row, by value. */
     hints: Map<String, String> = emptyMap(),
+    leading: (@Composable (label: String) -> Unit)? = null,
     createLabel: ((String) -> String)? = null,
     onCreate: ((String) -> Unit)? = null,
 ) {
@@ -180,9 +193,9 @@ internal fun SearchPickerSheet(
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            label = { Text(searchLabel) },
+                            placeholder = { Text(searchLabel) },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = searchLabel },
                         )
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState) {
@@ -194,7 +207,7 @@ internal fun SearchPickerSheet(
                         items(rows, key = { if (it is PickerRow.Option) it.key else "heading:${(it as PickerRow.Heading).text}" }) { row ->
                             when (row) {
                                 is PickerRow.Heading -> SectionLabel(row.text, Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
-                                is PickerRow.Option -> PickerOptionRow(row.label, hints[row.value], row.selected) { onPick(row.value) }
+                                is PickerRow.Option -> PickerOptionRow(row.label, hints[row.value], row.selected, leading) { onPick(row.value) }
                             }
                         }
                         val typed = query.trim()
@@ -211,7 +224,7 @@ internal fun SearchPickerSheet(
 }
 
 @Composable
-private fun PickerOptionRow(label: String, hint: String?, chosen: Boolean, onClick: () -> Unit) {
+private fun PickerOptionRow(label: String, hint: String?, chosen: Boolean, leading: (@Composable (String) -> Unit)?, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -224,6 +237,7 @@ private fun PickerOptionRow(label: String, hint: String?, chosen: Boolean, onCli
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (leading != null) Box(Modifier.clearAndSetSemantics {}) { leading(label) }
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal)
         if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (chosen) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
