@@ -2772,9 +2772,13 @@ private fun MainShellContent(
                     mutableStateOf(ActivePerson.memberId?.takeIf { ActivePerson.scope == sessionScope })
                 }
                 val rosterIds by rememberUpdatedState(shellMemberIds)
+                val selectedOnArrival = remember(entry, sessionScope) { ActivePerson.memberId }
                 LaunchedEffect(entry, sessionScope) {
                     entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                        subject?.takeIf { rosterIds?.contains(it) != false }?.let { ActivePerson.memberId = it }
+                        // Someone picked in the chip while the page was still arriving stands.
+                        if (ActivePerson.memberId == selectedOnArrival) {
+                            subject?.takeIf { rosterIds?.contains(it) != false }?.let { ActivePerson.memberId = it }
+                        }
                         snapshotFlow { ActivePerson.memberId.takeIf { ActivePerson.scope == sessionScope } }
                             .collect { if (it != null) subject = it }
                     }

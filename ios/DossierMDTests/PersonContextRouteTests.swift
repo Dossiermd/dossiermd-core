@@ -295,11 +295,13 @@ final class PersonContextRouteTests: XCTestCase {
         h.go("history/person/member-1?subject=member-2")
         try await h.assertText("Back to Alex Rivera's family history")
         h.assertSelectedPerson("member-2")
+        try await h.assertAbsent("Switch person, currently Alex Rivera") // nobody to switch on this page
         // What a page opened from the relative's page does.
         ActivePerson.shared.memberId = "member-1"
         try await h.activate("Back to Alex Rivera's family history")
         try await waitUntil { ActivePerson.shared.memberId == "member-2" }
         XCTAssertEqual(subjects().last, "member-2")
+        try await h.assertText("Switch person, currently Alex Rivera")
     }
 
     func testTheBackLabelNamesOnlyAValidatedSubject() throws {

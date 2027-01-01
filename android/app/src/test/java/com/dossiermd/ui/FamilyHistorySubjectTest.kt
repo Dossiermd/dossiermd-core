@@ -162,4 +162,22 @@ class FamilyHistorySubjectTest {
         compose.settleFakeApi()
         assertTrue(roots("$base/family-history").all { it == "mem-2" })
     }
+
+    @Test fun someonePickedWhileTheHistoryIsStillArrivingStands() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Tom Ellison").performScrollTo().performClick()
+        compose.awaitText("Back to Maya Ellison's family history")
+        compose.settleFakeApi()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Back to Maya Ellison's family history").performClick()
+        compose.mainClock.advanceTimeBy(64)
+        // Both pages are drawn, each with its header: the history has not settled.
+        compose.onAllNodesWithContentDescription("Showing Maya Ellison. Switch person").assertCountEquals(2)
+        compose.runOnIdle { ActivePerson.memberId = "mem-1" } // what the chip does
+        compose.mainClock.autoAdvance = true
+        compose.waitUntilShowing(20_000) { roots("$base/family-history").lastOrNull() == "mem-1" }
+        assertEquals("mem-1", ActivePerson.memberId)
+    }
 }

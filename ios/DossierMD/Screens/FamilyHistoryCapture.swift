@@ -32,6 +32,9 @@ func familyHistoryPersonRoute(_ relativeId: String, subjectId: String?) -> Strin
     return "history/person/\(enc(relativeId))" + (subjectId.map { "?subject=\(enc($0))" } ?? "")
 }
 
+/// The page that route opens. Twin: Android `FAMILY_HISTORY_PERSON_ROUTE`.
+func isFamilyHistoryPersonRoute(_ route: String) -> Bool { route.hasPrefix("history/person/") }
+
 /// "Back to {name}'s family history", only for a subject in this family's roster; nil otherwise.
 /// Twin: Android `familyHistoryBackLabel`.
 func familyHistoryBackLabel(_ subjectId: String, members: [MemberDto]?) -> String? {

@@ -267,7 +267,7 @@ struct MainShell: View {
         assessmentRequestGeneration = nextAssessmentRequestGeneration(for: route, current: assessmentRequestGeneration)
         adoptValidatedMember(from: route)
         // A relative opened from a family history goes back to it, so that page is pushed.
-        if !route.hasPrefix("history/person/"), navGroups.flatMap(\.dests).contains(where: { $0.ownsRoute(route) }) {
+        if !isFamilyHistoryPersonRoute(route), navGroups.flatMap(\.dests).contains(where: { $0.ownsRoute(route) }) {
             goTop(route)
         } else {
             path.append(route)
@@ -736,13 +736,16 @@ struct MainShell: View {
     @ToolbarContentBuilder
     private var topBarActions: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            PersonSwitcher(
-                repo: vm.repo,
-                familyId: session.activeFamilyId,
-                members: selectableMembers ?? [],
-                selectedId: activePerson.memberId,
-                onSelect: { activePerson.memberId = $0 }
-            )
+            // A relative opened from a family history is not the selection. Twin: Android showsShellPersonChip.
+            if !isFamilyHistoryPersonRoute(visibleRoute) {
+                PersonSwitcher(
+                    repo: vm.repo,
+                    familyId: session.activeFamilyId,
+                    members: selectableMembers ?? [],
+                    selectedId: activePerson.memberId,
+                    onSelect: { activePerson.memberId = $0 }
+                )
+            }
             // Speak a quick log ("I took my vitamin D", "weight is 82 kilos"). On-device
             // speech → confirm card → apply. Editors only; hidden in demo / when off.
             if voiceAvailable {
