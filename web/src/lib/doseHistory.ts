@@ -29,10 +29,11 @@ export const DOSE_DAY_LABEL: Record<DoseDayLook, string> = {
 type Intake = { taken_on: string; status?: string | null };
 type Regimen = Parameters<typeof scheduleOf>[0] & Parameters<typeof doseTargetLabel>[0] & { ended_on?: string | null };
 
-/** Whether `date` is outside the regimen; with no start date, before the first dose taken. */
-export function outsideRegimen(item: Regimen, intakes: readonly Intake[], date: string, fallback: string): boolean {
-  return date < effectiveStart(item, intakes, fallback) || !!(item.ended_on && date > item.ended_on);
+/** Whether `date` is outside the regimen. `effStart` is `effectiveStart`, which reads every dose: work it out once, not per day. */
+export function outsideRegimen(item: Regimen, effStart: string, date: string): boolean {
+  return date < effStart || !!(item.ended_on && date > item.ended_on);
 }
+/** The first day that counts; with no start date, the day of the first dose taken. */
 export function effectiveStart(item: Regimen, intakes: readonly Intake[], fallback: string): string {
   return item.started_on ?? intakes.filter(isTaken).map(i => i.taken_on).sort()[0] ?? fallback;
 }

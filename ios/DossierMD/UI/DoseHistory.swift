@@ -106,9 +106,14 @@ func doseHistorySummary(_ days: [(day: String, look: DoseDayLook)], asNeeded: Bo
     return (figure, [caption, extra].compactMap { $0 }.joined(separator: " · "))
 }
 
-func outsideRegimen(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut], _ date: String, fallback: String) -> Bool {
-    let first = supplement.started_on ?? intakes.filter(\.isTaken).map(\.taken_on).min() ?? fallback
-    return date < first || (supplement.ended_on.map { date > $0 } ?? false)
+/// Whether `date` is outside the regimen. `effStart` is `effectiveStart`, which reads every dose: work it out once, not per day.
+func outsideRegimen(_ supplement: SupplementOut, _ effStart: String, _ date: String) -> Bool {
+    date < effStart || (supplement.ended_on.map { date > $0 } ?? false)
+}
+
+/// The first day that counts; with no start date, the day of the first dose taken.
+func effectiveStart(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut], fallback: String) -> String {
+    supplement.started_on ?? intakes.filter(\.isTaken).map(\.taken_on).min() ?? fallback
 }
 
 /// "1 of 2 doses taken", or the count beside why nothing was expected. `today` anchors a schedule
@@ -123,18 +128,22 @@ func doseDaySummary(_ supplement: SupplementOut, _ entries: [SupplementIntakeOut
     return "\(taken) of \(due) \(due == 1 ? "dose" : "doses") taken\(skippedSuffix(entries.count - taken))"
 }
 
-/// What a day cell says to VoiceOver.
-private func doseDayDescription(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut], _ date: String, _ look: DoseDayLook,
-                                today: String, personName: String) -> String {
-    let entries = intakes.filter { $0.taken_on == date }
-    var status = "Dose history unavailable"
-    if look != .unknown {
-        let expected = outsideRegimen(supplement, intakes, date, fallback: today)
-            ? "outside active period" : doseTargetLabel(supplement, scheduleOf(supplement, today), date)
-        status = takenLabel(entries) + " · " + expected
+/// What a day cell says to VoiceOver, for any day: the dose list is read once for the whole grid.
+private func doseDayDescriber(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut],
+                              today: String, personName: String) -> (String, DoseDayLook) -> String {
+    let byDay = Dictionary(grouping: intakes, by: { $0.taken_on })
+    let effStart = effectiveStart(supplement, intakes, fallback: today)
+    let schedule = scheduleOf(supplement, today)
+    return { date, look in
+        let entries = byDay[date] ?? []
+        var status = "Dose history unavailable"
+        if look != .unknown {
+            let expected = outsideRegimen(supplement, effStart, date) ? "outside active period" : doseTargetLabel(supplement, schedule, date)
+            status = takenLabel(entries) + " · " + expected
+        }
+        let parts = ["\(fmtDate(date)) — \(status)", personName, supplement.name, entries.map(intakeHistoryLabel).joined(separator: ", ")]
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
-    let parts = ["\(fmtDate(date)) — \(status)", personName, supplement.name, entries.map(intakeHistoryLabel).joined(separator: ", ")]
-    return parts.filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
 /// The colour key: each swatch with its icon and its words.
@@ -201,6 +210,7 @@ struct DoseCalendar: View {
     private var largeText: Bool { typeSize > .xxLarge }
 
     var body: some View {
+        let describe = doseDayDescriber(supplement, intakes, today: today, personName: personName)
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 ForEach(1..<8, id: \.self) { weekday in
@@ -213,7 +223,7 @@ struct DoseCalendar: View {
             .accessibilityHidden(true)
             ForEach(Array(doseHistoryWeeks(start, suppAddDaysIso(start, 34)).enumerated()), id: \.offset) { _, week in
                 HStack(spacing: 6) {
-                    ForEach(week, id: \.self) { date in cell(date) }
+                    ForEach(week, id: \.self) { date in cell(date, describe) }
                 }
             }
         }
@@ -227,7 +237,7 @@ struct DoseCalendar: View {
         return !largeText && (date == start || day == 1) ? fmtShortDate(date) : String(day)
     }
 
-    @ViewBuilder private func cell(_ date: String) -> some View {
+    @ViewBuilder private func cell(_ date: String, _ describe: (String, DoseDayLook) -> String) -> some View {
         if date > today {
             Text(label(date))
                 .font(.caption)
@@ -252,7 +262,7 @@ struct DoseCalendar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(doseDayDescription(supplement, intakes, date, look, today: today, personName: personName))
+            .accessibilityLabel(describe(date, look))
             .accessibilityAddTraits(date == selected ? .isSelected : [])
             .accessibilityIdentifier("date-\(date)")
             .focusable(date == selected)
@@ -303,6 +313,7 @@ struct IntakeHeatmap: View {
         let weeks = doseHistoryWeeks(start, today)
         let months = gridMonthLabels(weeks, start, today)
         let levelOf = intakeLevelOf(supplement, intakes, statusToday ?? today, dayKnown: dayKnown)
+        let describe = doseDayDescriber(supplement, intakes, today: statusToday ?? today, personName: personName)
         let takenOn = Dictionary(grouping: intakes.filter(\.isTaken), by: { $0.taken_on }).mapValues { $0.count }
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 3) {
@@ -320,18 +331,18 @@ struct IntakeHeatmap: View {
                 HStack(spacing: 3) {
                     ForEach(weeks.indices, id: \.self) { column in
                         let date = weeks[column][row]
-                        cell(date, doseDayLook(levelOf(date), taken: takenOn[date] ?? 0)).id(date) // TWIN: Android IntakeHeatmap key(date).
+                        cell(date, doseDayLook(levelOf(date), taken: takenOn[date] ?? 0), describe).id(date) // TWIN: Android IntakeHeatmap key(date).
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func cell(_ date: String, _ look: DoseDayLook) -> some View {
+    @ViewBuilder private func cell(_ date: String, _ look: DoseDayLook, _ describe: (String, DoseDayLook) -> String) -> some View {
         if date < start || date > today {
             Color.clear.frame(width: 13, height: 13)
         } else {
-            let description = doseDayDescription(supplement, intakes, date, look, today: statusToday ?? today, personName: personName)
+            let description = describe(date, look)
             let ringed = date == selected || focusedDate == date
             let square = RoundedRectangle(cornerRadius: 3).fill(look.fill)
                 .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(ringed ? Color.brandForeground : look.line, lineWidth: ringed ? 2 : 1))
@@ -402,7 +413,7 @@ struct DoseDayCard: View {
         switch history {
         case .loading: return "Loading dose history…"
         case .failed: return "Dose history is unavailable for this day."
-        case .loaded(let all): return doseDaySummary(supplement, rows, date, outside: outsideRegimen(supplement, all, date, fallback: today), today: today)
+        case .loaded(let all): return doseDaySummary(supplement, rows, date, outside: outsideRegimen(supplement, effectiveStart(supplement, all, fallback: today), date), today: today)
         }
     }
 
@@ -493,7 +504,7 @@ struct DoseHistorySheet: View {
     }
 
     private var windowStart: String {
-        let first = supplement.started_on ?? list.filter(\.isTaken).map(\.taken_on).min() ?? todayStr
+        let first = effectiveStart(supplement, list, fallback: todayStr)
         return min(doseHistoryStart(range, todayStr) ?? first, todayStr)
     }
     private var requestStart: String {
