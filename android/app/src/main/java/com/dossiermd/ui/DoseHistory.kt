@@ -310,6 +310,7 @@ internal fun DoseDayCard(
     onRemove: (String) -> Unit, onPrevious: (() -> Unit)? = null, onNext: (() -> Unit)? = null, steps: Boolean = false,
 ) {
     var removalId by remember(date, supplement.id, personName) { mutableStateOf<String?>(null) }
+    // Read-safe: the card says "Loading" or "unavailable" below before it counts anything.
     val all = history?.getOrNull().orEmpty()
     val rows = all.filter { it.taken_on == date }.sortedBy { it.taken_at ?: "" }
     fun description(entry: SupplementIntakeOut): String = regimenRemovalDescription(
