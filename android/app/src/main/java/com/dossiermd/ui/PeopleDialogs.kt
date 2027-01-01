@@ -179,8 +179,10 @@ internal fun AddMemberDialog(
                     else if (rel?.sex != null && rel.sex == sex) MutedText("Pre-filled from the relation.")
                 }
                 if (members.isNotEmpty() && rel?.relation == "sibling") {
-                    ToggleRow("Half sibling", !fullSibling, enabled = !locked) { fullSibling = !it }
-                    MutedText("Shares one parent")
+                    Column {
+                        ToggleRow("Half sibling", !fullSibling, enabled = !locked) { fullSibling = !it }
+                        MutedText("Shares one parent")
+                    }
                 }
                 if (members.isNotEmpty() && (rel?.relation == "parent" || rel?.relation == "sibling")) ToggleRow("Biological relative", biological, enabled = !locked) { biological = it }
                 ToggleRow("Deceased", deceased, enabled = !locked) { deceased = it }
