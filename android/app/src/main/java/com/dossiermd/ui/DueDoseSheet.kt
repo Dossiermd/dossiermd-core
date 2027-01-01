@@ -123,10 +123,14 @@ internal fun DueDoseSheet(
     onDismiss: () -> Unit,
     /** The sentence to leave on the page after "Remind me in an hour". */
     onSnoozed: (String) -> Unit,
-    /** Today's rows of the target's item once none is left to log; empty while one is. */
-    answeredRows: List<RegimenDoseRow> = emptyList(),
+    /** Today's rows of the target's item once none is left to log, empty while one is, and null while
+     *  that isn't known: the last answer then stands, so a failed read never offers a taken dose again. */
+    answeredRows: List<RegimenDoseRow>? = null,
 ) {
     val familyId = session.activeFamilyId
+    val lastAnswered = remember(target) { arrayOf(emptyList<RegimenDoseRow>()) }
+    if (answeredRows != null) lastAnswered[0] = answeredRows
+    val nothingLeft = lastAnswered[0]
     var retry by remember { mutableStateOf(0) }
     val read by load(listOf(familyId, target, retry, doseLog.settledWrites)) {
         doseLog.settledWrites to readDueDoses(repo, familyId, target.memberId)
@@ -167,11 +171,11 @@ internal fun DueDoseSheet(
         ) {
             val whose = memberName?.let { "For $it" }
             when {
-                target.item != null && answeredRows.isNotEmpty() -> {
+                target.item != null && nothingLeft.isNotEmpty() -> {
                     SheetTitle(target.item.name)
                     if (target.item.exclude_from_processing) MutedText("Kept private")
                     whose?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
-                    answeredRows.forEach { MutedText(listOf(it.status, it.time).filter(String::isNotBlank).joinToString(" · ")) }
+                    nothingLeft.forEach { MutedText(listOf(it.status, it.time).filter(String::isNotBlank).joinToString(" · ")) }
                     MutedText("Nothing left to log today.")
                     Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                     TextButton(onClick = { onOpenItem(target.item) }) { Text("Open ${target.item.name}") }

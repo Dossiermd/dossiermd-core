@@ -170,6 +170,28 @@ class DueDoseSheetTest {
         compose.awaitText("Choose date")
     }
 
+    @Test fun anAsNeededItemCanBeLoggedAgainFromItsTakenRow() {
+        taken(target = 1)
+        api.on("$base/supplements", "[${item("lis", "Lisinopril").replace("\"frequency\":\"daily\",\"target_per_day\":1", "\"frequency\":\"as_needed\"")}]")
+        render()
+        openRow("Lisinopril", status = "Taken")
+        inSheet("Taken now").assertIsEnabled()
+    }
+
+    @Test fun aFailedReadNeverOffersATakenDoseAgain() {
+        taken(target = 1)
+        render()
+        openRow("Lisinopril", status = "Taken")
+        inSheet("Nothing left to log today.").assertExists()
+        api.on("$base/supplement-intakes", "{}", 503)
+        val reads = api.requests.count { it == "GET $base/supplement-intakes" }
+        SupplementsRefresh.bump()
+        compose.waitUntilShowing(10_000) { api.requests.count { it == "GET $base/supplement-intakes" } > reads }
+        compose.waitUntilShowing(10_000) { compose.onAllNodes(hasContentDescription("Might already be taken", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        inSheet("Nothing left to log today.").assertExists()
+        compose.onAllNodes(hasText("Taken now")).assertCountEquals(0)
+    }
+
     @Test fun someoneWhoCannotLogOpensTheItemFromItsRow() {
         render(role = "viewer")
         compose.awaitText("Due now")

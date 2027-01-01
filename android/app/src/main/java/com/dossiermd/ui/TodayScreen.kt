@@ -657,7 +657,10 @@ private fun TodayScreenContent(
             dueDose?.let { target ->
                 DueDoseSheet(
                     repo, session, doseLog, target, today.toString(), memberName = firstName,
-                    answeredRows = rows.filter { it.regimen.id == target.item?.id }.takeIf { own -> own.none { it.actionable } }.orEmpty(),
+                    // An as-needed item always has another dose to log. Without today's intakes nobody can say.
+                    answeredRows = rows.filter { it.regimen.id == target.item?.id }
+                        .takeIf { it.isNotEmpty() && intakesRead is ReadFact.Known }
+                        ?.let { own -> if (own.any { it.actionable || dueTargetOn(it.regimen, today) == null }) emptyList() else own },
                     onOpenItem = { dueDose = null; openRegimen(it) },
                     onDismiss = { dueDose = null },
                     onSnoozed = { doseMessage = it },
