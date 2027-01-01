@@ -4,7 +4,7 @@
 FROM scratch AS extensions
 
 # Pinned by digest (supply-chain). Re-resolve: docker buildx imagetools inspect python:3.14-slim
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS dependencies
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS dependencies
 
 # The installer, pinned by digest (supply-chain), only in this build stage. Its version is
 # pyproject.toml's required-version. Re-resolve: docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>
@@ -64,7 +64,7 @@ RUN mkdir -p /opt/pg16/bin /opt/pg16/lib /opt/pg16/copyright \
 # The api image (also the worker's and the migrations'): the default target, through the
 # `FROM api` that ends this file. The file also builds the edge (target `edge`) and the
 # quick-start server (target `server`).
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS api
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS api
 
 # SQLite would put an archive's staged readings in /var/tmp; /tmp is the scratch volume.
 ENV PYTHONUNBUFFERED=1 \
