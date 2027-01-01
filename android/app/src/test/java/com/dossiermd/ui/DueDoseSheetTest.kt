@@ -167,7 +167,7 @@ class DueDoseSheetTest {
         compose.captureDialog("due-dose-sheet-nothing-left")
         inSheet("Open Lisinopril").performClick()
         compose.waitUntilShowing(5_000) { sheets() == 0 }
-        compose.awaitText("Choose date")
+        compose.awaitText("5 weeks")
     }
 
     @Test fun anAsNeededItemCanBeLoggedAgainFromItsTakenRow() {
@@ -196,7 +196,7 @@ class DueDoseSheetTest {
         render(role = "viewer")
         compose.awaitText("Due now")
         compose.onNode(hasContentDescription("Lisinopril 10 mg", substring = true) and hasClickAction()).performScrollTo().performClick()
-        compose.awaitText("Choose date")
+        compose.awaitText("5 weeks")
         assertEquals(0, sheets())
     }
 
