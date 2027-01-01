@@ -31,7 +31,7 @@ healthConnect = "1.1.0"
 # version drives the Compose compiler plugin and MUST match the built-in Kotlin, or
 # compileDebugKotlin fails. If a future AGP bumps its built-in Kotlin, set this to
 # the version Android Studio reports (see android/README.md).
-kotlin = "2.2.10"
+kotlin = "2.5.0"
 composeBom = "2026.09.00"
 activityCompose = "1.13.0"
 navigationCompose = "2.10.2"
