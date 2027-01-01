@@ -1,4 +1,4 @@
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS dependencies
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS dependencies
 # The installer, pinned by digest, only in the build stages (the API Dockerfile's copy).
 COPY --from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 /uv /usr/local/bin/uv
 ENV UV_NO_CACHE=1 \
@@ -17,7 +17,7 @@ RUN uv export --quiet --frozen --only-group build --no-emit-project -o /tmp/buil
 RUN uv export --quiet --frozen --extra s3 --no-emit-project -o /tmp/runtime.txt \
     && uv pip install --python /opt/venv --require-hashes --no-deps --no-build-isolation --reinstall --compile-bytecode -r /tmp/runtime.txt
 
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS runtime
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runtime
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends tesseract-ocr poppler-utils \
@@ -58,7 +58,7 @@ ENTRYPOINT ["/opt/venv/bin/python", "-m", "parser_probe_worker"]
 # The broker (parser_runner.main) for a dedicated parser host. Never run as a container: the
 # host copies this interpreter (/usr/local) and /opt/dossiermd-parser out of the image by digest
 # and runs it as a service. Only the broker's import closure and its hash-locked packages.
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS broker-dependencies
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS broker-dependencies
 COPY --from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 /uv /usr/local/bin/uv
 ENV UV_NO_CACHE=1 \
     UV_PYTHON_DOWNLOADS=never
@@ -74,7 +74,7 @@ RUN uv export --quiet --frozen --no-emit-project --no-annotate -o /tmp/runtime.t
     && uv venv /opt/dossiermd-parser/venv \
     && uv pip install --python /opt/dossiermd-parser/venv --require-hashes --no-deps -r /tmp/broker.txt
 
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS broker
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS broker
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
