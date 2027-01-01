@@ -19,6 +19,7 @@ import com.dossiermd.ui.theme.PillShape
 /** One grouped selection track from the design system; full touch targets surround each label. */
 @Composable
 fun SegmentedControl(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val changed = LocalFormChanged.current
     Box(modifier.horizontalScroll(rememberScrollState())) {
         // Paint a 32dp track inside the normal 44dp interaction row. Larger text grows both.
         Box(Modifier.matchParentSize().padding(vertical = 6.dp).clip(PillShape)
@@ -26,7 +27,7 @@ fun SegmentedControl(options: List<Pair<String, String>>, selected: String, onSe
         Row(verticalAlignment = Alignment.CenterVertically) {
             options.forEach { (key, label) ->
                 Box(Modifier
-                    .selectable(selected = key == selected, enabled = enabled, role = Role.Tab, onClick = { onSelect(key) })
+                    .selectable(selected = key == selected, enabled = enabled, role = Role.Tab, onClick = { changed(); onSelect(key) })
                     .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                     .padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.clip(PillShape)

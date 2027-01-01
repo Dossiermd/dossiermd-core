@@ -183,11 +183,11 @@ private fun TreeContent(vm: MainViewModel, session: Session, onOpenPerson: (Stri
         }
         if (annotationsEnabled && projection.unassigned > 0) MutedText("${projection.unassigned} hereditary ${if (projection.unassigned == 1) "flag without" else "flags without"} a matched person in this view.")
         if (addOpen && canEdit(session) && addMembers == null) {
-            com.dossiermd.ui.design.FormDialog(
+            FormSheet(
                 onDismissRequest = { addOpen = false; addMembers = null },
                 title = { Text("Add a person") },
                 text = { Text(if (members == null) "Loading people before opening the form…" else "Could not load people. Try again before adding a person.") },
-                confirmButton = { if (members?.isFailure == true) TextButton(onClick = { refresh++ }) { Text("Try again") } },
+                confirmButton = { if (members?.isFailure == true) Button(onClick = { refresh++ }) { Text("Try again") } },
                 dismissButton = { TextButton(onClick = { addOpen = false; addMembers = null }) { Text("Cancel") } },
             )
         }

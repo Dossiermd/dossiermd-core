@@ -247,9 +247,9 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
             })))
         }
     }
-    if (dialog) FormDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Share document") },
+    if (dialog) FormSheet(page = true, busy = busy, asksToDiscard = created == null, onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Share document") },
         text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp), content = content) },
-        confirmButton = { TextButton(onClick = create, enabled = canCreate) { Text(createLabel) } },
+        confirmButton = { Button(onClick = create, enabled = canCreate) { Text(createLabel) } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Close") } })
     else ScreenColumn("Share this document", intro = titleName, onBack = { if (!busy) onDismiss() },
         footer = { Button(onClick = create, enabled = canCreate, modifier = Modifier.fillMaxWidth()) { Text(createLabel) } }, content = content)

@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.Button
 import com.dossiermd.data.newbornLogHistory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import com.dossiermd.ui.design.ConfirmDialog
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.tabular
 import androidx.compose.ui.text.font.FontWeight
@@ -553,17 +555,18 @@ private fun BottleDialog(
     val parsed = parseNumber(volume)
     val valid = parsed != null && parsed > 0
     val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
-    FormDialog(
+    FormSheet(
+        write = write,
         onDismissRequest = close,
         confirmButton = {
-            TextButton(enabled = !locked && valid, onClick = { onLog(parsed!!, kind) }) {
+            Button(enabled = !locked && valid, onClick = { onLog(parsed!!, kind) }) {
                 Text(if (write.busy) "Saving…" else "Log")
             }
         },
         dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
         title = { Text("Log a bottle or pumping session") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormActionMessage(write.error, onRetry = write.retryAction,
                     failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
                 MutedText("Volume in millilitres.")

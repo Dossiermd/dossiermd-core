@@ -58,7 +58,6 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.CentredState
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.RecordListBody
@@ -614,10 +613,11 @@ private fun ProviderDialog(
 
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !locked,
                 onClick = {
                     val contact = emergencyContactChange(existing?.providerRoles, existing != null, emergency, relationship)
@@ -686,6 +686,7 @@ private fun ProviderDialog(
                 enabled = !locked,)
                 if (conditions.isNotEmpty()) {
                     MutedText("Linked conditions (optional) — the conditions this provider treats.")
+                    val changed = com.dossiermd.ui.design.LocalFormChanged.current
                     conditions.forEach { r ->
                         val checked = r.id in recordIds
                         // toggleable on the ROW merges the semantics so TalkBack reads
@@ -696,6 +697,7 @@ private fun ProviderDialog(
                                 enabled = !locked,
                                 role = Role.Checkbox,
                                 onValueChange = { on ->
+                                    changed()
                                     if (!locked) recordIds = if (on) recordIds + r.id else recordIds - r.id
                                 },
                             ),

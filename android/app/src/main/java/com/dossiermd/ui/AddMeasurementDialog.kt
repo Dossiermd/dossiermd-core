@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,7 +23,6 @@ import com.dossiermd.data.MeasurementUpdate
 import com.dossiermd.data.MemberDto
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.EntryPage
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.SegmentedControl
@@ -797,11 +798,11 @@ private fun ManualReadingPage(
     if (takenOpen) {
         var draftDate by remember(date, time) { mutableStateOf(date) }
         var draftTime by remember(date, time) { mutableStateOf(time) }
-        FormDialog(
+        FormSheet(
             onDismissRequest = { takenOpen = false },
             title = { Text("Taken") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // The picker answers blank for a typed day it refuses; keep the day already chosen.
                     DateField("Taken date", draftDate, maxDate = lastDay()) { if (it.isNotBlank()) draftDate = it }
                     TimeField("Taken time", draftTime, onChange = { draftTime = it })
@@ -809,7 +810,7 @@ private fun ManualReadingPage(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     if (draftDate != date) onDateChange(draftDate)
                     if (draftTime != time) onTimeChange(draftTime)
                     takenOpen = false
@@ -821,7 +822,8 @@ private fun ManualReadingPage(
         )
     }
     if (noteOpen) {
-        FormDialog(
+        FormSheet(
+            asksToDiscard = false,
             onDismissRequest = { noteOpen = false },
             title = { Text("Note") },
             text = {
@@ -833,7 +835,7 @@ private fun ManualReadingPage(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { noteOpen = false }) { Text("Done") }
+                Button(onClick = { noteOpen = false }) { Text("Done") }
             },
             dismissButton = {
                 TextButton(onClick = {

@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,7 @@ internal fun SearchablePickerField(
     supportingText: String? = null,
     keywords: Map<String, List<String>> = emptyMap(),
 ) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     var show by remember { mutableStateOf(false) }
     val display = sections.firstNotNullOfOrNull { s -> s.options.firstOrNull { it.first == value } }?.second ?: value
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -110,7 +112,7 @@ internal fun SearchablePickerField(
             sections = sections,
             value = value,
             keywords = keywords,
-            onPick = { onPick(it); show = false },
+            onPick = { changed(); onPick(it); show = false },
             onDismiss = { show = false },
         )
     }
@@ -173,13 +175,16 @@ internal fun SearchPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SheetHeader(title, modifier = Modifier.padding(horizontal = 4.dp).routeFocusFallback().semantics { heading() })
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = { Text(searchLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    // Searching the list changes nothing in the form behind it.
+                    CompositionLocalProvider(com.dossiermd.ui.design.LocalFormChanged provides {}) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            label = { Text(searchLabel) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState) {
                         if (rows.isEmpty()) {
                             pickerAnnouncement(query, 0)?.let { announcement ->

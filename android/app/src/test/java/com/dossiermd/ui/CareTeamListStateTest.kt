@@ -296,6 +296,21 @@ class CareTeamListStateTest {
         assertProviderReads(api, FAMILY_ID, 2)
     }
 
+    @Test fun aDiscardedNewProviderIsNotThereTheNextTime() {
+        installFamily(api, FAMILY_ID, AUTHORED_PROVIDERS)
+        render(api.repository(), role = "admin")
+        compose.awaitText("Dr Asha Khan")
+        compose.onNodeWithText("Add provider").performClick()
+        compose.onNode(hasText("Name") and hasSetTextAction()).performTextInput("Dr Typo")
+        compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Add a provider").assertDoesNotExist()
+
+        compose.onNodeWithText("Add provider").performClick()
+        compose.onNodeWithText("Add a provider").assertExists()
+        compose.onNodeWithText("Dr Typo").assertDoesNotExist()
+    }
+
     private fun render(repo: DossierMDRepository, role: String = "viewer") {
         compose.renderScreen { CareTeamScreen(repo, testSession(role = role)) }
     }
