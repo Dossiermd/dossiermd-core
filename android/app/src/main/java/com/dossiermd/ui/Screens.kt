@@ -512,8 +512,9 @@ internal fun EventDetailDialog(
         leaving = false
         onDismiss()
     })
+    // A date picked for the new time stays with the event: closing loses nothing.
     FormSheet(
-        write = write, onDismissRequest = requestDismiss,
+        write = write, asksToDiscard = false, onDismissRequest = requestDismiss,
         confirmButton = { OutlinedButton(enabled = !busy && write?.busy != true, onClick = requestDismiss) { Text("Close") } },
         title = { Text(LocalRegimenEventDisplay.current(e).title) },
         text = {

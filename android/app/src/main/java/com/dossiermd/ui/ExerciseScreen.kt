@@ -1129,6 +1129,7 @@ private fun CreatePlanDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val changed = com.dossiermd.ui.design.LocalFormChanged.current
                 days.forEachIndexed { i, d ->
                     Column {
                         OutlinedTextField(
@@ -1147,7 +1148,7 @@ private fun CreatePlanDialog(
                         enabled = !saving,)
                     }
                 }
-                TextButton(enabled = !saving, onClick = { days = days + WorkoutPlanDayDto(label = "Day ${days.size + 1}", routine_id = null) }) {
+                TextButton(enabled = !saving, onClick = { changed(); days = days + WorkoutPlanDayDto(label = "Day ${days.size + 1}", routine_id = null) }) {
                     Text("Add day")
                 }
             }

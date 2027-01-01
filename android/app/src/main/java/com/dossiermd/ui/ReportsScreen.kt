@@ -164,6 +164,12 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
             template = null
         }
     }
+    /** What was typed for this template is not kept. */
+    fun discardCreate() {
+        if (form.busy || createUnknown) return
+        template?.let { createAttempts.remove(it.id) }
+        attempt = null
+    }
     fun done() { password = null }
     fun clear() {
         retired = true
@@ -813,7 +819,7 @@ private fun ScheduleDialog(writes: ReportScheduleWrites, repo: DossierMDReposito
     }
     FormSheet(
         // A create without an answer is kept and shown again, so closing loses nothing.
-        busy = busy, asksToDiscard = !writes.createUnknown,
+        busy = busy, asksToDiscard = !writes.createUnknown, onDiscard = writes::discardCreate,
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
             Button(enabled = !busy, shape = RoundedCornerShape(12.dp), onClick = submit) {

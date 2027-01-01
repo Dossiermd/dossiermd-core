@@ -47,7 +47,8 @@ internal fun FormSheet(
         text = { CompositionLocalProvider(LocalFormChanged provides { changed = true }, content = text) },
         properties = properties,
         dirty = changed && !busy && asksToDiscard && write?.unconfirmed != true,
-        onDiscard = onDiscard,
+        // A refused save goes too, or the next one would open on its error and its values.
+        onDiscard = { write?.clear(); onDiscard?.invoke() },
         onBack = onBack?.let { back -> { if (!busy) back() } },
     )
 }

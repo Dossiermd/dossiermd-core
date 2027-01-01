@@ -147,7 +147,7 @@ private fun InviteDialog(
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) FormSheet(
-        write = write, onDismissRequest = requestClose,
+        write = write, onDiscard = { email = ""; role = "member"; memberId = null }, onDismissRequest = requestClose,
         confirmButton = {
             Button(
                 enabled = email.isNotBlank() && !locked,

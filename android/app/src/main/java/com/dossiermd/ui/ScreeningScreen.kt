@@ -264,7 +264,7 @@ internal fun ScheduleScreeningDialog(def: ScreeningDef, onDismiss: () -> Unit, b
     val dismiss = { if (!busy) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) FormSheet(
-        write = write, busy = busy,
+        write = write, busy = busy, onDiscard = { date = "" },
         onDismissRequest = dismiss,
         confirmButton = {
             Button(
