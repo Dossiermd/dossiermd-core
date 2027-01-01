@@ -32,6 +32,5 @@ BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
 keytool -genkeypair -keystore /tmp/k.jks -storepass smokepass -alias a -keyalg RSA -dname CN=smoke
 "$BT/zipalign" -f -P 16 4 /tmp/apk/app-release-unsigned.apk /tmp/app.apk && "$BT/apksigner" sign --ks /tmp/k.jks --ks-pass pass:smokepass /tmp/app.apk
 adb install -r /tmp/app.apk
-adb shell pm disable-user --user 0 com.google.android.inputmethod.latin
 adb logcat -c
 adb shell getprop ro.build.version.release; adb shell pm list packages com.dossiermd
