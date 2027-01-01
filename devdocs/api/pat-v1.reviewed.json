@@ -44,14 +44,14 @@
     },
     {
       "method": "get", "path": "/supplements", "scope": "supplements:read", "group": "supplements",
-      "operation_sha256": "e25d9a45ac85b197856411eabaf378e80ffa07a4578dee5938895813b5362405",
+      "operation_sha256": "33e778b444148b5c0b65bf74d2341357aea3c92e459cbaca55fe77d62375a778",
       "notes": ["Items marked Keep private are excluded from this list."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/supplements?kind=medication\""
     },
     {
       "method": "post", "path": "/supplements/{supplement_id}/log", "scope": "supplements:write", "group": "supplements",
-      "operation_sha256": "ce16d7c358a0b0556e6833dc61caf945cb24f3fc9b06eecd848012ebb9439a39",
-      "notes": ["Unknown ids and ids from another family return the same 404.", "Supports Idempotency-Key: the same key again answers with the first dose, with dose null, and logs nothing more. A key already used for another item, or for a dose that was removed, gets 409.", "Without taken_on, the dose is filed under the day of taken_at on the item's own schedule, never a coming day.", "reminder_time (HH:MM) and reminder_on name the reminder this dose answers, so that one stops instead of the day's earliest. Without reminder_on it is the day the dose is filed under. A reminder that doesn't exist, or is for another day, is ignored."]
+      "operation_sha256": "d91ffee282926adb0746c471111196c408a7376bf546e8b9be44f216368c6402",
+      "notes": ["Unknown ids and ids from another family return the same 404.", "Supports Idempotency-Key: the same key again answers with the first dose, with dose null, and logs nothing more. A key already used for another item, or for a dose that was removed, gets 409.", "Without taken_on, the dose is filed under the day of taken_at on the item's own schedule, never a coming day.", "status skipped records a dose that was deliberately not taken: it answers its reminder, counts as not taken, and can't carry a dose.", "reminder_time (HH:MM) and reminder_on name the reminder this dose answers, so that one stops instead of the day's earliest. Without reminder_on it is the day the dose is filed under. A reminder that doesn't exist, or is for another day, is ignored."]
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",
