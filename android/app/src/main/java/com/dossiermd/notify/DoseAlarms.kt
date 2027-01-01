@@ -48,8 +48,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** One timed dose. Saved in the app's private preferences, so it carries an opaque item id and no
  *  name, dose or person. [day] is the dose's date in the schedule's own zone [tz], and [dosesLeft]
  *  how many more doses logged that day cover this one ([doseCover]); 0 marks a dose's second look,
- *  which reads the feed again but never posts the offline notice. */
-data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int)
+ *  which reads the feed again but never posts the offline notice. [skips]: the doses skipped that day
+ *  that one logged later may still replace. */
+data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int, val skips: Int = 0)
+
+/** A dose logged this long before a reminder is due is that reminder's.
+ *  TWIN: server `DOSE_TAKEN_EARLY` (app/services/supplement.py), iOS Notify/DoseNotices.swift. */
+private const val DOSE_TAKEN_EARLY_MS = 60 * 60 * 1000L
 
 /** The server lists a dose on a five-minute tick, once its schedule is saved and its day has begun. A
  *  dose minutes after either isn't in the feed at its own time, so each is looked for once more. */
@@ -96,21 +101,21 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
             if (item.started_on?.let { day < it } == true || item.ended_on?.let { day > it } == true ||
                 !isDoseDay(schedule, day)) return@day emptyList()
             reminderTimesOn(item, day).flatMap { time ->
-                val open = if (date == today) doseCover(item, day, time, item.answeredToday, item.answered_times)
+                val left = if (date == today) doseCover(item, day, time, item.answeredToday, item.answered_times)
                     else doseCover(item, day, time, 0)
-                if (open <= 0) return@flatMap emptyList()
-                // A dose logged before this one is due may be a skipped one taken after all.
-                val left = if (date == today) open + item.skipped_today else open
+                if (left <= 0) return@flatMap emptyList()
+                val skips = if (date == today) minOf(item.skipped_today, item.answeredToday - item.answered_times.count { it > time }) else 0
                 val at = doseDueAt(day, time, zone).toEpochMilli()
-                listOf(DoseSlot(at, item.id, day, zone, left), DoseSlot(at + SECOND_LOOK_MS, item.id, day, zone, 0))
+                listOf(DoseSlot(at, item.id, day, zone, left, skips), DoseSlot(at + SECOND_LOOK_MS, item.id, day, zone, 0))
             }.filter { it.atMs > now.toEpochMilli() && it.atMs <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
         }
     }.sortedBy { it.atMs }
 
 /** Whether doses logged on this device and still waiting to be sent already cover [slot]'s reminder
  *  at [time]. Each counts for the day the server will file it on, as in `regimenQueuedCounts`. One
- *  that answers this reminder covers it; one that answers a later reminder doesn't count. A skip and
- *  a taken dose count once together when they may be the same dose: the server replaces that skip.
+ *  that answers this reminder covers it; one that answers a later reminder doesn't count. A dose
+ *  taken well before this one is due may be a skipped one after all, which the server then replaces:
+ *  the two count once together.
  *  TWIN: iOS Notify/DoseNotices.swift `doseCovered`. */
 fun coveredByQueue(
     slot: DoseSlot, queued: List<OfflineQueue.PendingWrite>,
@@ -123,24 +128,30 @@ fun coveredByQueue(
         runCatching {
             val body = AppGson.fromJson(it.bodyJson, SupplementIntakeCreate::class.java)
             val at = body.taken_at?.let(::feedInstant) ?: Instant.ofEpochMilli(it.capturedAtEpochMs)
-            body.takeIf { _ -> (body.taken_on ?: todayIn(slot.tz, at)) == slot.day }
+            if ((body.taken_on ?: todayIn(slot.tz, at)) != slot.day) return@mapNotNull null
+            QueuedAnswer(body.reminder_time?.takeIf { body.reminder_on in listOf(null, slot.day) }, body.status == "skipped", at.toEpochMilli())
         }.getOrNull()
-    }.map { body -> body.reminder_time?.takeIf { body.reminder_on in listOf(null, slot.day) } to (body.status == "skipped") }
-    if (time != null && answers.any { it.first == time }) return true
-    val (skips, taken) = answers.filter { (at, _) -> at == null || time == null || at < time }.partition { it.second }
-    val takenTimes = taken.map { it.first }
-    val skipped = skips.map { it.first }.distinct().count { it == null || it !in takenTimes }
-    return taken.size + maxOf(0, skipped - takenTimes.count { it == null }) >= slot.dosesLeft
+    }
+    if (time != null && answers.any { it.time == time }) return true
+    val (skips, taken) = answers.filter { it.time == null || time == null || it.time < time }.partition { it.skipped }
+    val skipped = skips.count { it.time == null } +
+        (skips.mapNotNull { it.time }.toSet() - taken.mapNotNull { it.time }.toSet()).size
+    val dueMs = time?.let { doseDueAt(slot.day, it, slot.tz).toEpochMilli() }
+    val early = taken.count { it.time == null && dueMs != null && it.atMs < dueMs - DOSE_TAKEN_EARLY_MS }
+    return taken.size + skipped - minOf(early, slot.skips + skipped) >= slot.dosesLeft
 }
 
+/** A dose in the queue: the [time] of the reminder it names, and when it was logged. */
+private class QueuedAnswer(val time: String?, val skipped: Boolean, val atMs: Long)
+
 internal fun encodeDoseSlots(slots: List<DoseSlot>): String =
-    slots.joinToString(";") { "${it.atMs},${it.day},${it.tz},${it.dosesLeft},${it.supplementId}" }
+    slots.joinToString(";") { "${it.atMs},${it.day},${it.tz},${it.dosesLeft},${it.skips},${it.supplementId}" }
 
 internal fun decodeDoseSlots(raw: String?): List<DoseSlot> = raw.orEmpty().split(";").mapNotNull { entry ->
     val parts = entry.split(",")
-    if (parts.size != 5) return@mapNotNull null
-    DoseSlot(parts[0].toLongOrNull() ?: return@mapNotNull null, parts[4], parts[1], parts[2],
-        parts[3].toIntOrNull() ?: return@mapNotNull null)
+    if (parts.size != 6) return@mapNotNull null
+    DoseSlot(parts[0].toLongOrNull() ?: return@mapNotNull null, parts[5], parts[1], parts[2],
+        parts[3].toIntOrNull() ?: return@mapNotNull null, parts[4].toIntOrNull() ?: return@mapNotNull null)
 }
 
 object DoseAlarms {

@@ -65,7 +65,8 @@ a Kotlin `intakeTimingLabel` in `SupplementsScreen.kt`). A `SupplementIntake` is
 `skipped` (`INTAKE_STATUSES`): a skipped dose answers its reminder and carries no amount, but uses no
 supply and counts as not taken in adherence, the caregiver figures and the hubs (whose payloads leave
 it out). The history keeps it as "Skipped". One dose answers one reminder (`log_intake`): a dose
-logged as taken replaces the skip it makes wrong, and a skip of a dose that is already answered adds
+logged as taken replaces the skip it makes wrong (without a named reminder: unless another is due
+within an hour or before), and a skip of a dose that is already answered adds
 nothing and returns that answer. The
 `SupplementCatalogItem` is Tier-0 reference data (NULL `family_id` = a seeded common
 supplement; ~34 are seeded) for quick-add.

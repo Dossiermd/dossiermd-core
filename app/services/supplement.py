@@ -2424,6 +2424,11 @@ async def _reminders_on(
     return [by_time[clock] for clock in sorted(by_time)]
 
 
+# A dose logged this long before a reminder is due is that reminder's.
+# TWIN: Android notify/DoseAlarms.kt `DOSE_TAKEN_EARLY_MS`, iOS Notify/DoseNotices.swift.
+DOSE_TAKEN_EARLY = datetime.timedelta(hours=1)
+
+
 def _answers(dose: SupplementIntake, reminder: CalendarEvent, day: datetime.date) -> bool:
     return dose.reminder_event_id == reminder.id and dose.reminder_on == day
 
@@ -2459,7 +2464,8 @@ async def _replaced_skip(
     """The skip on ``day`` that a dose taken now makes wrong.
 
     From a reminder: that reminder's own skip, or one that names no reminder and covers it. Logged
-    elsewhere, a dose is the skipped one taken after all, unless another dose was due by then."""
+    elsewhere, a dose is the skipped one taken after all, unless another dose was due by then or
+    within ``DOSE_TAKEN_EARLY``."""
     skips = sorted((d for d in doses if d.status == "skipped"), key=lambda d: d.reminder_time or "")
     if reminder is not None:
         own = next((d for d in doses if _answers(d, reminder, day)), None)
@@ -2469,10 +2475,12 @@ async def _replaced_skip(
             return None
         return next((d for d in skips if d.reminder_event_id is None), None)
     schedule = effective_schedule(supp)
-    zone = ZoneInfo(schedule.tz) if schedule is not None and schedule.tz else datetime.UTC
-    local = (taken_at or datetime.datetime.now(datetime.UTC)).astimezone(zone)
-    clock = local.strftime("%H:%M")
-    by_then = clock if local.date() == day else "" if local.date() < day else "24:00"
+    by_then = ""  # without the schedule's zone the time says nothing: better a reminder too many
+    if schedule is not None and schedule.tz:
+        at = (taken_at or datetime.datetime.now(datetime.UTC)) + DOSE_TAKEN_EARLY
+        local = at.astimezone(ZoneInfo(schedule.tz))
+        if local.date() >= day:
+            by_then = local.strftime("%H:%M") if local.date() == day else "24:00"
     skip = next((d for d in reversed(skips) if (d.reminder_time or "") <= by_then), skips[0])
     reminders = await _reminders_on(session, supp, day)
     covered = await covered_dose_reminders(session, [(e, day) for e in reminders])

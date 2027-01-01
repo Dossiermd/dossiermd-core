@@ -166,6 +166,14 @@ final class DoseNoticesTests: XCTestCase {
             XCTAssertEqual(covered(item(times: twice), queue), false)
         }
         XCTAssertEqual(covered(item(times: twice), [morning, taken]), true, "two doses taken")
+        // Taken shortly before the evening dose is due, or after: it is that one.
+        for at in ["18:50", "19:10"] {
+            let late = queuedDose(#"{"taken_at":"2026-12-22T\#(at):00Z"}"#)
+            XCTAssertEqual(covered(item(times: twice, extra: ["skipped_today": 1, "answered_times": ["08:00"]]), [late]), true, at)
+            XCTAssertEqual(covered(item(times: twice), [skip, late]), true, at)
+        }
+        let unnamed = queuedDose(#"{"taken_on":"2026-12-22","status":"skipped"}"#)
+        XCTAssertEqual(covered(item(times: twice), [unnamed, unnamed]), true, "both skipped")
     }
 
     /// TWIN: Android DoseSlotsTest `each logged dose covers the day's earliest reminder`.
@@ -465,8 +473,12 @@ final class DoseNoticesTests: XCTestCase {
     @MainActor
     func testADoseSnoozedPastMidnightComesBackOnlyWhileUnanswered() async {
         let late = "dose:s:2026-12-22:23:30"
-        for (doses, paused, waits) in [(0, false, true), (nil, false, true), (1, false, false), (0, true, false)] as [(Int?, Bool, Bool)] {
-            let f = fixture([item(times: ["23:30"])])
+        // Two doses that day and one answered: it can't tell which, so the reminder stays.
+        for (times, doses, paused, waits) in [
+            (["23:30"], 0, false, true), (["23:30"], nil, false, true), (["23:30"], 1, false, false), (["23:30"], 0, true, false),
+            (["22:00", "23:30"], 1, false, true), (["22:00", "23:30"], 2, false, false),
+        ] as [([String], Int?, Bool, Bool)] {
+            let f = fixture([item(times: times)])
             await f.start().value
             f.fake.fire(late)
             f.clock = Self.at("2026-12-22T22:35:00Z") // 23:35 in Zurich
@@ -475,7 +487,7 @@ final class DoseNoticesTests: XCTestCase {
             f.earlierDoses = doses
             if paused { f.regimen?.supplements = [] }
             await f.start().value
-            XCTAssertEqual(f.pendingIds.contains(late), waits, "doses \(String(describing: doses)), paused \(paused)")
+            XCTAssertEqual(f.pendingIds.contains(late), waits, "\(times), doses \(String(describing: doses)), paused \(paused)")
         }
     }
 

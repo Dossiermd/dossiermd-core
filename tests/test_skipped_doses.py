@@ -79,6 +79,7 @@ def _at(clock: str) -> str:
         (["08:00", "20:00"], ["skip", "take 08:00 @09:00"], ["20:00"], (1, 0)),
         # The evening dose was due by then: this is that one.
         (["08:00", "20:00"], ["skip 08:00", "take @20:10"], [], (1, 1)),
+        (["08:00", "20:00"], ["skip 08:00", "take @19:50"], [], (1, 1)),
         (["08:00", "20:00"], ["skip 08:00", "take 20:00 @20:10"], [], (1, 1)),
         # Skipped ahead: the next dose logged is the earlier one.
         (["08:00", "20:00"], ["skip 20:00", "take @07:50"], [], (1, 1)),

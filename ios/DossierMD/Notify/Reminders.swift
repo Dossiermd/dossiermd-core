@@ -226,10 +226,11 @@ enum Reminders {
                   logged < doseTarget(item, day: day) else { continue }
             // The feed lists it, so the doses so far were for other reminders: at least one more must cover it.
             let cover = max(1, doseCover(item, day: day, time: time, logged: logged))
-            earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone)
+            earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone, skips: dose.skips)
         }
         // A dose snoozed past midnight: logged or skipped since, on another device too, or its item paused
-        // or gone. It stays when that can't be read.
+        // or gone. The server gives that day's doses without their times, so it stays until all are
+        // answered, and when they can't be read.
         var settled: Set<String> = []
         for (id, dose) in publication.scheduledDoses(lease: lease) ?? [:] {
             guard let regimen, !dose.takenDown, dose.atMs > Int64(now().timeIntervalSince1970 * 1000),
@@ -239,7 +240,7 @@ enum Reminders {
                 continue
             }
             guard let logged = try? await io.dosesOn(lease.scope.familyId, item.id, slot.day) else { continue }
-            if doseCover(item, day: slot.day, time: slot.time, logged: logged) <= 0 { settled.insert(id) }
+            if logged >= doseTarget(item, day: slot.day) { settled.insert(id) }
         }
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await loggedHere(repo, familyId: lease.scope.familyId)
@@ -382,7 +383,8 @@ enum Reminders {
         let notice = notificationRequest(n, familyId: lease.scope.familyId, lockArmed: lockArmed, ownerStamp: lease.requestOwnerStamp)
         let request = timedRequest(notice, id: id, at: at, lockArmed: lockArmed)
         let dose = ScheduledDose(atMs: Int64(at.timeIntervalSince1970 * 1000), neutral: lockArmed,
-                                 cover: recorded?.cover ?? 1, zone: recorded?.zone ?? displayZone().identifier)
+                                 cover: recorded?.cover ?? 1, zone: recorded?.zone ?? displayZone().identifier,
+                                 skips: recorded?.skips ?? 0)
         return Task { _ = await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
     }
 
@@ -476,7 +478,7 @@ enum Reminders {
             guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
             for request in requests {
                 if let replacement = neutralReminderRequest(request, keepTrigger: true, currentOwnerStamp: lease.requestOwnerStamp) {
-                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true, cover: $0.cover, zone: $0.zone) }
+                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true, cover: $0.cover, zone: $0.zone, skips: $0.skips) }
                     _ = await publication.publish(replacement, lease: lease, recordShown: false, dose: dose)
                 }
             }
