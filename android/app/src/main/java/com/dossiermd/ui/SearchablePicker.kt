@@ -211,7 +211,7 @@ internal fun SearchPickerSheet(
 }
 
 @Composable
-private fun PickerOptionRow(label: String, hint: String?, chosen: Boolean, onClick: () -> Unit) {
+internal fun PickerOptionRow(label: String, hint: String?, chosen: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

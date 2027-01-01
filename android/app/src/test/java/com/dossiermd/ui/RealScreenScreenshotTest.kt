@@ -214,8 +214,6 @@ class RealScreenScreenshotTest {
     /** Six years and two months old: past every childhood dose, short of the adolescent ones. */
     private val childDob: String = LocalDate.now().minusYears(6).minusMonths(2).toString()
 
-    private val today: String = LocalDate.now().toString()
-
     private val members = """
         [
           {"id":"mem-1","display_name":"Robert Ellison","relationship_label":"Self",
@@ -404,15 +402,9 @@ class RealScreenScreenshotTest {
     fun `journal screen renders the author's own diary`() {
         routes = mapOf(
             "families/$FID/members" to members,
-            // Today's entry is dated relative to now ON PURPOSE, and it is the only relative
-            // date in the file. With no entry for today the card falls back to
-            // `promptForDate`, which rotates on the day of the year — the golden would then
-            // re-record itself every morning. Seeding today's entry pins the visible region to
-            // the editor's SAVED state instead, which is both stable and the more interesting
-            // picture: the text, the selected mood and the tags all come off the wire.
             "families/$FID/journal-entries" to """
                 [
-                  {"id":"je-1","member_id":"mem-1","entry_date":"$today",
+                  {"id":"je-1","member_id":"mem-1","entry_date":"2026-02-14",
                    "text":"Long walk after work, slept better than I have in weeks.",
                    "mood":4,"tags":["exercise","early night"],"record_ids":[]},
                   {"id":"je-2","member_id":"mem-1","entry_date":"2026-02-13",
@@ -427,18 +419,15 @@ class RealScreenScreenshotTest {
             "families/$FID/records" to "[]",
         )
         val repo = repository()
-        render { JournalScreen(repo, session(), preselectMemberId = "mem-1") }
+        render { JournalScreen(repo, session(), preselectMemberId = "mem-1", todayDate = LocalDate.of(2026, 2, 14)) }
         awaitText("Long walk after work")
         capture("screen-journal")
 
         shows("Journal")
         shows("Private to you")
         // The editor is seeded from today's saved entry rather than showing the day's prompt.
-        // Section headings are announced in natural case now (Common.kt SectionLabel a11y fix:
-        // `.uppercase()` is visual-only; semantics carry the original string).
-        shows("Edit today's entry")
-        compose.onNodeWithText("Tags & linked conditions", substring = true).performScrollTo().performClick()
-        shows("exercise, early night")
-        shows("day in a row")
+        shows("Saved")
+        shows("early night ✕")
+        shows("3 days in a row")
     }
 }

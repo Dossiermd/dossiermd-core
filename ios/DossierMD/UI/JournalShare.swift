@@ -140,14 +140,15 @@ struct JournalWordsNotSealed: Error {}
     return visibility == "family" ? journalWordsFromElsewhere(own, userId) : []
 }
 
-/// Who can see this journal: shown to the AUTHOR, or an unclaimed person's caregiver
+/// Who can see this journal: the line at the top of the page, the sheet it opens, and on the page
+/// itself whatever still needs the person. Shown to the AUTHOR, or an unclaimed person's caregiver
 /// (`authorUserId` nil), only.
 ///
 /// The author's words are sealed with their own key, so sharing also saves them again in a form the
-/// family can read, and making the journal private seals them again. The card finishes either one
-/// when the journal is next opened. That includes words a caregiver wrote before the person claimed
+/// family can read, and making the journal private seals them again. This finishes either one
+/// when the journal is next opened, also while the sheet is closed. That includes words a caregiver wrote before the person claimed
 /// the journal. Until then those stay unsealed, so the copy doesn't claim nobody else can read them.
-struct JournalVisibilityCard: View {
+struct JournalVisibility: View {
     let repo: DossierMDRepository
     let familyId: String
     let member: MemberDto
@@ -159,6 +160,9 @@ struct JournalVisibilityCard: View {
 
     @State private var busy = false
     @State private var asking = false
+    @State private var open = false
+    /// The question comes once the sheet is gone: nothing can be asked from under it.
+    @State private var asksNext = false
     @State private var progress: String?
     @State private var error: String?
     /// What the last sharing left out, also from before the entries on screen.
@@ -187,46 +191,67 @@ struct JournalVisibilityCard: View {
 
     var body: some View {
         let left = left
-        SectionCard("Who can see this") {
-            MutedText(
-                shared
-                    ? "Anyone in your family can read your entries. Only you can write them."
-                    : "Only you can open this journal in the app."
-            )
-            if busy {
-                if let progress { MutedText(progress) }
-            } else if !left.isEmpty {
-                Text(shared ? JournalShareCopy.NOT_SHARED : JournalShareCopy.NOT_LOCKED).font(.subheadline)
-                Button(shared ? JournalShareCopy.SHARE_HERE : JournalShareCopy.LOCK_HERE) {
-                    if shared, let authorUserId, !JournalShareAgreement.given(authorUserId, familyId, member.id) { asking = true }
-                    else { run(value, switched: true) }
+        let latestElsewhere = elsewhere.map(\.entry_date).max()
+        VStack(alignment: .leading, spacing: 12) {
+            JournalPrivacyLine(text: journalPrivacy(shared: shared, own: authorUserId != nil)) { open = true }
+            if (busy && progress != nil) || !left.isEmpty || latestElsewhere != nil || needsKey || error != nil {
+                SectionCard("Who can see this") {
+                    if busy {
+                        if let progress { MutedText(progress) }
+                    } else if !left.isEmpty {
+                        Text(shared ? JournalShareCopy.NOT_SHARED : JournalShareCopy.NOT_LOCKED).font(.subheadline)
+                        Button(shared ? JournalShareCopy.SHARE_HERE : JournalShareCopy.LOCK_HERE) {
+                            if shared, let authorUserId, !JournalShareAgreement.given(authorUserId, familyId, member.id) { asking = true }
+                            else { run(value, switched: true) }
+                        }
+                        .buttonStyle(.brandProminent)
+                    }
+                    if let latestElsewhere {
+                        Text(JournalElsewhereCopy.notShared(elsewhere.count, fmtDate(latestElsewhere))).font(.subheadline)
+                    }
+                    if needsKey && error != JournalShareCopy.NO_KEY { Text(JournalShareCopy.NO_KEY).font(.subheadline) }
+                    if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
                 }
-                .buttonStyle(.brandProminent)
             }
-            if let latest = elsewhere.map(\.entry_date).max() {
-                Text(JournalElsewhereCopy.notShared(elsewhere.count, fmtDate(latest))).font(.subheadline)
-            }
-            if needsKey && error != JournalShareCopy.NO_KEY { Text(JournalShareCopy.NO_KEY).font(.subheadline) }
-            if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
-            Button(shared ? "Make it private again" : "Share with my family") {
-                if shared { run("private", switched: true) }
-                else if authorUserId == nil { run("family", switched: true) }
-                else { asking = true }
-            }
-            .buttonStyle(.bordered)
-            .disabled(busy)
-            Text(
-                "Sharing lets them read, never write. Whoever holds this family's recovery "
-                    + "phrase can still restore a backup containing it."
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         }
+        .sheet(isPresented: $open, onDismiss: { if asksNext { asksNext = false; asking = true } }) { sheet }
         .confirmDialog(
             JournalShareCopy.title(unitName), isPresented: $asking, message: JournalShareCopy.body(unitName),
             confirmLabel: JournalShareCopy.CONFIRM, isDestructive: false
         ) { run("family", switched: true) }
         .task(id: "\(value)|\(leftKey)|\(busy)") { finish() }
+    }
+
+    private var explanation: String {
+        if authorUserId == nil {
+            return (shared ? "Anyone in your family can read these entries. " : "")
+                + "Caregivers with editing access can read and write until \(member.display_name) has their own account."
+        }
+        return shared
+            ? "Anyone in your family can read your entries. Only you can write them."
+            : "Only you can open this journal in the app."
+    }
+
+    private var sheet: some View {
+        JournalSheet(title: "Who can see this", closeLabel: "Close", onClose: { open = false }) {
+            Text(explanation)
+            MutedText(
+                "Sharing lets them read, never write. Whoever holds this family's recovery "
+                    + "phrase can still restore a backup containing it."
+            )
+            Button {
+                open = false
+                if shared { run("private", switched: true) }
+                else if authorUserId == nil { run("family", switched: true) }
+                else { asksNext = true }
+            } label: {
+                Text(shared ? "Make it private again" : authorUserId == nil ? "Share with the family" : "Share with my family")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy)
+        }
+        .presentationDetents([.medium, .large])
     }
 
     /// Finish what an interruption, another device or a save made while shared left.
@@ -283,5 +308,48 @@ struct JournalVisibilityCard: View {
             }
             await onChanged()
         }
+    }
+}
+
+/// The page's first line. TWIN: Android `JournalPrivacyLine`, web `journalPrivacy`.
+func journalPrivacy(shared: Bool, own: Bool) -> String {
+    (shared ? "Shared with your family." : own ? "Private to you." : "Caregivers only.") + " Never in reports or shares."
+}
+
+struct JournalPrivacyLine: View {
+    let text: String
+    var onOpen: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock").font(.footnote).foregroundStyle(Color.brandMutedFg).accessibilityHidden(true)
+            Text(text).font(.footnote).foregroundStyle(Color.brandMutedFg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let onOpen {
+                Button("Who can see this", action: onOpen).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+            }
+        }
+    }
+}
+
+/// The journal's pull-up sheets: a title with its close button over scrolling content.
+struct JournalSheet<Content: View>: View {
+    let title: String
+    let closeLabel: String
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(closeLabel, action: onClose).frame(minHeight: 44)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) { content }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(16)
     }
 }

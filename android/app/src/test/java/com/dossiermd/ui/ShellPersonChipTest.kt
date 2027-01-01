@@ -137,7 +137,7 @@ class ShellPersonChipTest {
         compose.awaitText("Everything tracked for")
         tab("Track").assertIsSelected()
         libraryRow("Journal").performScrollTo().performClick()
-        compose.awaitText("How was your day?")
+        compose.awaitText("How was Maya Ellison's day?")
         // Journal is a leaf, so it carries no row of sub-views at all.
         pill("Medications").assertDoesNotExist()
         tab("Track").assertIsSelected()

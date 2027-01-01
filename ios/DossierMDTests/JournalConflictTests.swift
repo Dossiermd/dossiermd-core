@@ -219,7 +219,7 @@ import XCTest
         let host = render(inScene: true)
         defer { host.close() }
         try await holds("What I saw.", host)
-        try await host.activate("Delete")
+        try await host.activate("Delete entry for \(fmtDate(LocalDate.now().description))")
         try await host.waitFor { AlertActions.presentedAlert() != nil }
         try await host.activate("Delete")
         try await host.waitFor { AlertActions.presentedAlert()?.message?.contains("Written on the laptop.") == true }
@@ -257,7 +257,7 @@ import XCTest
             $0.accessibilityLabel == "Save today's entry" && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled)
         })
         try await host.reveal("Recent entries")
-        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Delete" })
+        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel?.hasPrefix("Delete entry for") == true })
         try await holds("Mine.", host)
     }
 
@@ -351,7 +351,7 @@ import XCTest
         try await shows(JournalConflictCopy.RESTORED, host)
         try await holds("Half a thought", host)
         try await host.activate(JournalConflictCopy.DISCARD_DRAFT)
-        try await shows("Today's entry", host)
+        try await shows(label, host)
         let after = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         XCTAssertNil(after)
     }
@@ -383,7 +383,7 @@ import XCTest
         server.entries = entry("New words.", "r1")
         try await host.activate("Save today's entry")
         try await host.waitFor { (try? self.puts().count) == 1 }
-        try await shows("Edit today's entry", host)
+        try await shows("· Saved", host)
         _ = await repo.journalDrafts("user-1", "family-1", "m1") // after every earlier write
         XCTAssertEqual(try Data(contentsOf: file), bytes)
         try await shows(UnreadableDraftCopy.DISCARD, host)
@@ -471,7 +471,7 @@ import XCTest
         try await host.activate("Save today's entry")
         try await host.waitFor { (try? self.puts().count) == 1 }
         XCTAssertNil(try puts().first?.expected_updated_at, "the first save of a day says that none was saved")
-        try await shows("Edit today's entry", host)
+        try await shows("· Saved", host)
         // The day shows a captured save before the server has answered it; the draft goes after the answer.
         var after = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         for _ in 0..<250 where after != nil {

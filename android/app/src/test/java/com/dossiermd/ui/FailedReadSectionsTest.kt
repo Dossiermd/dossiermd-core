@@ -367,14 +367,14 @@ class FailedReadSectionsTest {
         api.on("$base/records", "{}", 503)
         val repo = api.repository()
         compose.renderScreen { JournalScreen(repo, testSession(), todayDate = today) }
-        openJournalDetails()
+        openConditionPicker()
         failsThenRecovers("$base/records", "this person's conditions", "No conditions recorded for this person yet.")
     }
 
-    private fun openJournalDetails() {
-        compose.awaitText("Tags & linked conditions")
+    private fun openConditionPicker() {
+        compose.awaitText("+ Link a condition")
         compose.settleFakeApi()
-        compose.onNodeWithText("Tags & linked conditions", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("+ Link a condition").performScrollTo().performClick()
     }
 
     @Test fun treatmentSectionSaysItFailedInsteadOfHiding() {

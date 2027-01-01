@@ -1,6 +1,25 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.background
+import com.dossiermd.ui.theme.ControlShape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,17 +29,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,7 +78,6 @@ import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.design.SectionLoading
-import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.moodColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -112,10 +127,35 @@ private val PROMPTS =
         "What are you grateful for today?",
     )
 
-private fun promptForDate(iso: String): String {
+// The same prompts when a caregiver writes for someone who has no login: same order, same length.
+private fun promptsAbout(name: String) =
+    listOf(
+        "How did $name's body feel today?",
+        "Any symptoms worth noting — when did they start or ease?",
+        "What affected $name's energy today?",
+        "How did $name sleep, and how did it show up today?",
+        "One thing that went well, and one that was hard.",
+        "Has anything changed in how $name is feeling since yesterday?",
+        "What's on $name's mind about their health right now?",
+        "Did anything trigger — or ease — how $name felt?",
+        "What did $name enjoy today?",
+        "Anything you'd want to remember to tell $name's doctor?",
+        "How's $name's stress, and what's driving it?",
+        "What was a good moment for $name today?",
+    )
+
+/** [about]: the person a caregiver writes for, or null in the writer's own journal. */
+internal fun promptForDate(iso: String, about: String? = null): String {
     val doy = java.time.LocalDate.parse(iso).dayOfYear
-    return PROMPTS[((doy % PROMPTS.size) + PROMPTS.size) % PROMPTS.size]
+    val prompts = about?.let(::promptsAbout) ?: PROMPTS
+    return prompts[((doy % prompts.size) + prompts.size) % prompts.size]
 }
+
+/** What today's entry asks. TWIN: web `journalQuestion`, iOS `journalQuestion`. */
+internal fun journalQuestion(about: String?): String = "How was ${about?.let { "$it's" } ?: "your"} day?"
+
+/** The server keeps ten tags on a day. */
+private const val MAX_TAGS = 10
 
 // --- journal visibility -----------------------------------
 // TWIN of web `lib/journal.ts` (isJournalAuthor / canReadJournal / canSetJournalVisibility)
@@ -526,26 +566,21 @@ fun JournalScreen(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); flushDraft[0]?.invoke() }
     }
-    var condQuery by remember(editor) { mutableStateOf("") }
+    var tagSheet by remember(editor) { mutableStateOf(false) }
+    var conditionSheet by remember(editor) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // The entry the person is asked about: the version they saw, whatever a refresh brings meanwhile.
     var toDelete by remember(session.me.id, fid, memberId) { mutableStateOf<JournalEntryOut?>(null) }
     // The day changed since: [toDelete] is now the newer entry, shown inside the question.
     var deleteChanged by remember(session.me.id, fid, memberId) { mutableStateOf(false) }
 
-    fun addFactor(f: String) {
-        if (!editor.tags.contains(f)) editor.tagsInput = (editor.tags + f).joinToString(", ")
-    }
+    // Someone without a login: the page names them, because "you" would mean the writer.
+    val about = activeMemberDto?.display_name?.takeIf { !isJournalAuthor(activeMemberDto, session.me.id) }
 
     ScreenColumn(
         "Journal",
         titleVariant = ScreenTitleVariant.PROMINENT,
-        intro = when {
-            !mayRead -> "A private daily journal"
-            activeMemberDto?.journal_visibility == "family" -> "Shared with your family · never in reports or shares"
-            isJournalAuthor(activeMemberDto, session.me.id) -> "Private to you · never in reports or shares"
-            else -> "Caregiver access · never in reports or shares"
-        },
+        intro = "A private daily journal".takeIf { !mayRead },
     ) {
         if (membersState?.isSuccess != true) {
             ListState(membersState, empty = "No people available.", onRetry = { refresh++ }) { }
@@ -570,10 +605,26 @@ fun JournalScreen(
             return@ScreenColumn
         }
 
-        if (streak > 0) {
-            Text("🔥 $streak day${if (streak == 1) "" else "s"} in a row", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
+        JournalPrivacyLine(
+            when {
+                activeMemberDto?.journal_visibility == "family" -> "Shared with your family."
+                about == null -> "Private to you."
+                else -> "Caregivers only."
+            } + " Never in reports or shares.",
+            onOpen = if (mayShare) ({ shareState.open = true }) else null,
+        )
+        if (mayShare && activeMemberDto != null) {
+            JournalVisibility(
+                repo, shareContext, scope, shareState, fid, activeMemberDto,
+                unitName = session.me.units.firstOrNull { it.id == fid }?.name ?: "your family",
+                authorUserId = session.me.id.takeIf { isJournalAuthor(activeMemberDto, it) },
+                entries = syncedEntries,
+                onChanged = { refresh++ },
+            )
         }
+
+        val streakText = if (streak > 0) "🔥 $streak day${if (streak == 1) "" else "s"} in a row" else null
+        if (!editable && streakText != null) Text(streakText, fontWeight = FontWeight.SemiBold)
 
         conflicts.forEach { (write, q) ->
             androidx.compose.runtime.key(write.idempotencyKey) {
@@ -616,25 +667,25 @@ fun JournalScreen(
         } else if (editable) {
             val isToday = day == todayIso
             val moved = ready && !sending && !landing && !dayLocked && editor.moved(dayRevision)
-            SectionCard(
-                if (!isToday) "Entry for ${fmtDate(day)}" else if (dayEntry == null) "Today's entry" else "Edit today's entry",
-            ) {
+            val question = if (isToday) journalQuestion(about) else "Entry for ${fmtDate(day)}"
+            SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (editor.text.isBlank()) {
-                    Text(
-                        promptForDate(day),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
+                // Side by side while both fit, else under each other.
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel(fmtDayHeading(day) + if (dayEntry != null && dayCapture == null) " · Saved" else "")
+                    streakText?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
                 }
+                Text(question, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(2.dp))
+                MoodRow(editor.mood, enabled = !locked) { editor.mood = it }
+                Spacer(Modifier.height(2.dp))
                 OutlinedTextField(
                     enabled = !locked,
                     value = editor.text,
                     onValueChange = { editor.text = it },
-                    label = { Text("How was your day?") },
+                    placeholder = { Text(promptForDate(day, about)) },
                     minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = question },
                 )
                 ClinicalTextError(editor.text)
                 // The editor is blank because the day is still loading or could not be read, not
@@ -662,114 +713,18 @@ fun JournalScreen(
                         }) { Text(JournalConflictCopy.DISCARD_DRAFT) }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("Mood", style = MaterialTheme.typography.labelMedium)
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MOODS.forEach { m ->
-                        ChoicePill(
-                            text = "${m.emoji} ${m.label}",
-                            selected = editor.mood == m.value,
-                            onClick = { editor.mood = if (editor.mood == m.value) null else m.value },
-                            enabled = !locked,
-                        )
-                    }
+                Spacer(Modifier.height(4.dp))
+                Text("Tags", style = MaterialTheme.typography.labelMedium)
+                TagPills(editor, suggestions = 4, enabled = !locked) {
+                    AddPill("More tags", enabled = !locked) { tagSheet = true }
                 }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FACTOR_SUGGESTIONS.filter { !editor.tags.contains(it) }.take(4).forEach { factor ->
-                        ChoicePill(
-                            text = "+ $factor",
-                            selected = false,
-                            onClick = { addFactor(factor) },
-                            role = androidx.compose.ui.semantics.Role.Button,
-                            enabled = !locked,
-                        )
+                Spacer(Modifier.height(4.dp))
+                Text("Linked conditions", style = MaterialTheme.typography.labelMedium)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    editor.conditions.forEach { id ->
+                        ChosenPill(recordName(id), "Unlink ${recordName(id)}", enabled = !locked) { editor.conditions = editor.conditions - id }
                     }
-                }
-                ExpandSection("Tags & linked conditions") {
-                OutlinedTextField(
-                    enabled = !locked,
-                    value = editor.tagsInput,
-                    onValueChange = { editor.tagsInput = it },
-                    label = { Text("Tags (comma-separated)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-                // One-tap factor suggestions (own tags aren't fetched here; curated list only).
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FACTOR_SUGGESTIONS.filter { !editor.tags.contains(it) }.take(12).forEach { f ->
-                        AssistChip(
-                            enabled = !locked,
-                            onClick = { addFactor(f) },
-                            label = { Text(f, style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                            },
-                        )
-                    }
-                }
-
-                // Condition linking — search the person's own records; selected shown as chips.
-                Spacer(Modifier.height(10.dp))
-                Text("Conditions", style = MaterialTheme.typography.labelMedium)
-                if (editor.conditions.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        editor.conditions.forEach { id ->
-                            FilterChip(
-                                enabled = !locked,
-                                selected = true,
-                                onClick = { editor.conditions = editor.conditions - id },
-                                label = { Text(recordName(id)) },
-                                trailingIcon = {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Unlink", modifier = Modifier.size(16.dp))
-                                },
-                            )
-                        }
-                    }
-                }
-                if (recordsState?.isSuccess != true) {
-                    ReadFactSection(recordsState.readFact(), "this person's conditions", onRetry = { recordsRetry++ }) {}
-                } else if (records.isEmpty()) {
-                    Text(
-                        if (recordsState?.getOrNull()?.complete == false) EMERGENCY_INCOMPLETE else "No conditions recorded for this person yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    OutlinedTextField(
-                        enabled = !locked,
-                        value = condQuery,
-                        onValueChange = { condQuery = it },
-                        label = { Text("Link a condition…") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    val matches =
-                        if (condQuery.isBlank()) emptyList()
-                        else
-                            records.filter {
-                                it.id !in editor.conditions && it.title.contains(condQuery.trim(), ignoreCase = true)
-                            }.take(6)
-                    if (matches.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            matches.forEach { r ->
-                                AssistChip(
-                                    enabled = !locked,
-                                    onClick = {
-                                        editor.conditions = editor.conditions + r.id
-                                        condQuery = ""
-                                    },
-                                    label = { Text(r.title, style = MaterialTheme.typography.labelSmall) },
-                                )
-                            }
-                        }
-                    }
-                }
-
+                    AddPill("+ Link a condition", enabled = !locked) { conditionSheet = true }
                 }
                 FormActionMessage(journalWrite.error, onRetry = journalWrite.retryAction,
                     failureRevision = journalWrite.failureRevision, onStartNewAfterReview = journalWrite.startNewAction)
@@ -825,7 +780,7 @@ fun JournalScreen(
                         return
                     }
                     error = null
-                    val sent = editor.draft.copy(text = rawText, tags = editor.tags.take(10))
+                    val sent = editor.draft.copy(text = rawText, tags = editor.tags.take(MAX_TAGS))
                     val base = editor.base
                     // Captures that will never be sent, refused or too old: this save replaces them.
                     val replaced = dayCaptures.map { it.idempotencyKey }.filter { it != journalWrite.snapshot?.key }
@@ -861,7 +816,7 @@ fun JournalScreen(
                             }
                         },
                         onSuccess = {
-                            val typed = editor.draft.copy(tags = editor.tags.take(10))
+                            val typed = editor.draft.copy(tags = editor.tags.take(MAX_TAGS))
                             // Words changed since (after a refusal that left the form open, then
                             // Retry) stay as unsaved words on top of what was just saved.
                             if (!changed && !typed.sameAs(sent)) editor.keepMine(sent, base)
@@ -888,22 +843,34 @@ fun JournalScreen(
                 }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
-        if (mayShare && activeMemberDto != null) {
-            JournalVisibilityCard(
-                repo, shareContext, scope, shareState, fid, activeMemberDto,
-                unitName = session.me.units.firstOrNull { it.id == fid }?.name ?: "your family",
-                authorUserId = session.me.id.takeIf { isJournalAuthor(activeMemberDto, it) },
-                entries = syncedEntries,
-                onChanged = { refresh++ },
-            )
+        SectionCard("Recent entries") {
+            // A read failure must never hide what this device captured, so anything merged in
+            // renders even when the list itself couldn't be loaded.
+            val listState = if (entries.isNotEmpty()) Result.success(entries) else entriesState
+            ListState(listState, empty = "No entries yet. Each day you save appears here.", onRetry = { refresh++ }) { list ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    list.sortedByDescending { it.entry_date }.forEach { e ->
+                        val queued = queuedByDay[e.entry_date]?.takeIf { it.id == e.id }
+                        // Swipe left reveals delete. The gesture never deletes — it opens the
+                        // confirm dialog below, which is what android/CLAUDE.md (UI conventions) requires of a
+                        // user-entered record. A read-only viewer gets no swipe at all, and a
+                        // queued day has no server row to delete yet.
+                        SwipeRow(
+                            end = if (!editable || queued != null || e.keyMissing) null else SwipeAction(
+                                label = "Delete",
+                                icon = Icons.Outlined.Delete,
+                                tone = Tone.CLAY,
+                            ) { deleteChanged = false; toDelete = e },
+                        ) {
+                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued, session.me.id) { deleteChanged = false; toDelete = e }
+                        }
+                    }
+                }
+            }
         }
 
-        error?.let { WriteError(it) }
-
-        ExpandSection("History & mood insights") {
         // On-device mood insights.
         if (entries.any { it.mood != null }) {
             // A night counts as "short" against THIS person's own 25th percentile — the same
@@ -940,35 +907,12 @@ fun JournalScreen(
                 brighter = impacts.filter { it.delta > 0 }.take(4),
                 harder = impacts.filter { it.delta < 0 }.take(4),
             )
-            Spacer(Modifier.height(12.dp))
         }
+    }
 
-        SectionCard("Recent entries") {
-            // A read failure must never hide what this device captured, so anything merged in
-            // renders even when the list itself couldn't be loaded.
-            val listState = if (entries.isNotEmpty()) Result.success(entries) else entriesState
-            ListState(listState, empty = "No entries yet.", onRetry = { refresh++ }) { list ->
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    list.sortedByDescending { it.entry_date }.forEach { e ->
-                        val queued = queuedByDay[e.entry_date]?.takeIf { it.id == e.id }
-                        // Swipe left reveals delete. The gesture never deletes — it opens the
-                        // confirm dialog below, which is what android/CLAUDE.md (UI conventions) requires of a
-                        // user-entered record. A read-only viewer gets no swipe at all, and a
-                        // queued day has no server row to delete yet.
-                        SwipeRow(
-                            end = if (!editable || queued != null || e.keyMissing) null else SwipeAction(
-                                label = "Delete",
-                                icon = Icons.Outlined.Delete,
-                                tone = Tone.CLAY,
-                            ) { deleteChanged = false; toDelete = e },
-                        ) {
-                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued, session.me.id) { deleteChanged = false; toDelete = e }
-                        }
-                    }
-                }
-            }
-        }
-        }
+    if (tagSheet) TagSheet(editor) { tagSheet = false }
+    if (conditionSheet) {
+        ConditionSheet(editor, records, recordsState, onRetry = { recordsRetry++ }) { conditionSheet = false }
     }
 
     toDelete?.let { entry ->
@@ -1100,27 +1044,29 @@ private fun JournalEntryRow(
     userId: String,
     onDelete: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            moodColor(e.mood)?.let { c ->
-                Spacer(
-                    Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(c),
-                )
-                Spacer(Modifier.width(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val mood = MOODS.firstOrNull { it.value == e.mood }
+        Box(
+            Modifier.padding(top = 7.dp).size(34.dp).clip(RoundedCornerShape(12.dp))
+                .background(moodColor(e.mood)?.copy(alpha = 0.22f) ?: MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (mood == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = "Mood: ${mood.label}" }),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (mood != null) Text(mood.emoji)
+            else Icon(Icons.Outlined.EditNote, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(fmtDayHeading(e.entry_date), fontWeight = FontWeight.SemiBold)
+                // The word carries the state; the tone only reinforces it.
+                queued?.let { StatusTag(it.statusLabel, it.tone) }
             }
-            Text(fmtDate(e.entry_date), fontWeight = FontWeight.SemiBold)
-            moodEmoji(e.mood)?.let {
-                Spacer(Modifier.width(8.dp))
-                Text(it)
-            }
-            // The word carries the state; the tone only reinforces it.
-            queued?.let {
-                Spacer(Modifier.width(8.dp))
-                StatusTag(it.statusLabel, it.tone)
-            }
-            Spacer(Modifier.weight(1f))
             if (editable) {
-                TextButton(onClick = onDelete) { Text("Delete") }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete entry for ${fmtDate(e.entry_date)}",
+                        modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         val note = unreadableNote(e, userId)
@@ -1160,5 +1106,157 @@ private fun JournalEntryRow(
                 }
             }
         }
+        }
     }
+}
+
+/** Who can read this journal, with the way to change it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JournalPrivacyLine(text: String, onOpen: (() -> Unit)?) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (onOpen != null) TextButton(onClick = onOpen) { Text("Who can see this") }
+    }
+}
+
+/** The five moods in one row; tapping the chosen one clears it. At a large text size they wrap. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MoodRow(chosen: Int?, enabled: Boolean, onChoose: (Int?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.4f) 3 else MOODS.size,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        MOODS.forEach { m ->
+            val selected = chosen == m.value
+            Column(
+                Modifier.weight(1f).alpha(if (enabled) 1f else 0.38f).clip(ControlShape)
+                    .background(if (selected) scheme.secondaryContainer else scheme.surfaceVariant)
+                    .border(1.5.dp, if (selected) scheme.primary else Color.Transparent, ControlShape)
+                    .selectable(selected = selected, enabled = enabled, role = Role.Checkbox) { onChoose(if (selected) null else m.value) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(m.emoji, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics {})
+                Text(m.label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddPill(text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    ChoicePill(text, selected = false, onClick = onClick, role = Role.Button, enabled = enabled)
+
+/** Something chosen for the entry; a tap takes it off again. */
+@Composable
+private fun ChosenPill(text: String, description: String, enabled: Boolean = true, onRemove: () -> Unit) =
+    ChoicePill("$text ✕", selected = true, onClick = onRemove, role = Role.Button, enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = description })
+
+private fun JournalEditorState.addTags(added: List<String>) {
+    tagsInput = (tags + added.filter { it !in tags }.distinct().take((MAX_TAGS - tags.size).coerceAtLeast(0))).joinToString(", ")
+}
+
+/** The day's tags, then one-tap suggestions while there is room for more, then [more]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagPills(editor: JournalEditorState, suggestions: Int, enabled: Boolean = true, more: @Composable () -> Unit = {}) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        editor.tags.forEach { tag ->
+            ChosenPill(tag, "Remove tag $tag", enabled) { editor.tagsInput = (editor.tags - tag).joinToString(", ") }
+        }
+        if (editor.tags.size < MAX_TAGS) FACTOR_SUGGESTIONS.filter { it !in editor.tags }.take(suggestions).forEach { f ->
+            AddPill("+ $f", enabled) { editor.addTags(listOf(f)) }
+        }
+        more()
+    }
+}
+
+@Composable
+private fun TagSheet(editor: JournalEditorState, onClose: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    fun add() { editor.addTags(typed.split(",").map { it.trim() }.filter { it.isNotEmpty() }); typed = "" }
+    // However the sheet closes, a typed tag is kept.
+    val close = { add(); onClose() }
+    val full = editor.tags.size >= MAX_TAGS
+    FormSheet(
+        asksToDiscard = false,
+        onDismissRequest = close,
+        title = { Text("Tags") },
+        confirmButton = { Button(onClick = close) { Text("Done") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    label = { Text("Type a tag of your own") },
+                    enabled = !full,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add() }),
+                    supportingText = { Text("Up to $MAX_TAGS tags on a day.") },
+                    trailingIcon = if (typed.isBlank()) null else ({ TextButton(onClick = { add() }) { Text("Add") } }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TagPills(editor, suggestions = FACTOR_SUGGESTIONS.size)
+            }
+        },
+    )
+}
+
+private const val CONDITION_ROWS = 50
+
+@Composable
+private fun ConditionSheet(
+    editor: JournalEditorState,
+    records: List<RecordOut>,
+    state: Result<RecordsRead>?,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    FormSheet(
+        asksToDiscard = false,
+        onDismissRequest = onClose,
+        title = { Text("Link a condition") },
+        confirmButton = { Button(onClick = onClose) { Text("Done") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state?.isSuccess != true) {
+                    ReadFactSection(state.readFact(), "this person's conditions", onRetry = onRetry) {}
+                } else if (records.isEmpty()) {
+                    MutedText(if (state.getOrNull()?.complete == false) EMERGENCY_INCOMPLETE else "No conditions recorded for this person yet.")
+                } else {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text("Search") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val matches = records.filter { it.title.contains(query.trim(), ignoreCase = true) }
+                    if (matches.isEmpty()) MutedText("No matches.")
+                    Column {
+                        matches.take(CONDITION_ROWS).forEach { r ->
+                            val linked = r.id in editor.conditions
+                            PickerOptionRow(r.title, null, linked) {
+                                editor.conditions = if (linked) editor.conditions - r.id else editor.conditions + r.id
+                            }
+                        }
+                    }
+                    if (matches.size > CONDITION_ROWS) MutedText("Type to find the other ${matches.size - CONDITION_ROWS}.")
+                }
+            }
+        },
+    )
 }

@@ -1,10 +1,12 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
@@ -103,7 +105,7 @@ class JournalConflictTest {
     private fun render(repo: DossierMDRepository) =
         compose.renderScreen { JournalScreen(repo, session, preselectMemberId = "mem-1", todayDate = today) }
 
-    private val field = hasText("How was your day?") and hasSetTextAction()
+    private val field = (hasContentDescription("How was ", substring = true) or hasContentDescription("Entry for ", substring = true)) and hasSetTextAction()
     private fun type(text: String) { compose.onNode(field).performScrollTo().performTextReplacement(text) }
     private fun holds(text: String) = compose.waitUntil(10_000) {
         compose.onAllNodes(field and hasText(text)).fetchSemanticsNodes().size == 1
@@ -124,7 +126,8 @@ class JournalConflictTest {
         release.countDown()
         compose.awaitText(JournalConflictCopy.CHANGED)
         holds("Typed before it loaded.")
-        compose.onNodeWithText("Written on the laptop.").assertExists()
+        // In the notice and in the list.
+        assertEquals(2, compose.countOf("Written on the laptop."))
         assertTrue("Save waits for the choice", compose.onAllNodes(hasText("Save today's entry") and isEnabled()).fetchSemanticsNodes().isEmpty())
 
         tap(JournalConflictCopy.KEEP_MINE)
@@ -155,7 +158,7 @@ class JournalConflictTest {
         fun reads() = api.requests.count { it.startsWith("GET") && it.contains("/journal-entries") }
         render(signedIn())
         holds("From another family.")
-        tap(MOODS.first { it.value == 4 }.let { "${it.emoji} ${it.label}" })
+        tap(MOODS.first { it.value == 4 }.let { it.label })
         tap("Save today's entry")
         until { puts.size == 1 }
         assertEquals(4, puts.single().mood)
@@ -177,7 +180,7 @@ class JournalConflictTest {
         stored = entry("", "r1").replace(""""mood":null""", """"mood":null,"author_user_id":"user-1","encrypted_text":"$mine"""")
         render(signedIn())
         holds("Mine alone.")
-        tap(MOODS.first { it.value == 4 }.let { "${it.emoji} ${it.label}" })
+        tap(MOODS.first { it.value == 4 }.let { it.label })
         tap("Save today's entry")
         until { puts.size == 1 }
         assertEquals(mine, puts.single().encrypted_text) // savesAre checks that the plain text is empty
@@ -268,8 +271,7 @@ class JournalConflictTest {
         }
         render(signedIn())
         holds("What I saw.")
-        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
-        tap("Delete")
+        compose.onNodeWithContentDescription("Delete entry for ", substring = true).performScrollTo().performClick()
         val confirm = hasText("Delete") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
         compose.onNode(confirm).performClick()
         compose.awaitText("This entry changed since you opened it. Nothing was deleted.")
@@ -288,8 +290,7 @@ class JournalConflictTest {
         }
         render(signedIn())
         holds("What I saw.")
-        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
-        tap("Delete")
+        compose.onNodeWithContentDescription("Delete entry for ", substring = true).performScrollTo().performClick()
         compose.onNode(hasText("Delete") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         compose.awaitText("This entry changed since you opened it. Nothing was deleted.")
         compose.onNodeWithText("Cancel").performClick()
@@ -317,8 +318,7 @@ class JournalConflictTest {
         type("Mine.")
         compose.waitForIdle()
         assertTrue(compose.onAllNodes(hasText("Save today's entry") and isEnabled()).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
-        assertEquals(0, compose.countOf("Delete"))
+        assertEquals(0, compose.onAllNodes(hasContentDescription("Delete entry for ", substring = true)).fetchSemanticsNodes().size)
         holds("Mine.")
     }
 
@@ -460,7 +460,7 @@ class JournalConflictTest {
         // Another login never sees it, and giving it up removes it and returns to today.
         assertEquals(StoredJournalDrafts(), runBlocking { repo.journalDrafts("user-2", FAMILY_ID, "mem-1") })
         tap(JournalConflictCopy.DISCARD_DRAFT)
-        compose.awaitText("Today's entry")
+        compose.awaitText("How was your day?")
         holds("")
         until { vault.read("user-1", FAMILY_ID, dataset) == null }
     }
