@@ -51,8 +51,16 @@ fun rankOptions(
 ): List<Pair<String, String>> = rankIndex(buildSearchIndex(options, keywords), query)
 
 // TWIN: iOS OptionSearch.swift — native picker scroll and announcement policy.
-fun pickerScrollIndex(options: List<Pair<String, String>>, query: String, value: String): Int =
-    if (foldForSearch(query).isEmpty()) options.indexOfFirst { it.first == value }.coerceAtLeast(0) else 0
+/** One part of a picker's list; [title] is null for a plain list. An option may be in two sections. */
+internal data class PickerSection(val title: String?, val options: List<Pair<String, String>>)
+
+/** The row an unsearched list opens on: the chosen one, or the top of a list with headings, whose
+ *  first section is the one to see. A search starts at its best result. */
+internal fun pickerScrollIndex(sections: List<PickerSection>, query: String, value: String): Int {
+    val plain = sections.singleOrNull()?.takeIf { it.title == null }
+    if (plain == null || foldForSearch(query).isNotEmpty()) return 0
+    return plain.options.indexOfFirst { it.first == value }.coerceAtLeast(0)
+}
 
 fun pickerAnnouncement(query: String, resultCount: Int): String? =
     if (foldForSearch(query).isNotEmpty() && resultCount == 0) "No matches for “$query”" else null

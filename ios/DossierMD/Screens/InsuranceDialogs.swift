@@ -178,11 +178,8 @@ struct PolicyDialog: View {
             MutedText("Your medical data is encrypted with a key unique to your family.")
             Field("Insurer", text: $insurer, placeholder: "e.g. Aegis Health")
             Field("Plan name (optional)", text: $planName)
-            MutedText("Coverage")
-            ChipRow(
-                options: [("", "—")] + COVERAGE_TYPES.map { ($0, coverageTypeLabel($0)) },
-                selected: coverageType
-            ) { coverageType = $0 }
+            SearchablePickerField(label: "Coverage", value: coverageType,
+                                  options: [("", "—")] + COVERAGE_TYPES.map { ($0, coverageTypeLabel($0)) }, onPick: { coverageType = $0 })
             Field("Policy number (optional)", text: $policyNumber)
             Field("Member number (optional)", text: $memberNumber)
             MoneyField("Deductible (optional)", text: $deductible)
@@ -360,11 +357,8 @@ struct ClaimDialog: View {
         ) {
             MutedText("Your medical data is encrypted with a key unique to your family.")
             Field("Provider (who billed)", text: $fields.provider)
-            MutedText("Status")
-            ChipRow(
-                options: CLAIM_STATUSES.map { ($0, claimStatusLabel($0)) },
-                selected: fields.statusV
-            ) { fields.statusV = $0 }
+            SearchablePickerField(label: "Status", value: fields.statusV,
+                                  options: CLAIM_STATUSES.map { ($0, claimStatusLabel($0)) }, onPick: { fields.statusV = $0 })
             MutedText("Policy")
             ChipRow(
                 options: [("", "—")] + policies.map { ($0.id, $0.insurer) },
@@ -546,11 +540,8 @@ struct ExpenseDialog: View {
         ) {
             MutedText("Your medical data is encrypted with a key unique to your family.")
             MoneyField("Amount", text: $fields.amount)
-            MutedText("Category")
-            ChipRow(
-                options: EXPENSE_CATEGORIES.map { ($0, expenseCategoryLabel($0)) },
-                selected: fields.category
-            ) { fields.category = $0 }
+            SearchablePickerField(label: "Category", value: fields.category,
+                                  options: EXPENSE_CATEGORIES.map { ($0, expenseCategoryLabel($0)) }, onPick: { fields.category = $0 })
             DateField("Date", value: fields.expenseDate) { fields.expenseDate = $0 }
             Field("Paid to (optional)", text: $fields.paidTo)
             Field("Currency (e.g. USD)", text: $fields.currency)

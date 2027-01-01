@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { CaptureRangeContext } from "@/components/CaptureRangeContext";
@@ -22,6 +22,7 @@ import {
 } from "@/components/MeasurementReadingFields";
 import type { CaptureDraft } from "@/lib/measurementSummary";
 import { DeceasedNotice } from "@/components/DeceasedNotice";
+import { MeasurementPicker } from "@/components/MeasurementPicker";
 import { MeasurementUnitField } from "@/components/MeasurementUnitField";
 import { MemberSelect } from "@/components/MemberSelect";
 import { Button } from "@/components/ui/button";
@@ -35,7 +36,7 @@ import {
 } from "@/components/ui/dialog";
 import { Combobox } from "@/components/ui/combobox";
 import { Field } from "@/components/ui/label";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useFormWrite, type WriteAck, type WriteOwner, type WriteSnapshot } from "@/lib/useFormWrite";
@@ -65,7 +66,6 @@ import {
 import { ownWrite } from "@/lib/realtime";
 import { dropsCreateKey } from "@/lib/idempotency";
 import {
-  METRICS,
   glucoseDefaultUnit,
   measurementSeriesKey,
   metricDefaultUnit,
@@ -74,6 +74,8 @@ import {
   seriesLabel,
 } from "@/lib/schedule";
 import { CLOCK_AHEAD, refusedAsFuture } from "@/lib/readingClock";
+import { customMetricNames, newestFirst } from "@/lib/measurementPicker";
+import { measurementIndexQuery } from "@/lib/useMeasurementSeries";
 import { useMeasurementBounds } from "@/lib/useMeasurementBounds";
 import type { Measurement, Member, MetricType } from "@/lib/types";
 import { measurementForComputation, normaliseMeasurementUnit } from "@/lib/units";
@@ -178,6 +180,8 @@ export function AddMeasurementDialog({
   };
   const [metric, setMetric] = useState<MetricType>(defaultMetric);
   const [customName, setCustomName] = useState(defaultCustom);
+  // A series of the person's own that is still being named, rather than one picked by its name.
+  const [naming, setNaming] = useState(false);
   const [unit, setUnit] = useState(() => initialUnit ?? rememberedUnit(defaultMetric, unitSystem, user?.country));
   const [mode, setMode] = useState<"single" | "day">(initialMode);
   const [value, setValue] = useState("");
@@ -201,22 +205,24 @@ export function AddMeasurementDialog({
   const subject = members?.find((m) => m.id === subjectId) ?? (heldFor?.id === subjectId ? heldFor : member);
   const paired = metricIsPaired(metric);
   const isOther = metric === "other";
+  const pickedSeries = !isOther ? metric : naming || !customName ? "other" : `other:${customName}`;
+  const [openedSeries, setOpenedSeries] = useState<string>(pickedSeries);
+  const recent90 = useQuery({ ...measurementIndexQuery(familyId, subject.id), enabled: open });
   // Local "today" (YYYY-MM-DD) — caps the date picker so no future date is selectable.
   const today = todayIso();
 
-  // With a person picker there is no page-supplied `knownCustom` for whoever is picked, so
-  // ask for that person's own custom series names (a Tier-0 field) — reusing one keeps the
-  // series whole instead of starting "keytones" beside "Ketones".
-  const customNames = useQuery({
-    queryKey: ["measurements", familyId, subject.id, "custom-names"],
-    queryFn: () =>
-      api.listMeasurements(familyId, { member_id: subject.id, metric_type: "other", limit: 200 }),
-    enabled: open && !!members && isOther,
-    select: (rows) => [
-      ...new Set(rows.map((m) => m.custom_metric).filter((n): n is string => !!n)),
-    ],
+  // The newest reading of every series over ten years: the person's own ones stay listed, and reusing
+  // a name keeps the series whole instead of starting "keytones" beside "Ketones".
+  const newestReadings = useQuery({
+    queryKey: ["measurements", familyId, subject.id, "newest-of-each"],
+    queryFn: () => api.listLatestMeasurements(familyId, { member_id: subject.id, active_days: 3650 }),
+    enabled: open,
   });
-  const suggestions = members ? (customNames.data ?? []) : knownCustom;
+  // A failed read leaves the usual three tiles.
+  const readings = useMemo(() => recent90.isPending || newestReadings.isPending ? undefined
+    : [...new Map([...(recent90.data?.readings ?? []), ...(newestReadings.data ?? [])].map((m) => [m.id, m])).values()],
+  [recent90.isPending, recent90.data, newestReadings.isPending, newestReadings.data]);
+  const suggestions = members ? customMetricNames(newestReadings.data ?? []) : knownCustom;
 
   // The account zone every typed wall time is read in (strict, gap-refusing candidates).
   const zone = effectiveTimeZone();
@@ -258,9 +264,16 @@ export function AddMeasurementDialog({
   };
 
   useEffect(() => setOffsetAt(null), [date, time]);
-  const onMetricChange = (m: MetricType) => {
+  const pickSeries = (series: string, newName?: string) => {
+    const m = (series.startsWith("other:") ? "other" : series) as MetricType;
+    const name = newName ?? (m === "other" ? series.slice(6) : "");
+    if (series === pickedSeries && (newName === undefined || name === customName)) return;
     setMetric(m);
-    setUnit(rememberedUnit(m, unitSystem, country));
+    setNaming(series === "other");
+    setCustomName(name);
+    // A custom series keeps the unit it was last logged in.
+    const last = m === "other" ? newestFirst(readings ?? []).find((r) => measurementSeriesKey(r) === series) : undefined;
+    setUnit(last?.unit ?? rememberedUnit(m, unitSystem, country));
     setValue("");
     setValue2("");
   };
@@ -351,6 +364,9 @@ export function AddMeasurementDialog({
     setTime("");
     setNotes("");
     setCustomName("");
+    setNaming(false);
+    // A series of the previous person's own is never offered to the next one.
+    setOpenedSeries((s) => s.startsWith("other:") ? "other" : s);
     setFormError(null);
     setConfirmLeave(false);
     setReviewed(false);
@@ -479,6 +495,8 @@ export function AddMeasurementDialog({
     setMetric(defaultMetric);
     setUnit(initialUnit ?? rememberedUnit(defaultMetric, unitSystem, country));
     setCustomName(defaultCustom);
+    setNaming(false);
+    setOpenedSeries(defaultMetric === "other" && defaultCustom ? `other:${defaultCustom}` : defaultMetric);
     setMode(initialMode);
     if (initialMode === "day") setDate((d) => d || todayIso());
     // Reopening an unresolved attempt must never seed over its original controls.
@@ -687,16 +705,11 @@ export function AddMeasurementDialog({
         <MemberSelect id="ms-member" members={members} value={subject.id} onChange={setSubjectId} />
       )}
       <DeceasedNotice person={subject} />
-      <Field label="Measurement" htmlFor="ms-metric">
-        <Select id="ms-metric" value={metric} onChange={(e) => onMetricChange(e.target.value as MetricType)}>
-          {METRICS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      {isOther && (
+      <MeasurementPicker opened={openedSeries} picked={pickedSeries} user={user}
+        readings={readings}
+        disabled={mode === "day" ? dayStarted : write.editsLocked}
+        onPick={(series) => pickSeries(series)} onCreate={(name) => pickSeries("other", name)} />
+      {pickedSeries === "other" && (
         <Field
           label="Measurement name"
           htmlFor="ms-custom"
@@ -706,7 +719,7 @@ export function AddMeasurementDialog({
             id="ms-custom"
             required
             value={customName}
-            onChange={setCustomName}
+            onChange={(name) => { setNaming(true); setCustomName(name); }}
             items={suggestions.map((n) => ({ label: n }))}
             placeholder="e.g. Ketones, Cravings, Mood (AM)"
           />
@@ -828,20 +841,19 @@ export function AddMeasurementDialog({
                 document.getElementById("ms-value")?.focus();
               }}>Go back</Button>
             )}
-            <div className="flex flex-wrap gap-2 [&_button]:min-h-11">
-              <Button type="button" variant="outline" onClick={() => requestOpen(false)}>Cancel</Button>
-              <Button type="button" variant="ghost" disabled={unresolved} onClick={() => switchMode("day")}>Enter several readings</Button>
-            </div>
-            <Button type="button" variant="outline" className="w-full min-h-11" disabled={write.editsLocked}
-              onClick={() => submitSingle("another")}>
-              {softPrompt && confirmedUnusual ? "Save anyway & add another" : "Save & add another"}
-            </Button>
             <Button type="submit" className="w-full" disabled={write.editsLocked}>
               {write.busy && <Spinner className="size-4 text-primary-foreground" />}
               {/* The label follows the action: the first "Save" acknowledges the concern shown
                   above; only then does the button read "Save anyway" — and that click saves. */}
               {softPrompt && confirmedUnusual ? "Save anyway" : "Save"}
             </Button>
+            <div className="flex flex-wrap justify-evenly gap-2 [&_button]:min-h-11">
+              <Button type="button" variant="ghost" disabled={write.editsLocked} onClick={() => submitSingle("another")}>
+                {softPrompt && confirmedUnusual ? "Save anyway & add another" : "Save & add another"}
+              </Button>
+              <Button type="button" variant="ghost" disabled={unresolved} onClick={() => switchMode("day")}>Enter several readings</Button>
+              <Button type="button" variant="ghost" onClick={() => requestOpen(false)}>Cancel</Button>
+            </div>
           </div>
           ) : (
           <div className="mt-4 space-y-4">

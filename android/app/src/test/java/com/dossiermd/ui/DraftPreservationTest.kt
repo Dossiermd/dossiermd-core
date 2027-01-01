@@ -87,7 +87,7 @@ class DraftPreservationTest {
                 AddMeasurementDialog("robert", {}, { saved = it }, initialCapturedAt = captured.value)
             }
         }
-        compose.onNodeWithText("Heart rate", substring = false).performClick()
+        compose.pickMeasurement("Heart rate")
         compose.onNodeWithContentDescription("Heart rate value").performScrollTo().performTextInput("78")
         compose.onNodeWithText("Note", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Optional note").performTextInput("After breakfast")

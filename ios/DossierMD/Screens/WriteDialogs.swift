@@ -567,6 +567,13 @@ struct AddEventDialog: View {
         isPresented?.wrappedValue = false
     }
 
+    /// A medication's reminders come from its own schedule, so it is offered only for an event that has it.
+    private var eventTypeOptions: [(String, String)] {
+        let offered = EVENT_TYPES.filter { $0.0 != "medication" }
+        guard let own = existing?.event_type, !offered.contains(where: { $0.0 == own }) else { return offered }
+        return offered + [(own, label(own))]
+    }
+
     var body: some View {
         DialogSheet(
             title: dialogTitle,
@@ -619,9 +626,8 @@ struct AddEventDialog: View {
                 }
             }
             if !reminderMode && !draftMode && !custom && !isSleep {
-                MutedText("Type")
-                // A medication's reminders come from its own schedule.
-                ChipRow(options: EVENT_TYPES.filter { $0.0 != "medication" || existing?.event_type == "medication" }, selected: type) { type = $0 }
+                SearchablePickerField(label: "Type", value: type, 
+                                      options: eventTypeOptions, onPick: { type = $0 })
             }
             if offerScreenings && type == "screening" && !draftMode {
                 SearchablePickerField(
@@ -631,11 +637,7 @@ struct AddEventDialog: View {
                     supportingText: "Choose one to count this on the Screening page.")
             }
             if isMeasurement {
-                MutedText("What to record each time")
-                ChipRow(
-                    options: METRIC_OPTIONS.map { ($0.0, prettyMetric($0.0, nil)) } + [("other", "Other")],
-                    selected: metric
-                ) { m in
+                MetricPickerField(label: "What to record each time", metric: metric) { m in
                     metric = m
                     if m != "other" { customMetric = "" }
                 }
@@ -1126,8 +1128,12 @@ struct AddRecordDialog: View {
             if let onDelete { DeleteRow(noun: "record", onDelete: onDelete).disabled(submit.saving || offlineState.offline) }
             // The type is chosen on create only; an edit keeps the record's type (twin: web RecordForm).
             if existing == nil && allowedTypes.count > 1 {
-                MutedText("Type")
-                ChipRow(options: allowedTypes.map { ($0, label($0)) }, selected: type) { type = $0 }
+                if allowedTypes.count <= 3 {
+                    MutedText("Type")
+                    ChipRow(options: allowedTypes.map { ($0, label($0)) }, selected: type) { type = $0 }
+                } else {
+                    SearchablePickerField(label: "Type", value: type, options: allowedTypes.map { ($0, label($0)) }, onPick: { type = $0 })
+                }
             }
             Field(isMed ? "Medication" : "Title", text: Binding(get: { title }, set: {
                 selection.retain(title: $0, scope: selectionScope)

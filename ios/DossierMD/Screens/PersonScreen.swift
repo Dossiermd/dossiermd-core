@@ -912,6 +912,8 @@ struct AddMeasurementDialog: View {
     var memberName: String? = nil
     /// Whose reading this is, when the roster is at hand.
     var member: MemberDto? = nil
+    /// The account, for the units of the last readings shown in the measurement list.
+    var me: Me? = nil
     // TWIN: Android AddMeasurementDialog saves the attempt beside its fields on recreation. The
     // attempt lives in the session's CreateSubmitStore: a person switch
     // hides an unresolved reading, returning restores it and reseeds the form.
@@ -936,6 +938,9 @@ struct AddMeasurementDialog: View {
 
     @State private var metric: String
     @State private var customName: String
+    // The tile or list row chosen: a series key, where plain "other" is a new series still being named.
+    @State private var openedSeries: String
+    @State private var pickedSeries: String
     @State private var unit: String
     @State private var value = ""
     @State private var value2 = ""
@@ -967,6 +972,8 @@ struct AddMeasurementDialog: View {
     // The logged series' own newest reading (limit 1) — the big-jump baseline.
     @State private var reference: LoadState<MeasurementReferenceOut?> = .loading
     @State private var prevRows: LoadState<[MeasurementOut]> = .loading
+    // What the person measured lately names the shortcut tiles. A failed read leaves the usual three.
+    @State private var recentReadings: LoadState<[MeasurementOut]> = .loading
     @FocusState private var valueFocused: Bool
 
     init(
@@ -992,7 +999,8 @@ struct AddMeasurementDialog: View {
         importRoute: String? = nil,
         onImport: ((String) -> Void)? = nil,
         memberName: String? = nil,
-        member: MemberDto? = nil
+        member: MemberDto? = nil,
+        me: Me? = nil
     ) {
         self.memberId = memberId
         self.onDismiss = onDismiss
@@ -1017,10 +1025,14 @@ struct AddMeasurementDialog: View {
         self.onImport = onImport
         self.memberName = memberName
         self.member = member
+        self.me = me
         self._mode = State(initialValue: editing == nil ? initialMode : .single)
         let m = editing?.metric_type ?? lockedMetric ?? defaultMetric
         self._metric = State(initialValue: m)
         self._customName = State(initialValue: editing?.custom_metric ?? defaultCustom)
+        let series = pickedSeriesKey(m, editing?.custom_metric ?? defaultCustom)
+        self._openedSeries = State(initialValue: series)
+        self._pickedSeries = State(initialValue: series)
         self._unit = State(initialValue: editing.map { $0.unit ?? "" } ?? initialUnit ?? rememberedUnit(m, country))
         self._value = State(initialValue: editing.map { formatDecimalInput($0.value) } ?? "")
         self._value2 = State(initialValue: editing.flatMap { $0.value2 }.map { formatDecimalInput($0) } ?? "")
@@ -1182,12 +1194,26 @@ struct AddMeasurementDialog: View {
         time = readingClock(capturedAt)
         metric = sent.metric_type
         customName = sent.custom_metric ?? defaultCustom
+        pickedSeries = pickedSeriesKey(metric, customName)
         unit = sent.unit ?? ""
         value = formatDecimalInput(sent.value)
         value2 = sent.value2.map { formatDecimalInput($0) } ?? ""
         notes = sent.notes ?? ""
         typedTime = !snapshot.takenNow
         return true
+    }
+
+    private func selectSeries(_ series: String, name: String? = nil) {
+        guard !editsLocked, series != pickedSeries || (name != nil && name != customName) else { return }
+        let name = name ?? readingSeriesCustom(series)
+        pickedSeries = series
+        metric = readingSeriesMetric(series)
+        customName = name
+        // A custom series keeps the unit it was last logged in.
+        unit = metric != "other" ? rememberedUnit(metric, country) : (recentReadings.value ?? []).filter { seriesKeyOf($0) == series }
+            .max { measuredMillis($0.measured_at) < measuredMillis($1.measured_at) }?.unit ?? ""
+        value = ""
+        value2 = ""
     }
 
     var body: some View {
@@ -1202,6 +1228,18 @@ struct AddMeasurementDialog: View {
         }
     }
 
+    private var saveAnother: some View {
+        Button(softPrompt != nil && confirmedSoft ? "Save anyway & add another" : "Save & add another") { save(.another) }
+            .frame(minHeight: 44)
+            .disabled(!valid || editsLocked || draftError != nil)
+            .accessibilityIdentifier("measurement-entry-save-another")
+    }
+
+    private var enterSeveral: some View {
+        Button("Enter several readings") { mode = .day }
+            .frame(minHeight: 44).disabled(submit.snapshot != nil || isSaving)
+    }
+
     private var singleBody: some View {
         NavigationStack {
             ScrollView {
@@ -1209,19 +1247,14 @@ struct AddMeasurementDialog: View {
                     VStack(alignment: .leading, spacing: 8) {
                         DeceasedNotice(person: member)
                         if lockedMetric == nil && editing == nil {
-                            ChipRow(
-                                options: METRIC_OPTIONS.map { ($0.0, prettyMetric($0.0, nil)) } +
-                                    // "Other" reveals a free-text name to build a custom series.
-                                    [("other", "Other")],
-                                selected: metric
-                            ) { m in
-                                metric = m
-                                unit = m == "other" ? "" : rememberedUnit(m, country)
-                                value = ""
-                                value2 = ""
-                            }
+                            MeasurementPicker(
+                                opened: openedSeries, picked: pickedSeries,
+                                readings: recentReadings.isLoading ? nil : recentReadings.value ?? [],
+                                me: me, today: today(),
+                                onPick: { selectSeries($0) },
+                                onCreate: { selectSeries("other", name: $0) })
                         }
-                        if isOther && editing == nil {
+                        if pickedSeries == "other" && editing == nil {
                             Field("Measurement name", text: $customName, placeholder: "e.g. Ketones, Cravings, Mood (AM)")
                             if !customSuggestions.isEmpty {
                                 ChipRow(
@@ -1277,12 +1310,11 @@ struct AddMeasurementDialog: View {
                         MultilineField("Notes", text: $notes)
                         if let savedNote { Text(savedNote).font(.callout) }
                         if creates {
-                            Button(softPrompt != nil && confirmedSoft ? "Save anyway & add another" : "Save & add another") { save(.another) }
-                                .buttonStyle(.bordered).frame(minHeight: 44)
-                                .disabled(!valid || editsLocked || draftError != nil)
-                                .accessibilityIdentifier("measurement-entry-save-another")
-                            Button("Enter several readings") { mode = .day }
-                                .frame(minHeight: 44).disabled(submit.snapshot != nil || isSaving)
+                            // Side by side, or stacked where the words need the width.
+                            ViewThatFits(in: .horizontal) {
+                                HStack { saveAnother; Spacer(minLength: 16); enterSeveral }
+                                VStack(alignment: .leading, spacing: 8) { saveAnother; enterSeveral }
+                            }
                         }
                     }
                     .disabled(editsLocked)
@@ -1333,6 +1365,10 @@ struct AddMeasurementDialog: View {
             guard let repo, familyId != nil else { return nil }
             return try await repo.api.measurementReference()
         }
+        .loadTask(id: "\(familyId ?? "")|\(memberId)|recent-series", into: $recentReadings) {
+            guard editing == nil, lockedMetric == nil, let repo, let familyId else { return [] }
+            return try await pickerReadings(repo.api, familyId, memberId)
+        }
         .loadTask(id: ("\(memberId)|\(metric)|prev") + "|\(displayZone().identifier)", into: $prevRows) {
             guard editing == nil, let repo, let familyId, hasJumpRule(metric) else { return [] }
             return try await repo.api.measurements(familyId, memberId: memberId, metricType: metric, limit: 1)
@@ -1358,6 +1394,8 @@ struct AddMeasurementDialog: View {
             typedTime = false
             metric = lockedMetric ?? defaultMetric
             customName = defaultCustom
+            openedSeries = pickedSeriesKey(metric, customName)
+            pickedSeries = openedSeries
             unit = initialUnit ?? rememberedUnit(metric, country)
             value = ""
             value2 = ""

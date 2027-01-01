@@ -100,7 +100,8 @@ export function committedCreateServer(path: string, reads: Record<string, unknow
           if (Object.prototype.hasOwnProperty.call(reads, url.pathname)) return response(reads[url.pathname]);
           if (url.pathname === "/api/measurement-reference") return response({ version: 1, metrics: [] });
           // The measurement page and cards also read the complete-data summary: none yet.
-          if (url.pathname.endsWith("/measurements/summary")) return response([]);
+          if (/\/measurements\/(summary|latest)$/.test(url.pathname)) return response([]);
+          if (url.pathname.endsWith("/measurements/index")) return response({ complete: true, readings: [] });
           if (url.pathname === path) return response([]);
         }
         throw new Error(`Unmatched fixture: ${init?.method ?? "GET"} ${url.pathname}`);

@@ -554,11 +554,9 @@ private struct VoiceRowEditor: View {
             if VoiceLabels.lowConfidence(row.kind, row.confidence) {
                 Text(VoiceLabels.LOW_CONFIDENCE).font(.footnote).foregroundStyle(Color.brandMutedFg)
             }
-            MutedText("Type")
-            ChipRow(
-                options: VoiceLabels.LOGGABLE_KINDS.map { ($0, VoiceLabels.kindLabel($0)) },
-                selected: row.kind
-            ) { k in if k != row.kind { row = row.withKind(k, today: today) } }
+            SearchablePickerField(label: "Type", value: row.kind,
+                                  options: VoiceLabels.LOGGABLE_KINDS.map { ($0, VoiceLabels.kindLabel($0)) },
+                                  onPick: { k in if k != row.kind { row = row.withKind(k, today: today) } })
 
             if loggable {
                 MutedText("Person")
@@ -644,8 +642,7 @@ private struct VoiceRowEditor: View {
         case "food":
             foodFields
         case "exercise":
-            MutedText("Activity")
-            ChipRow(options: ACTIVITY_OPTIONS, selected: row.activityType) { row.activityType = $0 }
+            SearchablePickerField(label: "Activity", value: row.activityType, options: ACTIVITY_OPTIONS, onPick: { row.activityType = $0 })
             HStack(alignment: .top, spacing: 8) {
                 Field("Minutes", text: $row.exerciseMinutes, keyboard: .numberPad)
                 DecimalField(imperial ? "Distance (mi)" : "Distance (km)", text: $row.distance, error: row.distance.trimmed.isEmpty || parseNumber(row.distance) != nil ? nil : DECIMAL_HINT) { _, _ in }
@@ -656,11 +653,7 @@ private struct VoiceRowEditor: View {
     }
 
     @ViewBuilder private var measurementFields: some View {
-        MutedText("Measurement")
-        ChipRow(
-            options: METRIC_OPTIONS.map { ($0.0, metricLabel($0.0)) } + [("other", "Custom…")],
-            selected: row.metricType
-        ) { m in
+        MetricPickerField(label: "Measurement", metric: row.metricType) { m in
             if m != row.metricType {
                 row.metricType = m
                 row.unit = m == "other" ? "" : rememberedUnit(m, country)
@@ -700,11 +693,10 @@ private struct VoiceRowEditor: View {
     }
 
     @ViewBuilder private var symptomFields: some View {
-        MutedText("Symptom")
         let known = EPISODE_KINDS.contains { $0.0 == row.symptomKind }
         let kinds = (!row.symptomKind.isEmpty && !known)
             ? [(row.symptomKind, episodeKindLabel(row.symptomKind))] + EPISODE_KINDS : EPISODE_KINDS
-        ChipRow(options: kinds, selected: row.symptomKind) { row.symptomKind = $0 }
+        SearchablePickerField(label: "Symptom", value: row.symptomKind, options: kinds, onPick: { row.symptomKind = $0 })
         MutedText("Severity (0–10)")
         ChipRow(
             options: [("", "Not set")] + (0 ... 10).map { (String($0), String($0)) },

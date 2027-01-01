@@ -116,7 +116,7 @@ automatically. Use:
 | `DateField`/`TimeField` (ui/Pickers.kt) | same names in UI/Pickers.swift (store ISO, display via DateFormat prefs) |
 | `FilterChip` rows | `ChipRow` / `Chip` (UI/Common.swift) |
 | `DropdownMenu` pickers | `MenuPicker` (UI/Common.swift) |
-| `SearchablePicker` | `SearchablePicker` (UI/SearchablePicker.swift) |
+| `SearchablePickerField` / `SearchPickerSheet`: one choice from more than about five; pills (`ChipRow`) for fewer | same names in UI/SearchablePicker.swift |
 | `CircularProgressIndicator` | `ProgressView` / `CenteredLoader` |
 | `SnackbarHost` messages | `.toast(message:)` helper (UI/Common.swift) |
 | `Canvas` charts | SwiftUI `Canvas` — port the draw math verbatim |

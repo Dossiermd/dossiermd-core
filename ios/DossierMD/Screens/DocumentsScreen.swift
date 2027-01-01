@@ -195,8 +195,7 @@ struct DocumentsScreen: View {
                     options: [("", "All people")] + personOptions(members.value ?? []),
                     selected: memberId
                 ) { memberId = $0 }
-                MutedText("Type")
-                ChipRow(options: [("", "All types")] + DOCUMENT_TYPE_FILTERS, selected: type) { type = $0 }
+                SearchablePickerField(label: "Type", value: type, options: [("", "All types")] + DOCUMENT_TYPE_FILTERS, onPick: { type = $0 })
                 if !years.isEmpty {
                     MutedText("Year")
                     ChipRow(options: [("", "All years")] + years.map { ($0, $0) }, selected: year) { year = $0 }

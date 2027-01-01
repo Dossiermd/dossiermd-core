@@ -738,9 +738,7 @@ describe("MeasurementsPage sparse series", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Log Mood" }));
     const dialog = await screen.findByRole("dialog");
     // The RAW custom name, never the humanised label — "Mood" would start a second series.
-    expect((within(dialog).getByLabelText("Measurement name") as HTMLInputElement).value).toBe(
-      "mood",
-    );
+    expect(within(dialog).getByRole("radio", { checked: true })).toHaveProperty("value", "other:mood");
   });
 
   it("shows a viewer no nudge at all — logging another is not something they can do", async () => {

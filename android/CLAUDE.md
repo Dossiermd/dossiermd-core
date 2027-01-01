@@ -119,6 +119,9 @@ sampled off a drawing. Three rules, arrived at by measuring contrast:
   needed use foreground at 0.8 alpha.
 - **ink-3 is a hairline token, not a text token.** Secondary text is muted-foreground.
 
+**Choosing one of many.** Up to about five short choices are pills (`ChipRow`); a longer list is one
+field that opens the searchable sheet (`SearchablePickerField`, `ui/SearchablePicker.kt`).
+
 Tone assignment is fixed app-wide: **sage** = in range / done, **ochre** = due / elevated / needs
 attention, **clay** = overdue / severe / destructive; **steel** and **plum** are categorical only and
 carry no severity. Tone is never the only signal: every tinted row also states its status in words.

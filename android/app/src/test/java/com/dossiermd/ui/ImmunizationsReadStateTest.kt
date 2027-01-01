@@ -172,7 +172,7 @@ class ImmunizationsReadStateTest {
         compose.awaitText("Schedule details & record a dose")
         compose.onNodeWithText("Schedule details & record a dose").performClick()
         compose.onNodeWithText("Brand (optional)").assertDoesNotExist()
-        compose.onAllNodesWithText("Rotavirus").onFirst().performClick()
+        compose.pickFrom("Vaccine", "Rotavirus")
         compose.awaitText("Brand (optional)")
         repeat(2) {
             if (it == 0) compose.onNodeWithText("Rotarix").performClick()

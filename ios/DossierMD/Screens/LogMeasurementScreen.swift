@@ -86,7 +86,8 @@ struct LogMeasurementScreen: View {
                 onCreated: { logging = nil },
                 initialUnit: item.unit,
                 memberName: members.value?.first { $0.id == e.member_id }?.display_name,
-                member: members.value?.first { $0.id == e.member_id }
+                member: members.value?.first { $0.id == e.member_id },
+                me: session.me
             )
 
         }

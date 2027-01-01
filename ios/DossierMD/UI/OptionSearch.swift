@@ -79,8 +79,17 @@ func rankOptions(
 }
 
 // TWIN: Android OptionSearch.kt — native picker scroll and announcement policy.
-func pickerScrollIndex(_ options: [(String, String)], _ query: String, _ value: String) -> Int {
-    foldForSearch(query).isEmpty ? options.firstIndex { $0.0 == value } ?? 0 : 0
+/// One part of a picker's list; `title` is nil for a plain list. An option may be in two sections.
+struct PickerSection {
+    let title: String?
+    let options: [(String, String)]
+}
+
+/// The row an unsearched list opens on: the chosen one, or the top of a list with headings, whose
+/// first section is the one to see. A search starts at its best result.
+func pickerScrollIndex(_ sections: [PickerSection], _ query: String, _ value: String) -> Int {
+    guard sections.count == 1, sections[0].title == nil, foldForSearch(query).isEmpty else { return 0 }
+    return sections[0].options.firstIndex { $0.0 == value } ?? 0
 }
 
 func pickerAnnouncement(_ query: String, _ resultCount: Int) -> String? {

@@ -89,12 +89,17 @@ class OptionSearchTest {
     }
 
     @Test fun pickerScrollReturnsToCommittedRowWhenCleared() {
-        val choices = listOf("" to "— Not set —", "DE" to "Germany", "US" to "United States")
+        val choices = listOf(PickerSection(null, listOf("" to "— Not set —", "DE" to "Germany", "US" to "United States")))
         for (query in listOf("", "---")) {
             assertEquals(1, pickerScrollIndex(choices, query, "DE"))
             assertEquals(0, pickerScrollIndex(choices, query, "missing"))
         }
         for (query in listOf("United", "Freedonia")) assertEquals(0, pickerScrollIndex(choices, query, "DE"))
+    }
+
+    @Test fun aListWithHeadingsOpensAtItsTop() {
+        val sections = listOf(PickerSection("Recent", listOf("b" to "B")), PickerSection("All", listOf("a" to "A", "c" to "C")))
+        assertEquals(0, pickerScrollIndex(sections, "", "c"))
     }
 
     @Test fun pickerNoMatchesAnnouncement() {

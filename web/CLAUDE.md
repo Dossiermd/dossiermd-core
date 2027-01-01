@@ -289,6 +289,8 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   custom `trigger`/`onCreated` — `MemberAvatar`, `ConfirmDialog`); shared
   label/badge/format logic lives in `web/src/lib/` (`eventStatusBadge`,
   `eventTypeLabel`, `initials`). Consolidate duplication when you find it.
+- **One choice from a long list is searchable** (`ui/searchable-select.tsx`; Android and iOS
+  `SearchablePickerField`): pills are for up to about five short choices.
 - **An add-or-edit dialog for one kind of record is `components/RecordDialog.tsx`**
   (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
   clearing. The dialog keeps only its fields and builds the body. Every create form asks before it

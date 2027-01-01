@@ -119,7 +119,7 @@ class InsuranceDraftEditorsTest {
         compose.awaitText("Add a claim")
         compose.onNode(hasSetTextAction() and hasText("City Hospital")).assertExists()
         compose.onNode(hasSetTextAction() and hasText("240.5")).assertExists()
-        compose.onNodeWithText("Denied").assertIsSelected()
+        compose.onNodeWithText("Denied").assertExists()
         compose.onNodeWithText("Meridian Health").assertIsSelected()
         compose.onNodeWithText("Add claim").performClick()
 
@@ -140,7 +140,7 @@ class InsuranceDraftEditorsTest {
         compose.awaitText("Edit claim")
         compose.onNode(hasSetTextAction() and hasText("St Mary's Hospital")).assertExists()
         compose.onNodeWithText("Old note").assertDoesNotExist()
-        compose.onNodeWithText("Paid").assertIsSelected()
+        compose.onNodeWithText("Paid").assertExists()
         compose.onNodeWithText("Save changes").performClick()
 
         assertEquals(saved.copy(currency = ""), drafted)
@@ -197,7 +197,7 @@ class InsuranceDraftEditorsTest {
         }
         compose.awaitText("Add an expense")
         compose.onNode(hasSetTextAction() and hasText("High Street Pharmacy")).assertExists()
-        compose.onNodeWithText("Prescription").assertIsSelected()
+        compose.onNodeWithText("Prescription").assertExists()
         compose.onNodeWithText("Add expense").performClick()
 
         assertEquals(draft, drafted)

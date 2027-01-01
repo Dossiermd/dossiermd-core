@@ -3111,12 +3111,12 @@ internal fun AddSupplementDialog(
                         )
                     }
 
-                    Text("Class", style = MaterialTheme.typography.bodyMedium)
-                    ChipRow(
+                    SearchablePickerField(
+                        "Class",
                         options = (if (kind == "medication") MEDICATION_CLASS_LABELS.keys.toList() else SUPPLEMENT_CLASSES).map { it to regimenClassLabel(kind, it) },
-                        selected = classOverride.ifBlank { if (kind == "medication") "other" else classifySupplement(name) },
+                        value = classOverride.ifBlank { if (kind == "medication") "other" else classifySupplement(name) },
                         enabled = !busy,
-                        onSelect = { classOverride = it },
+                        onPick = { classOverride = it },
                     )
                     uniiCode?.let { code ->
                         Text(
@@ -3528,13 +3528,13 @@ internal fun EditSupplementDialog(
                     SupplementNutrientFields(nutrientEdits, name, dose.amount, dose.unit, enabled = !locked)
                 }
 
-                Text("Class", style = MaterialTheme.typography.bodyMedium)
-                ChipRow(
+                SearchablePickerField(
+                    "Class",
                     options = (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys.toList() else SUPPLEMENT_CLASSES).map { it to regimenClassLabel(supplement.kind, it) },
-                    selected = classOverride.takeIf { it in (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys else SUPPLEMENT_CLASSES) }
+                    value = classOverride.takeIf { it in (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys else SUPPLEMENT_CLASSES) }
                             ?: "other",
                     enabled = !locked,
-                    onSelect = { classOverride = it },
+                    onPick = { classOverride = it },
                 )
                 if (classOverride.isNotBlank() && classOverride !in (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys else SUPPLEMENT_CLASSES)) {
                     MutedText("Review class")

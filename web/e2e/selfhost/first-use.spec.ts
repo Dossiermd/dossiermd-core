@@ -181,7 +181,9 @@ test("a new person signs up, sets up, opens their files, downloads an archive an
   await step("Log a reading", async () => {
     await page.getByRole("button", { name: /^Log a reading.*glucose/ }).click();
     const dialog = page.getByRole("dialog", { name: "Record a measurement" });
-    await dialog.getByLabel("Measurement", { exact: true }).selectOption("weight");
+    await dialog.getByRole("button", { name: "All measurements", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Search measurements", exact: true }).fill("Weight");
+    await dialog.getByRole("option", { name: "Weight" }).first().click();
     await dialog.getByRole("textbox", { name: "Value", exact: true }).fill("70");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Log a reading.*glucose/ })).toHaveCount(0);

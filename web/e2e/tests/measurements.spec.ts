@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { asUser, registerFreshUser, signIn } from "./helpers";
+import { asUser, pickMeasurement, registerFreshUser, signIn } from "./helpers";
 
 // The 2026-09-26 Measurements quality remediation, end to end. Additive
 // confidence over the vitest/pytest layers, which pin the same logic; these check the pieces
@@ -47,7 +47,7 @@ async function openLog(metric: "weight" | "blood_pressure") {
     : null;
   await page.getByRole("button", { name: "Log measurement" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Measurement").selectOption(metric);
+  await pickMeasurement(dialog, metric === "weight" ? "Weight" : "Blood pressure");
   await previous;
   return dialog;
 }

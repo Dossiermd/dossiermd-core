@@ -521,6 +521,14 @@ class OfflineFallbackApi(
         return MeasurementIndexOut(complete, rows)
     }
 
+    /** Offline: every saved reading of the person, so also the newest of each series. */
+    override suspend fun latestMeasurements(familyId: String, memberId: String, activeDays: Int): List<MeasurementOut> =
+        fallback(
+            familyId, VaultDatasets.MEASUREMENTS, object : TypeToken<List<MeasurementOut>>() {},
+            memberId = memberId,
+            filter = { list -> list.filter { it.member_id == memberId } },
+        ) { delegate.latestMeasurements(familyId, memberId, activeDays) }
+
     override suspend fun events(
         familyId: String,
         memberId: String?,

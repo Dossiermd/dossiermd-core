@@ -118,6 +118,7 @@ fun PersonReadingScreen(
                         initialCapturedAt = initialCapturedAt,
                         // Blood-glucose default unit follows the account's country.
                         country = session.me.country,
+                        me = session.me,
                     )
                 }
                 members == null -> {

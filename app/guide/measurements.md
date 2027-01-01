@@ -28,7 +28,8 @@ reading" deep-link). Shared roll-forward/advance live in `services/schedule.py`
 per-domain (`satisfied_measurement_days`, `satisfied_supplement_days`). BMI is derived client-side from latest
 weight+height (`computeBmi`) but can also be logged directly. Frontend:
 `MeasurementsCard` on the person page (metric picker + chart + recent list +
-`AddMeasurementDialog`); `AddEventDialog` gains a metric selector + daily repeat.
+`AddMeasurementDialog`, whose `MeasurementPicker` shows the opened series and the last ones the person
+typed in as tiles, and the rest in a searchable list); `AddEventDialog` gains a metric selector + daily repeat.
 
 **Charts scale + interpret (built).** `GET /measurements` takes `start`/`end`/`limit`/
 `offset`/`max_points`/`custom_metric` (the last narrows `metric_type=other` to one custom series —

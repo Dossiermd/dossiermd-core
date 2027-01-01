@@ -494,9 +494,8 @@ internal fun AddEventDialog(
                     }
                 }
                 if (!reminderMode && !draftMode && !custom && !sleep) {
-                    MutedText("Type")
                     // A medication's reminders come from its own schedule.
-                    ChipRow(EVENT_TYPES.filter { it.first != "medication" || existing?.event_type == "medication" }, type, enabled = !locked) { if (!locked) type = it }
+                    SearchablePickerField("Type", type, (EVENT_TYPES.filter { it.first != "medication" } + listOfNotNull(existing?.event_type?.let { it to label(it) })).distinct(), enabled = !locked, onPick = { if (!locked) type = it })
                 }
                 if (offerScreenings && type == "screening" && !draftMode) {
                     SearchablePickerField(
@@ -507,12 +506,7 @@ internal fun AddEventDialog(
                     )
                 }
                 if (isMeasurement) {
-                    MutedText("What to record each time")
-                    ChipRow(
-                        METRIC_OPTIONS.map { it.first to prettyMetric(it.first, null) } +
-                            ("other" to "Other"),
-                        metric,
-                    enabled = !locked,) {
+                    MetricPickerField("What to record each time", metric, enabled = !locked) {
                         if (!locked) {
                             metric = it
                             if (it != "other") customMetric = ""
@@ -939,20 +933,13 @@ internal fun AddRecordDialog(
                 }
                 // The type is chosen on create only; an edit keeps the record's type (twin: web RecordForm).
                 if (existing == null && allowedTypes.size > 1) {
-                    SectionLabel("Type")
-                    // A short allowed set IS the segmented control — the Allergies sheet offers
-                    // exactly "allergy" and "intolerance", and filtering to the three generic
-                    // primaries left it a one-segment control with Intolerance an extra tap away.
-                    val primaryTypes = if (allowedTypes.size <= 3) {
-                        allowedTypes
+                    // A short allowed set IS the segmented control: the Allergies sheet offers exactly
+                    // "allergy" and "intolerance".
+                    if (allowedTypes.size <= 3) {
+                        SectionLabel("Type")
+                        SegmentedControl(allowedTypes.map { it to label(it) }, type, onSelect = { if (!locked) type = it }, enabled = !locked)
                     } else {
-                        allowedTypes.filter { it in listOf("condition", "medication", "allergy") }
-                    }
-                    SegmentedControl(primaryTypes.map { it to label(it) }, type, onSelect = { if (!locked) type = it }, enabled = !locked)
-                    var moreTypes by rememberSaveable { mutableStateOf(type !in primaryTypes) }
-                    if (allowedTypes.any { it !in primaryTypes }) {
-                        TextButton(enabled = !locked, onClick = { moreTypes = !moreTypes }) { Text(if (moreTypes) "Fewer record types" else "More record types") }
-                        if (moreTypes) ChipRow(allowedTypes.filter { it !in primaryTypes }.map { it to label(it) }, type, enabled = !locked) { if (!locked) type = it }
+                        SearchablePickerField("Type", type, allowedTypes.map { it to label(it) }, enabled = !locked, onPick = { if (!locked) type = it })
                     }
                 }
                 Column(Modifier.focusRequester(titleFocus)) {

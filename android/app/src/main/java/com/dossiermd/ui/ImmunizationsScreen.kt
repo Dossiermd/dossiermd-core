@@ -1037,8 +1037,9 @@ private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, toda
         FormActionMessage(error = write.error, blockedReason = networkFormBlockReason(OfflineState.offline),
             onRetry = if (write.canRetry) write::retry else null, retryEnabled = !write.busy, failureRevision = write.failureRevision,
             onStartNewAfterReview = if (write.phase == WritePhase.PARKED) write::startNewAfterReview else null)
-        MutedText("Vaccine")
-        ChipRow(VACCINES.map { it.code to it.name }, code, enabled = !write.editsLocked) { if (!write.editsLocked) { code = it; brand = "" } }
+        SearchablePickerField("Vaccine", code, VACCINES.map { it.code to it.name }, enabled = !write.editsLocked,
+            keywords = VACCINES.associate { it.code to it.brands },
+            onPick = { if (!write.editsLocked && it != code) { code = it; brand = "" } })
         BrandChoice(VACCINE_BY_CODE.getValue(code), brand, enabled = !write.editsLocked) { if (!write.editsLocked) brand = it }
         field(dose, "Dose #", enabled = !write.editsLocked) { if (!write.editsLocked) dose = it.filter { c -> c.isDigit() } }
         DateField("Date given", givenOn, maxDate = today, enabled = !write.editsLocked) { if (!write.editsLocked) givenOn = it }

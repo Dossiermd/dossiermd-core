@@ -727,12 +727,8 @@ private fun VoiceRowEditor(
         if (VoiceLabels.lowConfidence(row.kind, row.confidence)) {
             Text(VoiceLabels.LOW_CONFIDENCE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         }
-        MutedText("Type")
-        ChipRow(
-            options = VoiceLabels.LOGGABLE_KINDS.map { it to VoiceLabels.kindLabel(it) },
-            selected = row.kind,
-            enabled = enabled,
-        ) { k -> if (k != row.kind) onChange(row.withKind(k, today)) }
+        SearchablePickerField("Type", row.kind, VoiceLabels.LOGGABLE_KINDS.map { it to VoiceLabels.kindLabel(it) },
+            enabled = enabled, onPick = { k -> if (k != row.kind) onChange(row.withKind(k, today)) })
         if (!loggable) return@Column
 
         val editFieldsModifier = editFieldsRequester?.let { Modifier.bringIntoViewRequester(it) } ?: Modifier
@@ -788,8 +784,7 @@ private fun VoiceRowEditor(
             "symptom" -> SymptomFields(row, enabled, onChange)
             "food" -> FoodFields(row, enabled, onChange)
             "exercise" -> {
-                MutedText("Activity")
-                ChipRow(options = activityOptionsW(), selected = row.activityType, enabled = enabled) { onChange(row.copy(activityType = it)) }
+                SearchablePickerField("Activity", row.activityType, activityOptionsW(), enabled = enabled, onPick = { onChange(row.copy(activityType = it)) })
                 ReviewFields(LocalDensity.current.fontScale >= 1.6f) { fieldModifier ->
                     VField("Minutes", row.exerciseMinutes, keyboard = KeyboardType.Number, modifier = fieldModifier, enabled = enabled) {
                         onChange(row.copy(exerciseMinutes = it))
@@ -849,12 +844,7 @@ private fun SupplementFields(row: VoiceDraft, enabled: Boolean, onChange: (Voice
 
 @Composable
 private fun MeasurementFields(row: VoiceDraft, context: Context, country: String?, enabled: Boolean, onChange: (VoiceDraft) -> Unit) {
-    MutedText("Measurement")
-    ChipRow(
-        options = METRIC_OPTIONS.map { it.first to metricLabel(it.first) } + ("other" to "Custom…"),
-        selected = row.metricType,
-        enabled = enabled,
-    ) { m ->
+    MetricPickerField("Measurement", row.metricType, enabled = enabled) { m ->
         if (m != row.metricType) {
             onChange(
                 row.copy(
@@ -909,7 +899,6 @@ private fun JournalFields(row: VoiceDraft, enabled: Boolean, onChange: (VoiceDra
 
 @Composable
 private fun SymptomFields(row: VoiceDraft, enabled: Boolean, onChange: (VoiceDraft) -> Unit) {
-    MutedText("Symptom")
     val kinds = EPISODE_KINDS.let { list ->
         if (row.symptomKind.isNotBlank() && list.none { it.first == row.symptomKind }) {
             listOf(row.symptomKind to episodeKindLabel(row.symptomKind)) + list
@@ -917,7 +906,7 @@ private fun SymptomFields(row: VoiceDraft, enabled: Boolean, onChange: (VoiceDra
             list
         }
     }
-    ChipRow(options = kinds, selected = row.symptomKind, enabled = enabled) { onChange(row.copy(symptomKind = it)) }
+    SearchablePickerField("Symptom", row.symptomKind, kinds, enabled = enabled, onPick = { onChange(row.copy(symptomKind = it)) })
     MutedText("Severity (0–10)")
     ChipRow(
         options = listOf("" to "Not set") + (0..10).map { it.toString() to it.toString() },

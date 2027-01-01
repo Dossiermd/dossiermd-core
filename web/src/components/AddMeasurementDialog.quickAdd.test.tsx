@@ -1,3 +1,4 @@
+import { pickedMeasurement } from "@/test/pickMeasurement";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import { AddMeasurementDialog } from "./AddMeasurementDialog";
 const state = vi.hoisted(() => ({
   createMeasurement: vi.fn(),
   listMeasurements: vi.fn(),
+  listLatestMeasurements: vi.fn(),
   navigate: vi.fn(),
   epoch: 1,
 }));
@@ -19,6 +21,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     createMeasurement: state.createMeasurement,
     listMeasurements: state.listMeasurements,
+    listLatestMeasurements: state.listLatestMeasurements,
     getMeasurementBounds: async () => [],
   },
 }));
@@ -79,7 +82,8 @@ beforeEach(() => {
     id: "new",
     ...body,
   }));
-  state.listMeasurements.mockImplementation(async (_f: string, p: { member_id: string }) =>
+  state.listMeasurements.mockResolvedValue([]);
+  state.listLatestMeasurements.mockImplementation(async (_f: string, p: { member_id: string }) =>
     p.member_id === "m2" ? [reading("m2", "Peak flow")] : [reading("m1", "keytones")],
   );
 });
@@ -89,6 +93,7 @@ afterEach(() => {
   localStorage.clear();
   state.createMeasurement.mockReset();
   state.listMeasurements.mockReset();
+  state.listLatestMeasurements.mockReset();
   state.navigate.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
@@ -136,11 +141,7 @@ describe("AddMeasurementDialog", () => {
     const name = within(dialog).getByLabelText("Measurement name");
     fireEvent.change(name, { target: { value: "ke" } });
     expect(await screen.findByRole("option", { name: "keytones" })).toBeTruthy();
-    expect(state.listMeasurements).toHaveBeenCalledWith("f1", {
-      member_id: "m1",
-      metric_type: "other",
-      limit: 200,
-    });
+    expect(state.listLatestMeasurements).toHaveBeenCalledWith("f1", { member_id: "m1", active_days: 3650 });
 
     fireEvent.change(person(), { target: { value: "m2" } });
     fireEvent.change(name, { target: { value: "pe" } });
@@ -161,12 +162,8 @@ describe("AddMeasurementDialog", () => {
     const { rerender } = render(ui({ open: false, defaultMetric: "weight" }));
     rerender(ui({ open: true, defaultMetric: "other", defaultCustom: "keytones" }));
     const dialog = screen.getByRole("dialog");
-    expect((within(dialog).getByLabelText("Measurement") as HTMLSelectElement).value).toBe(
-      "other",
-    );
-    expect((within(dialog).getByLabelText("Measurement name") as HTMLInputElement).value).toBe(
-      "keytones",
-    );
+    expect(pickedMeasurement()).toBe("other:keytones");
+    expect(within(dialog).queryByLabelText("Measurement name")).toBeNull();
   });
 
   it("toasts the person and series, with a View link to that chart", async () => {

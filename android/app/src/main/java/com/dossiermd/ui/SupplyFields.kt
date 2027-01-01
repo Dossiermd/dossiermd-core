@@ -222,12 +222,8 @@ internal fun SupplyFields(
                 value = value.fields.on_hand, label = SUPPLY_COPY.field_on_hand, onChange = { raw, _ -> set("on_hand")(raw) },
                 enabled = enabled, error = errors["on_hand"], modifier = Modifier.fillMaxWidth(),
             )
-            Text(SUPPLY_COPY.field_unit, style = MaterialTheme.typography.labelMedium)
-            ChipRow(
-                options = SUPPLY_UNITS.map { it to unitLabel(it, 2.0) },
-                selected = unitOf(value, form),
-                enabled = enabled,
-            ) { onChange(withSupplyUnit(value, it)) }
+            SearchablePickerField(SUPPLY_COPY.field_unit, unitOf(value, form), SUPPLY_UNITS.map { it to unitLabel(it, 2.0) },
+                enabled = enabled, onPick = { onChange(withSupplyUnit(value, it)) })
             val perDose: @Composable (Modifier) -> Unit = { m ->
                 DecimalField(value = value.fields.per_dose, label = SUPPLY_COPY.field_per_dose, onChange = { raw, _ -> set("per_dose")(raw) },
                     enabled = enabled, error = errors["per_dose"], modifier = m)

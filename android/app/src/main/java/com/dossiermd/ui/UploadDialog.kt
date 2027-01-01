@@ -500,8 +500,7 @@ internal fun UploadCollectionDialog(
                     MutedText("For")
                     ChipRow(personOptions(members), memberId, enabled = !locked) { memberId = it }
                 }
-                MutedText("Type")
-                ChipRow(DOC_TYPES, type, enabled = !locked) { type = it }
+                SearchablePickerField("Type", type, DOC_TYPES, enabled = !locked, onPick = { type = it })
                 DateField("Scan date (optional)", date, enabled = !locked) { date = it }
                 transferError?.let { WriteError(it) }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,

@@ -106,6 +106,8 @@ fun AddMeasurementDialog(
      *  `integration_file_import` flag); null shows why it isn't in the day sheet. */
     importRoute: String? = null,
     onImport: (String) -> Unit = {},
+    /** The account, for the units of the last readings shown in the measurement list. */
+    me: com.dossiermd.data.Me? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -150,6 +152,9 @@ fun AddMeasurementDialog(
     // and record, never connectivity; a restored form keeps its originally captured instant.
     var metric by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(editing?.metric_type ?: lockedMetric ?: defaultMetric) }
     var customName by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(editing?.custom_metric ?: defaultCustom) }
+    // The tile or list row chosen: a series key, where plain "other" is a new series still being named.
+    val openedSeries = rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { seriesKey(metric, customName.ifBlank { null }) }
+    var pickedSeries by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(openedSeries) }
     var unit by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(if (editing != null) editing.unit.orEmpty() else initialUnit ?: rememberedUnit(context, metric, country)) }
     var mode by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(if (editing == null) initialMode else MeasurementEntryMode.SINGLE) }
     // "Save & add another": the disposition is frozen with the attempt, so a Retry or a
@@ -304,43 +309,42 @@ fun AddMeasurementDialog(
     )
     // Any edit that could change the answer asks again.
     var confirmedSoft by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id, value, value2, unit, metric, customName, date, time, memberId) { mutableStateOf(false) }
-    // "Other" suggestions: the caller's, else the person's own custom series, read only once the
-    // editable name field is showing (a locked series has none). A failed read shows no chips — it
-    // never claims there are none.
-    val suggestionsLoad = if (
-        isOther && !metricLocked && customSuggestions.isEmpty() && repo != null && familyId != null
-    ) {
-        load(listOf(listOf(repo, familyId, memberId, "custom-suggestions"), displayZone().id)) {
-            customMetricNames(repo.api.measurements(familyId, memberId, "other"))
-        }.value
+    // What the person measured lately names the shortcut tiles. A failed read leaves the usual three.
+    val recentReadings = if (!metricLocked && repo != null && familyId != null) {
+        // Keyed on the person: `load` keeps its last answer until the next one, and these are shown.
+        key(memberId) {
+            load(listOf(listOf(repo, familyId, memberId, "recent-series"), displayZone().id)) {
+                pickerReadings(repo.api, familyId, memberId)
+            }.value?.getOrDefault(emptyList())
+        }
     } else {
-        null
+        emptyList()
     }
-    val suggestions = customSuggestions.ifEmpty {
-        (suggestionsLoad.readFact() as? ReadFact.Known)?.value ?: customSuggestions
+    // "Other" suggestions: the caller's, else the person's own series.
+    val suggestions = customSuggestions.ifEmpty { customMetricNames(recentReadings.orEmpty()) }
+    fun selectSeries(series: String, newName: String? = null) {
+        val name = newName ?: readingSeriesCustom(series)
+        if (locked || (series == pickedSeries && (newName == null || name == customName))) return
+        pickedSeries = series
+        metric = readingSeriesMetric(series)
+        customName = name
+        unit = if (metric != "other") rememberedUnit(context, metric, country)
+            // A custom series keeps the unit it was last logged in.
+            else recentReadings.orEmpty().filter { seriesKeyOf(it) == series }.maxByOrNull { measuredMillis(it.measured_at) }?.unit.orEmpty()
+        value = ""
+        value2 = ""
     }
-
-    // The four fast-path segments; every other first-class metric — and the free custom series —
-    // lives one tap away in "More measurements", on the PAGE as well as in a locked reminder.
-    val common = listOf("blood_pressure", "weight", "blood_glucose", "heart_rate")
-    val selectMetric: (String) -> Unit = { next ->
-        if (!locked) {
-            metric = next
-            unit = if (next == "other") "" else rememberedUnit(context, next, country)
-            value = ""
-            value2 = ""
-        }
-    }
-    val moreMeasurements: @Composable () -> Unit = {
-        ExpandSection("More measurements") {
-            ChipRow(
-                METRIC_OPTIONS.filter { it.first !in common }.map { it.first to prettyMetric(it.first, null) } +
-                    ("other" to "Other"),
-                metric,
-                enabled = !locked,
-                onSelect = selectMetric,
-            )
-        }
+    val metricPicker: @Composable () -> Unit = {
+        MeasurementPicker(
+            opened = openedSeries,
+            picked = pickedSeries,
+            readings = recentReadings,
+            me = me,
+            today = LocalDate.now(displayZone()),
+            enabled = !locked,
+            onPick = { selectSeries(it) },
+            onCreate = { selectSeries("other", newName = it) },
+        )
     }
     val unitControls: @Composable () -> Unit = {
         MeasurementUnitField(metric, unit, { if (!locked) unit = it }, !locked, registry.registry,
@@ -414,14 +418,6 @@ fun AddMeasurementDialog(
             }
             if (gapError != null) WriteError(gapError)
             savedNote?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            if (creates) {
-                // Create-only: keeps the person, series and unit for the next reading.
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    enabled = valid && draftError == null && !locked,
-                    onClick = { submit(MeasurementSaveDisposition.ANOTHER) },
-                ) { Text(if (softPrompt != null && confirmedSoft) "Save anyway & add another" else "Save & add another") }
-            }
             Button(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
@@ -438,11 +434,19 @@ fun AddMeasurementDialog(
                     },
                 )
             }
-            if (creates) TextButton(
-                enabled = keyed.snapshot == null && !displaySaving,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                onClick = { mode = MeasurementEntryMode.DAY },
-            ) { Text("Enter several readings") }
+            if (creates) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                // Keeps the person, series and unit for the next reading.
+                TextButton(
+                    enabled = valid && draftError == null && !locked,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { submit(MeasurementSaveDisposition.ANOTHER) },
+                ) { Text(if (softPrompt != null && confirmedSoft) "Save anyway & add another" else "Save & add another") }
+                TextButton(
+                    enabled = keyed.snapshot == null && !displaySaving,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { mode = MeasurementEntryMode.DAY },
+                ) { Text("Enter several readings") }
+            }
     }
     // One presentation for one concept: the route-hosted page. A custom-series reminder names its
     // own series ("Log Ketones"), matching web's LogMeasurementPage title.
@@ -476,11 +480,10 @@ fun AddMeasurementDialog(
             paired = isBp,
             metric = metric,
             customMetric = if (isOther) customName.ifBlank { null } else null,
-            metricLocked = metricLocked || locked,
-            onMetricChange = selectMetric,
-            metricExtras = {
-                moreMeasurements()
-                if (isOther) customNameField()
+            metricLocked = metricLocked,
+            metricPicker = {
+                metricPicker()
+                if (pickedSeries == "other") customNameField()
             },
             unitControls = unitControls,
             value = value,
@@ -532,10 +535,8 @@ private fun ManualReadingPage(
     metric: String,
     customMetric: String?,
     metricLocked: Boolean,
-    onMetricChange: (String) -> Unit,
-    /** The rest of the metric list (every `METRIC_OPTIONS` entry + "Other") and, for a custom
-     *  series, its name field — collapsed under the four fast-path segments. */
-    metricExtras: @Composable () -> Unit,
+    /** The measurement tiles and, for a new custom series, its name field. */
+    metricPicker: @Composable () -> Unit,
     /** Unit chips + custom-unit field, collapsed under "Unit options". */
     unitControls: @Composable () -> Unit,
     value: String,
@@ -632,23 +633,11 @@ private fun ManualReadingPage(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DeceasedNotice(memberOptions.find { it.id == memberId })
-            SectionLabel("Metric")
             if (metricLocked) {
+                SectionLabel("Metric")
                 Text(prettyMetric(metric, customMetric), style = MaterialTheme.typography.titleMedium)
             } else {
-                SegmentedControl(
-                    listOf(
-                        "blood_pressure" to "BP",
-                        "weight" to "Weight",
-                        "blood_glucose" to "Glucose",
-                        "heart_rate" to "Heart rate",
-                    ),
-                    metric,
-                    onSelect = onMetricChange,
-                )
-                // Every other metric, and the free custom series, one tap away — including while
-                // BP is selected, so nothing is reachable only from a metric you have to leave.
-                metricExtras()
+                metricPicker()
             }
         }
         if (!errorInFooter) error?.let { WriteError(it) }

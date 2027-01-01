@@ -3031,12 +3031,7 @@ internal fun WorkoutEditorDialog(
                         label = { Text(if (isClass) "Class name" else "Workout name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    ChipRow(
-                        options = ACTIVITY_OPTIONS,
-                        selected = activity,
-                        enabled = !editorLocked,
-                        onSelect = { activity = it },
-                    )
+                    SearchablePickerField("Activity", activity, ACTIVITY_OPTIONS, enabled = !editorLocked, onPick = { activity = it })
                     if (isClass) {
                         OutlinedTextField(
                             value = studio, onValueChange = { studio = it }, enabled = !editorLocked,
@@ -3797,13 +3792,13 @@ private fun CustomExerciseDialog(
                     selected = mt,
                     onSelect = { if (!saving) mt = it },
                 enabled = !saving,)
-                MutedText("Primary muscle (optional)")
-                ChipRow(
+                SearchablePickerField(
+                    "Primary muscle (optional)",
                     options = listOf("" to "None") + MUSCLE_LANDMARKS.keys.map {
                         it to it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }
                     },
-                    selected = muscle,
-                    onSelect = { if (!saving) muscle = it },
+                    value = muscle,
+                    onPick = { if (!saving) muscle = it },
                 enabled = !saving,)
                 Row(
                     Modifier.fillMaxWidth(),

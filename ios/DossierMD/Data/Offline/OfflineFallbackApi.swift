@@ -554,6 +554,15 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         }.index
     }
 
+    /// Offline: every saved reading of the person, so also the newest of each series.
+    override func latestMeasurements(_ familyId: String, memberId: String, activeDays: Int) async throws -> [MeasurementOut] {
+        try await fallback(familyId, VaultDatasets.MEASUREMENTS, filter: { list in
+            list.filter { $0.member_id == memberId }
+        }, memberId: memberId) {
+            try await super.latestMeasurements(familyId, memberId: memberId, activeDays: activeDays)
+        }
+    }
+
     override func events(
         _ familyId: String,
         memberId: String?,

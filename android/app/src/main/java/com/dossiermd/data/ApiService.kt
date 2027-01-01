@@ -1033,6 +1033,14 @@ interface ApiService {
         @Query("member_id") memberId: String,
     ): MeasurementIndexOut
 
+    // The newest reading of each series with a reading in the last [activeDays].
+    @GET("families/{familyId}/measurements/latest")
+    suspend fun latestMeasurements(
+        @Path("familyId") familyId: String,
+        @Query("member_id") memberId: String,
+        @Query("active_days") activeDays: Int,
+    ): List<MeasurementOut>
+
     // Per-BUCKET rollup aggregates + the coverage envelope — one point per bucket per series, no
     // raw-row decrypt (wide chart windows). `grain` is "day" or "hour" and is picked by the CALL
     // SITE from the visible span (ui/Rollup.kt `grainForSpan`), never by the endpoint. With no

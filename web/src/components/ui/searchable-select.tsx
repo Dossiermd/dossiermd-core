@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { buildSearchIndex, foldForSearch, rankIndex } from "@/lib/optionSearch";
@@ -13,6 +13,9 @@ export interface SelectOption {
   /** Optional right-aligned muted note (e.g. the country code next to its name). */
   hint?: string;
   keywords?: string[];
+  /** The heading this option stands under while the list isn't searched. Options of one group are
+   *  adjacent; the same value may appear in two groups. */
+  group?: string;
 }
 
 interface SearchableSelectProps {
@@ -23,7 +26,15 @@ interface SearchableSelectProps {
   id?: string;
   className?: string;
   "aria-label"?: string;
+  autoFocus?: boolean;
+  /** With `createLabel`, a last row that takes the typed words as a new choice. */
+  onCreate?: (typed: string) => void;
+  createLabel?: (typed: string) => string;
+  /** After every pick (the current value too) and after Escape. */
+  onClose?: () => void;
 }
+
+const CREATE = "\u0000create";
 
 /**
  * A searchable dropdown that only ever commits a value from `options` — **no free text**.
@@ -41,6 +52,10 @@ export function SearchableSelect({
   id,
   className,
   "aria-label": ariaLabel,
+  autoFocus,
+  onCreate,
+  createLabel,
+  onClose,
 }: SearchableSelectProps) {
   const selectedLabel = useMemo(
     () => options.find((o) => o.value === value)?.label ?? "",
@@ -66,18 +81,27 @@ export function SearchableSelect({
   useEffect(() => {
     setQuery(selectedLabel);
     setSearching(false);
+  }, [value, selectedLabel]);
+  // Options that arrive during a search leave the typed words and their results alone.
+  useEffect(() => {
+    if (searching) return;
     setActive(valueIndex);
     scrollRequested.current = true;
-  }, [selectedLabel, valueIndex]);
+  }, [searching, valueIndex]);
 
   // Opening offers the full browse list; typing ranks labels, aliases and exact codes,
   // even when the typed query happens to equal the current selection's label.
-  const index = useMemo(() => buildSearchIndex(options,
+  const index = useMemo(() => buildSearchIndex([...new Map(options.map((o) => [o.value, o])).values()],
     Object.fromEntries(options.map((o) => [o.value, o.keywords ?? []]))), [options]);
+  const typed = query.trim();
   const matches = useMemo(() => {
     if (!open) return [];
-    return rankIndex(index, searching ? query : "");
-  }, [open, query, searching, index]);
+    if (!searching) return options;
+    const found: SelectOption[] = rankIndex(index, query);
+    if (!onCreate || !createLabel) return found;
+    const known = options.some((o) => foldForSearch(o.label) === foldForSearch(typed));
+    return !known ? [...found, { value: CREATE, label: createLabel(typed) }] : found;
+  }, [open, query, typed, searching, index, options, onCreate, createLabel]);
   const noMatches = open && searching && matches.length === 0 ? `No matches for “${query}”` : "";
 
   useEffect(() => {
@@ -109,12 +133,15 @@ export function SearchableSelect({
     setOpen(false);
     revert();
     selectOnMouseUp.current = false;
+    onClose?.();
   });
   const pick = (opt: SelectOption) => {
+    if (opt.value === CREATE) { onCreate?.(typed); setOpen(false); onClose?.(); return; }
     if (opt.value !== value) onChange(opt.value);
     setQuery(opt.label);
     setSearching(false);
     setOpen(false);
+    onClose?.();
   };
 
   return (
@@ -122,6 +149,7 @@ export function SearchableSelect({
       <Input
         id={id}
         value={query}
+        autoFocus={autoFocus}
         placeholder={placeholder}
         autoComplete="off"
         role="combobox"
@@ -207,8 +235,11 @@ export function SearchableSelect({
             role="listbox"
           >
             {matches.map((o, i) => (
+              <Fragment key={`${searching ? "" : o.group ?? ""}:${o.value}`}>
+              {!searching && o.group && o.group !== matches[i - 1]?.group && (
+                <li role="presentation" className="px-3 pb-1 pt-3 text-xs font-medium text-muted-foreground">{o.group}</li>
+              )}
               <li
-                key={o.value}
                 id={`${listboxId}-option-${i}`}
                 ref={i === active ? activeOption : undefined}
                 role="option"
@@ -233,6 +264,7 @@ export function SearchableSelect({
                   {o.value === value && <Check aria-hidden="true" className="size-4" />}
                 </span>
               </li>
+              </Fragment>
             ))}
           </ul>
           {noMatches && <p aria-hidden="true" className="px-3 py-1.5 text-sm text-muted-foreground">{noMatches}</p>}

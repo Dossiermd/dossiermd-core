@@ -27,7 +27,7 @@ import UIKit
         return AccessibilityTree.labels(view).joined(separator: " · ")
     }
 
-    func testEditMountUsesTheKindRegistryAndHumanFallbackWithoutWrites() {
+    func testEditMountUsesTheKindRegistryAndHumanFallbackWithoutWrites() throws {
         for kind in ["medication", "supplement"] {
             var row = SupplementOut(id: "example", member_id: "person", name: "Vitamin D")
             row.kind = kind
@@ -39,11 +39,26 @@ import UIKit
             window.rootViewController = host
             window.makeKeyAndVisible()
             host.view.layoutIfNeeded()
-            let text = labels(host.view, awaiting: kind == "medication" ? "Other medicine" : "Other")
-            XCTAssertTrue(text.contains(kind == "medication" ? "Other medicine" : "Other"))
-            XCTAssertEqual(text.contains("ACE inhibitor"), kind == "medication")
+            let text = labels(host.view, awaiting: "Class")
+            XCTAssertEqual(AccessibilityTree.button(host.view, "Class")?.accessibilityValue,
+                kind == "medication" ? "Other medicine" : "Other")
             XCTAssertFalse(text.contains("future_code"))
+            XCTAssertFalse(AccessibilityTree.nodes(host.view).contains { $0.accessibilityValue == "future_code" })
+            // The list behind the field holds this kind's classes only.
+            try activate("Class", in: host.view)
+            func search() -> UITextField? {
+                host.presentedViewController.flatMap { AccessibilityTree.nodes($0.view).lazy.compactMap { $0 as? UITextField }.first }
+            }
+            AccessibilityTree.settle { search() != nil }
+            let sheet = try XCTUnwrap(host.presentedViewController), field = try XCTUnwrap(search())
+            field.text = "ACE inhibitor"
+            field.sendActions(for: .editingChanged)
+            let found = kind == "medication" ? "ACE inhibitor" : "No matches for “ACE inhibitor”"
+            AccessibilityTree.settle { AccessibilityTree.labels(sheet.view).contains(found) }
+            XCTAssertTrue(AccessibilityTree.labels(sheet.view).contains(found))
+            XCTAssertEqual(AccessibilityTree.labels(sheet.view).contains("ACE inhibitor"), kind == "medication")
             XCTAssertEqual(saves, 0)
+            host.dismiss(animated: false)
             window.isHidden = true
         }
     }
