@@ -672,7 +672,7 @@ fun JournalScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Side by side while both fit, else under each other.
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel(fmtDayHeading(day) + if (dayEntry != null && dayCapture == null && ready && !editor.dirty) " · Saved" else "")
+                    SectionLabel(fmtDayHeading(day) + if (dayCapture == null && ready && dayEntry?.toDraft()?.sameAs(editor.draft) == true) " · Saved" else "")
                     streakText?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
                 }
                 Text(question, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })

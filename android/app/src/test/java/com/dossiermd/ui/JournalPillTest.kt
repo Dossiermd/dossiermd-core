@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.After
@@ -89,6 +90,10 @@ class JournalPillTest {
         compose.awaitText("Monday, September 7 · Saved")
         compose.onNodeWithText("Great").performScrollTo().performClick()
         compose.awaitText("Monday, September 7")
+        compose.onNodeWithText("· Saved", substring = true).assertDoesNotExist()
+        // An emptied form is not the saved entry either.
+        compose.onNodeWithText("Great").performScrollTo().performClick()
+        compose.onNodeWithText("Save today's entry").assertIsNotEnabled()
         compose.onNodeWithText("· Saved", substring = true).assertDoesNotExist()
     }
 

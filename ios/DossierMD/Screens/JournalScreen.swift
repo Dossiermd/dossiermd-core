@@ -640,7 +640,7 @@ private struct JournalDayEditor: View {
         let isToday = day == todayIso
         SectionCard {
             HStack(spacing: 8) {
-                SectionLabel(fmtDayHeading(day) + (dayEntry != nil && dayCaptures.isEmpty && dayKnown && !editor.dirty ? " · Saved" : ""))
+                SectionLabel(fmtDayHeading(day) + (dayCaptures.isEmpty && dayKnown && dayEntry?.draft.sameAs(editor.draft) == true ? " · Saved" : ""))
                 Spacer(minLength: 0)
                 if let streakText { Text(streakText).font(.footnote.weight(.semibold)) }
             }
