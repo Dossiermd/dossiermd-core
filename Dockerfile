@@ -134,7 +134,7 @@ CMD ["sh", "-c", "exec uvicorn app.main:app --no-access-log --no-server-header -
 # development.
 
 # Pinned by digest (supply-chain): Node 24, the version CI builds the apps with.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS apps
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS apps
 WORKDIR /repo
 # npm ci installs exactly each lock file, and --ignore-scripts runs no package's install script.
 COPY shared/package.json shared/package-lock.json shared/
