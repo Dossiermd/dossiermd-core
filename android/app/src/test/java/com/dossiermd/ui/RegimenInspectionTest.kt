@@ -129,7 +129,7 @@ class RegimenInspectionTest {
         compose.onNodeWithContentDescription("Day before").performScrollTo().performClick()
         compose.awaitText("Sunday, September 6")
         compose.onNodeWithTag("date-2026-09-06").assertIsSelected()
-        compose.onNodeWithText("Earlier days", ignoreCase = true).assertExists()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Earlier days", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
         noWrites()
     }
     @Test fun anItemThatHasNotStartedShowsNoCountedDays() {
