@@ -1240,7 +1240,7 @@ private let supplements: [HelpArticle] = [
         slug: "log-doses",
         category: "supplements",
         title: "Log doses and catch up",
-        summary: "Tap Log dose once per dose; remove a dose from its chip; and backfill missed days with one tap.",
+        summary: "Tap Log dose once per dose; remove a dose from its chip; and look back over the days you took it.",
         keywords: [
             "log", "dose", "taken", "track", "backfill", "catch up",
             "missed", "history", "undo", "remove", "supply", "refill", "running low",
@@ -1262,19 +1262,18 @@ private let supplements: [HelpArticle] = [
             ),
             .Heading("Catching up after you forgot"),
             .Para(
-                "Open Intake history on a supplement to see a 30-day dot strip — one square per day, filled when " +
-                    "a dose was logged. The strip is click-to-backfill:"
+                "Open History on an item to see the last five weeks as a calendar: taken in full, partly taken or " +
+                    "missed. Choose 90 days, 1 year or All time to look further back."
             ),
             .Steps(
                 [
-                    "Tap a missed past day (an empty square) to log a dose dated to that day.",
-                    "Tap a logged day (a filled square) to remove a dose from it.",
+                    "Use Earlier… on the item to log a dose you forgot, at the day and time you took it.",
+                    "In the history, tap a day to see what was recorded. Remove takes out an entry that is wrong.",
                 ]
             ),
             .Callout(
                 .TIP,
-                "Forgot to log for a few days? Just tap each missed square — one tap per day brings your record " +
-                    "up to date in seconds."
+                "Looking at a day never changes your record. Removing an entry asks you first."
             ),
             // TWIN: shared/src/help/content/supplements.tsx "Tracking your supply" ↔ Android
             // ui/help/HelpContent.kt — the same words; tests/test_regimen_help_copy.py pins the claims on all three.
@@ -1390,8 +1389,7 @@ private let supplements: [HelpArticle] = [
             ),
             .Callout(
                 .TIP,
-                "Open Intake history on a supplement to see the day-by-day strip and recent doses behind the " +
-                    "percentage — and to fill in any gaps."
+                "Open History on an item to see the days behind the percentage."
             ),
             .Action("Review your stack", HelpRoutes.SUPPLEMENTS, outline: true),
         ]

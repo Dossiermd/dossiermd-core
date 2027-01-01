@@ -880,6 +880,7 @@ internal fun HubAdherenceBody(
             Text(s.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             IntakeHeatmap(s, intakes.filter { it.supplement_id == s.id }, start, end, onDayTap = null, statusToday = today)
         }
+        DoseHistoryKey(asNeeded = supplements.all { it.frequency == "as_needed" }, off = true, unknown = false)
     }
 }
 

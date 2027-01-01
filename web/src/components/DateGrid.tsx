@@ -34,7 +34,7 @@ export function useDateGrid(start: string, end: string, today: string, layout: D
       onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
         if (!DATE_GRID_KEYS.includes(event.key)) return;
         event.preventDefault();
-        const next = dateGridMove(value, event.key, layout, start, end, layout === "month" ? 1 : 0);
+        const next = dateGridMove(value, event.key, layout, start, end, 1);
         pendingFocus.current = true;
         if (layout === "month" && event.key.startsWith("Page")) onPage?.(next);
         setDate(next);

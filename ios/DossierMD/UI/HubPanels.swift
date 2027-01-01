@@ -899,6 +899,7 @@ struct HubAdherenceBody: View {
                     IntakeHeatmap(supplement: s, intakes: own, windowStart: start, today: end, statusToday: today)
                         .accessibilityLabel(adherenceSummary(s, own, start, end, today))
                 }
+                DoseHistoryKey(asNeeded: supplements.allSatisfy { $0.frequency == "as_needed" }, off: true, unknown: false)
             }
         }
     }

@@ -91,7 +91,7 @@ export const articles: HelpArticle[] = [
     slug: "log-doses",
     category: "supplements",
     title: "Log doses and catch up",
-    summary: "Tap Log dose once per dose; remove a dose from its chip; and backfill missed days with one tap.",
+    summary: "Tap Log dose once per dose; remove a dose from its chip; and look back over the days you took it.",
     keywords: [
       "log",
       "dose",
@@ -141,26 +141,23 @@ export const articles: HelpArticle[] = [
         </ul>
         <h2>Catching up after you forgot</h2>
         <p>
-          Open <strong>Intake history</strong> on a supplement to see a 30-day dot strip — one square
-          per day, filled when a dose was logged. The strip is
-          <strong> click-to-backfill</strong>:
+          <strong>Dose history</strong> shows an item's last five weeks as a calendar: taken in full,
+          partly taken or missed. Choose 90 days, 1 year or All time to look further back.
         </p>
         <Steps>
           {[
             <p>
-              Tap a <strong>missed past day</strong> (an empty square) to log a dose dated to that
-              day.
+              Use <strong>Earlier…</strong> on the item to log a dose you forgot, at the day and time
+              you took it.
             </p>,
             <p>
-              Tap a <strong>logged day</strong> (a filled square) to remove a dose from it.
+              In the history, select a day to see what was recorded. <strong>Remove</strong> takes out
+              an entry that is wrong.
             </p>,
           ]}
         </Steps>
         <Callout kind="tip">
-          <p>
-            Forgot to log for a few days? Just tap each missed square — one tap per day brings your
-            record up to date in seconds.
-          </p>
+          <p>Looking at a day never changes your record. Removing an entry asks you first.</p>
         </Callout>
         <h2>Tracking your supply</h2>
         <p>
@@ -351,8 +348,7 @@ export const articles: HelpArticle[] = [
         </p>
         <Callout kind="tip">
           <p>
-            Open <strong>Intake history</strong> on a supplement to see the day-by-day strip and recent
-            doses behind the percentage — and to fill in any gaps.
+            <strong>Dose history</strong> shows the days behind the percentage.
           </p>
         </Callout>
         <ActionRow>

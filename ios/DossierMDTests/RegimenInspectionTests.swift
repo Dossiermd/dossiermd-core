@@ -3,38 +3,8 @@ import SwiftUI
 import UIKit
 @testable import DossierMD
 
-/// TWIN: web RegimenDaySheet tests / Android RegimenInspectionTest.
+/// TWIN: web DoseHistory.test.tsx / Android RegimenInspectionTest.
 @MainActor final class RegimenInspectionTests: XCTestCase {
-    func testFutureCustomRangeHasNoHistoryPickerDates() {
-        let bounds = rangeBounds(TimeRangeSel(preset: "custom", start: "2026-12-01", end: "2026-12-31"), today: "2026-09-07")
-        XCTAssertNil(regimenHistoryDates(bounds.start!, "2026-09-07"))
-    }
-    func testAllForFutureStartHasNoHistoryPickerDates() {
-        let bounds = rangeBounds(TimeRangeSel(preset: "all"), today: "2026-09-07")
-        XCTAssertNil(regimenHistoryDates(bounds.start ?? "2026-12-01", "2026-09-07"))
-    }
-    func testHistoryPickerIncludesTodayWithoutReversingBounds() {
-        XCTAssertEqual(regimenHistoryDates("2026-09-07", "2026-09-07"), "2026-09-07"..."2026-09-07")
-        XCTAssertEqual(regimenHistoryDates("2024-01-01", "2026-09-07"), "2024-01-01"..."2026-09-07")
-    }
-    func testOnlyExplicitConfirmationReturnsTheSelectedId() {
-        var state = RegimenDaySheetState()
-        state.select("2026-09-06")
-        XCTAssertNil(state.confirmRemoval())
-        state.requestRemoval("intake-0802")
-        XCTAssertEqual(state.removalId, "intake-0802")
-        state.dismiss()
-        XCTAssertNil(state.date); XCTAssertNil(state.removalId); XCTAssertNil(state.confirmRemoval())
-        state.select("2026-09-06"); state.requestRemoval("intake-date-only")
-        XCTAssertEqual(state.confirmRemoval(), "intake-date-only")
-        XCTAssertNil(state.confirmRemoval())
-    }
-    func testChoosingAnotherDateClearsTheRemovalTarget() {
-        var state = RegimenDaySheetState()
-        state.select("2026-09-06"); state.requestRemoval("intake-0802")
-        state.select("2026-09-05")
-        XCTAssertNil(state.removalId); XCTAssertNil(state.confirmRemoval())
-    }
     func testAccountZoneUnknownTimeAndDuplicateDescriptions() {
         let previous = DateFormatPrefs.timeZone; let previousStyle = DateFormatPrefs.timeStyle
         DateFormatPrefs.timeZone = "Europe/London"; DateFormatPrefs.timeStyle = "h24"
@@ -64,25 +34,24 @@ import UIKit
         XCTAssertEqual(intakeHistoryDetail([skipped]), "Skipped · 20:00")
         XCTAssertEqual(takenLabel([morning, skipped]), "1 taken · 1 skipped")
     }
-    func testHostedSheetAtLargestTextIncreasedContrastAndReducedMotion() {
+    func testHostedDayCardAtLargestTextIncreasedContrastAndReducedMotion() {
         var row = SupplementOut(id: "regimen", member_id: "person", name: "Example medicine")
-        row.frequency = "daily"; row.started_on = "2026-09-01"
+        row.frequency = "twice_daily"; row.target_per_day = 2; row.started_on = "2026-09-01"
         let records = [SupplementIntakeOut(id: "intake-0802", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: "2026-09-06T07:02:00Z", dose: "2.5 mg"),
             SupplementIntakeOut(id: "intake-date-only", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: nil, dose: nil)]
         for (width, editable) in [(CGFloat(320), true), (CGFloat(840), false)] {
             var writes = 0
-            let sheet = RegimenDaySheet(date: "2026-09-06", personName: "Sam Rivera", supplement: row, history: .loaded(records), editable: editable,
-                busy: false, error: nil, onDismiss: {}, onRemove: { _ in writes += 1 })
+            let card = DoseDayCard(date: "2026-09-06", today: "2026-09-07", personName: "Sam Rivera", supplement: row, history: .loaded(records),
+                editable: editable, busy: false, error: nil, onRemove: { _ in writes += 1 }, steps: true, onPrevious: {})
                 .environment(\.dynamicTypeSize, .accessibility5)
-                
                 .preferredColorScheme(.dark).dossierMDTheme(highContrast: true)
-            let host = UIHostingController(rootView: sheet)
+            let host = UIHostingController(rootView: card)
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 1600))
             window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
-            AccessibilityTree.settle { AccessibilityTree.labels(host.view).contains { $0.contains("Go back") } }
-            let text = AccessibilityTree.labels(host.view).joined(separator: " · ")
-            for expected in ["Dose history", "Sam Rivera", "Time not recorded", "2.5 mg", "Go back"] { XCTAssertTrue(text.contains(expected), expected) }
-            XCTAssertEqual(text.contains("Remove this entry"), editable)
+            AccessibilityTree.settle { AccessibilityTree.labels(host.view).contains { $0.contains("Day before") } }
+            let text = AccessibilityTree.labels(host.view).joined(separator: " | ")
+            for expected in ["2 of 2 doses taken", "Time not recorded", "2.5 mg", "Day before", "Day after"] { XCTAssertTrue(text.contains(expected), "\(expected) in \(text)") }
+            XCTAssertEqual(text.contains("Remove the "), editable)
             XCTAssertLessThanOrEqual(host.view.bounds.width, width); XCTAssertEqual(writes, 0)
             window.isHidden = true
         }

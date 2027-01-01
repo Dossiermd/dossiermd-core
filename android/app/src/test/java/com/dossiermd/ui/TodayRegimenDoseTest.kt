@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -165,17 +166,20 @@ class TodayRegimenDoseTest {
         done()
     }
 
-    /** Tap Today's Lisinopril ROW (not its ring). The row opens THAT item (web's
-     *  Today doses link to the same item): the person's regimen on "All regimens" with the row
+    /** Tap Today's Lisinopril ROW (not its ring), then the item's own link in the sheet it opens.
+     *  That leads to THAT item: the person's regimen on "All regimens" with the row
      *  selected and its history sheet up. Wait through the navigation fade for exactly that, run
      *  [afterTheFade], then close the sheet and switch to the "Today" list, where the dose row lives. */
     private fun openTheRegimenFromToday(afterTheFade: () -> Unit = {}) {
         compose.onNode(hasContentDescription("Lisinopril 10 mg", substring = true) and hasClickAction())
             .performScrollTo().performClick()
-        pumpUntil { compose.onAllNodesWithTag("regimen-history-lis").fetchSemanticsNodes().isNotEmpty() && compose.countOf("Due now") == 0 }
+        pumpUntil { compose.countOf("Open Lisinopril") == 1 }
+        compose.onNodeWithText("Open Lisinopril").performClick()
+        pumpUntil { compose.onAllNodesWithTag("regimen-history-lis").fetchSemanticsNodes().isNotEmpty() && compose.countOf("Due now") == 0 &&
+            compose.onAllNodesWithTag(DUE_DOSE_SHEET_TAG).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("regimen-item-lis").assertIsSelected()
         afterTheFade()
-        compose.onNodeWithText("Close", substring = false).performClick()
+        compose.onNodeWithContentDescription("Drag handle").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.Dismiss) { it() }
         // The segmented "Today" comes before the bottom bar's tab of the same name in the tree.
         compose.onAllNodes(hasText("Today", substring = false) and isSelectable())[0].performClick()
         pumpUntil { rings("Lisinopril") == 1 || compose.onAllNodesWithContentDescription("Open Lisinopril").fetchSemanticsNodes().isNotEmpty() }

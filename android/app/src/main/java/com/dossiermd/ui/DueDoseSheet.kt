@@ -101,8 +101,8 @@ private suspend fun readDueDoses(repo: DossierMDRepository, familyId: String, me
 }
 
 /**
- * Logs a dose that is due, from Today's "Due now" row or a tapped dose reminder. Opening it logs
- * nothing: "Taken now", a different time or amount, "Remind me in an hour", "Skip this dose", or the
+ * Logs a dose that is due, from any "Due now" row of its item or a tapped dose reminder. Opening it
+ * logs nothing: "Taken now", a different time or amount, "Remind me in an hour", "Skip this dose", or the
  * item's own page.
  * Several due doses are listed first, each with its own "Taken". Every dose goes through [doseLog],
  * so it has the same five seconds of Undo and the same double-dose guard as the row's circle.
@@ -123,8 +123,14 @@ internal fun DueDoseSheet(
     onDismiss: () -> Unit,
     /** The sentence to leave on the page after "Remind me in an hour". */
     onSnoozed: (String) -> Unit,
+    /** Today's rows of the target's item once none is left to log, empty while one is, and null while
+     *  that isn't known: the last answer then stands, so a failed read never offers a taken dose again. */
+    answeredRows: List<RegimenDoseRow>? = null,
 ) {
     val familyId = session.activeFamilyId
+    val lastAnswered = remember(target) { arrayOf(emptyList<RegimenDoseRow>()) }
+    if (answeredRows != null) lastAnswered[0] = answeredRows
+    val nothingLeft = lastAnswered[0]
     var retry by remember { mutableStateOf(0) }
     val read by load(listOf(familyId, target, retry, doseLog.settledWrites)) {
         doseLog.settledWrites to readDueDoses(repo, familyId, target.memberId)
@@ -165,6 +171,15 @@ internal fun DueDoseSheet(
         ) {
             val whose = memberName?.let { "For $it" }
             when {
+                target.item != null && nothingLeft.isNotEmpty() -> {
+                    SheetTitle(target.item.name)
+                    if (target.item.exclude_from_processing) MutedText("Kept private")
+                    whose?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
+                    nothingLeft.forEach { MutedText(listOf(it.status, it.time).filter(String::isNotBlank).joinToString(" · ")) }
+                    MutedText("Nothing left to log today.")
+                    Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                    TextButton(onClick = { onOpenItem(target.item) }) { Text("Open ${target.item.name}") }
+                }
                 single != null -> OneDueDose(
                     repo, familyId, single, today, whose,
                     blocked = doseLog.blockedFor(single.item.id),

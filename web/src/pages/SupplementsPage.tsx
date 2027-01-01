@@ -27,7 +27,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
-import { RegimenDaySheet } from "@/components/RegimenDaySheet";
+import { DoseCalendar, DoseDayCard, DoseHistoryKey, DoseYearGrid } from "@/components/DoseHistory";
 import { AddSupplementDialog } from "@/components/AddSupplementDialog";
 import { QuickActionRouteScope } from "@/components/QuickActions";
 import { UnderstandRecordButton } from "@/components/record-explanations/UnderstandRecordButton";
@@ -51,9 +51,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { EmptyState, LoadingScreen, PageSkeleton, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
-import { DividedList, ListRow, SectionCard } from "@/components/ui/section";
-import { TimeRangeChips } from "@/components/TimeRangeChips";
-import { rangeDays, type TimeRangeSel } from "@/lib/timeRange";
+import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
+import { DOSE_HISTORY_RANGES, doseDayLooks, doseHistoryStart, doseHistorySummary, effectiveStart, outsideRegimen, type DoseDayLook, type DoseHistoryRange } from "@/lib/doseHistory";
 import { api, ApiError, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import {
   regimenNextDueLabel,
@@ -79,14 +78,11 @@ import {
   ADHERENCE_BUILDING,
   TREATMENT_CYCLES_POINTER,
   regimenHistoryMessage,
-  adherenceDayLevel,
   doseChipLabel,
   isTaken,
   skippedSuffix,
   doseLabel,
-  doseTarget,
   doseTargetLabel,
-  underEarlierSchedule,
   removeDoseLabel,
   safeHttpUrl,
   regimenClassLabel,
@@ -977,43 +973,42 @@ function SupplementRow({
   );
 }
 
-/** Per-day adherence. Selecting a date only inspects recorded history. */
+/** What was taken, day by day. Selecting a date only inspects recorded history.
+ *  TWIN: Android ui/DoseHistory.kt `DoseHistorySheet` ↔ iOS UI/DoseHistory.swift. */
 function IntakeHistory({ familyId, supplement, personName }: { familyId: string; supplement: Supplement; personName: string }) {
   useFormatPreferences();
   const { canEdit } = useUnitRole();
   const [open, setOpen] = useState(true);
-  const [range, setRange] = useState<TimeRangeSel>({ preset: "1y" });
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const trigger = useRef<HTMLElement | null>(null);
+  const [range, setRange] = useState<DoseHistoryRange>("5w");
+  // The day a dose taken now is filed on, which can be ahead of the account's.
+  const today = quickDoseDay(supplement, new Date().toISOString(), todayIso());
+  const [picked, setPicked] = useState<string | null>(null);
   const live = useRef(true);
   const epoch = useRef(sessionEpoch());
   const [retired, setRetired] = useState(false);
   const qc = useQueryClient();
   useEffect(() => {
     live.current = true;
-    const retire = () => { live.current = false; setRetired(true); setSelectedDate(null); };
+    const retire = () => { live.current = false; setRetired(true); };
     window.addEventListener(SESSION_ENDED_EVENT, retire);
     return () => { live.current = false; window.removeEventListener(SESSION_ENDED_EVENT, retire); };
   }, []);
   const current = () => live.current && epoch.current === sessionEpoch();
-  // The day a dose taken now is filed on, which can be ahead of the account's.
-  const today = quickDoseDay(supplement, new Date().toISOString(), todayIso());
-  const rangeStart = range.preset === "custom" && range.start && range.end
-    ? [range.start, range.end].sort()[0]
-    : rangeDays(range) != null ? addDays(today, -rangeDays(range)!) : undefined;
-  // Explicit dates override the API's default year. Keep the fetched bounds with the rows;
-  // switching to All must never certify older dates from the cached year's response.
-  const requestStart = [rangeStart ?? supplement.started_on ?? "1900-01-01", today].sort()[0];
+  const rangeStart = doseHistoryStart(range, today);
+  // Explicit dates override the API's default year: "All time" must never show a year's rows as complete.
+  // With no start date the first dose ever taken is the start, so every range reads back to it.
+  const requestStart = supplement.started_on ? [rangeStart ?? supplement.started_on, today].sort()[0] : "1900-01-01";
   const intakes = useQuery({
     queryKey: ["supplements", familyId, "intakes", supplement.id, requestStart, today],
     queryFn: async () => {
       const rows = await api.listSupplementIntakes(familyId, { supplement_id: supplement.id, start: requestStart, end: today });
       if (!current()) throw new Error("History context changed");
-      return { rows, start: requestStart, end: today };
+      return rows;
     },
     enabled: open && !retired,
   });
-  const history = mapReadState(currentRead(intakes), value => value.rows);
+  // A refresh keeps the last rows, the open day and an open question on screen.
+  const history: ReadState<SupplementIntake[]> = intakes.isError ? { state: "unavailable" } : readState(intakes);
   const writing = useIsMutating({ mutationKey: intakeMutationKey(familyId, supplement.id) }) > 0;
   const remove = useMutation({
     mutationKey: intakeMutationKey(familyId, supplement.id),
@@ -1023,95 +1018,36 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
     },
     onSuccess: async () => { if (current()) await qc.invalidateQueries({queryKey: ["supplements", familyId]}); },
   });
-  const locked = history.state !== "known" || retired;
-  const select = (date: string, element: HTMLElement) => {
-    trigger.current = element; navigation.activate(date); setSelectedDate(date);
-  };
-  const dismiss = () => {
-    setSelectedDate(null);
-    requestAnimationFrame(() => {
-      if (!current()) return;
-      if (trigger.current?.isConnected) trigger.current.focus();
-      else navigation.focus();
-    });
-  };
 
-  const taken = (intakes.data?.rows ?? []).filter(isTaken);
-  const skipped = (intakes.data?.rows ?? []).filter((i) => !isTaken(i) && i.taken_on >= (rangeStart ?? "")).length;
-  // Per-day counts + each dose's clock time and recorded amount (for the hover tooltip).
-  const byDay = new Map<string, { count: number; times: string[] }>();
-  for (const i of taken) {
-    const e = byDay.get(i.taken_on) ?? { count: 0, times: [] };
-    e.count += 1;
-    if (i.taken_at) e.times.push(doseChipLabel(formatTime(i.taken_at), i.dose));
-    else if (i.dose?.trim()) e.times.push(doseChipLabel("time not recorded", i.dose));
-    byDay.set(i.taken_on, e);
-  }
-  const asNeeded = supplement.frequency === "as_needed" || supplement.target_per_day == null;
-  // Doses per dose day (the legend's partial/missed wording).
-  const target = supplement.target_per_day ?? 1;
-  // Each day's OWN target from the schedule: 0 on a non-dose day (a weekly item's other six
-  // days, a cycle's off week, a pause, a day under an older schedule), which adherenceDayLevel
-  // never counts as a miss.
+  const rows = intakes.data ?? [];
+  const start = [rangeStart ?? effectiveStart(supplement, rows, today), today].sort()[0];
+  const selected = picked && picked >= start && picked <= today ? picked : today;
+  const navigation = useDateGrid(start, today, today, range === "5w" ? "month" : "heatmap");
+  const select = (date: string) => { navigation.activate(date); setPicked(date); };
   const schedule = scheduleOf(supplement, today);
-  const dayTarget = (d: string) => doseTarget(supplement, schedule, d) ?? 0;
-  // The regimen's active window: don't count days before it started (or after it ended) as
-  // missed. Fall back to the earliest logged intake, else today, so a supplement with no
-  // start date never paints its whole pre-history orange.
-  const firstIntake = taken
-    .map((i) => i.taken_on)
-    .sort((a, b) => a.localeCompare(b))[0];
-  const effStart = supplement.started_on ?? firstIntake ?? today;
-  const endedOn = supplement.ended_on;
-  // The span adherenceDayLevel paints: days outside it are "off" whatever was logged.
-  const inSpan = (d: string) => d >= effStart && !(endedOn && d > endedOn);
-  // Window start from the shared picker; "all" falls back to the regimen start.
-  const windowStart = rangeStart ?? effStart;
-  const navigation = useDateGrid(windowStart <= today ? windowStart : today, today, today, "heatmap");
-
-  // Build week columns (7 rows = Sun…Sat) covering the window, GitHub-style.
-  const gridStart = addDays(windowStart, -new Date(`${windowStart}T00:00:00`).getDay());
-  const weeks: string[][] = [];
-  for (let cur = gridStart; cur <= today; ) {
-    const col: string[] = [];
-    for (let d = 0; d < 7; d++) {
-      col.push(cur);
-      cur = addDays(cur, 1);
-    }
-    weeks.push(col);
-  }
-  const inWindow = (d: string) => d >= windowStart && d <= today;
-  const level = (d: string) =>
-    underEarlierSchedule(supplement, d) && !asNeeded ? "off" : adherenceDayLevel(d, byDay.get(d)?.count ?? 0, {
-      asNeeded,
-      target: dayTarget(d),
-      effStart,
-      endedOn,
-      today,
-    });
-  // Green when the full day's target was taken, orange for an incomplete (missed/partial) day,
-  // muted for days off the schedule or still in progress.
-  const cellClass = (lvl: "full" | "incomplete" | "off") =>
-    lvl === "full" ? "bg-sage" : lvl === "incomplete" ? "bg-ochre" : "bg-muted hover:bg-sage/25";
-
-  // Adherence summary over the window.
-  const windowList: string[] = [];
-  for (let d = windowStart; d <= today; d = addDays(d, 1)) windowList.push(d);
-  const fullCount = windowList.filter((d) => level(d) === "full").length;
-  const partialCount = windowList.filter((d) => level(d) === "incomplete").length;
-
-  // Month labels above the columns (shown where a column's first in-window day starts a month).
-  const monthLabel = (col: string[]): string => {
-    const first = col.find(inWindow);
-    if (!first) return "";
-    return Number(first.slice(8, 10)) <= 7 ? formatDate(first, { month: "short" }) : "";
+  const asNeeded = schedule.pattern === "as_needed";
+  const lookOf = doseDayLooks(supplement, rows, today);
+  const byDay = new Map<string, SupplementIntake[]>();
+  for (const i of rows) byDay.set(i.taken_on, [...(byDay.get(i.taken_on) ?? []), i]);
+  const doseTimes = (d: string) => [...(byDay.get(d) ?? [])].sort((a, b) => (a.taken_at ?? "").localeCompare(b.taken_at ?? ""))
+    .map(i => doseChipLabel(i.taken_at ? formatTime(i.taken_at) : "time not recorded", i.dose, !isTaken(i))).join(", ");
+  const describe = (d: string) => {
+    const entries = byDay.get(d) ?? [];
+    const taken = entries.filter(isTaken).length;
+    const status = `${taken} taken${skippedSuffix(entries.length - taken)} · ${outsideRegimen(supplement, rows, d, today) ? "outside active period" : doseTargetLabel(supplement, schedule, d)}`;
+    return [`${formatDate(d, { weekday: "long", month: "long", day: "numeric" })} — ${status}`, personName, supplement.name, doseTimes(d)].filter(Boolean).join(" · ");
   };
+  const days: { day: string; look: DoseDayLook }[] = [];
+  for (let d = start; d <= today; d = addDays(d, 1)) days.push({ day: d, look: lookOf(d) });
+  const [figure, caption] = doseHistorySummary(days, asNeeded, rows.filter(i => !isTaken(i) && i.taken_on >= start).length, today);
+  const earlier = days.filter(({ day, look }) => day !== today && (byDay.has(day) || look === "missed")).reverse().slice(0, 14);
+  const grid = { start, today, selected, locked: retired, navigation, lookOf, describe, onSelect: select };
 
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen}>
-      <Collapsible.Trigger className="flex items-center gap-1 text-[12px] font-semibold text-muted-foreground transition-colors hover:text-foreground">
+      <Collapsible.Trigger className="flex min-h-11 items-center gap-1 text-[12px] font-semibold text-muted-foreground transition-colors hover:text-foreground">
         <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
-        Intake history
+        Dose history
       </Collapsible.Trigger>
       {navigation.announcement && <p role="status" className="sr-only">{navigation.announcement}</p>}
       <Collapsible.Content>
@@ -1126,84 +1062,39 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
             />
           </div>
         ) : (
-          <div className="space-y-3 pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                {fullCount} full{partialCount > 0 ? ` · ${partialCount} incomplete` : ""} day
-                {fullCount + partialCount === 1 ? "" : "s"}{" "}
-                {range.preset === "all"
-                  ? "all time"
-                  : range.preset === "custom"
-                    ? `since ${formatDate(windowStart, { year: "numeric", month: "short", day: "numeric" })}`
-                    : `in the last ${rangeDays(range)} days`}
-                {skipped > 0 && ` · ${skipped} ${skipped === 1 ? "dose" : "doses"} skipped`}
-              </p>
-              <TimeRangeChips value={range} onChange={v => { setSelectedDate(null); setRange(v); }} />
-              {windowStart <= today
-                ? <label className="text-xs">Choose date<Input type="date" aria-label="Choose date" min={windowStart} max={today} value={selectedDate ?? ""} onChange={e => { if (e.target.value && e.currentTarget.validity.valid) select(e.target.value, e.currentTarget); }} /></label>
-                : <p className="text-xs text-muted-foreground">No history dates in this range.</p>}
-            </div>
-
-            <div className="overflow-x-auto">
-              <div className="inline-flex flex-col gap-1">
-                {/* month labels */}
-                <div className="flex gap-[3px] pl-0">
-                  {weeks.map((col, i) => (
-                    <div
-                      key={`m${i}`}
-                      className="w-3 whitespace-nowrap text-[9px] leading-none text-muted-foreground"
-                    >
-                      {monthLabel(col)}
-                    </div>
-                  ))}
-                </div>
-                <div role="grid" aria-label="Intake history" aria-rowcount={7} aria-colcount={weeks.length} className="flex flex-col gap-[3px]">
-                  {Array.from({ length: 7 }, (_, row) => (
-                    <div role="row" key={row} className="flex gap-[3px]">
-                      {weeks.map((col, ci) => {
-                        const d = col[row];
-                        if (!inWindow(d)) return <div role="gridcell" aria-rowindex={row + 1} aria-colindex={ci + 1} key={d} className="size-3" />;
-                        const e = byDay.get(d);
-                        const n = e?.count ?? 0;
-                        const status = `${n} taken · ${!inSpan(d) ? "outside active period" : asNeeded ? "as needed" : doseTargetLabel(supplement, schedule, d)}`;
-                        const unknownTime = (intakes.data?.rows ?? []).some(i => i.taken_on === d && !i.taken_at && !i.dose?.trim());
-                        const times = [...(e?.times ?? []), ...(unknownTime ? ["time not recorded"] : [])].join(", ");
-                        const description = `${formatDate(d, { weekday: "long", month: "long", day: "numeric" })} — ${status} · ${personName} · ${supplement.name}${times ? ` · ${times}` : ""}`;
-                        return <div role="gridcell" aria-rowindex={row + 1} aria-colindex={ci + 1} aria-selected={selectedDate === d} key={d}>
-                          <button {...navigation.button(d)} type="button" disabled={locked}
-                            onClick={e => select(d, e.currentTarget)} data-history-date={d}
-                            aria-label={description} title={description}
-                            className={cn("block size-3 rounded-[2px] border border-transparent forced-colors:border-[CanvasText] motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50",
-                              selectedDate === d && "outline outline-2 outline-offset-2", cellClass(level(d)))} />
-                        </div>;
-                      })}
-                    </div>
-                  ))}
-                </div>
+          <div className="space-y-4 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-serif text-[26px] font-semibold leading-tight">{figure}</p>
+                {caption && <p className="text-[13px] text-muted-foreground">{caption}</p>}
               </div>
+              <Segmented label="Time range" size="sm" options={[...DOSE_HISTORY_RANGES]} value={range} onChange={v => setRange(v as DoseHistoryRange)} />
             </div>
-
-            {/* TWIN: Android SupplementsScreen IntakeHeatmap ↔ iOS SupplementDialogs IntakeHeatmap. */}
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <span className="size-3 shrink-0 rounded-[2px] bg-muted" /> not yet complete today / not scheduled / earlier schedule / outside active period
-              </span>
-              {!asNeeded && (
-                <span className="flex items-center gap-1">
-                  <span className="size-3 rounded-[2px] bg-ochre" /> {target > 1 ? "partial" : "missed"}
-                </span>
-              )}
-              <span className="flex items-center gap-1">
-                <span className="size-3 rounded-[2px] bg-sage" /> {asNeeded ? "taken" : "full"}
-              </span>
-              <span className="ml-auto">Select a day to inspect</span>
+            <div className={cn("grid items-start gap-4", range === "5w" && "lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]")}>
+              <div className="min-w-0 space-y-3">
+                {range === "5w" ? <DoseCalendar {...grid} /> : <DoseYearGrid {...grid} />}
+                <DoseHistoryKey asNeeded={asNeeded} off={range !== "5w"} />
+              </div>
+              {!retired && <DoseDayCard date={selected} today={today} personName={personName} supplement={supplement} history={history}
+                canEdit={canEdit} waiting={writing || intakes.isFetching} onRemove={id => remove.mutateAsync(id)}
+                steps={range === "5w" ? undefined : { first: start, onSelect: select }} />}
             </div>
+            {range !== "5w" && earlier.length > 0 && (
+              <div>
+                <h3 className="pb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Earlier days</h3>
+                <ul className="divide-y border-t text-[13px]">
+                  {earlier.map(({ day }) => (
+                    <li key={day} className="flex justify-between gap-4 py-2.5">
+                      <span>{formatDate(day, { weekday: "short", month: "short", day: "numeric", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) })}</span>
+                      <span className="text-right text-muted-foreground">{doseTimes(day) || "Missed"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
       </Collapsible.Content>
-      <RegimenDaySheet open={!!selectedDate && !retired} onOpenChange={v => { if (!v) dismiss(); }}
-        date={selectedDate ?? today} personName={personName} supplement={supplement} history={history} coverage={intakes.data}
-        canEdit={canEdit && !writing && !intakes.isFetching} onRemove={id => remove.mutateAsync(id)} onRetry={() => void intakes.refetch()} />
     </Collapsible.Root>
   );
 }

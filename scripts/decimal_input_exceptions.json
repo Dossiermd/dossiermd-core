@@ -554,9 +554,6 @@
     },
     "web/src/pages/SleepPage.tsx": {
       "reminderDaysLabel.set": ["csv . split ( \",\" ) . map ( Number )"]
-    },
-    "web/src/pages/SupplementsPage.tsx": {
-      "IntakeHistory.monthLabel": ["Number ( first . slice ( 8 , 10 ) )"]
     }
   },
   "E10: Split ISO calendar components for month arithmetic.": {

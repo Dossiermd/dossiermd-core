@@ -49,11 +49,8 @@ test("search opens the exact private stopped medication from another person's pa
   await expect(page).toHaveURL(url => url.pathname === `/medications/${user.selfMemberId}` && url.searchParams.get("item") === target);
   await expect(page.locator(`[id="linked-${target}"]`)).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Zinnia fixture medicine · Intake", {exact: true})).toBeVisible();
-  await page.getByLabel("Choose date", {exact: true}).fill("2026-09-06");
-  const history = page.getByRole("dialog");
-  await expect(history).toContainText(user.displayName);
-  await page.keyboard.press("Escape");
-  await expect(history).toBeHidden();
+  const history = page.getByRole("grid", {name: "Dose history", exact: true});
+  await history.getByRole("button", {name: user.displayName}).last().click();
   expect(writes).toEqual([]);
 });
 

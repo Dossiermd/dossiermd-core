@@ -214,9 +214,6 @@ final class DateGridTests: XCTestCase {
             return elements.contains { ($0.accessibilityLabel ?? "").contains("Example medicine") }
         }
         XCTAssertTrue(elements.contains { ($0.accessibilityLabel ?? "").contains("1 taken · 2 expected · Pat · Example medicine") })
-        XCTAssertTrue(elements.contains {
-            $0.accessibilityLabel == "Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown"
-        })
     }
 
     @MainActor static func accessibleElements(_ root: NSObject) -> [NSObject] {

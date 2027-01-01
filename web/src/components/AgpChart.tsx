@@ -197,9 +197,14 @@ export function AgpChart({
           {agpYAxisTitle(unit)}
         </text>
       </svg>
+      <ul aria-label="Colour key" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+        <li className="flex items-center gap-1.5"><span aria-hidden="true" className="w-4 border-t-2 border-primary" />Median</li>
+        <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-[3px] bg-primary/30" />Middle 50%</li>
+        <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-[3px] bg-primary/10" />5–95% of readings</li>
+        {low != null && high != null && <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-[3px] bg-success/10 ring-1 ring-inset ring-success/30" />Target range</li>}
+      </ul>
       <p className="text-[10px] text-muted-foreground">
-        Every day in this window on one clock — median line, with the middle 50% and 5–95% of
-        readings shaded. Gaps are times with too few readings.
+        Every day in this window on one clock. Gaps are times with too few readings.
       </p>
     </div>
   );

@@ -156,9 +156,12 @@ class DateGridTest {
         val supplement = com.dossiermd.data.SupplementOut(id = "regimen", member_id = "person",
             name = "Example medicine", frequency = "daily", started_on = "2026-01-01")
         compose.renderScreen(widthDp = 840, heightDp = 1100, fontScale = 2f, highContrast = true) {
-            IntakeHeatmap(supplement, emptyList(), start, today, onDayTap = { selections++ }, personName = "Pat")
+            androidx.compose.foundation.layout.Column {
+                IntakeHeatmap(supplement, emptyList(), start, today, onDayTap = { selections++ }, personName = "Pat")
+                DoseHistoryKey(asNeeded = false, off = true, unknown = false)
+            }
         }
-        val legend = "Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown"
+        val legend = "All taken"
         val legendTop = compose.onNodeWithText(legend).fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithTag("date-2026-01-31").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onNodeWithTag("date-2026-01-31").performKeyInput { pressKey(Key.PageUp) }

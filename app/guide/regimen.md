@@ -252,14 +252,12 @@ skipped (or for a read-only viewer), the canonical `EmptyState`.
 (`POST …/supplements/{id}/log`); its "Add a new medication/supplement" links navigate to
 `/medications|supplements/<person>?do=add-supplement`. The free-text `LogDoseDialog` (the ad-hoc
 `DoseLog`) stays only on the person page / condition hub `DosesCard`.
-**Intake history is a GitHub-style calendar heatmap**
-(weeks × 7 days) with a **30D/90D/1Y window**, coloured per day **none / partial / full**
-from that day's `expectedDoses` (so a twice-daily's morning-but-not-night day reads as partial,
-and a non-dose day with no dose is neutral, never a miss — `adherenceDayLevel`),
-month labels, and a legend — on every client. **Click-to-backfill:** tap a missed day to
-log a dose dated to it (`taken_on=<day>`), tap a logged day to remove the latest — so
-forgetting for a few days is one tap per day to fix; web cells hover-show the date + the
-day's intake **times** and recorded amounts, Android and iOS list recent days with the same; "Earlier…" still logs a
+**The dose history** (web `components/DoseHistory.tsx` + `lib/doseHistory.ts` ↔ Android
+`ui/DoseHistory.kt` ↔ iOS `UI/DoseHistory.swift`) opens on the **last five Monday-first weeks as a
+calendar**; 90 days, 1 year and All time show one small square a day, opened at the newest week. A day
+is **all taken / some taken / missed**, from that day's `expectedDoses` (`adherenceDayLevel`), or not
+counted (a non-dose day, today unfinished, before the start). Selecting a day shows its recorded
+times and amounts in the same sheet and writes nothing; "Remove" asks first; "Earlier…" on the item logs a
 precise past time/dose. Supplements + their intake history **round-trip
 through the portable archive** (`app/export/portable.py` build + import; re-encrypted
 under the target key) carrying the effective `schedule` (an archive without one falls back to
