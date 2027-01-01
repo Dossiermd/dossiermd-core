@@ -12,7 +12,6 @@ import com.dossiermd.ui.design.LocalScreenBelow
 import com.dossiermd.ui.design.ScreenBanner
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.ConfirmDialog
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.Switch
 import com.dossiermd.ui.design.ValueUnit
 import com.dossiermd.ui.design.ListDetailLayout
@@ -1758,10 +1757,11 @@ fun EditRangeDialog(
         )
     }
 
-    FormDialog(
+    FormSheet(
+        busy = saving,
         onDismissRequest = { if (!saving) onDismiss() },
         confirmButton = {
-            TextButton(enabled = !saving && bandError == null, onClick = { save() }) { Text(if (saving) "Saving…" else "Save") }
+            Button(enabled = !saving && bandError == null, onClick = { save() }) { Text(if (saving) "Saving…" else "Save") }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Reference range · $label") },

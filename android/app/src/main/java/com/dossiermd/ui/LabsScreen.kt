@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.ConfirmDialog
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
@@ -48,6 +47,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1131,7 +1131,8 @@ internal fun AddLabPanelDialog(
     // from the OCR seed if present. Keyed on the form memory too: a saved create erases its memory and
     // the reopened form starts from a new, empty row list - which must be seeded like a first open
     // (TWIN: iOS resetCreateFields -> seedRows, web AddLabPanelDialog.reset).
-    LaunchedEffect(catalog, memory) {
+    var discards by remember { mutableIntStateOf(0) }
+    LaunchedEffect(catalog, memory, discards) {
         if (rows.isNotEmpty()) return@LaunchedEffect
         when {
             // Editing: capture EVERY field of every result, including value_text/ref_text/notes.
@@ -1233,16 +1234,14 @@ internal fun AddLabPanelDialog(
 
     val locked = createWrite?.editsLocked ?: saving
     val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
-    if (visible) FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = saving, onDiscard = { memory?.resetFields(); discards++ },
         onDismissRequest = close,
-        properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnBackPress = !locked, dismissOnClickOutside = !locked,
-        ),
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !locked && availabilitySession?.featureFlagsError != true,
                 onClick = {
-                    if (!valid || locked || availabilitySession?.featureFlagsError == true) return@TextButton
+                    if (!valid || locked || availabilitySession?.featureFlagsError == true) return@Button
                     val results = rows.filter { sendable(it) }.map { r ->
                         val rowNotes = r.notes.trim().ifBlank { null }
                         // Always send what the row holds (an edit replaces results): the report's
@@ -1331,24 +1330,25 @@ internal fun AddLabPanelDialog(
                 DateField("Collected on", collectedOn, enabled = !locked) { collectedOn = it }
                 if (collectedOn.isBlank()) MutedText(COLLECTION_DATE_NEEDED)
 
+                val changed = com.dossiermd.ui.design.LocalFormChanged.current
                 rows.forEachIndexed { i, r ->
                     LabRowEditor(
                         enabled = !locked,
                         row = r,
                         catalogEntry = r.key.takeIf { it.isNotEmpty() }?.let { analyteMap[it] },
                         onChange = { rows[i] = it },
-                        onRemove = { rows.removeAt(i) },
+                        onRemove = { changed(); rows.removeAt(i) },
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = !locked, onClick = { rows.add(LabRow(key = "", label = "", custom = true)) }) {
+                    TextButton(enabled = !locked, onClick = { changed(); rows.add(LabRow(key = "", label = "", custom = true)) }) {
                         Text("Add analyte")
                     }
                     // Qualitative results (Positive/Negative/REACTIVE) have no number and no
                     // numeric range. Without this they could only be created through the API —
                     // and the panel editor would delete any that already existed.
                     TextButton(
-                        enabled = !locked, onClick = { rows.add(LabRow(key = "", label = "", kind = "text", custom = true)) },
+                        enabled = !locked, onClick = { changed(); rows.add(LabRow(key = "", label = "", kind = "text", custom = true)) },
                     ) { Text("Add text result") }
                 }
 

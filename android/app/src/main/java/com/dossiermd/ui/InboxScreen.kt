@@ -67,7 +67,6 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DropdownMenu
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ReadFact
@@ -1225,10 +1224,10 @@ private fun <T> RecordReadDialog(
     onDismiss: () -> Unit,
     known: @Composable (T) -> Unit,
 ) {
-    FormDialog(
+    FormSheet(
+        asksToDiscard = false,
         onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

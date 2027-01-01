@@ -43,13 +43,14 @@ fun ChoicePill(
     role: Role = Role.Checkbox,
     enabled: Boolean = true,
 ) {
+    val changed = LocalFormChanged.current
     val highContrast = LocalHighContrast.current
     val scheme = MaterialTheme.colorScheme
     // The tones are the app's own colours, too dark to read on the green cover.
     val onCover = LocalOnCover.current
     Box(
         modifier
-            .selectable(selected = selected, onClick = onClick, enabled = enabled, role = role)
+            .selectable(selected = selected, onClick = { changed(); onClick() }, enabled = enabled, role = role)
             .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
             .padding(horizontal = 2.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,

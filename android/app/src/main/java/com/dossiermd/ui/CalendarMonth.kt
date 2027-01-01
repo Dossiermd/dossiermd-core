@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.OutlinedButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.theme.calendarOutsideColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -332,9 +332,9 @@ fun MonthGrid(
     dayList?.let { date ->
         // Read from the current events: a day opened while its month loads fills in.
         val dayEvents = dayListOrder(byDay[date].orEmpty())
-        AlertDialog(
+        FormSheet(
             onDismissRequest = ::closeDay,
-            confirmButton = { TextButton(onClick = ::closeDay) { Text("Go back") } },
+            confirmButton = { OutlinedButton(onClick = ::closeDay) { Text("Go back") } },
             title = { Text(fmtDayHeading(date.toString(), includeYear = true)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {

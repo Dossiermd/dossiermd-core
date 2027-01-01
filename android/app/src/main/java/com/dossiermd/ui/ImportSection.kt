@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.Button
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +37,6 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.shouldConfirmLargeTransfer
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
@@ -309,7 +309,7 @@ fun ImportPreviewDialog(
     val issues = importPreviewIssues(preview)
     val rowIssues = issues.filter { it.row != null && preview.skipped > 0 }
     val fileIssues = issues.filter { it.row == null || preview.skipped == 0 }
-    AlertDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
         title = { Text(importPreviewHeadline(preview)) },
         text = {
@@ -397,7 +397,7 @@ fun ImportPreviewDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !committing && !reading && preview.staged > 0, onClick = onCommit) {
+            Button(enabled = !committing && !reading && preview.staged > 0, onClick = onCommit) {
                 Text(if (committing) "Importing…" else importCommitLabel(preview))
             }
         },
