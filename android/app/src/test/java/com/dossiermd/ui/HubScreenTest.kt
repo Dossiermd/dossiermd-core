@@ -577,6 +577,7 @@ class HubScreenTest {
         api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
             .on("$base/notifications", "[]").on("support/tickets", "[]").on("$base/usage", "{}")
             .on("$base/records", """[{"id":"asthma-record","member_id":"mem-1","record_type":"condition","title":"Asthma"}]""")
+            .on("$base/records/asthma-record/document-links", """{"documents":[],"collections":[]}""")
             .on("$base/members/mem-1/hubs", gson.toJson(listOf(HubSummaryOut(hub.id, "mem-1", record_id = "asthma-record", title = hub.title, inherited_private = false))))
             .on("$base/events", "[]").on("$base/lab-panels", "[]").on("$base/immunizations", "[]").on("$base/episodes", "[]")
         val vm = testViewModel(api.repository())
@@ -584,9 +585,11 @@ class HubScreenTest {
             MainShell(vm, AuthState.LoggedIn(session), foregroundServices = false, initialDestination = "medical-history/mem-1")
         }
         compose.awaitText("Asthma")
-        compose.onNodeWithText("Asthma", substring = false).performScrollTo().performClick()
-        compose.awaitText("Open My hub →")
-        compose.onNodeWithText("Open My hub →").performScrollTo().performClick()
+        // The condition's row links to its page, and so does the record's own page.
+        compose.awaitText("Open My hub page")
+        compose.onAllNodesWithText("Asthma", substring = false).onFirst().performScrollTo().performClick()
+        compose.awaitText("Everything tracked for this condition")
+        compose.onNodeWithText("My hub page").performScrollTo().performClick()
         compose.awaitText("My plan")
         Assert.assertTrue(api.requests.any { it == "GET $base/hubs/h1" })
         Assert.assertTrue(api.requests.all { it.startsWith("GET ") || it == "POST $base/members/mem-1/hub-data" })
