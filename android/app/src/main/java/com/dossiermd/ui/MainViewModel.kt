@@ -2166,6 +2166,7 @@ class MainViewModel(
                     // Where a notification, the add button or a connector left off belongs to the
                     // real account: the decoy must not open it.
                     PendingNav.route = null
+                    PendingDose.clear()
                     PendingAdd.target = null
                     WelcomeWizard.close()
                     PendingOAuth.clear()

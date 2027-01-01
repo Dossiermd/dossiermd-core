@@ -5,7 +5,7 @@ import SwiftUI
 /// Notification centre — all kinds (reminders, readings-due, family-health alerts,
 /// connection/link requests, support replies). Tapping a row marks it read (if unread) and
 /// jumps to the relevant page: family-history alerts → Family history, link requests →
-/// Connections, supplement reminders → a regimen-aware "mark taken" dialog, sleep reminders
+/// Connections, dose reminders → the sheet that logs the dose, sleep reminders
 /// → Sleep, support replies → the ticket thread, event/reading reminders → the person (or
 /// Calendar).
 struct NotificationsScreen: View {
@@ -14,11 +14,8 @@ struct NotificationsScreen: View {
     let onChanged: () -> Void
     let onNavigate: (String) -> Void
 
-    @StateObject private var captures = PendingCaptures()
-    @State private var takeReceipt: CaptureReceipt?
-    @State private var actionError: String?
-    @State private var markedCaptures: Set<String> = []
     @StateObject private var actions = ActionWrites()
+    @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @State private var refresh = 0
     @State private var notesRead = RetainedRead<[NotificationOut]>()
     // This State is scoped to the shell lifetime and is recreated even on same-user login.
@@ -30,8 +27,6 @@ struct NotificationsScreen: View {
         guard case .loaded = visibleRead.current else { return false }
         return !visibleRead.loading && visibleRead.failure == nil
     }
-    // A tapped supplement reminder opens a regimen-aware take dialog.
-    @State private var supplementTake: NotificationOut?
 
     init(
         repo: DossierMDRepository,
@@ -55,30 +50,12 @@ struct NotificationsScreen: View {
         }
     }
 
-    private func markAcceptedCaptures() {
-        guard currentReady else { return }
-        for write in captures.current(repo).writes where write.familyId == session.activeFamilyId &&
-            write.notificationId != nil && write.confirmedId != nil && write.failureStatus == nil {
-            guard let note = notes.value?.first(where: { $0.id == write.notificationId }),
-                  markedCaptures.insert(write.idempotencyKey).inserted else { continue }
-            Task { @MainActor in
-                do {
-                    if !note.read { try await repo.api.markNotificationRead(session.activeFamilyId, note.id) }
-                    actionError = nil; refresh += 1; onChanged()
-                } catch {
-                    markedCaptures.remove(write.idempotencyKey)
-                    actionError = "Dose saved. Could not mark this notification read. Try again."
-                }
-            }
-        }
-    }
-
     private func snooze(_ n: NotificationOut) {
         guard currentReady else { return }
         let fid = session.activeFamilyId
         actions.run("snooze|\(n.id)", "Could not snooze this notification. Try again.") {
             try await repo.api.snoozeNotification(fid, n.id, minutes: 60)
-        } onLanded: { Reminders.snoozed(repo, n) } onDone: { refresh += 1; onChanged() }
+        } onLanded: { _ = Reminders.snoozed(repo, n) } onDone: { refresh += 1; onChanged() }
     }
 
     var body: some View {
@@ -86,15 +63,6 @@ struct NotificationsScreen: View {
 
         NotificationsOffScreen {
         ScreenColumn("Notifications") {
-            if let text = takeReceipt?.text(captures.current(repo).writes) { MutedText(text) }
-            if let actionError {
-                WriteErrorText(message: actionError)
-                Button("Retry marking read") { markAcceptedCaptures() }
-            }
-            ForEach(captures.current(repo).writes.filter { $0.familyId == fid && $0.notificationId != nil && $0.failureStatus != nil }, id: \.idempotencyKey) { write in
-                let title = notes.value?.first { $0.id == write.notificationId }.map { notificationTitle($0) } ?? "Reminder dose"
-                RefusedCaptureReceipt(repo: repo, write: write, title: "Dose refused: \(title)", noun: "dose")
-            }
             SectionCard {
                 if let failure = visibleRead.failure {
                     PollReadError(
@@ -180,11 +148,11 @@ struct NotificationsScreen: View {
                             ].compactMap { $0 }.joined(separator: " · ")
                         }()
                         let open = {
-                            // Supplement reminders open a take dialog instead of navigating;
-                            // they're marked read once the dose is logged. Logging is a write,
-                            // so read-only viewers just mark-read + navigate like any reminder.
-                            if isSupplementReminder(n) && canEdit(session) {
-                                if currentReady { supplementTake = n }
+                            // A dose reminder opens the sheet that logs the dose; it leaves the list
+                            // once the dose is logged. Logging is a write, so read-only viewers
+                            // just mark-read + navigate like any reminder.
+                            if isDoseReminder(n), canEdit(session), let memberId = n.member_id {
+                                PendingDose.shared.target = DueDoseTarget(familyId: fid, memberId: memberId)
                             } else {
                                 markRead(n)
                                 if let dest = destinationFor(n) { onNavigate(dest) }
@@ -213,31 +181,7 @@ struct NotificationsScreen: View {
         }
         }
         .actionWriteErrors(actions)
-        .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
-        .onChange(of: captures.confirmations) { _, _ in markAcceptedCaptures() }
-        .onChange(of: notes.value) { _, _ in markAcceptedCaptures() }
-        .onChange(of: currentReady) { _, ready in if ready { markAcceptedCaptures() } }
-        .retainedLoadTask(identity: readIdentity, id: refresh, into: $notesRead) { try await repo.api.notifications(fid) }
-        .sheet(item: $supplementTake) { n in
-            SupplementTakeDialog(
-                repo: repo,
-                familyId: fid,
-                supplementId: n.supplement_id ?? "",
-                memberId: n.member_id,
-                notificationId: n.id,
-                dueOn: n.due_on,
-                reminderTime: n.scheduled_time,
-                memberName: n.member_name,
-                onDismiss: { supplementTake = nil },
-                onLogged: { captured in
-                    supplementTake = nil
-                    takeReceipt = captured
-                    if captured.outcome == .SYNCED { markRead(n) }
-                    refresh += 1
-                    onChanged()
-                }
-            )
-        }
+        .retainedLoadTask(identity: readIdentity, id: "\(refresh)|\(suppRefresh.version)", into: $notesRead) { try await repo.api.notifications(fid) }
     }
 }
 
@@ -253,12 +197,6 @@ private struct NotificationLeadingIcon: View {
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
     }
-}
-
-/// A supplement reminder we can act on with the take dialog. A supply alert carries a
-/// `supplement_id` but no `event_type`, so it never opens the take dialog.
-private func isSupplementReminder(_ n: NotificationOut) -> Bool {
-    n.event_type == "supplement" && !(n.supplement_id ?? "").isEmpty
 }
 
 /// A supply alert row's subtitle. A supply alert is a standing state, never a dated event: it names
@@ -410,232 +348,6 @@ private func kindLabel(_ kind: String) -> String {
     case "inbox", "inbox_held": return "Inbox"
     default: return kind.replacingOccurrences(of: "_", with: " ").replaceFirstCharUppercase()
     }
-}
-
-/// Tapping a supplement reminder shows the EXACT regimen (name, brand, dose,
-/// frequency, time-of-day + intake timing — via the shared SupplementsScreen
-/// helpers) and lets the user log it two ways:
-///   • "Taken as prescribed" → log with an empty body (records the prescribed dose).
-///   • "Taken — adjust"       → reveal a dose field (prefilled) and a time field
-///     (prefilled now) → log with the adjusted dose + ISO taken_at.
-private struct SupplementTakeDialog: View {
-    let repo: DossierMDRepository
-    let familyId: String
-    let supplementId: String
-    let memberId: String?
-    let notificationId: String
-    let dueOn: String?
-    let reminderTime: String?
-    // Whose regimen this is — shown so a shared supplement (two people both take
-    // Vitamin D) is unambiguous about who you're logging the dose for.
-    var memberName: String? = nil
-    let onDismiss: () -> Void
-    let onLogged: (CaptureReceipt) -> Void
-
-    // Fetch the supplement via the existing list API and find it by id (no per-id GET).
-    @State private var supplements: LoadState<[SupplementOut]> = .loading
-    @State private var adjust = false
-    @State private var dose = ""
-    @State private var time = nowClock()
-    // One retained keyed attempt per reminder: busy, frozen input, error and Retry in place; the
-    // dialog closes only once the write has a receipt. TWIN: Android NotificationsScreen
-    // SupplementTakeDialog / web SupplementReminderDialog.
-    @State private var submit = CreateSubmit()
-    @State private var leaving = false
-
-    init(
-        repo: DossierMDRepository,
-        familyId: String,
-        supplementId: String,
-        memberId: String?,
-        notificationId: String,
-        dueOn: String?,
-        reminderTime: String?,
-        memberName: String? = nil,
-        onDismiss: @escaping () -> Void,
-        onLogged: @escaping (CaptureReceipt) -> Void
-    ) {
-        self.repo = repo
-        self.familyId = familyId
-        self.supplementId = supplementId
-        self.memberId = memberId
-        self.notificationId = notificationId
-        self.dueOn = dueOn
-        self.reminderTime = reminderTime
-        self.memberName = memberName
-        self.onDismiss = onDismiss
-        self.onLogged = onLogged
-    }
-
-    private var supplement: SupplementOut? {
-        supplements.value?.first { $0.id == supplementId && $0.member_id == memberId }
-    }
-
-    private var locked: Bool { submit.editsLocked }
-    /// "Taken as prescribed" (no dose) is the moment it was tapped: Retry sends that, not a later one.
-    private var asPrescribed: Bool {
-        !adjust && submit.snapshot.flatMap { try? $0.decoded(SupplementIntakeCreate.self) }?.dose == nil
-    }
-    private func close() {
-        guard !submit.saving else { return }
-        if submit.unconfirmed { leaving = true } else { onDismiss() }
-    }
-
-    private func logTaken(_ create: SupplementIntakeCreate) {
-        guard !locked else { return }
-        do { send(try formWriteSnapshot(create, owner: formWriteOwner(repo, familyId, supplement?.member_id ?? "", "supplements/\(supplementId)/log"), submit: submit)) }
-        catch { submit.end(formWriteFailureMessage(error, "Couldn't log this dose.")) }
-    }
-
-    /// The one sender for both choices and Retry (a closure, so its keyed write is this dialog's
-    /// own). Offline-capable (queued + replayed on a transport failure); the reminder id rides the
-    /// same attempt, so it is marked once the dose is confirmed. Closes after durable capture; a
-    /// later refusal stays visible and leaves the reminder unread.
-    private var send: (WriteSnapshot) -> Void { { proposal in
-        guard formWriteCurrent(proposal, repo: repo), let frozen = submit.begin(snapshot: proposal) else { return }
-        Task { @MainActor in
-            let result = await runFormWrite(snapshot: frozen) { snapshot in
-                try await CaptureIdentity.$notificationId.withValue(notificationId) {
-                    try await repo.logSupplementIntake(snapshot.owner.familyId, supplementId,
-                        try snapshot.decoded(SupplementIntakeCreate.self), idempotencyKey: snapshot.key)
-                }
-            }
-            guard submit.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }
-            submit.end(outcome: result.outcome, error: result.error)
-            if let outcome = result.outcome { onLogged(CaptureReceipt(key: frozen.key, outcome: outcome)) }
-        }
-    } }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                ContentColumn {
-                    VStack(alignment: .leading, spacing: 8) {
-                        FormActionMessage(error: submit.error,
-                            onRetry: (asPrescribed ? submit.canReplay : submit.canRetry) ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
-                            retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
-                            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
-                    if let supplement {
-                            // Whose dose this is — disambiguates a supplement shared across people.
-                            Text(supplement.name).font(.headline)
-                            if supplement.exclude_from_processing { Text("Kept private").font(.caption) }
-                            if let memberName, !memberName.isEmpty {
-                                Text("For \(memberName)")
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                            }
-                            // Show the exact regimen via the shared SupplementsScreen helpers.
-                            let summary = supplementSummary(supplement)
-                            if !summary.isEmpty { MutedText(summary) }
-                            if let next = regimenNextDueLabel(supplement, supplement.doses_today, Date()) { MutedText(next) }
-                            if let notes = supplement.notes, !notes.isEmpty { MutedText(notes) }
-
-                            if adjust {
-                                Spacer().frame(height: 4)
-                                Field("Dose taken", text: $dose).disabled(locked)
-                                TimeField("Time taken", value: time) { time = $0 }.disabled(locked)
-                            } else {
-                                Spacer().frame(height: 4)
-                                Button("Taken — adjust") { adjust = true }.disabled(locked)
-                            }
-                        } else {
-                            MutedText("Loading regimen…")
-                        }
-                    }
-                    .padding(16)
-                }
-            }
-            .background(Color.brandBackground)
-            .navigationTitle(regimenVocabulary(supplement?.kind).reminder)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if adjust {
-                        Button("Back") { adjust = false }.disabled(locked)
-                    } else {
-                        Button("Cancel", action: close).disabled(submit.saving)
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if adjust {
-                        Button(submit.saving ? "Saving…" : "Log adjusted") {
-                            let trimmed = dose.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let now = Date()
-                            let lateDay = lateDoseDay(supplement, dueOn: dueOn, now: now)
-                            logTaken(SupplementIntakeCreate(
-                                taken_on: lateDay,
-                                taken_at: takenAt(time, lateDay: lateDay, now: now),
-                                dose: trimmed.isEmpty ? nil : trimmed,
-                                reminder_time: reminderTime, reminder_on: dueOn
-                            ))
-                        }
-                        .fontWeight(.semibold)
-                        .disabled(supplement == nil || locked)
-                    } else {
-                        // No dose = took the prescribed dose; the moment is captured once, here, so
-                        // a Retry never re-times it. For a day that has ended, when it was taken isn't known.
-                        Button(submit.saving ? "Saving…" : "Taken as prescribed") {
-                            let now = Date()
-                            let lateDay = lateDoseDay(supplement, dueOn: dueOn, now: now)
-                            logTaken(SupplementIntakeCreate(
-                                taken_on: lateDay,
-                                taken_at: lateDay == nil ? ISO8601DateFormatter().string(from: now) : nil,
-                                reminder_time: reminderTime, reminder_on: dueOn))
-                        }
-                            .fontWeight(.semibold)
-                            .disabled(supplement == nil || locked)
-                    }
-                }
-            }
-        }
-        .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
-        .presentationDetents([.medium, .large])
-        .loadTask(id: "\(familyId)|\(supplementId)|\(memberId ?? "")", into: $supplements) {
-            try await repo.api.supplements(familyId, memberId: memberId, includeInactive: true)
-        }
-        // Prefill the dose field from the regimen once the supplement loads.
-        .onChange(of: supplement?.id, initial: true) { _, _ in
-            if let supplement, dose.isEmpty { dose = regimenDose(supplement) }
-        }
-    }
-}
-
-/// The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;
-/// nil while that day lasts, when the server files it by the time taken.
-/// TWIN: web SupplementReminderDialog.tsx, Android NotificationsScreen.kt `lateDoseDay`.
-func lateDoseDay(_ item: SupplementOut?, dueOn: String?, now: Date) -> String? {
-    guard let zone = item?.schedule?.tz, !zone.isEmpty, let dueOn, dueOn < todayIn(zone, now: now) else { return nil }
-    return dueOn
-}
-
-/// The instant a typed "HH:MM" names in the ACCOUNT's zone, as Android stores it: today, or `lateDay`
-/// when today's is over an hour away (a time minutes ahead is just now).
-func takenAt(_ time: String, lateDay: String?, now: Date) -> String {
-    let today = isoDate(now, in: displayZone())
-    let at = isoAtLocal(today, time)
-    guard let lateDay, let instant = ISO8601DateFormatter().date(from: at), instant > now.addingTimeInterval(3600) else { return at }
-    return isoAtLocal(lateDay, time)
-}
-
-/// The regimen's dose + unit as a prefill string, e.g. "5 mg" (blank when unset).
-private func regimenDose(_ s: SupplementOut) -> String {
-    guard let d = s.dose else {
-        if let unit = s.dose_unit, !unit.isEmpty { return unit }
-        return ""
-    }
-    let isWhole = d.isFinite && d.rounded() == d && abs(d) < 1e15
-    let n = isWhole ? String(Int64(d)) : String(d)
-    let unit = (s.dose_unit?.isEmpty == false) ? " \(s.dose_unit!)" : ""
-    return (n + unit).trimmingCharacters(in: .whitespaces)
-}
-
-/// "HH:MM" now, in the ACCOUNT's zone.
-private func nowClock() -> String {
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = displayZone()
-    let c = cal.dateComponents([.hour, .minute], from: Date())
-    return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
 }
 
 private extension String {

@@ -311,12 +311,16 @@ internal class DoseLogState(
 
     /** Arm [doses] in the undo window. False when nothing was armed (empty, or a guarded regimen).
      *  [body] is a single dose's own form body (the quick-add sheet); a tick's is its moment. */
-    fun defer(doses: List<Pair<SupplementOut, Int>>, captured: String, body: SupplementIntakeCreate? = null): Boolean {
+    fun defer(doses: List<Pair<SupplementOut, Int>>, captured: String, body: SupplementIntakeCreate? = null): Boolean =
+        defer(doses, captured) { _, _ -> body }
+
+    /** As above, with a body for each dose: [bodyOf] is given its regimen and its index there. */
+    fun defer(doses: List<Pair<SupplementOut, Int>>, captured: String, bodyOf: (SupplementOut, Int) -> SupplementIntakeCreate?): Boolean {
         val ids = doses.map { it.first.id }.toSet()
         if (ids.isEmpty() || ids.any(::blockedFor)) return false
         val count = doses.sumOf { it.second }
         val label = if (doses.size == 1 && count == 1) "${doses.single().first.name} marked taken" else "$count doses marked taken"
-        val next = doses.flatMap { (regimen, count) -> List(count) { newCreateKey() to provisionalDose(regimen, captured, body) } }.toMap()
+        val next = doses.flatMap { (regimen, count) -> List(count) { newCreateKey() to provisionalDose(regimen, captured, bodyOf(regimen, it)) } }.toMap()
         provisional = provisional + next
         val owners = next.values.map { ownerOf(it.regimen) }
         val ticked = commitScope.async(start = CoroutineStart.UNDISPATCHED) {

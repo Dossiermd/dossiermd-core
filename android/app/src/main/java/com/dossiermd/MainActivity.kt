@@ -58,7 +58,10 @@ class MainActivity : FragmentActivity() {
         }
         applySecureScreen()
         // A saved instance means this intent was handled before.
-        if (savedInstanceState == null) takeResetLink(intent)
+        if (savedInstanceState == null) {
+            takeResetLink(intent)
+            takeDoseMember(intent)
+        }
         handleIntent(intent)
         setContent {
             // The reset screen takes a password and a recovery phrase: no screenshots while it shows.
@@ -105,7 +108,13 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         takeResetLink(intent)
+        takeDoseMember(intent)
         handleIntent(intent)
+    }
+
+    /** A tapped dose reminder: once only, or turning the phone would open its sheet again. */
+    private fun takeDoseMember(intent: Intent?) {
+        doseMemberFromIntent(intent)?.let { com.dossiermd.ui.PendingDose.tapped = it }
     }
 
     /** A tapped password-reset link (the manifest's verified link). The token is a credential: it
@@ -155,11 +164,18 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_NAV_ROUTE = "nav_route"
+        /** Whose due doses a tapped dose reminder is about. */
+        const val EXTRA_DOSE_MEMBER = "dose_member"
     }
 }
 
 internal fun navRouteFromIntent(intent: Intent?): String? =
     pendingNavDestination(intent?.getStringExtra(MainActivity.EXTRA_NAV_ROUTE))
+
+/** The activity is exported, so only something shaped like an id is taken. It opens a sheet, which
+ *  shows nothing for a person this family doesn't have, and logs nothing by itself. */
+internal fun doseMemberFromIntent(intent: Intent?): String? =
+    intent?.getStringExtra(MainActivity.EXTRA_DOSE_MEMBER)?.takeIf(Regex("[A-Za-z0-9-]{1,128}")::matches)
 
 internal fun resetLinkFromIntent(intent: Intent?): ResetLink? {
     if (intent?.action != Intent.ACTION_VIEW) return null

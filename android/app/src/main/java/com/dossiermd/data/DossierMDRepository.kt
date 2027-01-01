@@ -2679,7 +2679,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, takenNow = takenNow, dayStartMs = dayStartMs)
+            sourceDocumentId = identity?.sourceDocumentId, takenNow = takenNow, dayStartMs = dayStartMs)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {

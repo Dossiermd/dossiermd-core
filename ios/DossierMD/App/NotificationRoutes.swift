@@ -105,6 +105,7 @@ func notificationUserInfo(_ n: NotificationOut, familyId: String) -> [String: St
     if let route = notificationActionRoute(n) { info["route"] = route }
     if let supplementId = n.supplement_id, n.event_type == "supplement" {
         info["family_id"] = familyId
+        info["member_id"] = n.member_id // whose due doses a tap shows
         info["supplement_id"] = supplementId
         info["due_on"] = n.due_on // the day a "✓ Taken" files the dose on
         info["reminder_time"] = n.scheduled_time // and the reminder it answers

@@ -120,7 +120,6 @@ class OfflineQueue(
         val confirmedId: String? = null,
         val acknowledgedAtEpochMs: Long? = null,
         val failureBody: String? = null,
-        val notificationId: String? = null,
         val sourceDocumentId: String? = null, // encrypted local review routing; never sent to the API
         val retryBlockedReason: String? = null,
         val lastObservedAtEpochMs: Long? = null,

@@ -1114,22 +1114,19 @@ final class OfflineQueueTests: XCTestCase {
         XCTAssertEqual(writes, 1)
         XCTAssertNil(vault.activeScope())
     }
-    func testRefusalDetailAndReminderIdentitySurviveRestartAndRetry() async throws {
+    func testRefusalDetailSurvivesRestartAndRetryClearsIt() async throws {
         let q = queue()
-        var capture = entry(7, kind: "dose")
-        capture.notificationId = "reminder-7"
+        let capture = entry(7, kind: "dose")
         try await q.enqueue(capture)
         let detail = #"{"detail":{"message":"Already logged","entry_id":"existing"}}"#
         try await q.setFailure(capture.idempotencyKey, 409, failureBody: detail)
         let reopened = queue()
         let refused = await reopened.snapshot()
         XCTAssertEqual(refused.first?.failureBody, detail)
-        XCTAssertEqual(refused.first?.notificationId, "reminder-7")
         XCTAssertEqual(refused.first?.willReplay, false)
         try await reopened.setFailure(capture.idempotencyKey, nil)
         let retry = await reopened.snapshot()
         XCTAssertNil(retry.first?.failureBody)
-        XCTAssertEqual(retry.first?.notificationId, "reminder-7")
         XCTAssertEqual(retry.first?.willReplay, true)
     }
 

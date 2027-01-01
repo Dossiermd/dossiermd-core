@@ -131,7 +131,7 @@ fun TodayScreen(
 }
 
 /** [read], refusing an answer from the phone's saved copy, which can be empty or behind. */
-private suspend fun <T> fromServer(read: suspend () -> T): T {
+internal suspend fun <T> fromServer(read: suspend () -> T): T {
     val answer = withReadObservation(read)
     if (answer.observation.failure != null) throw com.dossiermd.data.offline.KnownOfflineException()
     return answer.value
@@ -618,6 +618,9 @@ private fun TodayScreenContent(
             // A ring writes at once, so someone else's needs the roster's word that they are a local
             // person; the signed-in person's own `/me` has already vouched for.
             val canTick = editable && localPersonId != null && (rosterResolved || selectedId == selfId)
+            var dueDose by remember { mutableStateOf<DueDoseTarget?>(null) }
+            fun openRegimen(regimen: SupplementOut) = onOpen(regimenSearchRoute(regimen.kind, regimen.member_id, regimen.id)
+                ?: "${if (regimen.kind == "medication") "medications" else "supplements"}/$selectedId")
             if (shown.shows(TodayCard.DUE_NOW, supplements?.isFailure == true || rows.isNotEmpty() || treatmentDay != null || runningLow.isNotEmpty())) {
                 TodayDueNow(
                     whose = firstName,
@@ -632,16 +635,35 @@ private fun TodayScreenContent(
                     onLog = { regimen ->
                         if (canTick && supplements?.isSuccess == true) doseLog.defer(listOf(regimen to 1), captureInstant())
                     },
-                    onOpenRegimen = { regimen ->
-                        onOpen(regimenSearchRoute(regimen.kind, regimen.member_id, regimen.id)
-                            ?: "${if (regimen.kind == "medication") "medications" else "supplements"}/$selectedId")
+                    // A dose still to log opens the sheet that logs it; any other row opens its item.
+                    onOpenRow = { row ->
+                        if (canTick && row.actionable && !doseLog.blockedFor(row.regimen.id)) dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
+                        else openRegimen(row.regimen)
                     },
+                    onOpenRegimen = ::openRegimen,
                     onOpenTreatments = { onOpen("treatments") },
                     onRetry = { dueRetry++ },
                 )
             }
+            // A tapped dose reminder, handed on by the shell (PendingDose). One for nobody who can be
+            // logged for here is dropped, once the roster has answered.
+            LaunchedEffect(PendingDose.open, canTick, rosterResolved) {
+                val memberId = PendingDose.open ?: return@LaunchedEffect
+                if (memberId == selectedId && canTick) dueDose = DueDoseTarget(memberId)
+                else if (!rosterResolved) return@LaunchedEffect
+                PendingDose.open = null
+            }
+            dueDose?.let { target ->
+                DueDoseSheet(
+                    repo, session, doseLog, target, today.toString(), memberName = firstName,
+                    onOpenItem = { dueDose = null; openRegimen(it) },
+                    onDismiss = { dueDose = null },
+                    onSnoozed = { doseMessage = it },
+                )
+            }
             // A committed dose whose answer was lost stays held, with Retry, wherever it shows.
             doseLog.RetainedDoses(selectedId)
+            RefusedIntakeReceipts(repo, pendingWrites, regimens, fid, selectedId)
 
             // Quick log — only for someone who can write, and only into a local person.
             // Pinned readings join the add sheet's targets once the favourites read has answered.
@@ -932,6 +954,8 @@ private fun TodayDueNow(
     message: String?,
     rowEnabled: (String) -> Boolean,
     onLog: (SupplementOut) -> Unit,
+    /** A row was tapped, away from its circle. */
+    onOpenRow: (RegimenDoseRow) -> Unit,
     onOpenRegimen: (SupplementOut) -> Unit,
     onOpenTreatments: () -> Unit,
     onRetry: () -> Unit,
@@ -952,7 +976,7 @@ private fun TodayDueNow(
                     compact = false,
                     selected = null,
                     onLog = { onLog(row.regimen) },
-                    onOpen = { onOpenRegimen(row.regimen) },
+                    onOpen = { onOpenRow(row) },
                 )
             }
         }

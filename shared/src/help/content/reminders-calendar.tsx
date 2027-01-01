@@ -171,13 +171,13 @@ export const articles: HelpArticle[] = [
           later — so the bell self-clears instead of piling up. Anything still unread stays put until
           you look at it.
         </p>
-        <h2>Supplement reminders</h2>
+        <h2>Dose reminders</h2>
         <p>
-          A supplement reminder opens an in-place dialog that shows <strong>whose dose it is</strong>{" "}
-          and the exact regimen. You can mark it <strong>taken as prescribed</strong>, or choose{" "}
-          <strong>taken (adjust)</strong> to log a different dose or time. Either way it records the
-          intake against the right person. A reminder with a dose time arrives at that time in the
-          schedule's time zone, not at the start of the day.
+          Tapping a medication or supplement reminder, or a dose that is due on Home, shows{" "}
+          <strong>whose dose it is</strong> and the exact regimen. Choose <strong>Taken now</strong>,{" "}
+          <strong>Taken earlier, or a different dose</strong> to change the time or amount, or{" "}
+          <strong>Remind me in an hour</strong>. Nothing is logged until you choose. A reminder with a
+          dose time arrives at that time in the schedule's time zone, not at the start of the day.
         </p>
         <ActionRow>
           <HelpAction to="/supplements">Open supplements</HelpAction>

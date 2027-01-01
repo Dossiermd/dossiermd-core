@@ -646,3 +646,23 @@ async def test_a_late_dose_snoozed_past_its_limit_comes_back(client, monkeypatch
     assert await _bell(client, h, unit, monkeypatch, now) == []
     assert len(await _bell(client, h, unit, monkeypatch, _at(day + DAY, "02:06", LONDON))) == 1
     assert await _bell(client, h, unit, monkeypatch, _at(day + DAY, "04:06", LONDON)) == []
+
+
+@pytest.mark.asyncio
+async def test_the_phone_wakes_when_a_snooze_ends(client, monkeypatch):
+    """Without the snoozed row in next-due, "Remind me in an hour" came back only on the phone's
+    next routine poll, hours later."""
+    h, unit, me = await _ctx(client, "snooze-wake@example.com")
+    _sid, day = await _scheduled(client, h, unit, me, LONDON, times=("08:00", "20:00"))
+    await _worker_tick(monkeypatch, _at(day, "07:00", LONDON))
+    now = _at(day, "08:05", LONDON)
+    [row] = await _bell(client, h, unit, monkeypatch, now)
+    assert await _next_due(client, h, unit, monkeypatch, now) == _at(day, "20:00", LONDON)
+    r = await client.post(
+        f"/families/{unit}/notifications/{row['id']}/snooze", params={"minutes": 60}, headers=h
+    )
+    assert r.status_code < 300, r.text
+    assert await _next_due(client, h, unit, monkeypatch, now) == _at(day, "09:05", LONDON)
+    # Once it is back, the evening dose is next again.
+    back = _at(day, "09:06", LONDON)
+    assert await _next_due(client, h, unit, monkeypatch, back) == _at(day, "20:00", LONDON)

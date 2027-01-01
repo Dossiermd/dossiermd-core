@@ -33,7 +33,7 @@ export const createRetryRegimenCases = [
   }),
   createRenderedCase({ id: cid("SupplementReminderDialog", "SupplementReminderDialog", "logSupplement"), group: "tracking", path: `${familyPath}/supplements/s1/log`, fullReplay: false, reads,
     view: () => <SupplementReminderDialog familyId="f1" supplementId="s1" memberId="m1" open onOpenChange={() => {}} canEdit />,
-    fill: async () => { await screen.findByRole("button", { name: "Taken as prescribed" }); }, submit: () => click("Taken as prescribed"),
+    fill: async () => { await screen.findByRole("button", { name: "Taken now" }); }, submit: () => click("Taken now"),
   }),
   createRenderedCase({ id: cid("SupplyPanel", "StockDialog", "recordSupplyStock"), group: "tracking", path: `${familyPath}/supplements/s1/stock`, reads,
     status: 200, replayStatus: 200, result: () => tracked,

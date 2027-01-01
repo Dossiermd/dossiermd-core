@@ -254,6 +254,14 @@ object Reminders {
         WorkManager.getInstance(context).enqueueUniqueWork(ONESHOT, ExistingWorkPolicy.REPLACE, work)
     }
 
+    /** Snoozed on this phone: its notice goes now, and the feed's alerts again when the snooze ends.
+     *  The poll arms the wake for that moment. TWIN: iOS Notify/Reminders.swift `snoozed`. */
+    suspend fun snoozed(context: Context, repo: DossierMDRepository, n: NotificationOut) {
+        NotificationManagerCompat.from(context).cancel(n.id.hashCode())
+        repo.tokens.removeShownNotificationIds(listOf(n.id))
+        pollNow(context)
+    }
+
     /** One poll [delayMs] from now — the wake for the next timed reminder ([armReminderWake]).
      *  REPLACE keeps exactly one armed; a worker re-arming from inside this very run only
      *  supersedes itself after its notifications are posted. Same [net] constraint as the
@@ -655,7 +663,7 @@ private suspend fun readAndPost(
  *  the drain ends in a poll, which posts whatever is still due. [queued] is the queue as it stood
  *  before the feed was read, so a dose sent meanwhile is counted, at worst twice. Asks the server only
  *  about an item in it, and an unanswered ask holds nothing back. */
-private suspend fun coveredDoseReminders(
+internal suspend fun coveredDoseReminders(
     repo: DossierMDRepository, familyId: String, notes: List<NotificationOut>,
     queued: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>, now: java.time.Instant,
 ): Set<NotificationOut> {
@@ -972,7 +980,9 @@ internal fun reminderTapIntent(context: Context, n: NotificationOut): Intent =
                 Intent.FLAG_ACTIVITY_SINGLE_TOP,
         )
         .apply {
-            notificationDestinationFor(n)?.let { route ->
+            // A dose reminder opens the sheet that logs it, not a page.
+            if (com.dossiermd.ui.isDoseReminder(n) && n.member_id != null) putExtra(MainActivity.EXTRA_DOSE_MEMBER, n.member_id)
+            else notificationDestinationFor(n)?.let { route ->
                 putExtra(MainActivity.EXTRA_NAV_ROUTE, route)
             }
         }

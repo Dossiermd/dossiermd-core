@@ -964,7 +964,7 @@ class WidgetNamedDisplayPrivacyTest {
         val delivered = com.dossiermd.notify.notificationDeliveryText(note)
         assertEquals("Medication reminder", delivered.first)
         val tap = com.dossiermd.notify.reminderTapIntent(appContext, note)
-        assertEquals("person/mem-1", tap.getStringExtra(MainActivity.EXTRA_NAV_ROUTE))
+        assertEquals("mem-1", tap.getStringExtra(MainActivity.EXTRA_DOSE_MEMBER))
         val outward = serialized + delivered.toString() + tap.toUri(0)
         for (sentinel in listOf("Zinnia private name", "SECRET-SUPPLEMENT", "7.5", "Zinnia private reason")) {
             assertFalse(outward.contains(sentinel))

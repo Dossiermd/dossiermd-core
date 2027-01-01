@@ -3,10 +3,10 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
-import { regimenVocabulary } from "@/lib/supplements";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Pill } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Clock, Pill } from "lucide-react";
 import { useEffect, useState, useId } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,20 +20,24 @@ import { LoadError, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, sessionEpoch } from "@/lib/api";
-import { regimenNextDueLabel, todayIn } from "@/lib/doseSchedule";
+import { regimenNextDueLabel } from "@/lib/doseSchedule";
+import { lateDoseDay } from "@/lib/dueDose";
+import { regimenItemPath } from "@/lib/linkedItem";
 import { doseLabel, supplementSummary } from "@/lib/supplements";
 import type { Supplement } from "@/lib/types";
-import { today, zonedHhmm, zonedIso } from "@/lib/utils";
+import { formatClock, formatDate, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 
 /**
- * Acts on a supplement reminder from the notifications bell: shows the exact
- * regimen (name, dose, schedule, timing) and logs an intake — either "as
- * prescribed" (standard dose, now) or "adjusted" (a different dose / time). On
- * either action it marks the originating notification read.
+ * Logs a dose that is due, from a dose reminder or a "due" row on Home: the exact regimen, then
+ * "Taken now", a different time or dose, "Remind me in an hour", or the item's own page. Opening it
+ * logs nothing. A dose logged for a reminder marks that notification read.
  *
  * Controlled by `open`/`onOpenChange` so the bell can open it after its dropdown
  * has closed (avoids Radix focus-return fighting the dialog).
+ *
+ * Twins: Android `ui/DueDoseSheet.kt`, iOS `Screens/DueDoseSheet.swift`, which also list several due
+ * doses, for a tapped phone notification.
  */
 export function SupplementReminderDialog({
   familyId,
@@ -44,6 +48,7 @@ export function SupplementReminderDialog({
   notificationId,
   dueOn,
   reminderTime,
+  onSnooze,
   open,
   onOpenChange,
 }: {
@@ -59,6 +64,8 @@ export function SupplementReminderDialog({
   dueOn?: string;
   /** The reminder's own clock time ("HH:MM"). */
   reminderTime?: string | null;
+  /** Hides the reminder for an hour; absent while no reminder has gone out for the dose. */
+  onSnooze?: () => Promise<unknown>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -102,6 +109,12 @@ export function SupplementReminderDialog({
     },
   });
 
+  // A refusal is said by the caller's own mutation; the dialog stays open for another try.
+  const snooze = useMutation({
+    mutationFn: (send: () => Promise<unknown>) => send(),
+    onSuccess: () => onOpenChange(false),
+  });
+
   // (Re)initialise the adjust form whenever the dialog opens / the supplement loads.
   useEffect(() => {
     if (!open || log.snapshot) return;
@@ -118,9 +131,8 @@ export function SupplementReminderDialog({
     const now = new Date();
     // A reminder whose day has ended on the schedule's own clock files its dose on that day; when it
     // was taken is then known only if typed. Another date picked by hand files it on the day it was
-    // taken, which the server works out. TWIN: Android and iOS NotificationsScreen `lateDoseDay`.
-    const tz = supplement?.schedule?.tz;
-    const lateDay = tz && dueOn && dueOn < todayIn(tz, now) ? dueOn : undefined;
+    // taken, which the server works out.
+    const lateDay = lateDoseDay(supplement, dueOn, now);
     const dateLeftAlone = takenDate === openedDate;
     // A time over an hour ahead today, with the date left alone, is the late day's.
     const takenAt = () => {
@@ -137,15 +149,16 @@ export function SupplementReminderDialog({
   }
 
   const nextDueText = supplement ? regimenNextDueLabel(supplement, supplements.isSuccess ? supplement.doses_today : null, new Date()) : null;
+  const dueText = dueOn ? `Due ${[dueOn !== today() && formatDate(dueOn), reminderTime && formatClock(reminderTime)].filter(Boolean).join(" ") || "today"}.` : "";
   return (
     <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[log]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 [overflow-wrap:anywhere]">
-            <Pill className="size-5 text-muted-foreground" /> {regimenVocabulary(supplement?.kind).reminder}
+            <Pill className="size-5 text-muted-foreground" /> {supplement?.name ?? "Log a dose"}
           </DialogTitle>
           <DialogDescription>
-            {memberName ? `For ${memberName} — log` : "Log"} this dose, or adjust the dose and time taken.
+            {memberName ? `For ${memberName}. ` : ""}{dueText || (canEdit ? "Nothing is logged until you choose." : "Your access here is view-only.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -164,20 +177,12 @@ export function SupplementReminderDialog({
           <div className="mt-2 space-y-4">
             {/* Exact regimen. */}
             <div className="rounded-md border bg-muted p-3 [overflow-wrap:anywhere]">
-              <p className="[overflow-wrap:anywhere] text-sm font-medium">
-                {supplement.name}
-                {supplement.exclude_from_processing && <Badge variant="outline">Kept private</Badge>}
-                {supplement.brand && (
-                  <span className="ml-1.5 font-normal text-muted-foreground">{supplement.brand}</span>
-                )}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              {supplement.exclude_from_processing && <Badge variant="outline">Kept private</Badge>}
+              {supplement.brand && <p className="text-xs text-muted-foreground">{supplement.brand}</p>}
+              <p className="text-sm font-medium">
                 {supplementSummary(supplement, today())}
               </p>
               {nextDueText && <p className="mt-1 text-xs text-muted-foreground">{nextDueText}</p>}
-              {memberName && (
-                <p className="mt-1.5 text-xs font-medium text-foreground">For {memberName}</p>
-              )}
             </div>
 
             {canEdit && (adjusting ? (
@@ -207,7 +212,7 @@ export function SupplementReminderDialog({
                   </Button>
                   <Button onClick={() => submitLog(true)} disabled={log.busy || !takenDate || !takenTime}>
                     {log.busy && <Spinner className="size-4 text-primary-foreground" />}
-                    Log adjusted dose
+                    Log dose
                   </Button>
                 </div>
               </div>
@@ -219,7 +224,7 @@ export function SupplementReminderDialog({
                   ) : (
                     <Check className="size-4" />
                   )}
-                  Taken as prescribed
+                  Taken now
                 </Button>
                 <Button
                   variant="outline"
@@ -227,14 +232,26 @@ export function SupplementReminderDialog({
                   onClick={() => setAdjusting(true)}
                   disabled={log.busy}
                 >
-                  Taken — adjust
+                  Taken earlier, or a different dose
                 </Button>
+                {onSnooze && (
+                  <Button variant="outline" className="w-full" disabled={log.busy || snooze.isPending}
+                    onClick={() => snooze.mutate(onSnooze)}>
+                    <Clock className="size-4" /> Remind me in an hour
+                  </Button>
+                )}
               </div>
             ))}
+            {!adjusting && !log.editsLocked && !log.unconfirmed && (
+              <Link to={regimenItemPath(supplement)} onClick={() => onOpenChange(false)}
+                className="block text-center text-sm font-medium text-primary hover:underline [overflow-wrap:anywhere]">
+                Open {supplement.name}
+              </Link>
+            )}
           </div>
         )}
         </fieldset>
-        {/* "Taken as prescribed" is the moment it was tapped: Retry sends that, not a later one. */}
+        {/* "Taken now" is the moment it was tapped: Retry sends that, not a later one. */}
         <FormWriteError id={logErrorId} nothingToCorrect={!adjusting && log.snapshot?.body.input === false} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
       </DialogContent>
     </GuardedDialog>

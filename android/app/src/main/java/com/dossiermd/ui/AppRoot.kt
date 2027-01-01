@@ -1452,6 +1452,22 @@ private fun MainShellContent(
         }
     }
 
+    // A tapped dose reminder: Today, on its person, opens the sheet that logs it (TodayScreen).
+    // Someone who can't log a dose gets the person's page.
+    LaunchedEffect(PendingDose.tapped, covered) {
+        val memberId = PendingDose.tapped
+        if (covered || memberId == null) return@LaunchedEffect
+        PendingDose.tapped = null
+        if (canEdit(state.session)) {
+            val open: () -> Unit = {
+                ActivePerson.memberId = memberId
+                PendingDose.open = memberId
+                goTop(Dest.Home.route)
+            }
+            vm.settingsDraftGuard?.requestLeave(open) ?: open()
+        } else runCatching { nav.navigate("person/$memberId") }
+    }
+
     // A capture belongs to its destination's tab. Save the source tab BEFORE pushing the
     // editor so, for example, Calendar never becomes the leaf of Trends' saved stack.
     fun openCaptureDestination(dest: String, routedQuickAdd: Boolean) {
@@ -2794,6 +2810,7 @@ private fun MainShellContent(
                     state.session,
                     onChanged = { notifRefresh++ },
                     onNavigate = { nav.navigate(it) },
+                    onOpenDose = { PendingDose.tapped = it },
                     refreshKey = notifRefresh,
                 )
             }

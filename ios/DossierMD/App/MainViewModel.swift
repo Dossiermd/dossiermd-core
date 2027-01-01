@@ -1884,6 +1884,7 @@ final class MainViewModel: ObservableObject {
                 // account: the decoy must not open it.
                 PendingNav.shared.route = nil
                 PendingAdd.shared.target = nil
+                PendingDose.shared.target = nil
                 PendingOAuth.shared.clear()
                 auth = .LoggedOut
                 locked = false
