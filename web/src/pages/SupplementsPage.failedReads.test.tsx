@@ -288,8 +288,8 @@ describe("SupplementsPage over failed reads", { timeout: 20_000 }, () => {
     await waitFor(() => expect(api.logSupplement).toHaveBeenCalledTimes(1));
 
     await userEvent.click(cell);
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "Remove this entry"})).toBeNull();
+    expect(screen.getByText(/^Today, /)).toBeTruthy();
+    expect(screen.queryByRole("button", {name: "Remove"})).toBeNull();
     expect(api.logSupplement).toHaveBeenCalledTimes(1);
     expect(api.deleteSupplementIntake).not.toHaveBeenCalled();
   });
@@ -320,7 +320,7 @@ describe("SupplementsPage over failed reads", { timeout: 20_000 }, () => {
     vi.mocked(api.deleteSupplementIntake).mockImplementation(() => new Promise(resolve => {finish = resolve;}));
     const {client, redraw} = page();
     await userEvent.click(await dayCell(yesterday));
-    fireEvent.click(await screen.findByRole("button", {name: "Remove this entry"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Remove"}));
     fireEvent.click(within(screen.getByRole("dialog", {name: "Remove this entry?"})).getByRole("button", {name: "Remove this entry"}));
     await waitFor(() => expect(api.deleteSupplementIntake).toHaveBeenCalledTimes(1));
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -343,7 +343,7 @@ describe("SupplementsPage over failed reads", { timeout: 20_000 }, () => {
     vi.mocked(api.deleteSupplementIntake).mockImplementation(() => new Promise(resolve => {finish = resolve;}));
     const {client} = page();
     await userEvent.click(await dayCell(yesterday));
-    fireEvent.click(await screen.findByRole("button", {name: "Remove this entry"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Remove"}));
     fireEvent.click(within(screen.getByRole("dialog", {name: "Remove this entry?"})).getByRole("button", {name: "Remove this entry"}));
     await waitFor(() => expect(api.deleteSupplementIntake).toHaveBeenCalledTimes(1));
     const invalidate = vi.spyOn(client, "invalidateQueries");

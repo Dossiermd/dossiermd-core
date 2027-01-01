@@ -84,6 +84,7 @@ function renderPage({
   intakes = [],
   route,
   flags = {},
+  onClient,
 }: {
   kind?: "supplement" | "medication";
   onboarding?: Me["onboarding"];
@@ -92,6 +93,7 @@ function renderPage({
   intakes?: SupplementIntake[];
   route?: string;
   flags?: Record<string, boolean>;
+  onClient?: (qc: QueryClient) => void;
 } = {}) {
   vi.spyOn(api, "listSupplements").mockResolvedValue(supplements);
   vi.spyOn(api, "listSupplementIntakes").mockResolvedValue(intakes);
@@ -103,7 +105,7 @@ function renderPage({
       onboarding,
       role,
       route,
-      seed: (qc) => qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], flags),
+      seed: (qc) => { qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], flags); onClient?.(qc); },
     },
   );
 }
@@ -449,9 +451,8 @@ describe("SupplementsPage stack card", () => {
     const cell = await screen.findByRole("button", {
       name: name => name.startsWith(`${formatDate(day, { weekday: "long", month: "long", day: "numeric" })} — 1 taken · 2 expected`),
     });
-    expect(cell.className).toContain("bg-muted");
-    expect(screen.getByText("not yet complete today / not scheduled / earlier schedule / outside active period")).toBeTruthy();
-    expect(screen.queryByText("not scheduled / outside active period")).toBeNull();
+    expect(cell.className).not.toMatch(/bg-(sage|ochre)/);
+    expect(screen.getByText("1 of 2 doses taken")).toBeTruthy();
   });
 
   // a day before the item started was read out as "0/1 taken" — a miss that
@@ -466,7 +467,7 @@ describe("SupplementsPage stack card", () => {
       screen.getByRole("button", {
         name: name => name.startsWith(`${formatDate(d, { weekday: "long", month: "long", day: "numeric" })} — ${status}`),
       });
-    await screen.findByText(/full .*day/);
+    await screen.findByText(/^0 of 3 days$/);
     expect(cell(addDaysIso(started, -1), "0 taken · outside active period")).toBeTruthy();
     expect(cell(started, "0 taken · 1 expected")).toBeTruthy();
   });
@@ -490,10 +491,7 @@ describe("SupplementsPage stack card", () => {
         },
       ],
     });
-    const summary = await screen.findByText(
-      (_, el) => el?.tagName === "P" && /^0 full · \d+ incomplete days? /.test(el.textContent ?? ""),
-    );
-    expect(summary.textContent).toMatch(/^0 full · 2 incomplete days /);
+    expect(await screen.findByText("0 of 2 days")).toBeTruthy();
   });
 
   it("control: a daily item due today keeps its n/target progress", async () => {
@@ -963,9 +961,9 @@ describe("C dated inspection", () => {
     {id: "intake-0802", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: "2026-09-06T07:02:00Z", dose: "2.5 mg", source: "manual"},
     {id: "intake-date-only", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: null, dose: null, source: "manual"},
   ];
-  async function open(role: Role = "owner") {
+  async function open(role: Role = "owner", onClient?: (qc: QueryClient) => void) {
     setUserFormatPreferences({ timezone: "Europe/London" });
-    renderPage({role, supplements: [row], onboarding: {medications: "done"}});
+    renderPage({role, supplements: [row], onboarding: {medications: "done"}, onClient});
     vi.mocked(api.listSupplementIntakes).mockResolvedValue(records);
     // The first read may already have started: retry via invalidation is avoided by waiting for
     // the populated history fixture supplied before the asynchronous supplements read resolves.
@@ -974,134 +972,143 @@ describe("C dated inspection", () => {
     fireEvent.click(day);
     return day;
   }
-  it("opens and dismisses an actual history date without writes", async () => {
+  it("opens on the last five weeks with today selected, and shows a pressed day without writes", async () => {
     const log = vi.spyOn(api, "logSupplement");
     const remove = vi.spyOn(api, "deleteSupplementIntake");
     const day = await open();
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.getByText("Time not recorded")).toBeTruthy();
-    expect(screen.getByText("2.5 mg")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", {name: "Go back"}));
+    expect(document.querySelectorAll("[data-history-date]")[0].getAttribute("data-history-date")).toBe("2026-08-10");
+    expect(await screen.findByText("Time not recorded")).toBeTruthy();
+    expect(screen.getByText(/ · 2\.5 mg$/)).toBeTruthy();
+    expect(day.closest("[role=gridcell]")!.getAttribute("aria-selected")).toBe("true");
+    // The ring around the chosen day has to survive cn().
+    expect(day.className).toContain("[outline-style:solid] outline-2");
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(log).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
-    await waitFor(() => expect(document.activeElement).toBe(day));
   });
   // TWIN: Android RegimenInspectionTest / iOS RegimenInspectionTests historyLinesKeepTheRecordedAmount.
   it("names each dose's recorded amount on its history day", async () => {
     const day = await open();
     const label = day.getAttribute("aria-label")!;
-    expect(label).toContain(`· ${formatTime(records[0].taken_at!)} · 2.5 mg, time not recorded`);
+    expect(label).toContain(`· time not recorded, ${formatTime(records[0].taken_at!)} · 2.5 mg`);
     expect(day.getAttribute("title")).toBe(label);
     cleanup();
     records.push({ ...records[1], id: "untimed-half", dose: "1000 IU (half dose)" });
     try {
-      expect((await open()).getAttribute("aria-label")).toContain("time not recorded · 1000 IU (half dose), time not recorded");
+      expect((await open()).getAttribute("aria-label")).toContain("time not recorded, time not recorded · 1000 IU (half dose)");
     } finally { records.pop(); }
   });
-  it("uses seven semantic rows, one Tab stop and heatmap keyboard deltas in read-only history", async () => {
+  it("moves by day and week in the calendar, and by week and day in the year, in read-only history", async () => {
     const log = vi.spyOn(api, "logSupplement"); const remove = vi.spyOn(api, "deleteSupplementIntake");
     const day = await open("viewer");
-    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-    await waitFor(() => expect(document.activeElement).toBe(day));
-    const grid = screen.getByRole("grid", { name: "Intake history" });
-    expect(within(grid).getAllByRole("row")).toHaveLength(7);
+    const at = () => document.activeElement?.getAttribute("data-history-date");
+    const grid = screen.getByRole("grid", { name: "Dose history" });
+    expect(within(grid).getAllByRole("row")).toHaveLength(5);
     expect(within(grid).getAllByRole("button").filter(b => b.tabIndex === 0)).toEqual([day]);
-    expect(day.closest("[role=gridcell]")?.getAttribute("aria-rowindex")).toBe("1");
     expect(day.getAttribute("aria-label")).toContain("Metformin");
     expect(day.getAttribute("aria-label")).toContain("2 taken · 1 expected");
     expect(day.getAttribute("aria-label")).toContain("time not recorded");
     const user = userEvent.setup();
-    await user.keyboard("{ArrowUp}");
-    expect(document.activeElement?.getAttribute("data-history-date")).toBe("2026-09-05");
-    await user.keyboard("{ArrowLeft}");
-    expect(document.activeElement?.getAttribute("data-history-date")).toBe("2026-08-29");
+    act(() => day.focus());
+    await user.keyboard("{ArrowUp}"); expect(at()).toBe("2026-08-30");
+    await user.keyboard("{ArrowLeft}"); expect(at()).toBe("2026-08-29");
     await user.keyboard("{Enter}");
-    expect((await screen.findByRole("dialog")).textContent).toContain("outside active period");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(document.activeElement?.getAttribute("data-history-date")).toBe("2026-08-29"));
+    expect(await screen.findByText("0 taken · outside active period")).toBeTruthy();
     await user.tab();
     expect(grid.contains(document.activeElement)).toBe(false);
+    fireEvent.click(screen.getByRole("tab", { name: "1 year" }));
+    await waitFor(() => expect(document.querySelectorAll("[data-history-date]").length).toBe(366));
+    const year = screen.getByRole("grid", { name: "Dose history" });
+    expect(within(year).getAllByRole("row")).toHaveLength(7);
+    // Buttons are at least 24px by default; here that would print one day over the next.
+    expect(within(year).getAllByRole("button")[0].className).toContain("size-3 min-h-0 min-w-0");
+    act(() => document.querySelector<HTMLButtonElement>('[data-history-date="2026-08-29"]')!.focus());
+    await user.keyboard("{ArrowUp}"); expect(at()).toBe("2026-08-28");
+    await user.keyboard("{ArrowLeft}"); expect(at()).toBe("2026-08-21");
+    fireEvent.click(screen.getByRole("button", { name: "Day before" }));
+    expect(await screen.findByText("Friday, August 28")).toBeTruthy();
     expect(log).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
   });
   it("clamps retained history focus after shrinking the window and announces the range", async () => {
-    const origin = await open();
-    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-    await waitFor(() => expect(document.activeElement).toBe(origin));
-    const day = document.querySelector<HTMLButtonElement>('[data-history-date="2026-03-01"]')!;
-    act(() => day.focus());
-    fireEvent.click(screen.getByRole("tab", { name: "7D" }));
-    const grid = await screen.findByRole("grid", { name: "Intake history" });
-    await waitFor(() => expect(within(grid).getAllByRole("button").filter(b => b.tabIndex === 0)[0].getAttribute("data-history-date")).toBe("2026-08-31"));
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: "1 year" }));
+    await waitFor(() => expect(document.querySelector('[data-history-date="2026-03-01"]')).toBeTruthy());
+    act(() => document.querySelector<HTMLButtonElement>('[data-history-date="2026-03-01"]')!.focus());
+    fireEvent.click(screen.getByRole("tab", { name: "5 weeks" }));
+    await waitFor(() => expect(within(screen.getByRole("grid", { name: "Dose history" })).getAllByRole("button").filter(b => b.tabIndex === 0)[0].getAttribute("data-history-date")).toBe("2026-08-10"));
     expect(screen.getByText(/Visible dates:/).textContent).toContain("Active date:");
   });
   it("cancels then confirms precisely the described record id and retains the other record", async () => {
     const log = vi.spyOn(api, "logSupplement");
     const remove = vi.spyOn(api, "deleteSupplementIntake").mockResolvedValue(undefined);
     await open();
-    const entry = screen.getByText("2.5 mg").closest("li")!;
-    fireEvent.click(within(entry).getByRole("button", {name: "Remove this entry"}));
+    const entry = screen.getByText(/ · 2\.5 mg$/).closest("li")!;
+    fireEvent.click(within(entry).getByRole("button", {name: "Remove"}));
     const confirm = screen.getByRole("dialog", {name: "Remove this entry?"});
     expect(confirm.textContent).toContain("Metformin"); expect(confirm.textContent).toContain(formatTime(records[0].taken_at!));
     fireEvent.click(within(confirm).getByRole("button", {name: "Go back"}));
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(within(entry).getByRole("button", {name: "Remove this entry"}));
+    fireEvent.click(within(entry).getByRole("button", {name: "Remove"}));
     vi.mocked(api.listSupplementIntakes).mockResolvedValue([records[1]]);
     fireEvent.click(within(screen.getByRole("dialog", {name: "Remove this entry?"})).getByRole("button", {name: "Remove this entry"}));
     await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith("fam_demo", "intake-0802"));
-    await waitFor(() => expect(screen.queryByText("2.5 mg")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/ · 2\.5 mg$/)).toBeNull());
     expect(screen.getByText("Time not recorded")).toBeTruthy(); expect(log).not.toHaveBeenCalled();
   });
-  it("allows read-only date selection and Choose date without removal controls", async () => {
-    const log = vi.spyOn(api, "logSupplement"); const remove = vi.spyOn(api, "deleteSupplementIntake");
-    await open("viewer");
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "Remove this entry"})).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name: "Go back"}));
-    fireEvent.change(screen.getByLabelText("Choose date"), {target: {value: "2026-09-05"}});
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(log).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
+  // Another device's dose refetches the history: the open question and the grid must stay.
+  it("keeps the confirmation open and blocked while the history refreshes", async () => {
+    const remove = vi.spyOn(api, "deleteSupplementIntake");
+    let client!: QueryClient;
+    await open("owner", qc => { client = qc; });
+    fireEvent.click(screen.getAllByRole("button", {name: "Remove"})[1]);
+    let finish!: (rows: SupplementIntake[]) => void;
+    vi.mocked(api.listSupplementIntakes).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    act(() => { void client.invalidateQueries({queryKey: ["supplements"]}); });
+    const confirm = () => within(screen.getByRole("dialog", {name: "Remove this entry?"})).getByRole<HTMLButtonElement>("button", {name: /Remove this entry/});
+    await waitFor(() => expect(confirm().disabled).toBe(true));
+    expect(screen.queryByText("Loading…")).toBeNull();
+    finish(records);
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(remove).not.toHaveBeenCalled();
   });
-  it.each(["all", "custom", "unknown start"])("loads doses older than 366 days for %s history", async selection => {
+  it("reads an item with no start date back to its first dose, so the weeks since are not hidden", async () => {
+    renderPage({supplements: [{...row, started_on: null}], onboarding: {medications: "done"}});
+    vi.mocked(api.listSupplementIntakes).mockImplementation(async (_family, params) =>
+      params?.start && params.start <= "2026-07-01" ? [{...records[0], taken_on: "2026-07-01"}] : []);
+    expect(await screen.findByText("0 of 28 days")).toBeTruthy();
+  });
+  it("offers no removal in read-only history", async () => {
+    await open("viewer");
+    expect(await screen.findByText("Time not recorded")).toBeTruthy();
+    expect(screen.queryByRole("button", {name: "Remove"})).toBeNull();
+  });
+  it.each(["a start date", "no start date"])("loads doses older than a year for All time with %s", async start => {
     const oldDate = "2024-02-03";
-    renderPage({supplements: [{...row, started_on: selection === "unknown start" ? null : "2024-01-01"}], onboarding: {medications: "done"}});
+    renderPage({supplements: [{...row, started_on: start === "no start date" ? null : "2024-01-01"}], onboarding: {medications: "done"}});
     vi.mocked(api.listSupplementIntakes).mockImplementation(async (_family, params) =>
       params?.start && params.start <= oldDate && params.end && params.end >= oldDate
         ? [{...records[0], id: "older-dose", taken_on: oldDate, taken_at: null, dose: "Historic amount"}] : []);
-    await screen.findByLabelText("Choose date");
-    if (selection === "custom") {
-      fireEvent.click(screen.getByRole("tab", {name: "Custom"}));
-      fireEvent.change(await screen.findByLabelText("From date"), {target: {value: "2024-02-01"}});
-    } else fireEvent.click(screen.getByRole("tab", {name: "All"}));
-    fireEvent.change(await screen.findByLabelText("Choose date"), {target: {value: oldDate}});
-    const sheet = await screen.findByRole("dialog");
-    expect(sheet.textContent).toContain("1 taken");
-    expect(sheet.textContent).toContain("Historic amount");
-    expect(sheet.textContent).not.toContain("0 taken");
+    fireEvent.click(await screen.findByRole("tab", {name: "All time"}));
+    await waitFor(() => expect(document.querySelector(`[data-history-date="${oldDate}"]`)).toBeTruthy());
+    fireEvent.click(document.querySelector(`[data-history-date="${oldDate}"]`)!);
+    expect(await screen.findByText("Time not recorded · Historic amount")).toBeTruthy();
+    expect(screen.getByText("1 of 1 dose taken")).toBeTruthy();
   });
-  it("does not use the cached year as complete history while All is loading", async () => {
+  it("does not use the cached weeks as complete history while All time is loading", async () => {
     renderPage({supplements: [{...row, started_on: "2024-01-01"}], onboarding: {medications: "done"}});
-    await screen.findByLabelText("Choose date");
+    await screen.findByText("Today, Monday, September 7");
     let finish!: (rows: Awaited<ReturnType<typeof api.listSupplementIntakes>>) => void;
     vi.mocked(api.listSupplementIntakes).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-    fireEvent.click(screen.getByRole("tab", {name: "All"}));
+    fireEvent.click(screen.getByRole("tab", {name: "All time"}));
     expect(await screen.findByText("Loading…")).toBeTruthy();
-    expect(screen.queryByRole("button", {name: /0\/1 taken/})).toBeNull();
+    expect(document.querySelector("[data-history-date]")).toBeNull();
     finish([{...records[0], taken_on: "2024-02-03", taken_at: null}]);
-    fireEvent.change(await screen.findByLabelText("Choose date"), {target: {value: "2024-02-03"}});
-    expect((await screen.findByRole("dialog")).textContent).toContain("1 taken");
+    await waitFor(() => expect(document.querySelector('[data-history-date="2024-02-03"]')).toBeTruthy());
   });
-  it("does not offer a reversed date picker for All on a future-start regimen", async () => {
+  it("counts no days for an item that has not started", async () => {
     renderPage({supplements: [{...row, started_on: "2026-12-01"}], onboarding: {medications: "done"}});
-    fireEvent.click(await screen.findByRole("tab", {name: "All"}));
-    expect(await screen.findByText("No history dates in this range.")).toBeTruthy();
-    expect(screen.queryByLabelText("Choose date")).toBeNull();
-  });
-  it("does not offer a reversed date picker for a future custom range", async () => {
-    renderPage({supplements: [row], onboarding: {medications: "done"}});
-    fireEvent.click(await screen.findByRole("tab", {name: "Custom"}));
-    fireEvent.change(await screen.findByLabelText("To date"), {target: {value: "2026-12-31"}});
-    fireEvent.change(await screen.findByLabelText("From date"), {target: {value: "2026-12-01"}});
-    expect(await screen.findByText("No history dates in this range.")).toBeTruthy();
-    expect(screen.queryByLabelText("Choose date")).toBeNull();
+    expect(await screen.findByText("No days to count yet")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", {name: "All time"}));
+    expect(await screen.findByText("No days to count yet")).toBeTruthy();
   });
 });
 
@@ -1126,8 +1133,7 @@ describe("exact regimen search target", () => {
     await waitFor(() => expect(api.listSupplementIntakes).toHaveBeenCalledWith("fam_demo", expect.objectContaining({supplement_id: "stopped-target"})));
     expect(vi.mocked(api.listSupplementIntakes).mock.calls.some(([, p]) => p?.supplement_id === "first")).toBe(false);
     fireEvent.click(await screen.findByRole("button", {name: /September 6.*Same name/}));
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+    expect(await screen.findByText("Sunday, September 6")).toBeTruthy();
     expect(log).not.toHaveBeenCalled(); expect(patch).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", {name: /Start taking/})).toBeNull();
   });

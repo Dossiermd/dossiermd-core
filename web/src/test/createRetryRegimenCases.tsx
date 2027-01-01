@@ -43,7 +43,7 @@ export const createRetryRegimenCases = [
   ...[1, 2].map((ordinal) => createRenderedCase({
     id: `web:web/src/pages/SupplementsPage.tsx:SupplementRow:logSupplement:${ordinal}`, group: "tracking", path: `${familyPath}/supplements/s1/log`, fullReplay: false, reads,
     view: () => <SupplementsPage />, route: "/supplements/m1", routePath: "/supplements/:memberId",
-    fill: async () => { if (ordinal === 2) { await click("Earlier…"); input("Date the dose was taken", "2026-10-15"); input("Time the dose was taken", "09:00"); } else { await screen.findByRole("button", { name: "Log dose" }); await screen.findByLabelText("Choose date"); } }, submit: () => click(ordinal === 1 ? "Log dose" : "Log"),
+    fill: async () => { if (ordinal === 2) { await click("Earlier…"); input("Date the dose was taken", "2026-10-15"); input("Time the dose was taken", "09:00"); } else { await screen.findByRole("button", { name: "Log dose" }); await screen.findByRole("grid", { name: "Dose history" }); } }, submit: () => click(ordinal === 1 ? "Log dose" : "Log"),
   })),
   createRenderedCase({ id: "web:web/src/pages/NutritionPage.tsx:WaterCard:createMeasurement:1", group: "tracking", path: `${familyPath}/measurements`, fullReplay: false,
     reads: { [`${familyPath}/food-entries`]: [], [`${familyPath}/nutrition-goal`]: null, [`${familyPath}/supplements`]: [], [`${familyPath}/supplement-intakes`]: [] }, view: () => <NutritionPage />,

@@ -417,7 +417,7 @@ private struct RegimenScreenContent: View {
         }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)") { _, _ in historyTarget = nil }
         .sheet(item: $historyTarget) { s in
-            SupplementHistoryDialog(
+            DoseHistorySheet(
                 repo: repo,
                 familyId: fid,
                 editable: editable,

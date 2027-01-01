@@ -138,13 +138,13 @@ class PatientFormattingDisplayTest {
 
     @Test fun historyInspectionDayUsesTheSameLongHeadingAndUpdatesWhileOpen() {
         compose.renderScreen {
-            RegimenDaySheet("2026-09-12", "Pat",
+            DoseDayCard("2026-09-12", "2027-01-01", "Pat",
                 com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1", name = "Example medicine"),
-                Result.success(emptyList()), false, false, null, {}, {})
+                Result.success(emptyList()), false, false, null, {})
         }
-        compose.onNodeWithText("Pat · Example medicine · Saturday, 12 September 2026").assertIsDisplayed()
+        compose.onNodeWithText("Saturday, 12 September 2026").assertIsDisplayed()
         compose.runOnIdle { DateFormatPrefs.dateStyle = "ymd" }
-        compose.onNodeWithText("Pat · Example medicine · Saturday, 2026 September 12").assertIsDisplayed()
+        compose.onNodeWithText("Saturday, 2026 September 12").assertIsDisplayed()
     }
 
     @Test fun createdAndExpiryRowsFormatTheOriginalInstants() {
@@ -184,6 +184,16 @@ class PatientFormattingDisplayTest {
         }
         compose.onNodeWithContentDescription("22/06/2026: 500 ml").assertExists()
         compose.onNodeWithContentDescription("2026-06-22: 500 ml").assertDoesNotExist()
+    }
+
+    /** A long window opened on its oldest day, which looked like nothing had been logged. */
+    @Test fun aLongWaterWindowOpensOnTheNewestDayWithItsColoursNamed() {
+        val rows = (0..89).map { java.time.LocalDate.parse("2026-03-25").plusDays(it.toLong()).toString() to 500.0 }
+        compose.renderScreen { WaterHistoryBars(rows, 2000.0, imperial = false, custom = false) }
+        compose.onNodeWithContentDescription("22/06/2026: 500 ml").assertIsDisplayed()
+        compose.onNodeWithContentDescription("25/03/2026: 500 ml").assertIsNotDisplayed()
+        compose.onNodeWithText("Target reached").assertExists()
+        compose.onNodeWithText("Below target").assertExists()
     }
 
     @Test fun intakeHeatmapFormatsItsAccessibleDayWithoutChangingTheDayKey() {
@@ -314,10 +324,12 @@ class PatientFormattingDisplayTest {
         }.map { if (it.slot == 16) it.copy(fromMinute = 485) else it }
         DateFormatPrefs.apply(AccountFormatPreferences(country = "US", timezone = "UTC"))
         compose.renderScreen { AgpChart(profile, "mmol/L") }
-        compose.onNodeWithText("12:00 AM      6:00 AM      12:00 PM      6:00 PM      12:00 AM").assertIsDisplayed()
+        for (tick in listOf("6:00 AM", "12:00 PM", "6:00 PM")) compose.onNodeWithText(tick).assertIsDisplayed()
+        compose.onAllNodesWithText("12:00 AM").assertCountEquals(2)
         compose.onNode(hasContentDescription("highest around 8:05 AM.", substring = true)).assertExists()
         compose.runOnIdle { DateFormatPrefs.apply(AccountFormatPreferences(country = "GB", timezone = "UTC")) }
-        compose.onNodeWithText("00:00      06:00      12:00      18:00      00:00").assertIsDisplayed()
+        for (tick in listOf("06:00", "12:00", "18:00")) compose.onNodeWithText(tick).assertIsDisplayed()
+        compose.onAllNodesWithText("00:00").assertCountEquals(2)
         compose.onNode(hasContentDescription("highest around 08:05.", substring = true)).assertExists()
         assertEquals(listOf(0, 485), listOf(0, 16).map { profile[it].fromMinute })
     }

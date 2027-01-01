@@ -747,9 +747,9 @@ for (const mode of ["contrast", "motion"] as const) {
       expect(await entry.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe("none");
       await entry.press("Enter");
       const sheet = page.getByRole("dialog", {name: "Dose history"});
-      await expect(sheet).toContainText("Metformin"); await expect(sheet).toContainText(/taken.*expected/);
+      await expect(sheet).toContainText("Metformin"); await expect(sheet).toContainText(/\d of \d doses? taken|\d taken ·/);
       await expect(sheet.getByText("Time not recorded", {exact: true})).toBeVisible();
-      await expect(sheet.getByText("2.5 mg", {exact: true})).toBeVisible();
+      await expect(sheet.getByText(/ · 2\.5 mg$/)).toBeVisible();
       await expect(sheet.getByRole("button", {name: /Remove|Log|Skip|Different amount/})).toHaveCount(0);
       if (mode === "motion") expect(await sheet.evaluate(el => getComputedStyle(el).animationName)).toBe("none");
       const back = sheet.getByRole("button", {name: "Go back"});
