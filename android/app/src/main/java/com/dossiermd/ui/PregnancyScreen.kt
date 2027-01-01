@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -958,7 +960,7 @@ private fun ReviewPregnancySession(repo: DossierMDRepository, fid: String,
     val ended = if (endTime.isBlank() || (endDate == end.toLocalDate().toString() && endTime == end.toLocalTime().toString().take(5))) original.ended_at else episodeWindow(endDate, endTime, null).first
     val valid = timesPresent && measuredMillis(ended ?: started) >= measuredMillis(started) && (original.kind != "kick_session" || (count.toIntOrNull() ?: 0) > 0)
     val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
-    com.dossiermd.ui.design.FormDialog(onDismissRequest = close, title = { Text("Review session") },
+    FormSheet(write = write, onDismissRequest = close, title = { Text("Review session") },
         confirmButton = { Button(enabled = !locked && valid, onClick = {
             if (!valid || locked) return@Button
             val body = original.copy(started_at = started, ended_at = ended, count = count.toIntOrNull())
@@ -973,7 +975,7 @@ private fun ReviewPregnancySession(repo: DossierMDRepository, fid: String,
                 onSuccess = { onSaved(captured!!) })
         }) { Text(if (write.busy) "Saving…" else "Save session") } },
         dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
-        text = { Column {
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             DateField("Started date", startDate, enabled = !locked) { startDate = it }; TimeField("Started time", startTime, enabled = !locked) { startTime = it }
             DateField("Ended date", endDate, enabled = !locked) { endDate = it }; TimeField("Ended time", endTime, enabled = !locked) { endTime = it }
             if (original.kind == "kick_session") OutlinedTextField(count, { count = it }, enabled = !locked, label = { Text("Kicks") })

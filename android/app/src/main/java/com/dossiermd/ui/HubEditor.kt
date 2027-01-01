@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.ui.design.OutlinedButton
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.ensureActive
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import com.dossiermd.ui.design.FormDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -433,12 +433,12 @@ fun HubTemplateDialog(
 ) {
     var templateRetry by remember { mutableIntStateOf(0) }
     val templates by load(listOf(familyId, "hub-templates", templateRetry)) { repo.api.hubTemplates(familyId) }
-    FormDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(HubCopy.CANCEL) } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text(HubCopy.CANCEL) } },
         title = { Text(HubCopy.START_FROM_TEMPLATE) },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 ListState(templates, empty = HubCopy.NO_TEMPLATES,
                     loadingContent = { MutedText(HubCopy.LOADING_TEMPLATES) },
                     errorContent = { MutedText(HubCopy.TEMPLATES_READ_ERROR); TextButton(onClick = { templateRetry++ }) { Text("Try again") } },

@@ -659,10 +659,11 @@ private fun CycleDialog(
 
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    if (visible) com.dossiermd.ui.design.FormDialog(
+    if (visible) FormSheet(
+        write = createWrite, page = true, busy = busy, onDiscard = { memory?.resetFields() },
         onDismissRequest = close,
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = valid && !locked,
                 onClick = {
                     onSave(

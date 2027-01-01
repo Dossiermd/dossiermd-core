@@ -1680,20 +1680,21 @@ private fun LogEarlierDialog(
     // Every control locks while the dose is in flight or unresolved; leaving then asks first.
     val locked = createWrite?.editsLocked ?: busy
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
-    com.dossiermd.ui.design.FormDialog(
+    FormSheet(
+        write = createWrite, busy = busy,
         onDismissRequest = close,
         confirmButton = {
             // A cleared Date or Time has no instant to log (isoAtLocal would throw) — the quick
             // dose sheet's rule.
             val ready = !locked && date.isNotBlank() && time.isNotBlank()
-            TextButton(enabled = ready, onClick = { if (ready) onLog(date, isoAtLocal(date, time)) }) {
+            Button(enabled = ready, onClick = { if (ready) onLog(date, isoAtLocal(date, time)) }) {
                 Text(if (busy) "Logging…" else "Log")
             }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("Cancel") } },
         title = { Text("Log earlier dose") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormActionMessage(error, onRetry = createWrite.retryAction,
                     failureRevision = createWrite?.failureRevision ?: 0, onStartNewAfterReview = createWrite.startNewAction)
                 MutedText(supplement.name)
@@ -3883,10 +3884,11 @@ internal fun DoseChangeDialog(
     val locked = createWrite?.editsLocked == true
     val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
 
-    com.dossiermd.ui.design.FormDialog(
+    FormSheet(
+        write = createWrite, busy = busy,
         onDismissRequest = close,
         confirmButton = {
-            TextButton(enabled = med.isNotBlank() && !locked, onClick = {
+            Button(enabled = med.isNotBlank() && !locked, onClick = {
                 val change = listOf(from, to).filter { it.isNotBlank() }.joinToString(" → ")
                 val notes = listOf(med, change).filter { it.isNotBlank() }.joinToString(": ")
                 onSave(notes.ifBlank { "Dose change" }, date)

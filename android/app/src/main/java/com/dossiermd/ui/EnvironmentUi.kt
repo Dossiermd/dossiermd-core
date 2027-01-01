@@ -1,5 +1,9 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.BuildConfig
 import com.dossiermd.data.ApiEnv
 import com.dossiermd.data.ServerAddressCopy
-import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DossierTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.testTag
@@ -171,11 +174,12 @@ internal fun OwnServerDialog(
     onDismiss: () -> Unit,
 ) {
     var address by remember { mutableStateOf(initial) }
-    AlertDialog(
+    FormSheet(
+        busy = checking,
         onDismissRequest = onDismiss,
         title = { Text(ServerAddressCopy.dialog_title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(ServerAddressCopy.dialog_body, style = MaterialTheme.typography.bodyMedium)
                 DossierTextField(
                     value = address,
@@ -199,7 +203,7 @@ internal fun OwnServerDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onConnect(address) },
                 enabled = !checking,
                 modifier = Modifier.testTag("server.connect"),
@@ -218,11 +222,11 @@ private fun EnvironmentPickerDialog(
     onPick: (ApiEnv) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    FormSheet(
         onDismissRequest = onDismiss,
         title = { Text("Choose server") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ApiEnv.available().forEach { env ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -246,6 +250,6 @@ private fun EnvironmentPickerDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Close") } },
     )
 }

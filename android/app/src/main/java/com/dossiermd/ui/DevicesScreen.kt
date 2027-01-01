@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.Button
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -479,13 +482,14 @@ private fun DeviceDialog(
     onDismiss: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    FormDialog(
+    FormSheet(
+        busy = busy,
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(device.label) },
-        text = { DeviceDetails(device, message, reference) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { DeviceDetails(device, message, reference) } },
         confirmButton = {
             if (device.current != true) {
-                TextButton(
+                Button(
                     enabled = !actionsBlocked,
                     onClick = onSignOut,
                     modifier = Modifier.semantics {

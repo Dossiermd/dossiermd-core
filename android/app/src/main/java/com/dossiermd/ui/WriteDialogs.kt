@@ -130,12 +130,13 @@ fun ChipRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiChipRow(options: List<Pair<String, String>>, selected: Set<String>, enabled: Boolean = true, wrap: Boolean = true, onToggle: (String) -> Unit) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
     val chips: @Composable () -> Unit = {
         options.forEach { (value, label) ->
             val sel = selected.contains(value)
             FilterChip(
                 selected = sel,
-                onClick = { onToggle(value) },
+                onClick = { changed(); onToggle(value) },
                 enabled = enabled,
                 label = { Text(label) },
                 leadingIcon =

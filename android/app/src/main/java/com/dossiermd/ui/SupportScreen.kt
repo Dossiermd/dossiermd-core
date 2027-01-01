@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SupportAgent
-import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.LocalScreenBack
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.ListReadLoading
@@ -227,10 +226,11 @@ private fun NewTicketDialog(
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    FormDialog(
+    FormSheet(
+        busy = busy,
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = subject.isNotBlank() && message.isNotBlank() && !busy,
                 onClick = {
                     if (!busy && subject.isNotBlank() && message.isNotBlank()) {
@@ -256,7 +256,7 @@ private fun NewTicketDialog(
         title = { Text("New support ticket") },
         text = {
             Column(
-                Modifier.heightIn(max = 460.dp).clipToBounds().verticalScroll(rememberScrollState()),
+                Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(

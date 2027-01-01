@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -3636,11 +3637,12 @@ private fun GiveLoginAccessDialog(
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; close() })
-    if (open) FormDialog(
+    if (open) FormSheet(
+        write = write, page = true, asksToDiscard = invite == null,
         onDismissRequest = requestClose,
         confirmButton = {
             if (invite == null) {
-                TextButton(
+                Button(
                     enabled = !write.editsLocked && email.isNotBlank(),
                     onClick = {
                         write.runKeyed(repo, familyId, memberId, "units/$familyId/invitations",
@@ -3661,7 +3663,7 @@ private fun GiveLoginAccessDialog(
         },
         title = { Text(if (invite == null) "Give $memberName login access" else "Invite created") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (invite == null) {
                     MutedText(giveLoginIntro(memberName, emailConfigured))
                     MutedText(familyAccessNote(memberName))
