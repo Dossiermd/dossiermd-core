@@ -572,17 +572,21 @@ struct MultilineField: View {
     let label: String
     @Binding var text: String
     var minLines: Int = 3
+    /// An example shown inside the empty field.
+    var placeholder: String? = nil
 
-    init(_ label: String, text: Binding<String>, minLines: Int = 3) {
+    init(_ label: String, text: Binding<String>, minLines: Int = 3, placeholder: String? = nil) {
         self.label = label
         self._text = text
         self.minLines = minLines
+        self.placeholder = placeholder
     }
 
     var body: some View {
         FieldChrome(label: label) {
-            TextField(label, text: $text, axis: .vertical)
+            TextField(placeholder ?? label, text: $text, axis: .vertical)
                 .lineLimit(minLines...max(minLines, 6))
+                .accessibilityLabel(label)
         }
     }
 }

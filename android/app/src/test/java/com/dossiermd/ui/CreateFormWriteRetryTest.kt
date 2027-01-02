@@ -1342,10 +1342,10 @@ class CreateFormWriteRetryTest {
                 api.on("$base/journal-entries", "[]").on("$base/sleep-entries", "[]")
             },
             host = { JournalScreen(repo, session, "mem-1", day) },
-            fill = { text("How was your day?", "Fictional café 🌱"); tap("😄 Great") },
+            fill = { text("Notes", "Fictional café 🌱"); tap("Great") },
             // Save waits for the day's own entry to be READ (a whole-day PUT replaces it): tap it once enabled.
             save = { awaitNode(hasText("Save today's entry") and hasClickAction() and isEnabled()); tap("Save today's entry") },
-            locked = { locked("How was your day?", "Fictional café 🌱") }, method = "PUT", status = 200),
+            locked = { locked("Notes", "Fictional café 🌱") }, method = "PUT", status = 200),
         formCase(source("SleepScreen", "ScopedSleepScreen", "logSleep"), "tracking", "sleep-entries", queueAck,
             fixture = { sleepReads() }, host = { SleepScreen(repo, session, "mem-1", openLogger = true) },
             fill = { tap("Just how long"); text("Hours", "8"); text("Journal", "Fictional café 🌱") }, save = { tap("Save") },

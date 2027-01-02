@@ -13,6 +13,7 @@ import {
   moodEmoji,
   moodInsights,
   moodLabel,
+  journalQuestion,
   promptForDate,
   PROMPTS,
   streakDays,
@@ -42,6 +43,14 @@ describe("promptForDate", () => {
     const a = promptForDate("2026-07-01");
     const b = promptForDate("2026-07-02");
     expect(a).not.toBe(b);
+  });
+  it("names the person a caregiver writes for, and never says your", () => {
+    expect(promptForDate("2026-01-12")).toBe("How did your body feel today?");
+    expect(promptForDate("2026-01-12", "Nicole")).toBe("How did Nicole's body feel today?");
+    expect(journalQuestion(null)).toBe("How was your day?");
+    expect(journalQuestion("Nicole")).toBe("How was Nicole's day?");
+    const about = PROMPTS.map((_, i) => promptForDate(`2026-01-${10 + i}`, "Nicole"));
+    expect(about.filter((p) => /\byour\b/i.test(p))).toEqual([]);
   });
 });
 

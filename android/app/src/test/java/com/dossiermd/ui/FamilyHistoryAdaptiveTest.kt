@@ -102,6 +102,23 @@ class FamilyHistoryAdaptiveTest {
     }
 
     @Test
+    fun at840TheShellsPersonChipStaysInTheListHeader() {
+        val api = newApi()
+        val repo = api.repository()
+        compose.renderScreen(
+            widthDp = 840,
+            heightDp = 900,
+            trailing = { androidx.compose.material3.Text("Person chip") },
+        ) {
+            FamilyHistoryScreen(repo, testSession())
+        }
+        awaitBaseHistory()
+        conditionRow(FIRST_TITLE).performClick()
+        assertFirstGroupedDetail()
+        compose.onAllNodes(hasText("Person chip")).assertCountEquals(1)
+    }
+
+    @Test
     fun at840RetainsTheListSelectsAndReplacesTheSameGroupedDetailThenBackLeaves() {
         lateinit var activity: ComponentActivity
         var atFamilyHistory by mutableStateOf(true)

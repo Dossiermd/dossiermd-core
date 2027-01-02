@@ -25,12 +25,15 @@ func familyHistorySubject(_ candidate: String?, selfMemberId: String?, rosterIds
 }
 
 /// A relative opened from a family history, carrying the subject so Back returns to it and the
-/// global person selection is untouched (base "history" is not a member-scoped route, so MainShell
-/// never adopts it). Twin: Android `familyHistoryPersonRoute`; web `/people/<relative>?historySubject=`.
+/// global person selection is untouched (only the bare "history" page is member-scoped, so MainShell
+/// never adopts the relative). Twin: Android `familyHistoryPersonRoute`; web `/people/<relative>?historySubject=`.
 func familyHistoryPersonRoute(_ relativeId: String, subjectId: String?) -> String {
     let enc: (String) -> String = { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_.~"))) ?? $0 }
     return "history/person/\(enc(relativeId))" + (subjectId.map { "?subject=\(enc($0))" } ?? "")
 }
+
+/// The page that route opens. Twin: Android `FAMILY_HISTORY_PERSON_ROUTE`.
+func isFamilyHistoryPersonRoute(_ route: String) -> Bool { route.hasPrefix("history/person/") }
 
 /// "Back to {name}'s family history", only for a subject in this family's roster; nil otherwise.
 /// Twin: Android `familyHistoryBackLabel`.
@@ -100,29 +103,5 @@ struct FamilyHistoryCapture: View {
             )
             .id("\(session.me.id)|\(familyId)|\(subjectId ?? "")|history-relative")
         }
-    }
-}
-
-/// The history route: the subject is the caller's selection AT ENTRY (validated by the screen against
-/// the roster); a later global selection change does not re-root it. Twin: Android AppRoot "history".
-struct FamilyHistoryEntryRoute: View {
-    let repo: DossierMDRepository
-    let session: Session
-    let onOpenRelative: (String, String?) -> Void
-    @State private var subject: String?
-
-    init(repo: DossierMDRepository, session: Session, onOpenRelative: @escaping (String, String?) -> Void) {
-        self.repo = repo
-        self.session = session
-        self.onOpenRelative = onOpenRelative
-        let scope = PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId)
-        _subject = State(initialValue: MainActor.assumeIsolated {
-            ActivePerson.shared.scope == scope ? ActivePerson.shared.memberId : nil
-        })
-    }
-
-    var body: some View {
-        FamilyHistoryScreen(repo: repo, session: session, subjectMemberId: subject, onOpenRelative: onOpenRelative)
-            .id("\(session.me.id)|\(session.activeFamilyId)|\(subject ?? "")")
     }
 }
