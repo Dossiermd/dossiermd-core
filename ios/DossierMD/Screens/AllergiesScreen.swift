@@ -170,12 +170,11 @@ struct AllergiesScreen: View {
                 // The line above says why nothing is shown.
                 EmptyView()
             } else if active.isEmpty && resolved.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: privateLeftOut ? "No allergies or intolerances shown" : "No known allergies or intolerances",
                     description: privateLeftOut
                         ? "Private entries are left out, so there may be one that isn't on this page."
-                        : "Record an allergy or intolerance so it's on hand for you and your clinicians — like the preview behind this.",
-                    sample: .LIST
+                        : "Record an allergy or intolerance so it's on hand for you and your clinicians."
                 )
             } else {
                 if !active.isEmpty || records.value?.complete != false {

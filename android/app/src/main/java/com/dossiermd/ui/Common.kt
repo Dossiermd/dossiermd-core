@@ -26,14 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +41,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,12 +65,13 @@ import com.dossiermd.ui.theme.Space
  *
  * This is where the redesign reaches most of the app. Forty-three screens compose it, so the
  * measured values live here rather than at sixty-eight call sites — the **18dp gutter** on every
- * edge, the card-coloured header band with its bottom hairline, the 5dp eyebrow-to-title and 4dp
- * title-to-intro gaps, and the 10dp between cards.
+ * edge, the card-coloured header band with its bottom hairline, and the 10dp between cards.
  *
- * [eyebrow] is the breadcrumb the drawings put above every title — "Track · Sleep", "More · Records"
- * — in 10.5sp uppercase muted, not teal: it names where you are, and colouring it primary made it
- * read as a link.
+ * [eyebrow] names WHOSE page this is, only where no person chip does. It never names where the page
+ * sits in the app: Back and the bottom bar do that.
+ *
+ * [intro] is for something worth reading, such as a count; it never just describes the page or repeats
+ * the person. On a pushed screen it is the first line of the body, because that header is one line.
  *
  * [aboveTitle] is the rare hierarchy above a title. [trailing] is the top-right slot: the
  * person-switcher chip on a person-scoped screen, or an action elsewhere. [below] holds a sub-tab
@@ -111,21 +107,18 @@ fun ScreenColumn(
     val resolvedBack = onBack ?: LocalScreenBack.current
     DossierScreen(
         header = {
-            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                PushedHeader(resolvedBack, resolvedTrailing) { headerTrailing ->
-                    ScreenHeader(
-                        title = title,
-                        titleModifier = if (focusTitle) Modifier.focusRequester(titleFocus).focusable() else Modifier,
-                        eyebrow = eyebrow,
-                        intro = intro,
-                        aboveTitle = aboveTitle,
-                        trailing = headerTrailing,
-                        below = resolvedBelow,
-                        eyebrowAsLabel = eyebrowAsLabel,
-                        titleVariant = titleVariant,
-                    )
-                }
-            }
+            ScreenHeader(
+                title = title,
+                titleModifier = if (focusTitle) Modifier.focusRequester(titleFocus).focusable() else Modifier,
+                eyebrow = eyebrow,
+                intro = intro.takeIf { resolvedBack == null },
+                aboveTitle = aboveTitle,
+                trailing = resolvedTrailing,
+                below = resolvedBelow,
+                eyebrowAsLabel = eyebrowAsLabel,
+                titleVariant = titleVariant,
+                onBack = resolvedBack,
+            )
         },
         footer = if (footer == null) {
             null
@@ -135,8 +128,10 @@ fun ScreenColumn(
         onRefresh = onRefresh,
         refreshing = refreshing,
         banner = banner,
-        content = content,
-    )
+    ) {
+        if (resolvedBack != null && !intro.isNullOrBlank()) MutedText(intro)
+        content()
+    }
 }
 
 /**
@@ -172,16 +167,15 @@ fun LazyScreenColumn(
     val resolvedBack = onBack ?: LocalScreenBack.current
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            PushedHeader(resolvedBack, resolvedTrailing) { headerTrailing ->
-                ScreenHeader(
-                    title = title,
-                    eyebrow = eyebrow,
-                    intro = intro,
-                    trailing = headerTrailing,
-                    below = resolvedBelow,
-                    titleVariant = titleVariant,
-                )
-            }
+            ScreenHeader(
+                title = title,
+                eyebrow = eyebrow,
+                intro = intro.takeIf { resolvedBack == null },
+                trailing = resolvedTrailing,
+                below = resolvedBelow,
+                titleVariant = titleVariant,
+                onBack = resolvedBack,
+            )
             banner?.invoke()
             val list: @Composable (Modifier) -> Unit = { listModifier ->
                 LazyColumn(
@@ -193,8 +187,12 @@ fun LazyScreenColumn(
                         bottom = Space.headerToFirstCard,
                     ),
                     verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                    content = content,
-                )
+                ) {
+                    if (resolvedBack != null && !intro.isNullOrBlank()) item(key = "screen-intro") {
+                        Box(Modifier.padding(bottom = (Space.cardGap - itemSpacing).coerceAtLeast(0.dp))) { MutedText(intro) }
+                    }
+                    content()
+                }
             }
             if (bodyOverlay == null) {
                 if (onRefresh == null) list(Modifier.weight(1f))
@@ -217,38 +215,13 @@ fun LazyScreenColumn(
     }
 }
 
-/** A pushed screen's header: Back and the screen's action share the top line, so the title sits right under
- *  them. [header] draws the title, with the trailing it is still given: all of it on a screen without Back. */
-@Composable
-private fun PushedHeader(onBack: (() -> Unit)?, trailing: (@Composable () -> Unit)?, header: @Composable (trailing: (@Composable () -> Unit)?) -> Unit) {
-    if (onBack == null) return header(trailing)
-    val shellTrailing = LocalScreenTrailing.current
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        BackChevron(onBack)
-        Row(
-            Modifier.padding(start = 12.dp, end = Space.gutter),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            trailing?.invoke()
-            if (shellTrailing !== trailing) shellTrailing?.invoke()
-        }
-    }
-    // The line above holds the one Back and the shell's own chip; the header must draw neither again.
-    CompositionLocalProvider(LocalScreenBack provides null, LocalScreenTrailing provides null, com.dossiermd.ui.design.LocalHeaderTop provides 0.dp) { header(null) }
-}
-
 /** The back affordance the drawings put above a pushed screen's title: a chevron on the top line of
  *  the header band, auto-mirrored for RTL, at a full hit target. */
 @Composable
 internal fun BackChevron(onBack: () -> Unit) {
     IconButton(
         onClick = onBack,
-        modifier = Modifier.padding(start = Space.gutter - 12.dp),
+        modifier = Modifier.padding(start = Space.gutter - 12.dp).size(Space.hitTarget),
     ) {
         Icon(
             Icons.AutoMirrored.Outlined.ArrowBack,
@@ -324,18 +297,11 @@ fun FeatureOffPage(
     onRestore: () -> Unit,
     onManageFeatures: () -> Unit,
 ) {
-    val feature = HIDEABLE_FEATURES.firstOrNull { it.key == flag }
     val label = featureDisplayLabel(flag)
     val title = if (flag == "cycle") "Cycle tracking is switched off" else "$label is switched off"
-    // Track's and Records' features live in the tab of the same name; the rest are still More's.
-    val eyebrow = when (val group = feature?.group) {
-        null -> null
-        "Track", "Records" -> group
-        else -> "More · $group"
-    }
     DossierScreen(
         scrollable = false,
-        header = { ScreenHeader(title = label, eyebrow = eyebrow) },
+        header = { ScreenHeader(title = label) },
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val minimumHeight = maxHeight
@@ -384,141 +350,38 @@ fun FeatureOffPage(
     }
 }
 
-/** The built-in sample visuals drawn — blurred — behind a first-run prompt, so a new user
- *  sees what a screen becomes once they add data. Twin of the web `SampleKind`. */
-enum class SampleKind { CHART, RINGS, LIST, CALENDAR }
-
-@Composable
-private fun SampleMockCard(content: @Composable ColumnScope.() -> Unit) {
-    // Bare (no Card) so it can sit inside a SectionCard without nesting cards — the blurred
-    // shapes alone read as "content behind".
-    Column(
-        Modifier.fillMaxWidth().padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun bar(widthFraction: Float, height: Int = 10) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
-    Box(
-        Modifier.fillMaxWidth(widthFraction).height(height.dp)
-            .clip(RoundedCornerShape(50)).background(muted),
-    )
-}
-
-@Composable
-private fun SampleMock(kind: SampleKind) {
-    val accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    when (kind) {
-        SampleKind.CHART -> SampleMockCard {
-            bar(0.4f)
-            val heights = listOf(28, 44, 36, 56, 40, 64, 48, 72, 52, 80)
-            Row(
-                Modifier.fillMaxWidth().height(96.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                heights.forEach { h ->
-                    Box(
-                        Modifier.weight(1f).height(h.dp)
-                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(accent),
-                    )
-                }
-            }
-        }
-        SampleKind.RINGS -> SampleMockCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(
-                    Modifier.size(72.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)),
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    bar(0.7f); bar(0.45f); bar(0.6f)
-                }
-            }
-        }
-        SampleKind.LIST -> SampleMockCard {
-            repeat(4) { i ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        bar(listOf(0.9f, 0.6f, 0.75f, 0.5f)[i])
-                        bar(0.3f, 8)
-                    }
-                }
-            }
-        }
-        SampleKind.CALENDAR -> SampleMockCard {
-            bar(0.35f)
-            repeat(5) { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(7) { col ->
-                        val on = (row * 7 + col) % 5 == 0
-                        Box(
-                            Modifier.weight(1f).height(22.dp).clip(RoundedCornerShape(5.dp))
-                                .background(if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 /**
- * A first-run "empty" state that previews the screen filled with (blurred, decorative)
- * sample data — the Android twin of the web `BlurredPreview` (one concept, one component).
- * The blurred layer is removed from the semantics tree, so TalkBack only sees the prompt.
+ * A first-run "empty" state: what the page is for, and the one action that starts it.
+ * Twin of iOS `FirstRunCard` (UI/Common.swift); web's is `BlurredPreview`.
  */
 @Composable
-fun BlurredPreview(
+fun FirstRunCard(
     title: String,
     description: String? = null,
-    sample: SampleKind = SampleKind.CHART,
     icon: ImageVector? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
-    Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().blur(8.dp).clearAndSetSemantics {}) {
-            SampleMock(sample)
-        }
-        Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {
-            Card(
-                Modifier.padding(horizontal = 16.dp).width(320.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (icon != null) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (icon != null) {
-                        Box(
-                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    if (description != null) {
-                        Text(
-                            description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    action?.invoke()
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                 }
             }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         }
+        if (description != null) {
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        action?.invoke()
     }
 }
 

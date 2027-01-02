@@ -648,12 +648,11 @@ struct MeasurementsScreen: View {
                     pageKey: "measurements",
                     title: "Track your first measurement",
                     description: "Weight, blood pressure, glucose and more — log a reading to " +
-                        "start a trend, with charts and insights like the preview behind this.",
+                        "start a trend, with charts and insights.",
                     primaryLabel: "Track your first measurement",
                     onPrimary: { openReading(from: nil) },
                     onSkip: { vm.markOnboarding("measurements", "skipped") },
-                    icon: "waveform.path.ecg",
-                    sample: .CHART
+                    icon: "waveform.path.ecg"
                 )
             } else {
                 if !readings.isEmpty {
@@ -1260,11 +1259,10 @@ struct MeasurementsScreen: View {
                     SparseNudge(text: nudge, label: seriesLabel(activeKey)) { openReading(from: nil) }
                 }
             } else if series.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: "No readings in this range",
                     description: "Log a reading — or widen the window above — to start charting. " +
-                        "Your trend and insights appear like the preview behind this.",
-                    sample: .CHART
+                        "Your trend and insights appear here."
                 )
                 // The total is about the series, not the window.
                 if let nudge {

@@ -254,10 +254,9 @@ struct DocumentsScreen: View {
                 SectionReadError("your documents") { documentsRefresh.bump() }
             case .loaded(let list):
                 if list.isEmpty && (collections.value ?? []).isEmpty && !filtersActive {
-                    BlurredPreview(
+                    FirstRunCard(
                         title: "No documents yet",
-                        description: "Upload a letter, lab result or report — everything is encrypted before it's stored. Files appear like the preview behind this.",
-                        sample: .LIST
+                        description: "Upload a letter, lab result or report — everything is encrypted before it's stored. Files appear here."
                     )
                 } else {
                     // A selected folder tag hides collections (they carry no tags) and keeps

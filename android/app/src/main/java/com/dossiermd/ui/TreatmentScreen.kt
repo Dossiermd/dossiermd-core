@@ -277,7 +277,7 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
         return
     }
     if (members?.isSuccess != true || person == null || person.linked_unit_name != null) {
-        ScreenColumn("Treatment cycles", eyebrow = "Track · Regimen") {
+        ScreenColumn("Treatment cycles") {
             if (members?.isSuccess != true) ListState(members, empty = "No people available.") { }
             else MutedText("Treatment cycles are unavailable for this person.")
         }
@@ -335,8 +335,7 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
         }
     }
 
-    ScreenColumn("Treatment cycles", eyebrow = "Track · Regimen",
-        intro = "Cycle-based regimens for ${person.display_name}.") {
+    ScreenColumn("Treatment cycles") {
         mutationError?.let { WriteError(it) }
         mutationMessage?.let { MutedText(it) }
 
@@ -354,13 +353,12 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
             cycles,
             empty = "",
             emptyContent = {
-                BlurredPreview(
+                FirstRunCard(
                     icon = Icons.Outlined.Vaccines,
                     title = "No treatments tracked",
                     description = "Track a cycle-based regimen — its start, cycle length and " +
                         "number of cycles — to see the current cycle and day, and get " +
                         "infusion-day reminders.",
-                    sample = SampleKind.LIST,
                     action = addTreatment,
                 )
             },

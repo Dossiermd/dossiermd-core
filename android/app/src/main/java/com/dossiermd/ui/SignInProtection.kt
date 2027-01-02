@@ -103,7 +103,7 @@ internal fun SignInProtectionScreen(vm: MainViewModel, session: Session, passkey
             catch (_: Exception) { } // The next profile read brings it.
         }
     }
-    ScreenColumn(PROTECT_TITLE, eyebrow = "More · System · Security", intro = PROTECT_INTRO) {
+    ScreenColumn(PROTECT_TITLE, intro = PROTECT_INTRO) {
         if (!totpActive) SectionCard(PASSKEY_TITLE) {
             PasskeySettings(vm.repo, session.me, session.activeFamilyId, passkeys, onActive = { passkeyActive = it }, onChanged = ::changed)
         }

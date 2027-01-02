@@ -64,7 +64,7 @@ fun NutritionTrendsScreen(
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: memberList.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
+        ScreenColumn("Nutrition") {
             ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
@@ -165,7 +165,7 @@ fun NutritionTrendsScreen(
     val targetMl = goalRes?.getOrNull()?.water_target_ml?.toDouble() ?: 2000.0
 
     val largeText = LocalDensity.current.fontScale > 1.3f
-    ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
+    ScreenColumn("Nutrition") {
         // Metric-switchable trend chart — MeasurementChart carries the mandatory axis titles
         // + text alternative a hand-rolled chart would lack. The time range is the `RangeMenu`
         // pill in this card's first row, not a header control.
@@ -237,10 +237,9 @@ fun NutritionTrendsScreen(
                     }))
                     if (estimateLine.isNotBlank()) MutedText(estimateLine)
                 } else {
-                    BlurredPreview(
+                    FirstRunCard(
                         title = "Nothing logged yet",
-                        description = "Log food to see your trend over this window — it fills in like the preview behind this.",
-                        sample = SampleKind.CHART,
+                        description = "Log food to see your trend over this window — it fills in here.",
                     )
                 }
             }

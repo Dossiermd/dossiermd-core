@@ -722,9 +722,8 @@ fun ImmunizationsScreen(
     // Error layout keeps the title and retry in a bounded viewport, also at enlarged text.
     if (failed?.error != null) {
         DossierScreen(scrollable = false, header = {
-            ScreenHeader(title = "Immunisations", eyebrow = "Records",
+            ScreenHeader(title = "Immunisations",
                 modifier = immunizationsLayoutTrace(branch),
-                intro = "The schedule for each person, and what has actually been given.",
                 trailing = LocalScreenTrailing.current, below = LocalScreenBelow.current)
         }) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -735,8 +734,7 @@ fun ImmunizationsScreen(
         return
     }
     key(accountScope, memberId, showDetails) {
-    LazyScreenColumn("Immunisations", eyebrow = "Records",
-        intro = "The schedule for each person, and what has actually been given.",
+    LazyScreenColumn("Immunisations",
         itemSpacing = 0.dp,
         footer = if (!loading && member != null && !firstRun) ({
             Column(Modifier.fillMaxWidth()) {
@@ -769,7 +767,7 @@ fun ImmunizationsScreen(
                     pageKey = IMMUNIZATIONS_ONBOARDING_KEY,
                     icon = Icons.Outlined.Vaccines,
                     title = "Record a vaccination",
-                    description = "Add the doses already given and see what's due next — the schedule fills in like the preview behind this.",
+                    description = "Add the doses already given and see what's due next — the schedule fills in here.",
                     primaryLabel = "Record a dose",
                     onPrimary = { onMarkOnboarding?.invoke("done"); setupAnswered = true; showDetails = true },
                     onSkip = { onMarkOnboarding?.invoke("skipped"); setupAnswered = true },

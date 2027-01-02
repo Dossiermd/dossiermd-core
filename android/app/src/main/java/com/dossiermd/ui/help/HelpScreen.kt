@@ -162,7 +162,7 @@ fun HelpScreen(
                 focusSearch = false
             }
         }
-        ScreenColumn("Help", eyebrow = "More · System", intro = "Answers about your privacy and using the app") {
+        ScreenColumn("Help", intro = "Answers about your privacy and using the app") {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -328,7 +328,7 @@ private fun HelpArticleView(
     val prev = if (idx > 0) siblings[idx - 1] else null
     val next = if (idx in 0 until siblings.size - 1) siblings[idx + 1] else null
 
-    ScreenColumn(article.title, eyebrow = "Help${category?.let { " · ${it.title}" } ?: ""}", intro = article.summary, onBack = onBack) {
+    ScreenColumn(article.title, intro = article.summary, onBack = onBack) {
         article.body.forEach { block ->
             // Twin: shared backup-export RecoverySupportAction ↔ iOS HelpScreen.
             if (block !is Block.Action || block.route != HelpRoutes.SUPPORT || isRouteEnabled(block.route)) {

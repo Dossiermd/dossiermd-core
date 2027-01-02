@@ -10,19 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -33,6 +27,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -40,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dossiermd.ui.routeFocusFallback
@@ -180,9 +176,6 @@ fun DossierScreen(
     }
 }
 
-/** The space above the header block: none under a line that holds Back. */
-internal val LocalHeaderTop = androidx.compose.runtime.compositionLocalOf { Space.headerTop }
-
 /**
  * The header block: eyebrow, serif title, optional intro, and whatever the screen hangs under them.
  *
@@ -216,9 +209,9 @@ fun ScreenHeader(
     eyebrowAsLabel: Boolean = true,
     titleVariant: ScreenTitleVariant = ScreenTitleVariant.STANDARD,
     aboveTitle: (@Composable () -> Unit)? = null,
-    /** A pushed screen's labelled Back. The tab bar is hidden on a drill-down, so without this a
-     *  screen reader has no named control to leave it with — the system gesture is the only way
-     *  out and it announces nothing. Tab ROOTS pass null: there is nothing above them to return to. */
+    /** A pushed screen's labelled Back, and with it the one-line header ([PushedHeader]): [titleVariant],
+     *  [aboveTitle] and [compact] are for the screens without one. Tab ROOTS pass null: there is nothing
+     *  above them to return to. */
     onBack: (() -> Unit)? = null,
     titleModifier: Modifier = Modifier,
 ) {
@@ -237,6 +230,10 @@ fun ScreenHeader(
             }
         })
     }
+    if (resolvedBack != null) {
+        PushedHeader(title, titleModifier, eyebrow, intro, resolvedBack, resolvedTrailing, below, modifier)
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -247,30 +244,16 @@ fun ScreenHeader(
             Modifier.padding(
                 start = Space.gutter,
                 end = Space.gutter,
-                top = LocalHeaderTop.current,
+                top = Space.headerTop,
                 bottom = Space.headerBottom,
             ),
         ) {
-            // Landscape already trades the eyebrow and the intro for height, and a 40dp control
-            // row costs a tenth of a 412dp screen; the chevron goes with them, leaving the system
-            // gesture. Portrait — where a drill-down has no tab bar and no other way out — keeps it.
-            if (resolvedBack != null && !compact) {
-                IconButton(
-                    onClick = resolvedBack,
-                    modifier = Modifier.offset(x = (-12).dp).size(Space.hitTarget),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             if (aboveTitle != null) {
                 aboveTitle()
                 Spacer(Modifier.height(9.dp))
             }
-            Row(verticalAlignment = Alignment.Bottom) {
+            // A title alone is level with what sits beside it; under an eyebrow or intro, a screen's action takes the last line.
+            Row(verticalAlignment = if (eyebrow == null && intro == null) Alignment.CenterVertically else Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     if (eyebrow != null && !compact) {
                         // Drawn in capitals, announced as written: a screen reader may spell capitals out.
@@ -343,6 +326,87 @@ fun ScreenHeader(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/**
+ * A pushed screen's header: Back, the title and [trailing] on one line, then [below] (a hub's tabs).
+ *
+ * The line has no room for where the page sits or what it is for, and neither belongs there. [eyebrow] is
+ * for WHOSE page it is, where no person chip says so, and [intro] for a person's own relationship and age;
+ * any other sentence is the first line of the body ([com.dossiermd.ui.ScreenColumn] puts its intro there).
+ */
+@Composable
+private fun PushedHeader(
+    title: String,
+    titleModifier: Modifier,
+    eyebrow: String?,
+    intro: String?,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)?,
+    below: (@Composable ColumnScope.() -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag(SCREEN_HEADER_TAG)) {
+        TitleLine(
+            Modifier.fillMaxWidth().padding(end = Space.gutter, top = 3.dp, bottom = 3.dp),
+            back = { com.dossiermd.ui.BackChevron(onBack) },
+            title = {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    if (!eyebrow.isNullOrBlank()) HeaderCaption(eyebrow)
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (LocalDensity.current.fontScale > 1.3f) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = titleModifier.routeFocusFallback().semantics { heading() },
+                    )
+                    if (!intro.isNullOrBlank()) HeaderCaption(intro)
+                }
+            },
+            trailing = { if (trailing != null) trailing() },
+        )
+        if (below != null) Column(Modifier.padding(start = Space.gutter, end = Space.gutter, bottom = 3.dp), content = below)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun HeaderCaption(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/** Back, title and trailing side by side. Where the title's longest word does not fit beside [trailing], or
+ *  the whole title is wider than two lines there (enlarged text, a wide control, a long record name),
+ *  [trailing] takes a line of its own, at the end, under the title. */
+@Composable
+private fun TitleLine(
+    modifier: Modifier,
+    back: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) = Layout(
+    contents = listOf(back, title, { Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { trailing() } }),
+    modifier = modifier,
+) { (backs, titles, trailings), constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val backPart = backs.single().measure(loose)
+    val room = (constraints.maxWidth - backPart.width).coerceAtLeast(0)
+    val end = trailings.single().measure(loose)
+    val gap = if (end.width > 0) 12.dp.roundToPx() else 0
+    val narrow = (room - gap - end.width).coerceAtLeast(0)
+    val beside = end.width == 0 ||
+        titles.single().minIntrinsicWidth(Constraints.Infinity) <= narrow &&
+        titles.single().maxIntrinsicWidth(Constraints.Infinity) <= narrow * 2
+    val titlePart = titles.single().measure(loose.copy(maxWidth = if (beside) narrow else room))
+    val line = maxOf(backPart.height, titlePart.height, if (beside) end.height else 0)
+    layout(constraints.maxWidth, line + if (beside) 0 else end.height) {
+        backPart.placeRelative(0, (line - backPart.height) / 2)
+        titlePart.placeRelative(backPart.width, (line - titlePart.height) / 2)
+        end.placeRelative(constraints.maxWidth - end.width, if (beside) (line - end.height) / 2 else line)
     }
 }
 

@@ -540,9 +540,6 @@ fun JournalScreen(
     ScreenColumn(
         "Journal",
         titleVariant = ScreenTitleVariant.PROMINENT,
-        eyebrow = "Track · Journal",
-        // The sentence was the eyebrow; the drawings put the breadcrumb there and the promise
-        // under the title, where it reads as a statement rather than as a label.
         intro = when {
             !mayRead -> "A private daily journal"
             activeMemberDto?.journal_visibility == "family" -> "Shared with your family · never in reports or shares"

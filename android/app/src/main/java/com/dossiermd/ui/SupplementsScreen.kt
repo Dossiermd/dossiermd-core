@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -103,7 +102,6 @@ import com.dossiermd.ui.design.SwitchablePerson
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.SwipeAction
 import com.dossiermd.ui.design.SwipeRow
-import com.dossiermd.ui.design.LocalScreenBack
 import com.dossiermd.ui.design.UndoHost
 import com.dossiermd.ui.design.isTwoPane
 import androidx.lifecycle.viewModelScope
@@ -315,7 +313,6 @@ private fun RegimenAuthorizationOwner(
     if (rejection != null) {
         ScreenColumn(
             if (owner.kind == "medication") "Medications" else "Supplements",
-            eyebrow = if (owner.kind == "medication") "Track · Regimen" else "Track · Supplements",
             intro = "Regimen details are hidden until access is restored.",
         ) {
             ListReadError(
@@ -967,13 +964,6 @@ private fun RegimenContent(
                     isMed && view == "today" -> ScreenTitleVariant.PROMINENT
                     else -> ScreenTitleVariant.STANDARD
                 },
-                eyebrow = if(isMed) "Track · Regimen" else "Track · Supplements",
-                intro = when {
-                    view != "today" -> null
-                    countsKnown && isMed -> "$taken of $expected taken · $scopeName"
-                    countsKnown -> "$taken of $expected scheduled doses taken · $scopeName"
-                    else -> scopeName
-                },
                 trailing = headerTrailing,
                 // The header carries only the Regimen hub pills now; the
                 // Today/All mode control moved to the first body element above the
@@ -996,6 +986,9 @@ private fun RegimenContent(
         },
         contentSpacing = 9.dp,
     ) {
+        if (view == "today" && countsKnown && !(isMed && compactLandscape)) {
+            MutedText(if (isMed) "$taken of $expected taken · $scopeName" else "$taken of $expected scheduled doses taken · $scopeName")
+        }
         // Read-safe: names for refused doses kept on this device.
         RefusedIntakeReceipts(repo, pendingWrites, supplements?.getOrNull().orEmpty(), fid, memberId)
         message?.let { MutedText(it) }
@@ -1023,7 +1016,7 @@ private fun RegimenContent(
         } else if(all.isEmpty()) {
             // First run: the shared setup prompt with its Skip (recorded as "skipped", as on web).
             // Once the step is done or skipped — or for a read-only viewer — it is the plain empty
-            // state (never a second blurred preview) and the pinned "Add" footer is the way in.
+            // state and the pinned "Add" footer is the way in.
             PageSetup(
                 session = session,
                 pageKey = onboardKey,
@@ -1037,7 +1030,6 @@ private fun RegimenContent(
                 primaryLabel = "Add your current ${noun}s",
                 onPrimary = ::add,
                 onSkip = { vm.markOnboarding(onboardKey, "skipped") },
-                sample = SampleKind.LIST,
                 // Same copy as the web page's empty state.
                 emptyDescription = if (isMed) {
                     "Medications you add appear here with their schedule, doses and reminders."
@@ -1238,8 +1230,7 @@ private fun RegimenContent(
                         } else {
                             ScreenColumn(
                                 "Regimen details",
-                                eyebrow = if(isMed) "Track · Regimen" else "Track · Supplements",
-                                intro = ownerName(regimen)?.let { "$it · Regimen details." } ?: "Regimen details.",
+                                eyebrow = ownerName(regimen),
                             ) {
                                 regimenDetail(regimen)
                             }
@@ -1252,7 +1243,6 @@ private fun RegimenContent(
                     countsKnown = countsKnown,
                     presentationAt = presentationAt,
                     owner = ownerName(phoneDetail),
-                    eyebrow = if(isMed) "Track · Regimen" else "Track · Supplements",
                     editable = editable,
                     enabled = !blockedFor(phoneDetail.id) && !detailBusy,
                     message = message,
@@ -1482,7 +1472,6 @@ private fun RegimenDetailPage(
     countsKnown: Boolean,
     presentationAt: java.time.Instant,
     owner: String?,
-    eyebrow: String,
     editable: Boolean,
     enabled: Boolean,
     message: String?,
@@ -1501,18 +1490,7 @@ private fun RegimenDetailPage(
     val live = regimen.active && !regimen.course_complete
     com.dossiermd.ui.design.DossierScreen(
         header = {
-            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                BackChevron(onBack)
-                // The chevron above is the one Back (to the list); the header must not also draw the
-                // shell's for a pushed route (ScreenColumn's rule).
-                CompositionLocalProvider(LocalScreenBack provides null) {
-                    com.dossiermd.ui.design.ScreenHeader(
-                        title = "Regimen details",
-                        eyebrow = eyebrow,
-                        intro = owner?.let { "$it · Regimen details" } ?: "Regimen details",
-                    )
-                }
-            }
+            com.dossiermd.ui.design.ScreenHeader(title = "Regimen details", eyebrow = owner, onBack = onBack)
         },
         footer = if (!(editable && live)) null else {
             {

@@ -59,8 +59,9 @@ byte-for-byte identical: `welcome` (first-run setup), `first_steps` (the list se
   `FamilyMember.sleep_target_min` (nullable, 240-840, `0` clears, written through the existing member
   PATCH, rides the archive/export/viewer; readers `sleepTargetMin` in web `lib/sleep.ts` ↔ Android
   `ui/SleepScreen.kt` ↔ iOS `Screens/SleepScreen.swift`, default `SLEEP_TARGET_MIN` 480).
-- **Per-page first-run setup** — ONE shared component built on `BlurredPreview` (one concept,
-  one component): web `components/PageSetup.tsx` ↔ Android `ui/PageSetup.kt`. Shows on a page
+- **Per-page first-run setup** — ONE shared component per client: web `components/PageSetup.tsx` (on
+  `BlurredPreview`) ↔ Android `ui/PageSetup.kt` ↔ iOS `UI/PageSetup.swift` (both on `FirstRunCard`, which
+  has no sample behind it). Shows on a page
   only when it's empty AND `onboarding[pageKey]` is unset AND the caller can edit; offers a
   focused primary CTA (the page's **existing** add/goal dialog — reused, never duplicated) +
   "Skip for now" (marks `skipped`); marks `done` when the first item is created. Wired on
