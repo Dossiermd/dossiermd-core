@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { doseDayLooks, doseDaySummary, doseHistoryStart, doseHistorySummary, gridMonthLabels, weekColumns } from "./doseHistory";
+import { doseDayLooks, doseDaySummary, doseHistoryStart, doseHistorySummary, effectiveStart, gridMonthLabels, outsideRegimen, weekColumns } from "./doseHistory";
 import { clearUserFormatPreferences, setUserFormatPreferences } from "./utils";
 
 /** TWIN: Android ui/DoseHistoryTest.kt ↔ iOS DoseHistoryTests. */
@@ -34,6 +34,13 @@ describe("dose history", () => {
     const weekly = { frequency: "weekly", started_on: null, ended_on: null, reminder_times: [] } as never;
     expect(doseDaySummary(weekly, [], "2026-12-29", false, "2027-01-01")).toBe("0 taken · not scheduled");
     expect(doseDaySummary(weekly, [], "2026-12-25", false, "2027-01-01")).toBe("0 of 1 dose taken");
+  });
+  it("starts an item with no start date on its first dose taken, not on a skip", () => {
+    const item = { frequency: "daily", started_on: null, ended_on: "2026-12-30", reminder_times: [] } as never;
+    const doses = [{ taken_on: "2026-12-28" }, { taken_on: "2026-12-25", status: "skipped" }, { taken_on: "2026-12-27" }];
+    expect(effectiveStart(item, doses, "2027-01-01")).toBe("2026-12-27");
+    expect(effectiveStart(item, [], "2027-01-01")).toBe("2027-01-01");
+    expect(["2026-12-26", "2026-12-27", "2026-12-30", "2026-12-31"].map(day => outsideRegimen(item, "2026-12-27", day))).toEqual([true, false, false, true]);
   });
   it("leads with the days that count", () => {
     const days = [
