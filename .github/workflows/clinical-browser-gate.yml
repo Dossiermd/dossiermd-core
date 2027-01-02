@@ -45,7 +45,7 @@ jobs:
           uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
           extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
           if [ -n "$extension" ]; then uv pip install --no-deps --no-build-isolation "./$extension"; fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Isolated stack, built web, browser journey and real-archive viewer run
