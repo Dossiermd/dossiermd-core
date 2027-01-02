@@ -444,7 +444,7 @@ struct MedicalHistoryScreen: View {
                         if let hub { CardLink(text: "Open \(hubPageName(hub, r.title))") { onOpenConditionHub(hub.id) } }
                     }
             }
-            if ongoing.isEmpty { MutedText(noneText(anyResolved: !resolved.isEmpty)) }
+            if ongoing.isEmpty, recordsState.value?.complete == true { MutedText(noneText(anyResolved: !resolved.isEmpty)) }
             if !resolved.isEmpty {
                 Button { showResolved.toggle() } label: {
                     Text(showResolved ? "Hide resolved" : "\(resolved.count) resolved")

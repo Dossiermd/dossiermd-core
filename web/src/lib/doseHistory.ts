@@ -85,7 +85,7 @@ export function doseHistorySummary(days: { day: string; look: DoseDayLook }[], a
   const counted = days.filter(d => d.look !== "off");
   const all = counted.filter(d => d.look === "all").length;
   const extra = skipped > 0 ? `${skipped} ${skipped === 1 ? "dose" : "doses"} skipped` : null;
-  if (!counted.length) return [asNeeded ? "No doses yet" : "No days to count yet", extra];
+  if (!counted.length) return [asNeeded ? "No doses in this period" : "No days to count in this period", extra];
   const first = counted[0].day;
   const since = first > addDays(today, -335) ? formatDate(first, { month: "short", day: "numeric" }) : formatDate(first);
   const noun = (n: number) => (n === 1 ? "day" : "days");

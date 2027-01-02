@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -655,6 +656,7 @@ private fun MedicalHistoryContent(
     // A selected item at phone width is a PUSHED pane, not a modal — android/CLAUDE.md (UI conventions): any list
     // row opens a detail (pushed at phone width, a pane at 840dp). It used to be an AlertDialog
     // whose only action was "Close", which is why a record could be read but never edited.
+    val panes = rememberSaveableStateHolder()
     val detailShown = !selectionFailed && (selectedRecord != null || selectedEpisode != null)
     if (twoPane) {
         ListDetailLayout(list = listPane, detail = { detailPane(null) })
@@ -662,7 +664,8 @@ private fun MedicalHistoryContent(
         BackHandler(enabled = true) { selectedSavedKey = null }
         detailPane { selectedSavedKey = null }
     } else {
-        listPane()
+        // Keeps the place in the timeline while a detail covers it.
+        panes.SaveableStateProvider("list") { listPane() }
     }
 
     val recordWrite = rememberCreateFormWrite(repo, fid,
@@ -782,7 +785,7 @@ internal fun medicalHistorySections(
 
     val (resolved, ongoing) = records.filter { it.record_type == "condition" }
         .sortedByDescending { recordSortKey(it) }.partition(::isResolved)
-    // An unfinished read says so above the cards; an empty card must not say "None recorded" then.
+    // An unfinished read says so above the cards; no card may say there are none then.
     if (ongoing.isNotEmpty() || resolved.isNotEmpty() || complete) add(RecordSection(
         "Conditions",
         (if (showResolved) ongoing + resolved else ongoing).map { record ->
@@ -799,7 +802,7 @@ internal fun medicalHistorySections(
         },
         action = onAdd?.let { { AddAction("Add a condition") { it("condition") } } },
         footer = {
-            if (ongoing.isEmpty()) MutedText(none(resolved.isNotEmpty()))
+            if (ongoing.isEmpty() && complete) MutedText(none(resolved.isNotEmpty()))
             if (resolved.isNotEmpty()) TextButton(onClick = onToggleResolved, contentPadding = PaddingValues(0.dp)) {
                 Text(if (showResolved) "Hide resolved" else "${resolved.size} resolved")
             }
@@ -825,7 +828,7 @@ internal fun medicalHistorySections(
         },
         action = onAdd?.let { { AddAction("Add an allergy") { it("allergy") } } },
         footer = {
-            if (current.isEmpty()) MutedText(none(allergies.isNotEmpty()))
+            if (current.isEmpty() && complete) MutedText(none(allergies.isNotEmpty()))
             CardLink("Open allergies page", onOpenAllergies)
         },
     ))

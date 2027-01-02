@@ -49,6 +49,7 @@ describe("dose history", () => {
     ];
     expect(doseHistorySummary(days, false, 1, "2027-01-01")).toEqual(["1 of 3 days", "all doses taken, since 30 Dec · 1 dose skipped"]);
     expect(doseHistorySummary(days.slice(3), true, 0, "2027-01-01")).toEqual(["1 day", "with a dose, since 1 Jan"]);
-    expect(doseHistorySummary(days.slice(0, 1), false, 0, "2027-01-01")).toEqual(["No days to count yet", null]);
+    expect(doseHistorySummary(days.slice(0, 1), true, 0, "2027-01-01")).toEqual(["No doses in this period", null]);
+    expect(doseHistorySummary(days.slice(0, 1), false, 0, "2027-01-01")).toEqual(["No days to count in this period", null]);
   });
 });

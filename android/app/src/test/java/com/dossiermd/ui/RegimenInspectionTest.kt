@@ -135,9 +135,9 @@ class RegimenInspectionTest {
     @Test fun anItemThatHasNotStartedShowsNoCountedDays() {
         api.on("$base/supplement-intakes", "[]")
         sheet("Future medicine", "2026-12-01")
-        compose.awaitText("No days to count yet")
+        compose.awaitText("No days to count in this period")
         chooseRange("All time")
-        compose.awaitText("No days to count yet")
+        compose.awaitText("No days to count in this period")
         noWrites()
     }
     @Test fun allInspectsDosesOlderThan366DaysUsingExplicitBounds() {
