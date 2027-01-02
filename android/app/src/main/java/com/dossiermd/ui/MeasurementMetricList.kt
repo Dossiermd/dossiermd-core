@@ -29,7 +29,7 @@ internal fun MeasurementMetricList(keys: List<String>, selectedKey: String, memb
     // which otherwise scrolls the selected row above the header without a user scroll.
     val priority = listOf("blood_pressure", "weight", "blood_glucose", "heart_rate", "temperature", "oxygen_saturation")
     val ordered = keys.distinct().sortedBy { priority.indexOf(it).takeIf { index -> index >= 0 } ?: priority.size }
-    LazyScreenColumn("Measurements", eyebrow = "Track", intro = memberName, below = below) {
+    LazyScreenColumn("Measurements", below = below) {
         if (recent?.isFailure == true) item { MutedText("Recent readings unavailable. Select a metric to view its history.") }
         items(ordered, key = { it }) { key ->
             val selected = selectedKey == key

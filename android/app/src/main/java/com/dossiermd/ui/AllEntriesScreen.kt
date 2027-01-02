@@ -229,7 +229,7 @@ fun AllEntriesScreen(vm: MainViewModel, session: Session, onNavigate: (String) -
         .filter { memberId == null || it.memberId == memberId }
         .filter { source == "All" || feedSource(it.source) == source }
     val hasQueuedState = visible.any { it.queued } || projected.undisplayed > 0
-    LazyScreenColumn(if (memberId == null) "Everything logged" else "Timeline", eyebrow = if (memberId == null) "Track · History" else "Records · History", intro = if (memberId == null) "Everyone, with where each entry came from" else memberName, onBack = onBack, trailing = {}, titleVariant = if (memberId == null && !hasQueuedState) ScreenTitleVariant.PROMINENT else ScreenTitleVariant.STANDARD) {
+    LazyScreenColumn(if (memberId == null) "Everything logged" else "Timeline", eyebrow = if (memberId == null) null else memberName, intro = if (memberId == null) "Everyone, with where each entry came from" else null, onBack = onBack, trailing = {}, titleVariant = if (memberId == null && !hasQueuedState) ScreenTitleVariant.PROMINENT else ScreenTitleVariant.STANDARD) {
         item {
             SegmentedControl(listOf("All", "Spoken", "Device", "Typed", "Other").map { it to if (it == "Device") "Devices" else it }, source, { source = it })
         }

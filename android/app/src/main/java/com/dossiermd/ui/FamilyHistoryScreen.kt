@@ -96,7 +96,6 @@ private fun FamilyHistoryAuthorizationOwner(
     if (rejection != null) {
         ScreenColumn(
             "Family & heredity",
-            intro = "Family health evidence shared with this account.",
             titleVariant = ScreenTitleVariant.PROMINENT,
         ) {
             ListReadError(
@@ -324,8 +323,6 @@ private fun FamilyHistoryContent(
             key(selectedConditionKey) {
                 ScreenColumn(
                     currentRows.first().title,
-                    eyebrow = "Family & heredity",
-                    intro = "Hereditary evidence recorded for this family.",
                 ) {
                     HereditaryDetailBody(currentRows)
                 }

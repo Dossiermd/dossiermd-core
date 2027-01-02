@@ -910,7 +910,7 @@ fun SecurityScreen(
             }
         }
     }
-    ScreenColumn("Security", eyebrow = "More · System") {
+    ScreenColumn("Security") {
         ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
         KeysReleasedNotice(session)
         SignInProtectionCard(repo, offline, onOpenProtection)
@@ -1385,7 +1385,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         MembersRefresh.bump()
         vm.reloadSession()
     }
-    ScreenColumn("Your data", eyebrow = "More · Data", intro = "Yours to take whenever you want it.") {
+    ScreenColumn("Your data") {
         // Download stays available to viewers; importing writes into the unit (and is off by
         // default at launch — DM_ARCHIVE_IMPORT_ENABLED, surfaced on usage).
         DataPortabilityCard(
@@ -2029,7 +2029,7 @@ fun <T> ListState(
             else -> {
                 val value = targetState.getOrThrow()
                 if (value is Collection<*> && value.isEmpty()) {
-                    // A caller can supply a richer empty (e.g. a blurred first-run preview); else
+                    // A caller can supply a richer empty (e.g. a first-run card); else
                     // fall back to the shared empty archetype.
                     if (emptyContent != null) emptyContent() else ListReadEmpty(empty)
                 } else {

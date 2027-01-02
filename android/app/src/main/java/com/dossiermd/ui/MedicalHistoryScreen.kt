@@ -227,8 +227,6 @@ private fun MedicalHistoryAuthorizationOwner(
     if (rejection != null) {
         ScreenColumn(
             "Medical history",
-            eyebrow = "Records",
-            intro = "Diagnoses, procedures and bounded episodes on one timeline.",
         ) {
             ListReadError(
                 title = "Could not load medical history",
@@ -506,8 +504,6 @@ private fun MedicalHistoryContent(
     val listPane: @Composable () -> Unit = {
         LazyScreenColumn(
             "Medical history",
-            eyebrow = "Records",
-            intro = "Diagnoses, procedures and bounded episodes on one timeline.",
             // ONE add control, pinned, so a diagnosis can be added without scrolling past a
             // lifetime of history first (it was a text link emitted after every summary card).
             footer = if (editable && memberId != null && !histFirstRun) ({
@@ -529,7 +525,7 @@ private fun MedicalHistoryContent(
                         pageKey = "records",
                         icon = Icons.Outlined.Favorite,
                         title = "Add a condition or diagnosis",
-                        description = "Record conditions, procedures, visits and more — your medical timeline builds up like the preview behind this.",
+                        description = "Record conditions, procedures, visits and more — your medical timeline builds up here.",
                         primaryLabel = "Add a condition or diagnosis",
                         onPrimary = ::openAddRecord,
                         onSkip = { vm.markOnboarding("records", "skipped") },
@@ -577,10 +573,9 @@ private fun MedicalHistoryContent(
                     (labsExcluded || labsState.data != null) && immsState.data != null && episodesState.data != null
                 if (timeline.isEmpty() && summary.isEmpty() && allSourcesLanded) {
                     item {
-                        BlurredPreview(
+                        FirstRunCard(
                             title = "No dated history yet",
-                            description = "Add records, events, lab panels or immunisations — your timeline fills in like the preview behind this.",
-                            sample = SampleKind.LIST,
+                            description = "Add records, events, lab panels or immunisations — your timeline fills in here.",
                         )
                     }
                 } else if (timeline.isNotEmpty()) {
@@ -638,8 +633,6 @@ private fun MedicalHistoryContent(
                 key(MedicalHistorySelection.Record(selectedRecord.id).savedKey) {
                     ScreenColumn(
                         selectedRecord.title,
-                        eyebrow = "Records",
-                        intro = "Medical record details.",
                         onBack = onBack,
                         // Edit sits beside the record it edits; delete
                         // lives inside that sheet behind its confirmation.
@@ -664,8 +657,6 @@ private fun MedicalHistoryContent(
                 key(MedicalHistorySelection.Episode(selectedEpisode.id).savedKey) {
                     ScreenColumn(
                         episodeKindLabel(selectedEpisode.kind),
-                        eyebrow = "Records",
-                        intro = "Bounded episode details.",
                         onBack = onBack,
                     ) {
                         MedicalHistoryEpisodeDetailBody(selectedEpisode)

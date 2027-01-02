@@ -134,7 +134,7 @@ fun MeasurementDataScreen(
 
     // The page is a drill-down, not a tracker: it carries its own back chevron and does NOT
     // inherit the Track sub-tab row, which arrived with no pill selected above a table.
-    ScreenColumn("Measurement data", eyebrow = "Track · Measurements", onBack = onBack, below = {}) {
+    ScreenColumn("Measurement data", onBack = onBack, below = {}) {
         if (metrics.isNotEmpty()) {
             MutedText("Metric")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

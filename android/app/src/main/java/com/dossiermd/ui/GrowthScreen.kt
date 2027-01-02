@@ -267,7 +267,7 @@ fun GrowthScreen(
     // Read-safe: only a landed read can come from the saved copy.
     val onlyRecent = measState?.getOrNull()?.observation?.failure != null
 
-    ScreenColumn("Growth charts", eyebrow = "Track · Life stages") {
+    ScreenColumn("Growth charts") {
         var selectedMetric by remember(memberId) { mutableStateOf("weight") }
         val adultOnly = measState?.isSuccess == true && member != null && remember(member, measurements) {
             pastGrowthCurves(member.birth_date, member.deceased_on.takeIf { member.is_deceased }, measurements)

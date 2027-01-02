@@ -404,10 +404,9 @@ private fun HubEmptyState(canCustomize: Boolean, onAddFirst: () -> Unit, onTempl
         EmptyState(Icons.Outlined.Dashboard, HubCopy.EMPTY_HUB_TITLE)
         return
     }
-    BlurredPreview(
+    FirstRunCard(
         title = HubCopy.EMPTY_HUB_TITLE,
         description = HubCopy.EMPTY_BUILD_BODY,
-        sample = SampleKind.CHART,
         icon = Icons.Outlined.Dashboard,
         action = {
             Button(onClick = onAddFirst, modifier = Modifier.fillMaxWidth()) { Text(HubCopy.ADD_FIRST_TILE) }

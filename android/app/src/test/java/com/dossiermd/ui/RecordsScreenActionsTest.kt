@@ -199,10 +199,13 @@ class RecordsScreenActionsTest {
         compose.awaitText("Asthma")
 
         compose.onNodeWithText("Asthma", substring = false).performClick()
-        compose.awaitText("Medical record details.")
+        awaitHeading("Asthma")
         compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
-        compose.awaitText("Diagnoses, procedures and bounded episodes on one timeline.")
-        compose.onNodeWithText("Medical record details.", substring = false).assertDoesNotExist()
+        awaitHeading("Medical history")
+    }
+
+    private fun awaitHeading(text: String) = compose.waitUntilShowing(10_000) {
+        compose.onAllNodes(hasText(text, substring = false) and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().isNotEmpty()
     }
 
     // -----------------------------------------------------------------------------------

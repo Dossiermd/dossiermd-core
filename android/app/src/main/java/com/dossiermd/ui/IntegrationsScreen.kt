@@ -139,7 +139,7 @@ private fun IntegrationsAccessOwner(
     }
     val rejection = authorizationFailure
     if (rejection != null) {
-        ScreenColumn("Where readings come from", eyebrow = "More · Data", onBack = onBack) {
+        ScreenColumn("Where readings come from", onBack = onBack) {
             ListReadError(
                 title = "Integration access was rejected",
                 description = "Retry before showing protected source and connection details again.",
@@ -282,7 +282,6 @@ private fun IntegrationsContent(
     val hcSources = healthSources(vm)
     ScreenColumn(
         "Where readings come from",
-        eyebrow = "More · Data",
         onBack = onBack,
         intro = (if (hcEnabled && hcSources != null) "${hcSources.size} apps at the last phone sync · " else "") +
             (sourceState.data?.let { "${it.size} registered ${if (it.size == 1) "source" else "sources"} for this person" }

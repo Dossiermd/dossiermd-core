@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.labPanelHistory
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
@@ -176,10 +175,7 @@ private fun ReaderScaffold(
         DossierScreen(
             scrollable = false,
             header = {
-                Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                    BackChevron(onBack)
-                    ScreenHeader(title = title)
-                }
+                ScreenHeader(title = title, onBack = onBack)
             },
         ) {
             Column(

@@ -47,9 +47,6 @@ class HealthCoveragePriorityTest {
         compose.onNodeWithText("18772").assertExists()
         compose.awaitText("No reading in past 7 days (9)")
         compose.onNodeWithText("Total readings encrypted and filed").assertIsDisplayed()
-        // Every other More · Data screen (Data quality, Integrations, Import, Reports,
-        // Year in review) carries this eyebrow; Health Connect was the one screen missing it.
-        compose.onNodeWithText("More · Data", ignoreCase = true).assertExists()
         compose.onNodeWithText("Last synced", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Read on this phone,", substring = true).assertDoesNotExist()
         compose.onNodeWithText("No reading in past 7 days (9)", substring = true).performClick()
