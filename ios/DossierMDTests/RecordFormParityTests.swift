@@ -73,7 +73,7 @@ final class RecordFormParityTests: XCTestCase {
     func testEditKeepsTheTypeAndUncodableChoiceOffersOnlyFreeText() throws {
         let dialogs = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD/Screens/WriteDialogs.swift"), encoding: .utf8)
-        XCTAssertTrue(dialogs.contains("if existing == nil && allowedTypes.count > 1 {"), "an edit offers a record-type change")
+        XCTAssertTrue(dialogs.contains("if existing == nil && offered.count > 1 {"), "an edit offers a record-type change")
         XCTAssertTrue(dialogs.contains("onChooseCode: canCode ?"), "an uncodable type offers a code picker it does not have")
         XCTAssertTrue(dialogs.contains("isCodeableRecordType(type)"), "the dialog decides codeability on its own")
         XCTAssertFalse(dialogs.contains("|| !canCode { return coding == .choiceRequired"), "an uncodable edit silently clears the code again")
