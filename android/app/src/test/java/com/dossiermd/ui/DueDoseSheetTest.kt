@@ -229,6 +229,33 @@ class DueDoseSheetTest {
         assertTrue(logged("lis").isEmpty())
     }
 
+    @Test fun aFormBeingFilledInStaysOpenToLogWhenThePeopleAreReadAgainAndFail() {
+        renderUnknownSelf { }
+        compose.waitUntilShowing(10_000) { runCatching { compose.onNode(hasContentDescription("Log dose · Lisinopril")).assertIsEnabled() }.isSuccess }
+        openRow("Lisinopril", status = "Due")
+        inSheet("Taken earlier, or a different dose").performClick()
+        compose.awaitText("Log dose")
+        api.on("$base/members", "{}", 503)
+        val reads = api.requests.count { it == "GET $base/members" }
+        OfflineState.refreshAfterUnlock()
+        compose.waitUntilShowing(10_000) { api.requests.count { it == "GET $base/members" } > reads }
+        compose.settleFakeApi()
+        inSheet("Log dose").assertIsEnabled()
+    }
+
+    /** A reminder tapped while the people are still being read waits for them; a row opened meanwhile
+     *  is what the person is looking at, so the reminder must not change the medicine under it. */
+    @Test fun aWaitingReminderDoesNotReplaceTheSheetOpenedFromARow() {
+        api.on("$base/notifications", "[${note("met", "09:00")}]")
+        renderUnknownSelf { api.on("$base/members", members, bodyDelayMs = 6_000) }
+        PendingDose.open = "mem-1"
+        openRow("Lisinopril", status = "Due")
+        compose.waitUntilShowing(15_000) { compose.countOf("Checking whose dose this is…") == 0 }
+        compose.waitForIdle()
+        inSheet("Open Lisinopril").assertExists()
+        inSheet("Taken now").assertIsEnabled()
+    }
+
     /** Looked after in another family: the dose can't be logged here, so the row leads to the item. */
     @Test fun aDueRowOfAPersonFromAnotherFamilyOpensTheItem() {
         renderUnknownSelf { api.on("$base/members", members.replace("\"is_self\":true", "\"linked_unit_name\":\"Other family\""), bodyDelayMs = 6_000) }

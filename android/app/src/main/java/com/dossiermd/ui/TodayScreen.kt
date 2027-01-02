@@ -641,8 +641,11 @@ private fun TodayScreenContent(
                     // have another dose due. The item's own page is one tap further.
                     onOpenRow = { row ->
                         // A roster still loading, or failed, opens it too: the sheet says so and waits.
-                        if (editable && !linkedPerson) dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
-                        else openRegimen(row.regimen)
+                        if (editable && !linkedPerson) {
+                            // A tapped reminder still waiting for the roster must not replace this sheet later.
+                            PendingDose.open = null
+                            dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
+                        } else openRegimen(row.regimen)
                     },
                     onOpenRegimen = ::openRegimen,
                     onOpenTreatments = { onOpen("treatments") },
@@ -657,11 +660,13 @@ private fun TodayScreenContent(
                 else if (!rosterResolved) return@LaunchedEffect
                 PendingDose.open = null
             }
-            LaunchedEffect(linkedPerson) {
-                val item = dueDose?.item
-                if (linkedPerson && item != null) { dueDose = null; openRegimen(item) }
-            }
             dueDose?.let { target ->
+                // Once confirmed it stays so: a later roster read that fails must not lock a form being filled in.
+                var confirmed by remember(target) { mutableStateOf(canTick) }
+                LaunchedEffect(target, canTick, linkedPerson) {
+                    if (canTick) confirmed = true
+                    else if (linkedPerson && !confirmed) { dueDose = null; target.item?.let(::openRegimen) }
+                }
                 DueDoseSheet(
                     repo, session, doseLog, target, today.toString(), memberName = firstName,
                     // An as-needed item always has another dose to log. Without today's intakes nobody can say.
@@ -671,7 +676,7 @@ private fun TodayScreenContent(
                     onOpenItem = { dueDose = null; openRegimen(it) },
                     onDismiss = { dueDose = null },
                     onSnoozed = { doseMessage = it },
-                    person = if (canTick) ReadFact.Known(Unit) else members?.exceptionOrNull()?.let { ReadFact.Unavailable(it) } ?: ReadFact.Pending,
+                    person = if (canTick || confirmed) ReadFact.Known(Unit) else members?.exceptionOrNull()?.let { ReadFact.Unavailable(it) } ?: ReadFact.Pending,
                     onRetryPerson = { rosterRetry++ },
                 )
             }
