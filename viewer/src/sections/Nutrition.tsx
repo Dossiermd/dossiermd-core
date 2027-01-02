@@ -13,7 +13,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  */
 import { FoodNutrientReference } from "@/components/FoodNutrientReference";
 import { MacroBar } from "@/components/MacroBar";
-import { NutrientTrends } from "@/components/NutrientTrends";
+import { FIRST_SHOWN, NutrientTrends } from "@/components/NutrientTrends";
 import { EmptyState } from "@/components/ui/feedback";
 import { effectiveTargets } from "@/lib/dri";
 import {
@@ -167,6 +167,7 @@ export function NutritionTrends() {
   const { rows: entries, status } = useMemberRows("food_entries", memberId);
   const { rows: goals } = useMemberRows("nutrition_goals", memberId);
   const [windowDays, setWindowDays] = useState(30);
+  const [shown, setShown] = useState(FIRST_SHOWN);
   // Every figure below is one person's diary against that person's own targets, so "Everyone"
   // asks for a person instead of adding several people's food together.
   const everyone = memberId == null && members.length > 1;
@@ -247,7 +248,7 @@ export function NutritionTrends() {
           {loggedDays.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nothing logged in this window.</p>
           ) : (
-            <NutrientTrends days={days} targets={targets} units={units} memberId={memberId ?? members[0]?.id ?? ""} calorieNote={calorieNote} />
+            <NutrientTrends days={days} targets={targets} units={units} memberId={memberId ?? members[0]?.id ?? ""} calorieNote={calorieNote} shown={shown} onShown={setShown} />
           )}
 
           {low.length > 0 && (

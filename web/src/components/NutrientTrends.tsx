@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { MeasurementChart, type DayBars } from "@/components/MeasurementChart";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { SectionCard } from "@/components/ui/section";
@@ -25,6 +25,11 @@ import { cn } from "@/lib/utils";
 type Key = keyof Nutrients;
 const OTHER_OPTIONS = TRACKED_NUTRIENT_KEYS.map((key) => ({ value: key, label: NUTRIENT_LABELS[key] }));
 
+/** The nutrient whose chart is open, if any, and the one picked from "Other nutrients", which then
+ * has a row of its own. The page holds it, so it survives the reload a new period causes. */
+export interface ShownNutrients { open: Key | null; picked: Key | null }
+export const FIRST_SHOWN: ShownNutrients = { open: "calories", picked: null };
+
 /** One day's amount against its target, in whatever unit both are in. No target: nothing to miss. */
 function onTarget(key: Key, value: number, target: number | null): boolean {
   return target == null || dayWithinTarget({ ...emptyNutrients(), [key]: value }, { [key]: target }, key);
@@ -36,18 +41,17 @@ function onTarget(key: Key, value: number, target: number | null): boolean {
  * Shared by the Nutrition trends page and the offline viewer, so it stays free of requests.
  * Twin: Android `ui/NutritionTrendsScreen.kt`, iOS `Screens/NutritionTrendsScreen.swift`.
  */
-export function NutrientTrends({ days, targets, units, memberId, calorieNote }: {
+export function NutrientTrends({ days, targets, units, memberId, calorieNote, shown, onShown }: {
   days: DayTotal[];
   targets: Partial<Record<Key, number>>;
   units: NutritionUnits;
   memberId: string;
   /** A line under the calorie chart, e.g. how much of the calories is estimated. */
   calorieNote?: string;
+  shown: ShownNutrients;
+  onShown: (next: ShownNutrients) => void;
 }) {
-  // The nutrient whose chart is open, if any, and the one picked from "Other nutrients", which
-  // then has a row of its own.
-  const [open, setOpen] = useState<Key | null>("calories");
-  const [picked, setPicked] = useState<Key | null>(null);
+  const { open, picked } = shown;
   const logged = useMemo(() => days.filter((d) => d.logged), [days]);
   const cons = useMemo(() => consistency(days, targets, "calories"), [days, targets]);
   // Mean over LOGGED days only: a day with nothing logged is a gap in the diary, not a
@@ -69,7 +73,7 @@ export function NutrientTrends({ days, targets, units, memberId, calorieNote }: 
                 <button
                   type="button"
                   aria-expanded={isOpen}
-                  onClick={() => setOpen(isOpen ? null : key)}
+                  onClick={() => onShown({ open: isOpen ? null : key, picked })}
                   className="flex min-h-11 w-full items-center gap-4 rounded-md text-left"
                 >
                   <span className="min-w-0 flex-1">
@@ -111,7 +115,7 @@ export function NutrientTrends({ days, targets, units, memberId, calorieNote }: 
                 ...o,
                 hint: unlisted(o.value) ? "Not listed" : `${nutrientAmount(o.value, average(o.value), units)} average`,
               }))}
-              onChange={(value) => { setPicked(value as Key); setOpen(value as Key); }}
+              onChange={(value) => onShown({ open: value as Key, picked: value as Key })}
             />
           </div>
         </div>
@@ -204,7 +208,7 @@ export function DayBarsChart({ data, tone, onTarget: judge, start, end, target, 
 
 /** A row's own small bars. Decorative: the average beside them and the chart behind the row say it. */
 function MiniDayBars({ days, nutrient, target }: { days: DayTotal[]; nutrient: Key; target: number | null }) {
-  const max = Math.max(...days.map((d) => d.nutrients[nutrient] ?? 0));
+  const max = days.reduce((top, d) => Math.max(top, d.nutrients[nutrient] ?? 0), 0);
   if (max <= 0) return null;
   const slot = 100 / days.length;
   const width = Math.min(slot * 0.7, 9);

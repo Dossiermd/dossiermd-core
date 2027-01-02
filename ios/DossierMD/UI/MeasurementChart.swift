@@ -244,6 +244,14 @@ func chartTickText(_ value: Double, locale: Locale = .current) -> String {
     return f.string(from: NSNumber(value: value)) ?? trim(value)
 }
 
+/// The top of a day-bar axis: the next round number whose half is round too, since the axis prints both.
+func dayBarsTop(_ highest: Double) -> Double {
+    guard highest > 0 else { return 1 }
+    let power = pow(10, floor(log10(highest)))
+    let step = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8].first { $0 * power >= highest } ?? 10
+    return step * power
+}
+
 /// Short date for the chart's X axis (e.g. "Jun 22").
 func axisDate(_ millis: Int64, in zone: TimeZone? = nil, context baseContext: FormatContext = DateFormatPrefs.context) -> String {
     var context = baseContext
@@ -1009,6 +1017,8 @@ struct MeasurementChart: View {
             if let fitted {
                 return ((fitted.lo * 1000).rounded() / 1000, (fitted.hi * 1000).rounded() / 1000)
             }
+            // Day totals are converted amounts: the plain bounds would print "67.6281".
+            if dayBars != nil { return (0, dayBarsTop(maxV)) }
             guard sparse else { return (minV, maxV) }
             var lo = minV
             var hi = maxV

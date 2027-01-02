@@ -414,6 +414,9 @@ struct SearchJumpTarget: Hashable {
     let route: String
     let icon: String
     let flag: String?
+    /// The hub a child belongs to, so "nutrition" finds "Today" and "Trends" and a row says whose
+    /// page it is. Nil for a page of its own. Twins: web GlobalSearch.tsx, Android `parentLabel`.
+    var parentLabel: String? = nil
 }
 
 func searchJumpTargets(_ session: Session) -> [SearchJumpTarget] {
@@ -422,7 +425,7 @@ func searchJumpTargets(_ session: Session) -> [SearchJumpTarget] {
         .flatMap { d -> [SearchJumpTarget] in
             if !d.hub.isEmpty {
                 // One findable target per hub CHILD, each gated on its own flag.
-                return d.hub.filter { session.flag($0.flag) }.map { SearchJumpTarget(label: $0.label, route: $0.route, icon: $0.icon, flag: $0.flag) }
+                return d.hub.filter { session.flag($0.flag) }.map { SearchJumpTarget(label: $0.label, route: $0.route, icon: $0.icon, flag: $0.flag, parentLabel: d.label) }
             }
             return [SearchJumpTarget(label: navItemLabel(d, session.flag, soloMembers(session.usage)), route: d.route, icon: d.icon, flag: d.flag)]
         } + [SearchJumpTarget(label: "More features", route: "settings?panel=features", icon: "slider.horizontal.3", flag: nil)]

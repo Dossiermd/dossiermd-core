@@ -209,41 +209,44 @@ fun NutritionTrendsScreen(
                 SectionCard {
                     val keys = TREND_MACRO_KEYS + listOfNotNull(picked)
                     keys.forEach { key ->
-                        val target = targetFor(key)
-                        NutrientTrendRow(
-                            label = NUTRIENT_LABELS[key] ?: key,
-                            target = target?.let { trendTargetLabel(key, it, imperial) },
-                            average = if (unlisted(key)) null else nutrientAmount(key, average(key), imperial),
-                            days = days.map { d -> if (d.logged) d.nutrients[key] ?: 0.0 else null },
-                            onTarget = { trendOnTarget(key, it, target) },
-                            open = open == key,
-                            onToggle = { open = if (open == key) null else key },
-                        ) {
-                            if (unlisted(key)) {
-                                MutedText(UNLISTED_NUTRIENT)
-                            } else {
-                                val unit = nutrientDisplayUnit(key, imperial)
-                                DayBarsChart(
-                                    points = nutritionChartData(days, key, memberId, imperial),
-                                    target = target?.let { nutrientToDisplay(key, it, imperial) },
-                                    yLabel = "${NUTRIENT_LABELS[key] ?: key} ($unit)",
-                                    bars = DayBars(MaterialTheme.colorScheme.primary) { shown ->
-                                        trendOnTarget(key, shown, target?.let { nutrientToDisplay(key, it, imperial) })
-                                    },
-                                    start = windowStart, end = day,
-                                    met = "Within target", missed = "Outside",
-                                    targetText = target?.let { trendTargetLabel(key, it, imperial) },
-                                )
-                                if (key == "calories") {
-                                    // Read-safe: drawn only once both reads landed.
-                                    val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull()?.rows.orEmpty().filter {
-                                        it.logged_on in windowStart..day
-                                    }))
-                                    if (estimateLine.isNotBlank()) MutedText(estimateLine)
+                        // A newly picked nutrient opens its own chart, not the last one's zoom.
+                        key(key) {
+                            val target = targetFor(key)
+                            NutrientTrendRow(
+                                label = NUTRIENT_LABELS[key] ?: key,
+                                target = target?.let { trendTargetLabel(key, it, imperial) },
+                                average = if (unlisted(key)) null else nutrientAmount(key, average(key), imperial),
+                                days = days.map { d -> if (d.logged) d.nutrients[key] ?: 0.0 else null },
+                                onTarget = { trendOnTarget(key, it, target) },
+                                open = open == key,
+                                onToggle = { open = if (open == key) null else key },
+                            ) {
+                                if (unlisted(key)) {
+                                    MutedText(UNLISTED_NUTRIENT)
+                                } else {
+                                    val unit = nutrientDisplayUnit(key, imperial)
+                                    DayBarsChart(
+                                        points = nutritionChartData(days, key, memberId, imperial),
+                                        target = target?.let { nutrientToDisplay(key, it, imperial) },
+                                        yLabel = "${NUTRIENT_LABELS[key] ?: key} ($unit)",
+                                        bars = DayBars(MaterialTheme.colorScheme.primary) { shown ->
+                                            trendOnTarget(key, shown, target?.let { nutrientToDisplay(key, it, imperial) })
+                                        },
+                                        start = windowStart, end = day,
+                                        met = "Within target", missed = "Outside",
+                                        targetText = target?.let { trendTargetLabel(key, it, imperial) },
+                                    )
+                                    if (key == "calories") {
+                                        // Read-safe: drawn only once both reads landed.
+                                        val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull()?.rows.orEmpty().filter {
+                                            it.logged_on in windowStart..day
+                                        }))
+                                        if (estimateLine.isNotBlank()) MutedText(estimateLine)
+                                    }
                                 }
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     Row(
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { pickerOpen = true }.heightIn(min = Space.hitTarget),

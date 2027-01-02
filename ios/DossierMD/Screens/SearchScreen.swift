@@ -150,12 +150,12 @@ private struct SearchContent: View {
             // Go to — the real nav (flag-filtered), narrowed by the query.
             let gotos = gotoTargets
                 .filter { $0.flag == nil || session.flag($0.flag!) }
-                .filter { ql.isEmpty || $0.label.lowercased().contains(ql) || navAliasMatches($0.route, ql) }
+                .filter { ql.isEmpty || $0.label.lowercased().contains(ql) || $0.parentLabel?.lowercased().contains(ql) == true || navAliasMatches($0.route, ql) }
             if !gotos.isEmpty {
                 SectionLabel("Go to")
                 SectionCard {
                     ForEach(Array(gotos.enumerated()), id: \.element) { i, t in
-                        PaletteRow(icon: t.icon, tone: .MUTED, title: t.label) { leave(); onJump(t.route) }
+                        PaletteRow(icon: t.icon, tone: .MUTED, title: t.label, subtitle: t.parentLabel) { leave(); onJump(t.route) }
                         if i != gotos.count - 1 { Divider().overlay(Color.brandBorder) }
                     }
                 }
@@ -344,6 +344,7 @@ private struct PaletteRow: View {
     let icon: String
     let tone: Tone
     let title: String
+    var subtitle: String? = nil
     let onClick: () -> Void
 
     var body: some View {
@@ -358,11 +359,14 @@ private struct PaletteRow: View {
                         .foregroundStyle(toneColor(tone))
                 }
                 .accessibilityHidden(true)
-                Text(title)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Color.brandForeground)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundStyle(Color.brandForeground)
+                    if let subtitle { MutedText(subtitle) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(Color.brandMutedFg)

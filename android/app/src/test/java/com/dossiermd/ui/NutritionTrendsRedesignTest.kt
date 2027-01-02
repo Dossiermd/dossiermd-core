@@ -33,7 +33,7 @@ class NutritionTrendsRedesignTest {
         api.on("families/$FAMILY_ID/nutrition-goal", """{"member_id":"mem-1","calorie_target":2000,"protein_g":100,"carbs_g":250,"fat_g":67,"water_target_ml":2000,"dri_preset":"","nutrient_targets":{}}""")
         val food = listOf(20 to 1800, 24 to 1800, 25 to 1950, 26 to 2000, 27 to 2200, 29 to 2500, 30 to 1600)
         api.on("families/$FAMILY_ID/food-entries", food.joinToString(prefix = "[", postfix = "]") { (day, calories) ->
-            """{"id":"food-$day","member_id":"mem-1","logged_on":"2026-08-$day","meal":"lunch","name":"Logged meal","quantity":1,"serving_unit":"plate","source":"catalog","nutrients":{"calories":$calories,"protein_g":92,"carbs_g":210,"fat_g":58,"sodium_mg":1500}}"""
+            """{"id":"food-$day","member_id":"mem-1","logged_on":"2026-08-$day","meal":"lunch","name":"Logged meal","quantity":1,"serving_unit":"plate","source":"catalog","nutrients":{"calories":$calories,"protein_g":92,"carbs_g":210,"fat_g":58,"sodium_mg":1500,"potassium_mg":2400}}"""
         })
         val water = listOf(20 to 2000, 24 to 1900, 25 to 2100, 26 to 1200, 27 to 1700, 28 to 900, 29 to 2400, 30 to 1450)
         api.on("families/$FAMILY_ID/measurements", canonicalReadingsJson(water.joinToString(prefix = "[", postfix = "]") { (day, ml) ->
@@ -69,6 +69,29 @@ class NutritionTrendsRedesignTest {
         compose.onNodeWithText("Sodium", substring = false).performClick()
         compose.awaitText("Limit 2,000 mg")
         compose.onNodeWithContentDescription("Sodium (mg).", substring = true).assertExists()
+    }
+
+    @Test fun `a newly picked nutrient does not open on the last ones zoom`() {
+        fun pick(name: String) {
+            compose.onNodeWithText("Other nutrients", substring = false).performScrollTo().performClick()
+            compose.awaitText("1,500 mg average")
+            compose.onNodeWithText(name, substring = false).performClick()
+        }
+        render(null)
+        pick("Sodium")
+        compose.onNodeWithContentDescription("Sodium (mg).", substring = true).performScrollTo().performTouchInput {
+            down(0, percentOffset(0.32f, 0.5f))
+            down(1, percentOffset(0.68f, 0.5f))
+            updatePointerTo(0, percentOffset(0.20f, 0.5f))
+            updatePointerTo(1, percentOffset(0.80f, 0.5f))
+            move()
+            up(1)
+            up(0)
+        }
+        compose.awaitText("Reset zoom")
+        pick("Potassium")
+        compose.onNodeWithContentDescription("Potassium (mg).", substring = true).assertExists()
+        compose.onNodeWithText("Reset zoom", substring = false).assertDoesNotExist()
     }
 
     /** A nutrient no logged food names is not one the person ate none of. */

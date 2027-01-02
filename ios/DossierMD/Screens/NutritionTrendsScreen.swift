@@ -51,6 +51,12 @@ struct NutritionTrendsScreen: View {
     }
 }
 
+/// Water readings with the person and period they answer for, so a late one never shows under another name.
+private struct ScopedWater: Sendable {
+    let scope: String
+    let rows: [MeasurementOut]
+}
+
 /// What the cards need once every read has landed.
 private struct TrendsData {
     let days: [DayTotal]
@@ -95,7 +101,7 @@ private struct NutritionTrendsBody: View {
     @State private var usage: LoadState<UsageOut> = .loading
     @State private var entries: LoadState<FoodHistoryRead> = .loading
     @State private var goal: LoadState<NutritionGoalOut> = .loading
-    @State private var water: LoadState<[MeasurementOut]> = .loading
+    @State private var water: LoadState<ScopedWater> = .loading
     @State private var foodRefreshError: String?
     @State private var goalRefreshError: String?
     @State private var waterRefreshError: String?
@@ -108,7 +114,7 @@ private struct NutritionTrendsBody: View {
         let waterWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: window.start, end: window.end), zone: zone)
         // A retained read belongs to one person and one window; another's never shows under this name.
         let person = "\(session.me.id)|\(fid)|\(memberId)"
-        let scope = "\(person)|\(window.start)|\(window.end)"
+        let scope = "\(person)|\(window.start)|\(window.end)|\(waterWindow.tz)"
 
         ScreenColumn("Trends", eyebrow: "Nutrition") {
             // One period for the whole page, so it sits above the cards rather than in one of them.
@@ -132,9 +138,11 @@ private struct NutritionTrendsBody: View {
             try await api.nutritionGoal(fid, memberId: memberId)
         }
         // No max_points: the totals need every reading, and a sample would undercount.
-        .retainedLoadTask(identity: "\(scope)|\(waterWindow.tz)", id: refresh, into: $water, refreshError: $waterRefreshError) { [api = repo.api] in
-            try await api.measurements(fid, memberId: memberId, metricType: "other",
-                                       start: waterWindow.start, end: waterWindow.end, tz: waterWindow.tz)
+        .retainedLoadTask(identity: scope, id: refresh, into: $water, refreshError: $waterRefreshError) { [api = repo.api] in
+            ScopedWater(scope: scope, rows: try await api.measurements(
+                fid, memberId: memberId, metricType: "other",
+                start: waterWindow.start, end: waterWindow.end, tz: waterWindow.tz
+            ))
         }
     }
 
@@ -143,16 +151,15 @@ private struct NutritionTrendsBody: View {
         let custom = range.preset == "custom"
         let label = trendPeriodLabel(window.start, window.end, dailyTotals([], window.start, window.end).count, custom)
         // The From and To fields need the whole width.
-        if custom {
-            RangeMenu(value: range) { range = $0 }
-            MutedText(label)
-        } else {
-            HStack(spacing: 12) {
+        // One `RangeMenu` in both layouts: it remembers the preset its close button returns to.
+        HStack(spacing: 12) {
+            if !custom {
                 MutedText(label)
                 Spacer(minLength: 0)
-                RangeMenu(value: range) { range = $0 }
             }
+            RangeMenu(value: range) { range = $0 }
         }
+        if custom { MutedText(label) }
     }
 
     @ViewBuilder
@@ -161,7 +168,7 @@ private struct NutritionTrendsBody: View {
         let food: FoodHistoryRead? = entries.value.flatMap { $0.scope == scope ? $0 : nil }
         let unconfirmed = captureRead.writes.filter { $0.confirmedId == nil }
         let unconfirmedWater = !projectHydration([], unconfirmed, fid, memberId, nil, window: waterWindow).isEmpty
-        let waterBaseline = waterProjection.baseline(water.value, !captureRead.ready || unconfirmedWater, failed: water.error != nil)
+        let waterBaseline = waterProjection.baseline(water.value.flatMap { $0.scope == scope ? $0.rows : nil }, !captureRead.ready || unconfirmedWater, failed: water.error != nil)
         let pendingWrites = waterProjection.update(captureRead.writes, Set((waterBaseline ?? []).map(\.id)))
         let waterRows = projectHydration(waterBaseline ?? [], pendingWrites, fid, memberId, nil, window: waterWindow)
             .filter { isHydrationRow($0) && measurementContains($0.measured_at, waterWindow) }

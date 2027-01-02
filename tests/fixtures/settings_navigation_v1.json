@@ -298,7 +298,8 @@
       "android_text": "Nutrition",
       "ios_steps": [
         "Menu",
-        "Nutrition"
+        "Nutrition",
+        "Today"
       ],
       "ios_text": "Nutrition"
     },
@@ -306,14 +307,14 @@
       "id": "nutrition-trends",
       "web": "/nutrition/trends",
       "android": "nutrition/trends",
-      "ios": null,
+      "ios": "nutrition/trends",
       "placement": "primary",
       "registry": [
         "web",
-        "android"
+        "android",
+        "ios"
       ],
       "journey": "Nutrition → Trends",
-      "reason": "iOS has no Nutrition Trends registry leaf; pre-existing analytics gap.",
       "web_steps": [
         "nav:Nutrition",
         "nav:Trends"
@@ -323,7 +324,13 @@
         "Nutrition",
         "Trends"
       ],
-      "android_text": "Nutrition"
+      "android_text": "Nutrition",
+      "ios_steps": [
+        "Menu",
+        "Nutrition",
+        "Trends"
+      ],
+      "ios_text": "Trends"
     },
     {
       "id": "medications",

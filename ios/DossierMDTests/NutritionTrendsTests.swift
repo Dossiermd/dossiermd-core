@@ -51,6 +51,15 @@ import UIKit
         XCTAssertEqual(weekOfDayNames(at("2026-10-01T13:00:00Z"), at("2026-10-03T13:00:00Z"), utc).map(\.name), ["F 2", "S 3"])
     }
 
+    func testADayBarAxisPrintsRoundNumbers() {
+        XCTAssertEqual([67.6281, 3.5274, 2000, 2008.4, 950, 0.31, 0].map { dayBarsTop($0) }, [80, 4, 2000, 2400, 1000, 0.4, 1])
+    }
+
+    func testSearchNamesTheHubAPageBelongsTo() {
+        let trends = searchJumpTargets(context.session).first { $0.route == "nutrition/trends" }
+        XCTAssertEqual(trends?.parentLabel, "Nutrition")
+    }
+
     func testThePeriodIsTheChosenDays() {
         func window(_ sel: TimeRangeSel) -> [String] {
             let w = nutritionTrendWindow(sel, "2026-10-20")
@@ -134,6 +143,32 @@ import UIKit
         add(host.picture("trends-empty"))
         try await host.activate("Log food")
         XCTAssertTrue(opened)
+    }
+
+    func testSwitchingPersonNeverShowsTheLastPersonsWater() async throws {
+        let noon = civilNoonIso(today())
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            guard path.hasSuffix("/measurements") else {
+                let goal = #"{"member_id":"m","calorie_target":2000,"protein_g":100,"carbs_g":250,"fat_g":70,"water_target_ml":2000,"dri_preset":"eu","nutrient_targets":{}}"#
+                return .init(status: 200, contentType: "application/json", body: path.contains("/nutrition-goal") ? goal : "[]")
+            }
+            let other = request.url!.query?.contains("member_id=m2") == true
+            let ml = other ? 500 : 1640
+            let row = #"[{"id":"w\#(ml)","member_id":"\#(other ? "m2" : "m")","metric_type":"other","custom_metric":"hydration","unit":"ml","measured_at":"\#(noon)","value":\#(ml),"original_unit":"ml","canonical_value":\#(ml),"canonical_unit":"ml","normalization_status":"canonical"}]"#
+            return .init(status: 200, contentType: "application/json", body: row, delay: other ? 3 : 0)
+        }
+        ActivePerson.shared.memberId = "m"
+        let host = host()
+        defer { host.close() }
+        try await host.waitFor { self.labels(host).contains("1.64 L on average") }
+        ActivePerson.shared.memberId = "m2"
+        try await Task.sleep(for: .milliseconds(500))
+        for _ in 0..<10 {
+            XCTAssertFalse(labels(host).contains("1.64 L on average"))
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await host.waitFor { self.labels(host).contains("500 ml on average") }
     }
 
     func testAFailedFoodReadIsNotAnEmptyDiary() async throws {

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { UtensilsCrossed } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { DayBarsChart, NutrientTrends } from "@/components/NutrientTrends";
+import { DayBarsChart, FIRST_SHOWN, NutrientTrends } from "@/components/NutrientTrends";
 import { TargetsReadError } from "@/components/NutritionGoalDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
@@ -49,6 +49,7 @@ export function NutritionTrendsPage() {
   const { user } = useAuth();
   const familyId = activeUnit?.id;
   const [range, setRange] = useState<TimeRangeSel>({ preset: "7d" });
+  const [shown, setShown] = useState(FIRST_SHOWN);
 
   const members = useQuery({
     queryKey: ["members", familyId],
@@ -143,7 +144,7 @@ export function NutritionTrendsPage() {
           {hasFood ? (
             <>
               <TargetsReadError query={goal} />
-              <NutrientTrends days={days} targets={targets} units={units} memberId={activeMember} calorieNote={calorieNote} />
+              <NutrientTrends days={days} targets={targets} units={units} memberId={activeMember} calorieNote={calorieNote} shown={shown} onShown={setShown} />
             </>
           ) : entries.isError ? (
             // A failed read is not an empty diary.
