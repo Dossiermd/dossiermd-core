@@ -34,6 +34,7 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
@@ -126,6 +127,9 @@ internal fun DueDoseSheet(
     /** Today's rows of the target's item once none is left to log, empty while one is, and null while
      *  that isn't known: the last answer then stands, so a failed read never offers a taken dose again. */
     answeredRows: List<RegimenDoseRow>? = null,
+    /** Whether the dose can be logged for this person here: nothing is, until that is known. */
+    person: ReadFact<Unit> = ReadFact.Known(Unit),
+    onRetryPerson: () -> Unit = {},
 ) {
     val familyId = session.activeFamilyId
     val lastAnswered = remember(target) { arrayOf(emptyList<RegimenDoseRow>()) }
@@ -183,6 +187,8 @@ internal fun DueDoseSheet(
                 single != null -> OneDueDose(
                     repo, familyId, single, today, whose,
                     blocked = doseLog.blockedFor(single.item.id),
+                    person = person,
+                    onRetryPerson = onRetryPerson,
                     onLog = { body, now ->
                         log(listOf(single), mapOf(single.key to body), now).also { armed ->
                             if (armed && picked != null) {
@@ -262,12 +268,15 @@ private fun OneDueDose(
     today: String,
     whose: String?,
     blocked: Boolean,
+    person: ReadFact<Unit>,
+    onRetryPerson: () -> Unit,
     onLog: (SupplementIntakeCreate, Instant) -> Boolean,
     onOpenItem: () -> Unit,
     onBack: (() -> Unit)?,
     onSnoozed: (String) -> Unit,
 ) {
     val item = due.item
+    val held = blocked || person !is ReadFact.Known
     val context = LocalContext.current
     val snooze = rememberFormWrite(due.key)
     // By item: the reminder landing after the sheet opened must not close a form being filled in.
@@ -293,22 +302,24 @@ private fun OneDueDose(
         OutlinedTextField(dose, { dose = it }, label = { Text("Dose taken") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         TimeField("Time taken", time) { time = it; problem = null }
         problem?.let { WriteError(it) }
-        Button(onClick = { val now = Instant.now(); submit(due.intake(now, time, dose), now) }, enabled = !blocked && time.isNotBlank(),
+        Button(onClick = { val now = Instant.now(); submit(due.intake(now, time, dose), now) }, enabled = !held && time.isNotBlank(),
             modifier = Modifier.fillMaxWidth()) { Text("Log dose") }
         TextButton(onClick = { adjusting = false; problem = null }) { Text("Back") }
         return
     }
+    if (person is ReadFact.Unavailable) SectionReadError("Couldn't check whose dose this is.", onRetry = onRetryPerson)
+    else if (person is ReadFact.Pending) MutedText("Checking whose dose this is…")
     if (blocked) MutedText(QUICK_DOSE_JUST_LOGGED)
     problem?.let { WriteError(it) }
     snooze.error?.let { WriteError(it) }
-    Button(onClick = { val now = Instant.now(); submit(due.intake(now), now) }, enabled = !blocked && !snooze.busy,
+    Button(onClick = { val now = Instant.now(); submit(due.intake(now), now) }, enabled = !held && !snooze.busy,
         modifier = Modifier.fillMaxWidth()) { Text("Taken now") }
-    OutlinedButton(onClick = { adjusting = true }, enabled = !blocked && !snooze.busy, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { adjusting = true }, enabled = !held && !snooze.busy, modifier = Modifier.fillMaxWidth()) {
         Text("Taken earlier, or a different dose")
     }
     due.note?.let { note ->
         OutlinedButton(
-            enabled = !blocked && !snooze.busy,
+            enabled = !held && !snooze.busy,
             onClick = {
                 snooze.run("Could not set the reminder. Try again.",
                     write = { snoozeReminder(context, repo, familyId, note) },
@@ -318,7 +329,7 @@ private fun OneDueDose(
         ) { Text(if (snooze.busy) "Saving…" else "Remind me in an hour") }
     }
     OutlinedButton(onClick = { val now = Instant.now(); submit(due.intake(now).copy(status = "skipped"), now) },
-        enabled = !blocked && !snooze.busy, modifier = Modifier.fillMaxWidth()) { Text("Skip this dose") }
+        enabled = !held && !snooze.busy, modifier = Modifier.fillMaxWidth()) { Text("Skip this dose") }
     TextButton(onClick = onOpenItem) { Text("Open ${item.name}") }
     onBack?.let { TextButton(onClick = it) { Text("Back to the list") } }
 }

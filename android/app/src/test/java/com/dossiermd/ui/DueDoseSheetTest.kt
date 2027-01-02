@@ -45,6 +45,7 @@ class DueDoseSheetTest {
 
     private fun item(id: String, name: String, member: String = "mem-1") =
         """{"id":"$id","member_id":"$member","kind":"medication","active":true,"name":"$name","dose":10,"dose_unit":"mg","frequency":"daily","target_per_day":1,"started_on":"2026-08-01","timing":"morning"}"""
+    private val members = """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]"""
     private fun note(item: String, time: String, member: String = "mem-1") =
         """{"id":"note-$item","kind":"reminder","event_type":"supplement","title":"Take it","member_id":"$member","supplement_id":"$item","due_on":"$day","scheduled_time":"$time"}"""
 
@@ -60,7 +61,7 @@ class DueDoseSheetTest {
         if (!androidx.work.WorkManager.isInitialized()) {
             androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().build())
         }
-        api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]""")
+        api.on("$base/members", members)
             .on("$base/supplements", "[${item("lis", "Lisinopril")},${item("met", "Metformin")}]")
             .on("$base/supplement-intakes", "[]")
             .on("$base/notifications", "[${note("met", "09:00")},${note("lis", "08:00")}]")
@@ -74,6 +75,7 @@ class DueDoseSheetTest {
     @After fun teardown() {
         api.stop()
         ActivePerson.memberId = null
+        ActivePerson.standInId = null
         PendingNav.route = null
         PendingDose.clear()
         DateFormatPrefs.timeZone = previousZone
@@ -190,6 +192,49 @@ class DueDoseSheetTest {
         compose.waitUntilShowing(10_000) { compose.onAllNodes(hasContentDescription("Might already be taken", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         inSheet("Nothing left to log today.").assertExists()
         compose.onAllNodes(hasText("Taken now")).assertCountEquals(0)
+    }
+
+    /** The phone doesn't know yet which person this login is, and Today's own list of people is late
+     *  or refused: a due row still opens its sheet, which logs nothing until the person is known. */
+    private fun renderUnknownSelf(people: () -> Unit) {
+        val session = testSession(role = "owner").copy(selfMemberId = null, selfUnknown = true)
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        ActivePerson.standInId = "mem-1"
+        ActivePerson.memberId = "mem-1"
+        people()
+        compose.renderScreen { MainShell(vm, AuthState.LoggedIn(session), foregroundServices = false, homeToday = { day }) }
+        compose.waitForIdle()
+    }
+
+    @Test fun aDueRowOpensTheSheetBeforeThePeopleAreRead() {
+        renderUnknownSelf { api.on("$base/members", members, bodyDelayMs = 6_000) }
+        openRow("Lisinopril", status = "Due")
+        inSheet("Taken now").assertIsNotEnabled()
+        inSheet("Checking whose dose this is…").assertExists()
+        compose.waitUntilShowing(15_000) { compose.countOf("Checking whose dose this is…") == 0 }
+        inSheet("Taken now").assertIsEnabled()
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    @Test fun aDueRowOpensTheSheetWhenThePeopleCannotBeRead() {
+        pictureDay()
+        renderUnknownSelf { api.on("$base/members", "{}", 503) }
+        openRow("Lisinopril", status = "Due")
+        inSheet("Taken now").assertIsNotEnabled()
+        compose.captureDialog("due-dose-sheet-person-unread")
+        api.on("$base/members", members)
+        compose.onNode(hasText("Try again") and hasAnyAncestor(hasTestTag(DUE_DOSE_SHEET_TAG))).performClick()
+        compose.waitUntilShowing(5_000) { compose.countOf("Couldn't check whose dose this is.") == 0 }
+        inSheet("Taken now").assertIsEnabled()
+        assertTrue(logged("lis").isEmpty())
+    }
+
+    /** Looked after in another family: the dose can't be logged here, so the row leads to the item. */
+    @Test fun aDueRowOfAPersonFromAnotherFamilyOpensTheItem() {
+        renderUnknownSelf { api.on("$base/members", members.replace("\"is_self\":true", "\"linked_unit_name\":\"Other family\""), bodyDelayMs = 6_000) }
+        openRow("Lisinopril", status = "Due")
+        compose.waitUntilShowing(15_000) { sheets() == 0 }
+        compose.awaitText("No local profile is available for this regimen.")
     }
 
     @Test fun someoneWhoCannotLogOpensTheItemFromItsRow() {

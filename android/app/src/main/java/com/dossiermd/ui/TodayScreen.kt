@@ -618,6 +618,8 @@ private fun TodayScreenContent(
             // A ring writes at once, so someone else's needs the roster's word that they are a local
             // person; the signed-in person's own `/me` has already vouched for.
             val canTick = editable && localPersonId != null && (rosterResolved || selectedId == selfId)
+            // Their own family looks after a linked person's doses: known only once the roster answered.
+            val linkedPerson = rosterResolved && localPersonId == null
             var dueDose by remember { mutableStateOf<DueDoseTarget?>(null) }
             fun openRegimen(regimen: SupplementOut) = onOpen(regimenSearchRoute(regimen.kind, regimen.member_id, regimen.id)
                 ?: "${if (regimen.kind == "medication") "medications" else "supplements"}/$selectedId")
@@ -638,7 +640,8 @@ private fun TodayScreenContent(
                     // Every row, a logged one too, opens the sheet: it is about the item, which may
                     // have another dose due. The item's own page is one tap further.
                     onOpenRow = { row ->
-                        if (canTick) dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
+                        // A roster still loading, or failed, opens it too: the sheet says so and waits.
+                        if (editable && !linkedPerson) dueDose = DueDoseTarget(row.regimen.member_id, row.regimen)
                         else openRegimen(row.regimen)
                     },
                     onOpenRegimen = ::openRegimen,
@@ -654,6 +657,10 @@ private fun TodayScreenContent(
                 else if (!rosterResolved) return@LaunchedEffect
                 PendingDose.open = null
             }
+            LaunchedEffect(linkedPerson) {
+                val item = dueDose?.item
+                if (linkedPerson && item != null) { dueDose = null; openRegimen(item) }
+            }
             dueDose?.let { target ->
                 DueDoseSheet(
                     repo, session, doseLog, target, today.toString(), memberName = firstName,
@@ -664,6 +671,8 @@ private fun TodayScreenContent(
                     onOpenItem = { dueDose = null; openRegimen(it) },
                     onDismiss = { dueDose = null },
                     onSnoozed = { doseMessage = it },
+                    person = if (canTick) ReadFact.Known(Unit) else members?.exceptionOrNull()?.let { ReadFact.Unavailable(it) } ?: ReadFact.Pending,
+                    onRetryPerson = { rosterRetry++ },
                 )
             }
             // A committed dose whose answer was lost stays held, with Retry, wherever it shows.
