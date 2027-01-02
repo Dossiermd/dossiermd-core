@@ -374,7 +374,7 @@ class MainViewModel(
     }
 
     var loginError by mutableStateOf<String?>(null)
-        private set
+        internal set
     val authRetries = AuthRetryState()
     val signinCode = SigninCodeState(session = { repo.tokens.sessionOwnerGeneration() })
     private var ownerFactor = false
