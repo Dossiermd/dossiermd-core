@@ -102,18 +102,6 @@ class MedicationAdaptiveIntegrationTest {
         return layouts.single()
     }
 
-    /** The eyebrow's whole one-line width fits the width its cell gave it, the way
-     *  `MeasurementsPhoneDisclosureTest.theEnlargedStatFiguresAreNotClipped` checks — `ScreenHeader`
-     *  gives it `maxLines = 1` + `TextOverflow.Ellipsis` unconditionally, so any shortfall here IS
-     *  the "TRENDS · R…" truncation the review measured. */
-    private fun assertEyebrowNotClipped(text: String) {
-        val layout = textLayout(text)
-        Assert.assertTrue(
-            "\"$text\" is ellipsized: needs ${layout.multiParagraph.intrinsics.maxIntrinsicWidth}px, has ${layout.size.width}px",
-            kotlin.math.ceil(layout.multiParagraph.intrinsics.maxIntrinsicWidth) <= layout.size.width,
-        )
-    }
-
     /** The title is DESIGNED to wrap onto two lines (`ScreenHeader`'s own comment: "wrap to two
      *  lines and then ellipsis — never one clipped line"), so a one-line-width check would fail on
      *  a legitimate wrap. What must never happen is a THIRD line or an ellipsis — `didOverflowHeight`
@@ -125,13 +113,12 @@ class MedicationAdaptiveIntegrationTest {
 
     /** The chip used to share `trailing` with a "Mark all taken" text
      *  button, which crowded the serif title down to ~44dp at 412dp/1.3× — the exact render the
-     *  review measured (`medications-shell-130`): the eyebrow cut to "TRENDS · R…" and the
-     *  PROMINENT title wrapping. The bulk action now lives in the same compact kebab Supplements
+     *  review measured (`medications-shell-130`): the PROMINENT title wrapping. The bulk
+     *  action now lives in the same compact kebab Supplements
      *  already uses, at every text size — trailing is the chip + one icon. */
-    @Test fun theHeaderTitleAndEyebrowAreNotClippedAt13x() {
+    @Test fun theHeaderTitleIsNotClippedAt13x() {
         render(scale = 1.3f)
         assertTitleNotClipped("Doses today")
-        assertEyebrowNotClipped("TRACK · REGIMEN")
         compose.onNodeWithContentDescription("Medication actions").performClick()
         compose.onNodeWithText("Mark all taken", substring = false).assertIsDisplayed()
     }
@@ -139,10 +126,9 @@ class MedicationAdaptiveIntegrationTest {
     /** The same crowding, worse: the ≥840dp two-pane list pane is a fixed 340dp column regardless
      *  of the device's own width (SupplementsScreen.kt's own comment already warned "a third
      *  control there pushes the screen title into an ellipsis"). */
-    @Test fun theHeaderTitleAndEyebrowAreNotClippedInThe340dpListPane() {
+    @Test fun theHeaderTitleIsNotClippedInThe340dpListPane() {
         render(width = 840, height = 900)
         assertTitleNotClipped("Doses today")
-        assertEyebrowNotClipped("TRACK · REGIMEN")
         compose.onNodeWithContentDescription("Medication actions").performClick()
         compose.onNodeWithText("Mark all taken", substring = false).assertIsDisplayed()
     }

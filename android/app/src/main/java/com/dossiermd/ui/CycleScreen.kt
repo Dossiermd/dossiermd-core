@@ -882,7 +882,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
         } else resolve(QuickAddResolution.Declined)
     }
 
-    ScreenColumn("Cycle", eyebrow = "Track · Cycle") {
+    ScreenColumn("Cycle") {
 
         if (memberId == null) {
             ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { SectionLoading() }

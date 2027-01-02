@@ -126,7 +126,7 @@ fun LabsScreen(
     }
     val rejection = authorizationFailure
     if (rejection != null) {
-        ScreenColumn("Lab results", eyebrow = "Records") {
+        ScreenColumn("Lab results") {
             ListReadError(
                 "Could not load lab results",
                 "Access to these lab results was rejected. Retry before showing protected health data again.",
@@ -156,7 +156,7 @@ fun LabsScreen(
     // screen; a deep-link arg wins. Twin: web LabsPage's `useMemberRoute`.
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: memberList.firstOrNull()?.id
     if (memberId == null) {
-        ScreenColumn("Lab results", eyebrow = "Records") {
+        ScreenColumn("Lab results") {
             when {
                 membersState.error != null -> ListReadError(
                     "Could not load lab results",
@@ -207,7 +207,6 @@ fun LabsScreen(
     val selectedPanel = panels?.find { it.id == selectedPanelId }
     val list: @Composable () -> Unit = { ScreenColumn(
         "Lab results",
-        eyebrow = "Records",
         onRefresh = { refresh++ },
         refreshing = panelsState.loading && panelsState.data != null,
     ) {

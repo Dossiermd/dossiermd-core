@@ -292,10 +292,9 @@ struct AssessmentsScreen: View {
                     let byKey = Dictionary(grouping: assessments, by: { $0.questionnaire_key })
                     let sections = catalog.filter { byKey[$0.key] != nil }
                     if assessments.isEmpty {
-                        BlurredPreview(
+                        FirstRunCard(
                             title: "No assessments yet",
-                            description: "Take a standardised questionnaire — your scores and trends appear like the preview behind this.",
-                            sample: .LIST
+                            description: "Take a standardised questionnaire — your scores and trends appear here."
                         )
                     } else {
                         ForEach(sections, id: \.key) { def in

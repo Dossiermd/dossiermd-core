@@ -54,11 +54,10 @@ struct CareTeamScreen: View {
                 empty: "",
                 onRetry: { refresh += 1 },
                 emptyContent: {
-                    BlurredPreview(
+                    FirstRunCard(
                         title: "No providers yet",
                         description: "Add your GP, specialists and pharmacy so contact details are " +
                             "always at hand — and shareable in an emergency.",
-                        sample: .LIST,
                         icon: "cross.case"
                     )
                 }

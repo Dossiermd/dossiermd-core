@@ -124,8 +124,6 @@ private fun DevicesAuthorizationOwner(
         if (standalone) {
             ScreenColumn(
                 "Devices",
-                eyebrow = "More · System",
-                intro = "Where you're signed in",
                 onBack = onBack,
             ) { errorContent() }
         } else {
@@ -257,8 +255,6 @@ private fun DevicesContent(
         if (standalone) {
             ScreenColumn(
                 "Devices",
-                eyebrow = "More · System",
-                intro = "Where you're signed in",
                 onBack = onBack,
             ) { content() }
         } else {
@@ -461,7 +457,7 @@ private fun DeviceInlineDetail(
     message: String?,
     onSignOut: () -> Unit,
 ) {
-    ScreenColumn(device.label, eyebrow = "More · System · Devices") {
+    ScreenColumn(device.label) {
         DeviceDetails(device, message, reference)
         if (device.current != true) {
             OutlinedButton(

@@ -412,7 +412,6 @@ private fun AuditResults(
             key(entry.id) {
                 ScreenColumn(
                     auditActionLabel(entry.action),
-                    eyebrow = "Activity log",
                 ) {
                     AuditEntryDetailBody(entry)
                 }

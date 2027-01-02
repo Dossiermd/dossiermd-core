@@ -244,12 +244,6 @@ struct NewbornScreen: View {
     }
 
     @ViewBuilder private func screenBody(_ memberId: String) -> some View {
-        let person = memberList.first { $0.id == memberId }
-        MutedText(
-            person.map { "Feeds, pumping and nappies for \($0.display_name)." }
-                ?? "Feeds, pumping and nappies."
-        )
-
         let captureRead = captures.current(repo)
         let awaiting = !projectCapturedRows([], captureRead.writes.filter { $0.willReplay }, fid, memberId, "newborn_log", NewbornLogOut.self).isEmpty
         let saved = projection.baseline(logs.value, !captureRead.ready || awaiting, failed: logs.error != nil, scope: "\(fid)|\(memberId)") ?? []
@@ -385,11 +379,10 @@ struct NewbornScreen: View {
             }
 
             if all.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: "Nothing logged yet",
                     description: "Use the quick-log buttons — a nursing tap starts a timer you " +
                         "finish when done; bottles and nappies log in one tap.",
-                    sample: .LIST,
                     icon: "figure.and.child.holdinghands"
                 )
             } else {

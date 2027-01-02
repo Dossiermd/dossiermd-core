@@ -264,7 +264,7 @@ struct MedicalHistoryScreen: View {
                     session: session,
                     pageKey: "records",
                     title: "Add a condition or diagnosis",
-                    description: "Record conditions, procedures, visits and more — your medical timeline builds up like the preview behind this.",
+                    description: "Record conditions, procedures, visits and more — your medical timeline builds up here.",
                     primaryLabel: "Add a condition or diagnosis",
                     onPrimary: { addOpen = true },
                     onSkip: { vm.markOnboarding("records", "skipped") },
@@ -294,10 +294,9 @@ struct MedicalHistoryScreen: View {
                 }
                 if timeline.isEmpty {
                     if case .empty = gate {
-                        BlurredPreview(
+                        FirstRunCard(
                             title: "No dated history yet",
-                            description: "Add records, events, lab panels, episodes or immunisations — your timeline fills in like the preview behind this.",
-                            sample: .LIST
+                            description: "Add records, events, lab panels, episodes or immunisations — your timeline fills in here."
                         )
                     }
                 } else {

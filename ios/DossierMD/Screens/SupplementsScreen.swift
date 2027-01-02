@@ -227,15 +227,14 @@ private struct RegimenScreenContent: View {
                 onRetry: { refresh += 1 },
                 emptyContent: {
                     // First run: the skippable setup card. Once skipped/done (or for a read-only
-                    // viewer) PageSetup shows the compact empty state below instead — never a
-                    // second blurred preview repeating the first one.
+                    // viewer) PageSetup shows the compact empty state below instead.
                     PageSetup(
                         session: session,
                         pageKey: onboardKey,
                         title: "No \(noun)s yet",
                         description: isMed
-                            ? "Add the medications you take to track doses, adherence and reminders — like the preview behind this."
-                            : "Add the supplements you take to build your stack and track adherence — like the preview behind this.",
+                            ? "Add the medications you take to track doses, adherence and reminders."
+                            : "Add the supplements you take to build your stack and track adherence.",
                         primaryLabel: isMed ? "Add your current medications" : "Add your supplements",
                         onPrimary: { focusHost?.open(addSheet, from: nil, route: focusRoute); addOpen = true },
                         onSkip: { vm.markOnboarding(onboardKey, "skipped") },

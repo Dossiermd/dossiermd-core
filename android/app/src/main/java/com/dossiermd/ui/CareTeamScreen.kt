@@ -133,8 +133,6 @@ private fun CareTeamAuthorizationOwner(
     if (rejection != null) {
         ScreenColumn(
             "Care team",
-            eyebrow = "Records",
-            intro = "Everyone involved in this family's care, grouped by specialty.",
         ) {
             ListReadError(
                 title = "Could not load care team",
@@ -225,8 +223,6 @@ private fun CareTeamContent(
     val directory: @Composable () -> Unit = {
         ScreenColumn(
             "Care team",
-            eyebrow = "Records",
-            intro = "Everyone involved in this family's care, grouped by specialty.",
             // Pinned, so the one add is on screen whether the directory is empty or four
             // specialties long; it was a text link under the list, off the phone frame entirely.
             // Gated on a successful read: offering "Add provider" over a failed one implies the
@@ -246,12 +242,11 @@ private fun CareTeamContent(
                     emptyContent = {
                         Column(Modifier.fillMaxWidth().testTag(CARE_TEAM_CONTENT_BODY_TAG)) {
                             // The pinned footer carries the one "Add provider".
-                            BlurredPreview(
+                            FirstRunCard(
                                 icon = Icons.Outlined.MedicalServices,
                                 title = "No providers yet",
                                 description = "Add your GP, specialists and pharmacy so contact details are " +
                                     "always at hand — and shareable in an emergency.",
-                                sample = SampleKind.LIST,
                             )
                         }
                     },
@@ -417,8 +412,6 @@ private fun CareProviderDetail(
 
     ScreenColumn(
         "Care team",
-        eyebrow = "Records",
-        intro = "Everyone involved in this family's care, grouped by specialty.",
         onBack = onBack,
     ) {
         contactAction.error?.let { WriteError(it) }

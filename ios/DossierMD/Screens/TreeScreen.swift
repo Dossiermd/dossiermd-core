@@ -72,7 +72,7 @@ struct TreeScreen: View {
                     session: session,
                     pageKey: "people",
                     title: "Add a family member",
-                    description: "Track a partner, child, parent — anyone whose health you follow. Your tree and directory fill in like the preview behind this.",
+                    description: "Track a partner, child, parent — anyone whose health you follow. Your tree and directory fill in here.",
                     primaryLabel: "Add a family member",
                     onPrimary: { openAdd(from: nil) },
                     onSkip: { vm.markOnboarding("people", "skipped") },

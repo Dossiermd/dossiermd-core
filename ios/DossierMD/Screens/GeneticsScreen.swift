@@ -66,14 +66,8 @@ struct GeneticsScreen: View {
             ?? session.selfMemberId
             ?? memberList.first { $0.is_self }?.id
             ?? memberList.first?.id
-        let person = memberList.first { $0.id == memberId }
 
         ScreenColumn("Genetics") {
-            MutedText(
-                person.map { "Genetic test results for \($0.display_name)." }
-                    ?? "Structured genetic test results."
-            )
-
             // Privacy note — mirrors the web page's lock callout.
             SectionCard {
                 HStack(alignment: .top, spacing: 8) {
@@ -104,11 +98,10 @@ struct GeneticsScreen: View {
                 empty: "",
                 onRetry: { refresh += 1 },
                 emptyContent: {
-                    BlurredPreview(
+                    FirstRunCard(
                         title: "No variants recorded",
                         description: "Record variant-level results from a clinical panel or a " +
                             "consumer test — gene, classification and zygosity — kept strictly private.",
-                        sample: .LIST,
                         icon: "testtube.2"
                     )
                 }

@@ -265,7 +265,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
     val rows = conns?.getOrNull().orEmpty()
     val incomingCount = rows.count { it.status == "pending" && it.direction == "incoming" }
     val acceptedCount = rows.count { it.status == "accepted" }
-    ScreenColumn("Connections", eyebrow = "More · Sharing", onBack = onBack, intro = conns?.getOrNull()?.let { "$incomingCount waiting on you · $acceptedCount in place" }) {
+    ScreenColumn("Connections", onBack = onBack, intro = conns?.getOrNull()?.let { "$incomingCount waiting on you · $acceptedCount in place" }) {
         error?.let { WriteError(it) }
         LinksNotKeptNotice(notKept)
         if (conns?.isFailure == true) TextButton(onClick = { refresh++ }) { Text("Retry connections") }
