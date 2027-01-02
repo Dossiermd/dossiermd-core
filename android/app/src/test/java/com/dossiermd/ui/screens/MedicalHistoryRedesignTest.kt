@@ -1,7 +1,6 @@
 package com.dossiermd.ui.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -83,7 +82,7 @@ class MedicalHistoryRedesignTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
         compose.awaitText("Procedure 1")
-        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Procedure 1"))).performScrollToNode(hasText("Procedure 30"))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Procedure 30"))
         compose.onNodeWithText("Procedure 30").performClick()
         compose.onNodeWithContentDescription("Back").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
