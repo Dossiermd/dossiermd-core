@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { DayBarsChart, FIRST_SHOWN, NutrientTrends } from "@/components/NutrientTrends";
 import { TargetsReadError } from "@/components/NutritionGoalDialog";
 import { PageHeader } from "@/components/PageHeader";
-import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { RangeMenu } from "@/components/RangeMenu";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState, LoadError, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
@@ -129,7 +129,7 @@ export function NutritionTrendsPage() {
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{trendPeriodLabel(windowStart, day, days.length, range.preset === "custom")}</p>
-        <TimeRangeChips value={range} onChange={setRange} />
+        <RangeMenu value={range} onChange={setRange} />
       </div>
 
       {isLoading ? (

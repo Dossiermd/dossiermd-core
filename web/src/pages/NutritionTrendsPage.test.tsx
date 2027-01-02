@@ -50,7 +50,7 @@ it("keeps the picked nutrient when the period changes", async () => {
   fireEvent.mouseDown(await screen.findByRole("option", {name: /^Iron/}));
   expect(await screen.findByRole("button", {name: /^Iron/, expanded: true})).toBeTruthy();
   const reads = food.mock.calls.length;
-  fireEvent.click(screen.getByText("30D"));
+  fireEvent.change(screen.getByLabelText("Time range"), {target: {value: "30d"}});
   await waitFor(() => expect(food.mock.calls.length).toBeGreaterThan(reads));
   expect(await screen.findByRole("button", {name: /^Iron/, expanded: true})).toBeTruthy();
 });
