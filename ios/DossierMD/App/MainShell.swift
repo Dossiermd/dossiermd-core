@@ -249,7 +249,8 @@ struct MainShell: View {
             return
         }
         path = []
-        rootRoute = dest
+        // A family history keeps its subject: a page opened from it may select someone else.
+        rootRoute = dest == Dest.History.route ? routeReplacingMember(dest, with: activePerson.memberId ?? "") ?? dest : dest
         sidebarSelection = navigationOwnerRoute(dest)
         adoptValidatedMember(from: dest)
     }
@@ -265,7 +266,8 @@ struct MainShell: View {
         // cancelled. Give that request a fresh entry while ordinary redraws keep consumption.
         assessmentRequestGeneration = nextAssessmentRequestGeneration(for: route, current: assessmentRequestGeneration)
         adoptValidatedMember(from: route)
-        if navGroups.flatMap(\.dests).contains(where: { $0.ownsRoute(route) }) {
+        // A relative opened from a family history goes back to it, so that page is pushed.
+        if !isFamilyHistoryPersonRoute(route), navGroups.flatMap(\.dests).contains(where: { $0.ownsRoute(route) }) {
             goTop(route)
         } else {
             path.append(route)
@@ -573,6 +575,8 @@ struct MainShell: View {
         // final close owns focus (the first appearance is not an arrival).
         .onChange(of: visibleRoute, initial: true) { old, new in
             focusHost.routeChanged(new, arrival: old != new)
+            // Back to a family history: the header names its subject again. Twin: Android MainShell.
+            if parseRoute(new).base == Dest.History.route { adoptValidatedMember(from: new) }
         }
         // A new login or family: cancel every pending return and start a fresh host.
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)") { _, _ in replaceFocusHost() }
@@ -732,13 +736,16 @@ struct MainShell: View {
     @ToolbarContentBuilder
     private var topBarActions: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            PersonSwitcher(
-                repo: vm.repo,
-                familyId: session.activeFamilyId,
-                members: selectableMembers ?? [],
-                selectedId: activePerson.memberId,
-                onSelect: { activePerson.memberId = $0 }
-            )
+            // A relative opened from a family history is not the selection. Twin: Android showsShellPersonChip.
+            if !isFamilyHistoryPersonRoute(visibleRoute) {
+                PersonSwitcher(
+                    repo: vm.repo,
+                    familyId: session.activeFamilyId,
+                    members: selectableMembers ?? [],
+                    selectedId: activePerson.memberId,
+                    onSelect: { activePerson.memberId = $0 }
+                )
+            }
             // Speak a quick log ("I took my vitamin D", "weight is 82 kilos"). On-device
             // speech → confirm card → apply. Editors only; hidden in demo / when off.
             if voiceAvailable {
