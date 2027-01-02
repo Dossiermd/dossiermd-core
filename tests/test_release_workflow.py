@@ -39,6 +39,15 @@ def test_a_tag_publishes_and_a_manual_run_is_a_dry_run() -> None:
     assert doc["jobs"]["publish"]["if"] == PUBLISH
 
 
+def test_nothing_is_published_until_the_android_release_app_was_walked() -> None:
+    jobs = _doc()["jobs"]
+    assert jobs["walk"]["uses"] == "./.github/workflows/android-walk.yml"
+    assert "if" not in jobs["walk"]
+    assert jobs["walk"]["permissions"] == {"contents": "read"}
+    # With no always() or failure() in its condition, publish is skipped when the walk fails.
+    assert "walk" in jobs["publish"]["needs"]
+
+
 def test_the_version_files_are_checked_before_anything_is_built() -> None:
     steps = _doc()["jobs"]["verify"]["steps"]
     guard = _index(steps, "merge-base --is-ancestor")
@@ -92,7 +101,7 @@ def test_version_tags_come_only_after_every_signature_is_verified() -> None:
 
 def test_every_action_is_pinned_and_no_checkout_keeps_a_credential() -> None:
     for job in _doc()["jobs"].values():
-        for step in job["steps"]:
+        for step in job.get("steps", []):
             uses = step.get("uses")
             if uses:
                 assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), uses

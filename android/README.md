@@ -88,8 +88,17 @@ text opens the picker. A staging entry appears there only when the build names i
 reaches. It does not rename anything. What the app reaches only by reflection must be kept by name in
 `app/proguard-rules.pro` or `wear/proguard-rules.pro`; a missing rule compiles and passes every unit
 test, then fails on the phone. So after a change to those files, to `data/AppGson.kt`, or a new
-library that uses reflection, install the release APK and use it: sign in, open a person, log a
-reading, open a document, scan a barcode. Crash reports need `app/build/outputs/mapping/release/mapping.txt` from the
+library that uses reflection, run the **Android release walk** workflow on your branch.
+
+That workflow ([android-walk.yml](../.github/workflows/android-walk.yml)) uses the release APK on an
+emulator: [walk/walk.py](walk/walk.py) opens every page and fills in and saves every add form, and
+fails on a crash or a form that will not save. It finds what the unit tests cannot, because they run
+on a desktop Java (a regular expression that only Android refuses, for example). No release is
+published unless it passes. A new page is walked by itself, from the app's menus; a new form needs a
+step in `walk.py`, and `tests/test_android_walk.py` fails until it has one. On a Linux machine with
+KVM, PostgreSQL and Redis: `bash android/walk/start.sh <apk>`, then `python android/walk/walk.py add`.
+
+Crash reports need `app/build/outputs/mapping/release/mapping.txt` from the
 same build to give exact source lines (CI keeps it as `android-r8-mapping`).
 
 ## Dependency checksums
