@@ -242,6 +242,24 @@ const val ESTIMATED_SHARE_FLOOR = 0.05
 fun estimatedShareLine(share: Double): String =
     if (share < ESTIMATED_SHARE_FLOOR) "" else "~${Math.round(share * 100)}% of these calories are estimated"
 
+/** The unit one nutrient is shown in: protein, carbs and fat follow the family's food units.
+ *  TWIN: web `nutrientDisplayUnit`, iOS. */
+internal fun nutrientDisplayUnit(key: String, imperial: Boolean): String =
+    if (key in WEIGHED_MACROS) massUnit(imperial) else NUTRIENT_UNITS[key].orEmpty()
+
+/** An amount in [nutrientDisplayUnit], unrounded, for plotting. TWIN: web, iOS. */
+internal fun nutrientToDisplay(key: String, value: Double, imperial: Boolean): Double =
+    if (imperial && key in WEIGHED_MACROS) value / G_PER_OZ else value
+
+/** One nutrient's amount as text: "2,008 kcal", "92 g", "18.3 mg". TWIN: web, iOS. */
+internal fun nutrientAmount(key: String, value: Double, imperial: Boolean): String = when (key) {
+    "calories" -> formatKcal(value)
+    in WEIGHED_MACROS -> formatMass(value, imperial)
+    else -> fmtReadingValue(if (value >= 100) Math.round(value).toDouble() else value) + " ${NUTRIENT_UNITS[key].orEmpty()}"
+}
+
+private val WEIGHED_MACROS = setOf("protein_g", "carbs_g", "fat_g")
+
 /* -----------------------------------------------------------------------------------------
  * Nutrient status vs a daily reference intake.
  * Twin: web `web/src/lib/nutrition.ts` — same names, same thresholds. Keep in lockstep.

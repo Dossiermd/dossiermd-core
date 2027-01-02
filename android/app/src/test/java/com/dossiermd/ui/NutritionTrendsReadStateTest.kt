@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
  *
  * The screen derived its summary from `entries?.getOrNull().orEmpty()`, so a read still in flight —
  * every person switch since the reads were keyed on the person — or one that failed drew
- * "Nothing logged yet" and "Logged 0 of 7 days", and a failed goal read silently drew the DRI
+ * an empty diary and a count of no days, and a failed goal read silently drew the DRI
  * defaults as if they were the person's own targets.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -49,12 +49,11 @@ class NutritionTrendsReadStateTest {
         api.on("$base/food-entries", "{}", 503)
         render()
         compose.awaitText("Couldn't load your nutrition history")
-        compose.onNodeWithText("Nothing logged yet").assertDoesNotExist()
-        compose.onNodeWithText("Logged 0 of", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("No food logged", substring = true).assertDoesNotExist()
 
         api.on("$base/food-entries", food)
         compose.onNodeWithText("Try again", substring = false).performScrollTo().performClick()
-        compose.awaitText("Logged 1 of 7 days")
+        compose.awaitText("1 of 7")
     }
 
     @Test fun `a stalled read never says nothing was logged`() {
@@ -63,23 +62,22 @@ class NutritionTrendsReadStateTest {
         compose.waitUntil(10_000) { api.requestUrls.any { it.contains("/food-entries?") } }
         val until = System.currentTimeMillis() + 2_000
         compose.waitUntil(12_000) {
-            Assert.assertEquals(0, compose.countOf("Logged 0 of"))
-            Assert.assertEquals(0, compose.countOf("Nothing logged yet"))
+            Assert.assertEquals(0, compose.countOf("No food logged"))
             System.currentTimeMillis() >= until
         }
-        compose.awaitText("Logged 1 of 7 days")
+        compose.awaitText("1 of 7")
     }
 
     // `load` keeps the last SUCCESSFUL value while a re-keyed read is in flight, so a window change
     // used to score the new window from the old window's rows: an empty 7-day read followed by a
-    // slow 30-day read said "Logged 0 of 30 days" before the 30-day diary was ever read.
+    // slow 30-day read said nothing was logged before the 30-day diary was ever read.
     @Test fun `a window change while the new read is in flight never says nothing was logged`() {
         api.on("$base/food-entries", "[]")
         render()
-        compose.awaitText("Logged 0 of 7 days")
+        compose.awaitText("No food logged in these 7 days")
 
         api.on("$base/food-entries", food, bodyDelayMs = 4_000)
-        // The window is now the `RangeMenu` pill in the chart card, not a header chip.
+        // The window is the `RangeMenu` pill at the top of the page, not a header chip.
         compose.onNodeWithContentDescription("Time range, 7 days. Change").performClick()
         compose.onNodeWithText("30 days", substring = false).performClick()
         // Settles the popup's dismissal before polling requests below.
@@ -87,11 +85,10 @@ class NutritionTrendsReadStateTest {
         compose.waitUntil(10_000) { api.requestUrls.any { it.contains("/food-entries?") && it.contains("2026-08-01") } }
         val until = System.currentTimeMillis() + 2_000
         compose.waitUntil(12_000) {
-            Assert.assertEquals(0, compose.countOf("Logged 0 of"))
-            Assert.assertEquals(0, compose.countOf("Nothing logged yet"))
+            Assert.assertEquals(0, compose.countOf("No food logged"))
             System.currentTimeMillis() >= until
         }
-        compose.awaitText("Logged 1 of 30 days")
+        compose.awaitText("1 of 30")
     }
 
     // A pending goal read is not the person's targets: the calorie-target count is withheld until
@@ -99,15 +96,16 @@ class NutritionTrendsReadStateTest {
     @Test fun `a pending goal read does not score days against the defaults`() {
         api.on("$base/nutrition-goal", """{"member_id":"mem-1","calorie_target":1500,"water_target_ml":2000,"dri_preset":"","nutrient_targets":{}}""", bodyDelayMs = 4_000)
         render()
-        compose.awaitText("Logged 1 of 7 days")
+        compose.awaitText("1 of 7")
         Assert.assertEquals(0, compose.countOf("within calorie target"))
-        compose.awaitText("Logged 1 of 7 days · 1 within calorie target")
+        compose.awaitText("within calorie target")
+        compose.onNodeWithText("1 of 1").assertExists()
     }
 
     @Test fun `a failed goal read says the targets are defaults`() {
         api.on("$base/nutrition-goal", "{}", 503)
         render()
-        compose.awaitText("Logged 1 of 7 days")
+        compose.awaitText("1 of 7")
         compose.awaitText("Couldn't load your targets — showing the recommended defaults.")
     }
 

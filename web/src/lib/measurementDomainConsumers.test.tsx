@@ -301,14 +301,14 @@ it("hydration_and_expended_energy_keep_custom_scales_separate: rendered trends",
   const rows = [custom("hydration", "ml", 500, now), custom("hydration", "l", 0.5, `${addDaysIso(today(), -1)}T12:00:00Z`)];
   vi.mocked(api.listMeasurements).mockResolvedValue(rows);
   mount(<NutritionTrendsPage />);
-  expect(await screen.findByTitle(/500 ml/)).toBeTruthy();
-  expect(screen.getByTitle(/Water total unavailable for ml/)).toBeTruthy();
+  // The litre reading's day is a gap: one bar, never a zero or a converted amount.
+  expect(await screen.findByRole("img", { name: /Water over time.* 1 point,.*: 500 ml\./ })).toBeTruthy();
   expect(screen.getByText(/1 excluded from calculations for ml/)).toBeTruthy();
   cleanup();
   vi.mocked(api.listMeasurements).mockResolvedValue([rows[1]]);
   mount(<NutritionTrendsPage />);
   expect(await screen.findByText("Water total unavailable for ml.")).toBeTruthy();
-  expect(screen.queryByRole("img", { name: /Water logged/ })).toBeNull();
+  expect(screen.queryByRole("img", { name: /Water over time/ })).toBeNull();
 });
 
 it("growth keeps historical points while withholding an excluded latest percentile", async () => {

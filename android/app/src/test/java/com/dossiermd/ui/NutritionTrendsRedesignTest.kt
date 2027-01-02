@@ -22,6 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 class NutritionTrendsRedesignTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var api: FakeApi
+    private var logFood = 0
     private val previousZone = DateFormatPrefs.timeZone
 
     @Before fun setup() {
@@ -32,7 +33,7 @@ class NutritionTrendsRedesignTest {
         api.on("families/$FAMILY_ID/nutrition-goal", """{"member_id":"mem-1","calorie_target":2000,"protein_g":100,"carbs_g":250,"fat_g":67,"water_target_ml":2000,"dri_preset":"","nutrient_targets":{}}""")
         val food = listOf(20 to 1800, 24 to 1800, 25 to 1950, 26 to 2000, 27 to 2200, 29 to 2500, 30 to 1600)
         api.on("families/$FAMILY_ID/food-entries", food.joinToString(prefix = "[", postfix = "]") { (day, calories) ->
-            """{"id":"food-$day","member_id":"mem-1","logged_on":"2026-08-$day","meal":"lunch","name":"Logged meal","quantity":1,"serving_unit":"plate","source":"catalog","nutrients":{"calories":$calories,"protein_g":92,"carbs_g":210,"fat_g":58,"sodium_mg":1500}}"""
+            """{"id":"food-$day","member_id":"mem-1","logged_on":"2026-08-$day","meal":"lunch","name":"Logged meal","quantity":1,"serving_unit":"plate","source":"catalog","nutrients":{"calories":$calories,"protein_g":92,"carbs_g":210,"fat_g":58,"sodium_mg":1500,"potassium_mg":2400}}"""
         })
         val water = listOf(20 to 2000, 24 to 1900, 25 to 2100, 26 to 1200, 27 to 1700, 28 to 900, 29 to 2400, 30 to 1450)
         api.on("families/$FAMILY_ID/measurements", canonicalReadingsJson(water.joinToString(prefix = "[", postfix = "]") { (day, ml) ->
@@ -41,40 +42,109 @@ class NutritionTrendsRedesignTest {
     }
     @After fun teardown() { api.stop(); DateFormatPrefs.timeZone = previousZone }
 
-    @Test fun `trends phone and nutrient selection`() {
+    @Test fun `each nutrient has a row that opens its own chart`() {
         render("screen-nutrition-trends")
+        compose.shows("Aug 24 – Aug 30")
         compose.shows("2,008 kcal")
-        compose.onNodeWithText("Protein", substring = false).performClick()
-        // The nutrient-trend SectionLabel is announced in natural case now (Common.kt SectionLabel
-        // a11y fix: `.uppercase()` is visual-only; semantics carry the original string).
-        compose.shows("Protein per day")
-        compose.onNodeWithText("More…", substring = false).performScrollTo().performClick()
-        compose.onNodeWithText("Sodium", substring = false).performClick()
-        compose.shows("Sodium per day")
+        // Calories open by itself, and its chart says each day and which met the target.
+        compose.onNodeWithContentDescription("Calories (kcal).", substring = true)
+            .assert(hasContentDescription("08/24/2026: 1,800 kcal, on target, 08/25/2026: 1,950 kcal, on target", substring = true))
+            .assert(hasContentDescription("08/29/2026: 2,500 kcal, 08/30/2026: 1,600 kcal.", substring = true))
+        // The unlogged day is a gap, never a zero.
+        compose.onNodeWithContentDescription("08/28/2026: 0 kcal", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithText("Protein", substring = false).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Protein (g).", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Calories (kcal).", substring = true).assertDoesNotExist()
+        // A second tap closes it.
+        compose.onNodeWithText("Protein", substring = false).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Protein (g).", substring = true).assertDoesNotExist()
     }
+
+    @Test fun `another nutrient is searched for and gets a row of its own`() {
+        render(null)
+        compose.onNodeWithText("Other nutrients", substring = false).performScrollTo().performClick()
+        compose.awaitText("1,500 mg average")
+        compose.capture("screen-nutrition-trends-other-nutrients")
+        compose.onNodeWithText("Sodium", substring = false).performClick()
+        compose.awaitText("Limit 2,000 mg")
+        compose.onNodeWithContentDescription("Sodium (mg).", substring = true).assertExists()
+    }
+
+    @Test fun `a newly picked nutrient does not open on the last ones zoom`() {
+        fun pick(name: String) {
+            compose.onNodeWithText("Other nutrients", substring = false).performScrollTo().performClick()
+            compose.awaitText("1,500 mg average")
+            compose.onNodeWithText(name, substring = false).performClick()
+        }
+        render(null)
+        pick("Sodium")
+        compose.onNodeWithContentDescription("Sodium (mg).", substring = true).performScrollTo().performTouchInput {
+            down(0, percentOffset(0.32f, 0.5f))
+            down(1, percentOffset(0.68f, 0.5f))
+            updatePointerTo(0, percentOffset(0.20f, 0.5f))
+            updatePointerTo(1, percentOffset(0.80f, 0.5f))
+            move()
+            up(1)
+            up(0)
+        }
+        compose.awaitText("Reset zoom")
+        pick("Potassium")
+        compose.onNodeWithContentDescription("Potassium (mg).", substring = true).assertExists()
+        compose.onNodeWithText("Reset zoom", substring = false).assertDoesNotExist()
+    }
+
+    /** A nutrient no logged food names is not one the person ate none of. */
+    @Test fun `a nutrient the food does not list is not charted as zero`() {
+        render(null)
+        compose.onNodeWithText("Other nutrients", substring = false).performScrollTo().performClick()
+        compose.awaitText("1,500 mg average")
+        compose.onNodeWithText("Vitamin D", substring = false).performScrollTo().performClick()
+        compose.awaitText(UNLISTED_NUTRIENT)
+        compose.onNodeWithContentDescription("Vitamin D (IU).", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("0 IU", substring = false).assertDoesNotExist()
+    }
+
+    @Test fun `nothing logged is one card with a way to start and keeps the water`() {
+        api.on("families/$FAMILY_ID/food-entries", "[]")
+        render("screen-nutrition-trends-empty", waitFor = "No food logged in these 7 days")
+        compose.onNodeWithText("Calories", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("days logged").assertDoesNotExist()
+        compose.onNodeWithText("Log food").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, logFood) }
+        compose.onNodeWithText("Water per day").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun `protein carbs and fat follow the familys food units on the row and the chart`() {
+        api.on("families/$FAMILY_ID/usage", """{"nutrition_units":"imperial"}""")
+        render(null, water = "56 fl oz on average")
+        compose.awaitText("Target 3.5 oz")
+        compose.onNodeWithText("Protein", substring = false).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Protein (oz).", substring = true)
+            .assert(hasContentDescription("08/24/2026: 3.2 oz, on target", substring = true))
+    }
+
     @Test fun `trends dark phone`() = render("screen-nutrition-trends-dark", ThemeMode.DARK)
     @Test fun `trends enlarged phone and water axes`() {
         render("screen-nutrition-trends-large-text", fontScale = 2f)
-        compose.onNodeWithText("Date · dashed line: 2 L target", substring = false).performScrollTo()
+        compose.onNodeWithText("Target 2 L", substring = false).performScrollTo()
         compose.capture("screen-nutrition-trends-large-text-water")
-        compose.shows("Water volume (ml) · 0–2400")
-        compose.shows("avg 1.66 L")
     }
     @Test fun `one selected window drives averages consistency and water`() {
         render(null)
-        // The window is now the `RangeMenu` pill in the chart card.
         compose.onNodeWithContentDescription("Time range, 7 days. Change").performClick()
         compose.onNodeWithText("14 days", substring = false).performClick()
-        compose.awaitText("Logged 7 of 14 days · 5 within calorie target")
+        compose.awaitText("7 of 14")
+        compose.shows("5 of 7")
         compose.shows("1,979 kcal")
-        compose.onNodeWithText("Last 14 days", substring = false).performScrollTo()
+        compose.onNodeWithText("1.71 L on average").performScrollTo()
         compose.capture("screen-nutrition-trends-14-days")
     }
 
     // The header holds at most one row of controls — here the Today/Trends hub
     // pills passed via `below` in the test harness. The old "Window" label + `TimeRangeChips` row
-    // is gone; the `RangeMenu` pill lives in the chart card instead.
-    @Test fun `header holds only the hub pills — the range control moved into the chart card`() {
+    // is gone; the `RangeMenu` pill is the page's first row instead.
+    @Test fun `header holds only the hub pills — the range control sits above the cards`() {
         render(null)
         // A positive anchor first, so the negative checks below cannot vacuously pass on a
         // layout that carries no header tag at all.
@@ -95,7 +165,7 @@ class NutritionTrendsRedesignTest {
         val pickerDay = todayDate()
         val from = pickerDay.minusDays(14).toString()
         val to = pickerDay.toString()
-        // The window is now the `RangeMenu` pill in the chart card; "Custom…"
+        // The window is the `RangeMenu` pill at the top of the page; "Custom…"
         // opens a dialog that must be applied, unlike the old inline chip.
         compose.onNodeWithContentDescription("Time range, 7 days. Change").performClick()
         compose.onNodeWithText("Custom…", substring = false).performClick()
@@ -115,7 +185,8 @@ class NutritionTrendsRedesignTest {
         }
     }
 
-    private fun render(name: String?, theme: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f) {
+    private fun render(name: String?, theme: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f,
+        waitFor: String = "6 of 7", water: String = "1.66 L on average") {
         val vm = testViewModel(api.repository())
         // The cold-start restore finds no session and ends in `fallbackToLogin`, which clears
         // DateFormatPrefs. It runs asynchronously, so it can land after a test has installed its own
@@ -130,10 +201,10 @@ class NutritionTrendsRedesignTest {
                 )
             },
         ) {
-            NutritionTrendsScreen(vm, testSession(onboarding = mapOf("nutrition" to "done")), currentDay = "2026-08-30")
+            NutritionTrendsScreen(vm, testSession(onboarding = mapOf("nutrition" to "done")), currentDay = "2026-08-30", onLogFood = { logFood++ })
         }
-        compose.awaitText("Logged 6 of 7 days · 4 within calorie target")
-        compose.awaitText("avg 1.66 L")
+        compose.awaitText(waitFor)
+        compose.awaitText(water)
         name?.let { compose.capture(it) }
     }
 }

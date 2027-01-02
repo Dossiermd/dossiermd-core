@@ -139,11 +139,11 @@ class PersonScopeKeyTest {
         api.on("$base/measurements", canonicalReadingsJson("""[{"id":"water-1","member_id":"mem-1","metric_type":"other","custom_metric":"hydration","unit":"ml","value":1900,"measured_at":"2026-08-30T12:00:00Z"}]"""))
         val vm = testViewModel(api.repository())
         compose.renderScreen { NutritionTrendsScreen(vm, testSession(onboarding = mapOf("nutrition" to "done")), currentDay = "2026-08-30") }
-        compose.awaitText("Logged 6 of 7 days")
+        compose.awaitText("6 of 7")
         // formatKcal groups thousands now ("2,008", not "2008" — NutritionScreen.kt).
         compose.shows("2,008 kcal")
         // The water read lands on its own, after or before the food read that drew the line above.
-        compose.awaitText("avg 1.9 L")
+        compose.awaitText("1.9 L on average")
 
         api.on("$base/food-entries", "[]", bodyDelayMs = 4_000)
         api.on("$base/measurements", "[]", bodyDelayMs = 4_000)
@@ -152,8 +152,8 @@ class PersonScopeKeyTest {
 
         // Maya's calorie average, logging streak and hydration are not Sam's.
         compose.onNodeWithText("2,008 kcal").assertDoesNotExist()
-        compose.onNodeWithText("Logged 6 of 7 days", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("avg 1.9 L").assertDoesNotExist()
+        compose.onNodeWithText("6 of 7", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("1.9 L on average").assertDoesNotExist()
         compose.waitUntil(10_000) {
             api.requestUrls.any { it.contains("/food-entries?") && it.contains("member_id=mem-2") }
         }
@@ -165,20 +165,20 @@ class PersonScopeKeyTest {
         api.on("$base/measurements", canonicalReadingsJson(water("mem-1", 1900)))
         val vm = testViewModel(api.repository())
         compose.renderScreen { NutritionTrendsScreen(vm, testSession(onboarding = mapOf("nutrition" to "done")), currentDay = "2026-08-30") }
-        compose.awaitText("avg 1.9 L")
+        compose.awaitText("1.9 L on average")
         // The goal read is separate from the water read and can land after it; until then the
         // screen draws the default target, so wait for Maya's own line rather than asserting once.
-        compose.awaitText("3.5 L target")
+        compose.awaitText("Target 3.5 L")
 
         // Sam's water answers at once; only his goal is on the slow link.
         api.on("$base/measurements", canonicalReadingsJson(water("mem-2", 1200)))
         api.on("$base/nutrition-goal", """{"member_id":"mem-2","calorie_target":1800,"water_target_ml":1500,"dri_preset":"","nutrient_targets":{}}""", bodyDelayMs = 6_000)
         switchTo("mem-2")
-        compose.awaitText("avg 1.2 L")
+        compose.awaitText("1.2 L on average")
 
         // Sam's water must not be drawn against Maya's 3.5 L target line.
-        compose.onNodeWithText("3.5 L target", substring = true).assertDoesNotExist()
-        compose.awaitText("1.5 L target")
+        compose.onNodeWithText("Target 3.5 L", substring = true).assertDoesNotExist()
+        compose.awaitText("Target 1.5 L")
     }
 
     @Test fun switchingPersonDoesNotCarryTheLastPersonsVaccinesIntoTravelAdvice() {

@@ -2305,6 +2305,16 @@ internal fun pinchWindow(
     return lo to hi
 }
 
+/** Whole days as bars judged against a target: [onTarget] days take [color], the rest a muted tone of
+ *  it. Twin: web MeasurementChart `dayBars`, iOS `DayBars`. */
+class DayBars(val color: Color, val onTarget: (Double) -> Boolean)
+
+/** How much of its colour a bar keeps on a day that missed its target. */
+internal const val MISSED_DAY_ALPHA = 0.45f
+
+/** At most this many day bars are read out one by one. */
+private const val SPOKEN_DAY_BARS = 31
+
 @Composable
 fun MeasurementChart(
     points: List<MeasurementOut>,
@@ -2398,6 +2408,10 @@ fun MeasurementChart(
     // Every point is a whole day (a lab result's collection date), placed at [civilNoonIso]: labels
     // name the day with no clock time, and a custom range is the account's days. TWIN: web, iOS.
     dateOnly: Boolean = false,
+    // A cumulative series drawn as one bar per day against [target] (see [DayBars]). Pass a custom
+    // [range] to span every day of the window, logged or not; a window of about a week names each day.
+    // Null (every other caller) is unchanged output. TWIN: web, iOS.
+    dayBars: DayBars? = null,
 ) {
     var sel by remember { mutableStateOf(TimeRangeSel(preset = if (showControls) "14d" else "all")) }
     val hardWindow = measurementWindow ?: if (measurementDates) editableMeasurementWindow(range ?: sel) else null
@@ -2442,12 +2456,15 @@ fun MeasurementChart(
     val dataMax = sorted.lastOrNull()?.let { measuredMillis(it.measured_at) } ?: now
     // Sparse: the caller passed its fetched window and there are too few points to fit to.
     val sparse = appliesSparseDomain(sorted.size, domain)
-    val window = chartWindow(
-        dataMin, dataMax, sorted.size, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), hardWindow,
+    fun windowAt(zoomed: Pair<Long, Long>?) = chartWindow(
+        dataMin, dataMax, sorted.size, effSel, zoomed, domain, latestNoteWithin(annotationsAt, annotationsUntil), hardWindow,
         displayZone(formatContext),
     )
+    val window = windowAt(zoom)
     val winMin = window.min
     val winMax = window.max
+    // Day bars zoom within their whole window, empty days at its ends included.
+    val (zoomMin, zoomMax) = if (dayBars == null) dataMin to dataMax else windowAt(null).let { it.min to it.max }
     val span = (winMax - winMin).takeIf { it > 0 } ?: 1L
     val pts = sorted.filter { val t = measuredMillis(it.measured_at); t in winMin..winMax }
 
@@ -2583,7 +2600,7 @@ fun MeasurementChart(
     }
     fun pointWhen(p: MeasurementOut): String = measuredMillis(p.measured_at)
         .let { if (dateOnly || cumulative) fmtDay(it, formatContext) else fmtInstant(it, formatContext) }
-    val chartDesc = withPointRangesSpoken(if (memberPoints.isEmpty()) {
+    val chartDesc = (if (dayBars != null && yLabel != null) "$yLabel. " else "") + withPointRangesSpoken(if (memberPoints.isEmpty()) {
         "Chart with no readings"
     } else {
         chartDescription(
@@ -2604,7 +2621,14 @@ fun MeasurementChart(
         ". Date axis ${axisDate(window.labelMin, formatContext)} – ${axisDate(window.labelMax, formatContext)}.",
         // The whiskers are drawn on the Canvas, so the sentence is what tells TalkBack.
         ranged,
-    )
+    ) + if (dayBars != null && pts.size <= SPOKEN_DAY_BARS) {
+        pts.joinToString(", ", " ", ".") { p ->
+            "${pointWhen(p)}: ${reading(p)}${p.unit?.let { " $it" } ?: ""}" +
+                if (target != null && dayBars.onTarget(p.value)) ", on target" else ""
+        }
+    } else {
+        ""
+    }
     // Offered only when the fitted axis would actually leave a reading off it; the chip's selected
     // state is what TalkBack announces. Twin: web `<button aria-pressed>`, iOS `.toggleStyle(.button)`.
     if (fit != null) {
@@ -2623,7 +2647,7 @@ fun MeasurementChart(
             .onSizeChanged { canvasW = it.width.coerceAtLeast(1) }
             // Pinch changes the window. It claims ONLY multi-touch and
             // consumes nothing on a single pointer, so the one-finger scrub below still sees it.
-            .pointerInput(winMin, winMax, dataMin, dataMax) {
+            .pointerInput(winMin, winMax, zoomMin, zoomMax) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     do {
@@ -2634,7 +2658,7 @@ fun MeasurementChart(
                                 val pw = (canvasW - leftPadPx).coerceAtLeast(1f)
                                 val cx = event.calculateCentroid(useCurrent = true).x
                                 val focus = ((cx - leftPadPx) / pw).coerceIn(0f, 1f)
-                                zoom = pinchWindow(winMin, winMax, factor, focus, dataMin, dataMax)
+                                zoom = pinchWindow(winMin, winMax, factor, focus, zoomMin, zoomMax)
                                 event.changes.forEach { it.consume() }
                             }
                         }
@@ -2711,7 +2735,13 @@ fun MeasurementChart(
             val s = axisTickLabels[i]
             nc.drawText(s, (leftPadPx - 4f - labelPaint.measureText(s)).coerceAtLeast(0f), y + labelPx / 3f, labelPaint)
         }
-        listOf(window.labelMin, (window.labelMin + window.labelMax) / 2, window.labelMax).forEachIndexed { i, tms ->
+        // About a week of day bars names every day, as long as the names fit side by side.
+        val dayNames = if (dayBars == null) emptyList() else weekOfDayNames(winMin, winMax, displayZone(formatContext))
+        val namesFit = dayNames.isNotEmpty() &&
+            dayNames.maxOf { labelPaint.measureText(it.second) } + labelPx / 2 <= plotW / dayNames.size
+        if (namesFit) dayNames.forEach { (noon, name) ->
+            nc.drawText(name, px(noon) - labelPaint.measureText(name) / 2, plotBottom + labelPx + 2f, labelPaint)
+        } else listOf(window.labelMin, (window.labelMin + window.labelMax) / 2, window.labelMax).forEachIndexed { i, tms ->
             val s = axisDate(tms, formatContext)
             val tw = labelPaint.measureText(s)
             val tx = when (i) {
@@ -2819,7 +2849,7 @@ fun MeasurementChart(
                 drawPath(ribbon, color = bandColor)
             }
         }
-        target?.let { t ->
+        target?.takeIf { dayBars == null }?.let { t ->
             val y = py(t)
             drawLine(
                 color = targetColor,
@@ -2935,17 +2965,34 @@ fun MeasurementChart(
             // Daily-total bars from the zero baseline.
             val base = py(0.0.coerceAtLeast(min))
             val spanDays = (winMax - winMin).toDouble() / CHART_DAY
-            val bw = (plotW / spanDays.coerceAtLeast(1.0) * 0.7).toFloat().coerceIn(2f, 40f)
+            val bw = (plotW / spanDays.coerceAtLeast(1.0) * 0.7).toFloat().coerceIn(2f, if (dayBars == null) 40f else 28.dp.toPx())
             pts.forEach { p ->
                 val cx = px(measuredMillis(p.measured_at))
                 val top = py(p.value)
                 // Endpoint bars must stay inside the plot, clear of axis labels and card edges.
                 val barLeft = (cx - bw / 2).coerceAtLeast(leftPadPx)
                 val barRight = (cx + bw / 2).coerceAtMost(w)
-                drawRect(
-                    color = lineColor,
-                    topLeft = androidx.compose.ui.geometry.Offset(barLeft, minOf(top, base)),
-                    size = androidx.compose.ui.geometry.Size((barRight - barLeft).coerceAtLeast(0f), kotlin.math.abs(base - top).coerceAtLeast(1f)),
+                val barAt = androidx.compose.ui.geometry.Offset(barLeft, minOf(top, base))
+                val barSize = androidx.compose.ui.geometry.Size((barRight - barLeft).coerceAtLeast(0f), kotlin.math.abs(base - top).coerceAtLeast(1f))
+                if (dayBars == null) {
+                    drawRect(color = lineColor, topLeft = barAt, size = barSize)
+                } else {
+                    drawRoundRect(
+                        color = if (dayBars.onTarget(p.value)) dayBars.color else dayBars.color.copy(alpha = MISSED_DAY_ALPHA),
+                        topLeft = barAt,
+                        size = barSize,
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(minOf(4.dp.toPx(), bw / 4)),
+                    )
+                }
+            }
+            // Over the bars, which would otherwise hide it, in a tone neither kind of bar has.
+            if (dayBars != null && target != null) {
+                drawLine(
+                    color = trendColor,
+                    start = androidx.compose.ui.geometry.Offset(leftPadPx, py(target)),
+                    end = androidx.compose.ui.geometry.Offset(w, py(target)),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
                 )
             }
         } else {
@@ -3099,7 +3146,7 @@ fun MeasurementChart(
             "${fmtDay(window.labelMin, formatContext)} – ${fmtDay(window.labelMax, formatContext)} · " +
                 "range ${(formatValue ?: ::fmtReadingValue)(dataLo)}–${(formatValue ?: ::fmtReadingValue)(dataHi)}$unit" + (trend?.let { " · $it" } ?: ""),
         )
-    } else {
+    } else if (dayBars == null || zoom != null) {
         MutedText("${fmtDay(window.labelMin, formatContext)} – ${fmtDay(window.labelMax, formatContext)}")
     }
     // What a focused axis leaves off, and which line is which on a paired chart, are how the plot
@@ -3127,7 +3174,7 @@ fun MeasurementChart(
     }
     // Never leave a bucketed line looking like readings: say what is plotted. A cumulative metric
     // is folded to one BAR per day whatever the bucket grain, and plots the day's exact total.
-    if (grain != Grain.RAW) {
+    if (grain != Grain.RAW && dayBars == null) {
         val noun = if (cumulative) "day" else grainNoun(grain)
         MutedText(
             "n = ${pts.size} $noun${if (pts.size == 1) "" else "s"} · " +
@@ -3471,6 +3518,18 @@ internal fun trendInsight(pts: List<MeasurementOut>): String? {
 
 /** Trim a trailing ".0" for clean chart labels (also used by LabsScreen). */
 fun trim(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()
+
+/** Each day of a window of at most eight days as its noon and "S 27"; empty for a longer one.
+ *  TWIN: web `weekOfDayNames` (lib/chartAxis.ts), iOS `weekOfDayNames`. */
+internal fun weekOfDayNames(fromMs: Long, toMs: Long, zone: java.time.ZoneId): List<Pair<Long, String>> {
+    val first = java.time.Instant.ofEpochMilli(fromMs).atZone(zone).toLocalDate()
+    val last = java.time.Instant.ofEpochMilli(toMs).atZone(zone).toLocalDate()
+    if (java.time.temporal.ChronoUnit.DAYS.between(first, last) >= 8) return emptyList()
+    return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }
+        .map { it.atTime(12, 0).atZone(zone).toInstant().toEpochMilli() to "${it.dayOfWeek.name.first()} ${it.dayOfMonth}" }
+        // A zoomed window can start or end part-way through a day.
+        .filter { it.first in fromMs..toMs }.toList()
+}
 
 /** Short date for the chart's X axis (e.g. "Jun 22"). */
 private fun axisDate(millis: Long, context: FormatContext = DateFormatPrefs.context): String = fmtShortDate(millis, context)

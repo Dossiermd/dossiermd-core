@@ -218,14 +218,26 @@ fun MutedText(text: String) {
     )
 }
 
-/** A chart's colours, each beside what it means. Decorative swatches: the words carry the key. */
+/** A chart's colours, each beside what it means. Decorative swatches: the words carry the key.
+ *  [dashed] is a dashed line's colour and meaning. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun ColourKey(entries: List<Pair<androidx.compose.ui.graphics.Color, String>>) {
+internal fun ColourKey(
+    entries: List<Pair<androidx.compose.ui.graphics.Color, String>>,
+    dashed: Pair<androidx.compose.ui.graphics.Color, String>? = null,
+) {
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         entries.forEach { (colour, label) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(12.dp).background(colour, RoundedCornerShape(3.dp)))
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        dashed?.let { (colour, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(2) { Box(Modifier.size(width = 7.dp, height = 2.dp).background(colour)) }
+                }
                 Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

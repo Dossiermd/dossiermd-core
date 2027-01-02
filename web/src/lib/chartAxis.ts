@@ -17,6 +17,24 @@
  * TWIN: Android `MeasurementChart`, iOS `UI/MeasurementChart.swift`.
  */
 
+import { addDaysIso, isoDateInZone, zonedIso } from "@/lib/utils";
+
+/** Each day of a window of at most eight days as its noon and "S 27"; empty for a longer one.
+ *  TWIN: Android `weekOfDayNames` (ui/PersonScreen.kt), iOS `weekOfDayNames`. */
+export function weekOfDayNames(fromMs: number, toMs: number, zone: string): { noon: number; name: string }[] {
+  const last = isoDateInZone(toMs, zone);
+  let day = isoDateInZone(fromMs, zone);
+  const out: { noon: number; name: string }[] = [];
+  while (day && last && day <= last) {
+    if (out.length === 8) return [];
+    const weekday = "SMTWTFS"[new Date(`${day}T00:00:00Z`).getUTCDay()];
+    out.push({ noon: Date.parse(zonedIso(day, "12:00", zone)), name: `${weekday} ${day.slice(8).replace(/^0/, "")}` });
+    day = addDaysIso(day, 1);
+  }
+  // A zoomed window can start or end part-way through a day.
+  return out.filter((d) => d.noon >= fromMs && d.noon <= toMs);
+}
+
 /** The "nice" step at or above `raw`, on the 1/2/5×10ⁿ ladder. */
 function niceStep(raw: number): number {
   if (!(raw > 0) || !Number.isFinite(raw)) return 1;

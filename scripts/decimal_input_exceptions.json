@@ -815,7 +815,8 @@
       "regionFill.span": ["( lm ?. let { maxOf ( 1 , it . second - it . first ) } ?: 1 ) . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/Nutrients.kt": {
-      "effectiveTargets": ["goal . calorie_target . toDouble ( )", "goal . carbs_g . toDouble ( )", "goal . fat_g . toDouble ( )", "goal . protein_g . toDouble ( )"]
+      "effectiveTargets": ["goal . calorie_target . toDouble ( )", "goal . carbs_g . toDouble ( )", "goal . fat_g . toDouble ( )", "goal . protein_g . toDouble ( )"],
+      "nutrientAmount": ["Math . round ( value ) . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt": {
       "CalorieBalanceCard": ["inK . toDouble ( )", "net . toDouble ( )", "outK . toDouble ( )"],
@@ -832,9 +833,8 @@
       "waterFromDisplay": ["( imperial ) ( value * ML_PER_FLOZ ) . roundToInt ( ) . toDouble ( )", "value . roundToInt ( ) . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/NutritionTrendsScreen.kt": {
-      "NutritionTrendsScreen.targetMl": ["goalRes ?. getOrNull ( ) ?. water_target_ml ?. toDouble ( )"],
-      "WaterHistoryBars": ["( ml / max ) . toFloat ( )", "( ml / max ) . toFloat ( )"],
-      "WaterHistoryBars.trackModifier.y": ["( targetMl / max ) . toFloat ( )"]
+      "MiniDayBars.h": ["( v / max ) . toFloat ( )"],
+      "NutritionTrendsScreen.targetMl": ["goalRes ?. getOrNull ( ) ?. water_target_ml ?. toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt": {
       "MeasurementChart.bw": ["( plotW / spanDays . coerceAtLeast ( 1.0 ) * 0.7 ) . toFloat ( )"],
@@ -1063,10 +1063,13 @@
       "CalorieRing.body.pct": ["Double ( consumed )", "Double ( target )"],
       "DailySummaryCard.body": ["Double ( goal ?. carbs_g ?? 250 )", "Double ( goal ?. fat_g ?? 67 )", "Double ( goal ?. protein_g ?? 100 )"],
       "NutritionBody.page": ["Double ( g ?. water_target_ml ?? 2000 )"],
-      "NutritionTrendCard.body.avg": ["Double ( values . count )"],
       "PersonNutritionCard.body": ["Double ( goal ?. carbs_g ?? 250 )", "Double ( goal ?. fat_g ?? 67 )", "Double ( goal ?. protein_g ?? 100 )"],
       "WaterWeekBars.body.avg": ["Double ( logged . count )"],
       "trimNum": ["Double ( Int64 . max )"]
+    },
+    "ios/DossierMD/Screens/NutritionTrendsScreen.swift": {
+      "NutritionTrendsBody.waterSection": ["Double ( goal . value ?. water_target_ml ?? 2000 )", "Double ( logged . count )"],
+      "TrendsData.average": ["Double ( logged . count )"]
     },
     "ios/DossierMD/Screens/PersonScreen.swift": {
       "AddMeasurementDialog.captured": ["Double ( measuredMillis ( $0 . measured_at ) )"]
@@ -1213,7 +1216,8 @@
       "chartWindow.last": ["Double ( lastMs )"],
       "millisDate.c": ["Double ( t )"],
       "trendInsightValues.newer": ["Double ( values . count - mid )"],
-      "trendInsightValues.older": ["Double ( mid )"]
+      "trendInsightValues.older": ["Double ( mid )"],
+      "weekOfDayNames.noon": ["Double ( ms )"]
     },
     "ios/DossierMD/UI/MemberAvatar.swift": {
       "hslColor": ["Double ( hue )"]

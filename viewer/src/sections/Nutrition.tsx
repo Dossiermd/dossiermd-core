@@ -13,20 +13,17 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  */
 import { FoodNutrientReference } from "@/components/FoodNutrientReference";
 import { MacroBar } from "@/components/MacroBar";
-import { MeasurementChart } from "@/components/MeasurementChart";
-import { StatCard } from "@/components/StatCard";
+import { FIRST_SHOWN, NutrientTrends } from "@/components/NutrientTrends";
 import { EmptyState } from "@/components/ui/feedback";
 import { effectiveTargets } from "@/lib/dri";
 import {
   ALL_NUTRIENT_KEYS,
   mealLabel,
-  consistency,
   dailyTotals,
   emptyNutrients,
   estimatedShare,
   estimatedShareLine,
   foodSourceLabel,
-  formatMass,
   formatNutrientValue,
   isApprox,
   lowNutrients,
@@ -36,9 +33,7 @@ import {
   NUTRIENT_COPY,
   NUTRIENT_LABELS,
   NUTRIENT_UNITS,
-  nutritionChartData,
   sumNutrients,
-  TREND_MACROS,
 } from "@/lib/nutrition";
 import type { NutritionGoal, NutritionUnits, Nutrients } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
@@ -152,10 +147,10 @@ const TREND_WINDOWS = [
 ];
 
 /**
- * Nutrition trends — the multi-day read: a metric-switchable macro trend chart, window
- * averages, a two-figure consistency read, and — from food alone — which tracked nutrients
+ * Nutrition trends — the multi-day read: the page's own `NutrientTrends` (a row per
+ * nutrient that opens its chart, and a two-figure consistency read), and — from food alone — which tracked nutrients
  * ran short. Mirrors `NutritionTrendsPage` (`web/src/pages/NutritionTrendsPage.tsx`) using the
- * same `dailyTotals`/`consistency`/`nutritionChartData`/`lowNutrients` twins, minus the two
+ * same `dailyTotals`/`lowNutrients` twins, minus the two
  * things an archive can't carry: hydration history (its `measurements` dataset isn't part of
  * this section) and "Foods commonly high in X" (the food catalog is Tier 2 and excluded from
  * every archive — see `ARCHIVE_EXCLUDED_TABLES` in `app/export/portable.py`). The shortfall
@@ -172,7 +167,7 @@ export function NutritionTrends() {
   const { rows: entries, status } = useMemberRows("food_entries", memberId);
   const { rows: goals } = useMemberRows("nutrition_goals", memberId);
   const [windowDays, setWindowDays] = useState(30);
-  const [metric, setMetric] = useState<keyof Nutrients>("calories");
+  const [shown, setShown] = useState(FIRST_SHOWN);
   // Every figure below is one person's diary against that person's own targets, so "Everyone"
   // asks for a person instead of adding several people's food together.
   const everyone = memberId == null && members.length > 1;
@@ -209,11 +204,10 @@ export function NutritionTrends() {
     () => lowNutrients(avgValues, targets, (k) => (avgValues[k] ?? 0) > 0),
     [avgValues, targets],
   );
-  const chartData = useMemo(
-    () => nutritionChartData(days, metric, memberId ?? members[0]?.id ?? ""),
-    [days, metric, memberId, members],
+  const calorieNote = useMemo(
+    () => estimatedShareLine(estimatedShare(entries.filter((e) => days.length > 0 && e.logged_on >= days[0].day))),
+    [entries, days],
   );
-  const cons = useMemo(() => consistency(days, targets, "calories"), [days, targets]);
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -251,81 +245,11 @@ export function NutritionTrends() {
             onChange={(value) => setWindowDays(Number(value))}
           />
 
-          <section aria-labelledby="nutrition-trend">
-            <h2
-              id="nutrition-trend"
-              className="text-sm font-semibold uppercase tracking-[0.14em] text-ink-3"
-            >
-              Trend
-            </h2>
-            <div className="mt-3">
-              <Segmented
-                size="sm"
-                options={TREND_MACROS.map((m) => ({ value: m.key, label: m.label }))}
-                value={metric}
-                onChange={setMetric}
-              />
-            </div>
-            <Card className="mt-3 p-4">
-              {loggedDays.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Nothing logged in this window.
-                </p>
-              ) : (
-                <MeasurementChart
-        spokenTrend
-                  data={chartData}
-                  showControls={false}
-                  cumulative
-                  yLabel={`${NUTRIENT_LABELS[metric]} (${NUTRIENT_UNITS[metric]})`}
-                  xLabel="Date"
-                  target={targets[metric] ?? null}
-                />
-              )}
-            </Card>
-          </section>
-
-          <section aria-labelledby="nutrition-trend-averages">
-            <h2 id="nutrition-trend-averages" className="sr-only">
-              Window averages
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <StatCard
-                label="Avg calories"
-                value={
-                  loggedDays.length
-                    ? `${Math.round(avgValues.calories ?? 0).toLocaleString()} kcal`
-                    : "—"
-                }
-              />
-              <StatCard
-                label="Avg protein"
-                value={loggedDays.length ? formatMass(avgValues.protein_g ?? 0, units) : "—"}
-              />
-              <StatCard
-                label="Avg carbs"
-                value={loggedDays.length ? formatMass(avgValues.carbs_g ?? 0, units) : "—"}
-              />
-              <StatCard
-                label="Avg fat"
-                value={loggedDays.length ? formatMass(avgValues.fat_g ?? 0, units) : "—"}
-              />
-            </div>
-          </section>
-
-          <section aria-labelledby="nutrition-trend-consistency">
-            <h2
-              id="nutrition-trend-consistency"
-              className="text-sm font-semibold uppercase tracking-[0.14em] text-ink-3"
-            >
-              Consistency
-            </h2>
-            <Card className="mt-3 p-4">
-              <p className="text-sm font-medium">
-                {`Logged ${cons.loggedDays} of ${cons.totalDays} days · ${cons.withinTarget} within calorie target`}
-              </p>
-            </Card>
-          </section>
+          {loggedDays.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nothing logged in this window.</p>
+          ) : (
+            <NutrientTrends days={days} targets={targets} units={units} memberId={memberId ?? members[0]?.id ?? ""} calorieNote={calorieNote} shown={shown} onShown={setShown} />
+          )}
 
           {low.length > 0 && (
             <section aria-labelledby="nutrition-trend-gaps">

@@ -100,15 +100,19 @@ import above, not the seeded/OFF catalog) must never render as a failed target.
 `[]` when no USDA data is loaded so the client hides the section; reference information, not a
 recommendation. Web `NutrientSources.tsx` renders it as a
 "Where to find it" subsection of the Nutrients card. `/nutrition/trends` (web
-`NutritionTrendsPage.tsx`, Android `NutritionTrendsScreen.kt`) is a nav-hub sibling of the daily
-view: a labelled trend chart per nutrient, window averages, a day-level consistency sentence, and
-the relocated hydration history (moved off the daily page). Twins (pure, so the offline viewer
+`NutritionTrendsPage.tsx`, Android `NutritionTrendsScreen.kt`, iOS `NutritionTrendsScreen.swift`) is a
+nav-hub sibling of the daily view. One period rules the page. A row per nutrient (calories, protein,
+carbs, fat, and one picked from "Other nutrients") shows its target, a small bar per day and its mean
+over LOGGED days, and opens its chart; then days logged and days within the calorie target, as two
+figures; then water per day. Charts are day bars (`MeasurementChart` `dayBars`): an unlogged day is a
+gap, a day off target is muted. With no food in the period one card offers "Log food" in place of
+rows of dashes. A tracked nutrient no logged food names says "Not listed", never zero. The offline
+viewer draws the same rows (`web/src/components/NutrientTrends.tsx`). Twins (pure, so the offline viewer
 imports the web module directly — `viewer/src/sections/Nutrition.tsx`):
 `nutrientStatus`/`nutrientGap`/`lowNutrients`/`SECONDARY_MACRO_KEYS`/`TRACKED_NUTRIENT_KEYS`/
 `LIMIT_KEYS`/`dailyTotals`/`dayWithinTarget`/`consistency`, and the constants
 `GOAL_MET_FRACTION`/`GOAL_PARTIAL_FRACTION`/`LIMIT_TOLERANCE`/`CALORIE_BAND`, in
-`web/src/lib/nutrition.ts` ↔ Android `ui/Nutrients.kt`. `nutritionChartData` is a further twin of
-the same web file, but its Android counterpart lives in `ui/NutritionTrendsScreen.kt` instead
-(chart-plumbing dependent, not domain math) — stamp it at LOCAL noon on both sides, never UTC, or
-the trends chart lands a day off at UTC+12 and beyond. iOS has no counterpart yet
-(tracked as an issue).
+`web/src/lib/nutrition.ts` ↔ Android `ui/Nutrients.kt` ↔ iOS `UI/Nutrients.swift`.
+`nutritionChartData` is a further twin of the same web file, but on the phones it lives in the trends
+screen's file (chart-plumbing dependent, not domain math) — stamp it at LOCAL noon everywhere, never
+UTC, or the trends chart lands a day off at UTC+12 and beyond.

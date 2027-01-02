@@ -100,6 +100,15 @@ struct Dest: Hashable, Identifiable {
         ]
     )
 
+    // Today (the single-day diary) + Trends (multi-day nutrient and water analysis).
+    static let NutritionHub = Dest(
+        route: "nutrition", label: "Nutrition", icon: "fork.knife",
+        hub: [
+            HubChild(route: "nutrition", label: "Today", flag: "nutrition", icon: "fork.knife"),
+            HubChild(route: "nutrition/trends", label: "Trends", flag: "nutrition", icon: "chart.bar"),
+        ]
+    )
+
     static let Screening = Dest(route: "screening", label: "Screening", icon: "checkmark.shield", flag: "screening")
     static let CareTeam = Dest(route: "careteam", label: "Care team", icon: "stethoscope", flag: "care_team")
     static let Insurance = Dest(route: "insurance", label: "Insurance", icon: "shield", flag: "insurance")
@@ -145,7 +154,12 @@ private let MEMBER_QUERY_ROUTE_BASES: Set<String> = ["calendar", "documents"]
 private func carriesMemberQuery(_ base: String, _ args: [String]) -> Bool {
     MEMBER_QUERY_ROUTE_BASES.contains(base) || (base == Dest.History.route && args.isEmpty)
 }
-private let EXERCISE_SUBROUTES: Set<String> = ["strength", "cardio", "classes", "sport"]
+/// The nav-hub pages whose first path segment names the page, not a person.
+private let HUB_SUBROUTES: [String: Set<String>] = [
+    "exercise": ["strength", "cardio", "classes", "sport"],
+    "nutrition": ["trends"],
+]
+private func isHubSubroute(_ base: String, _ first: String) -> Bool { HUB_SUBROUTES[base]?.contains(first) == true }
 
 /// The explicit member carried by a scoped route. Path-scoped screens use their first segment;
 /// Calendar/Documents use `?member=` because their path segment has another meaning.
@@ -156,7 +170,7 @@ func explicitMemberId(in route: String) -> String? {
     }
     guard MEMBER_PATH_ROUTE_BASES.contains(parsed.base),
           let first = parsed.args.first,
-          !(parsed.base == "exercise" && EXERCISE_SUBROUTES.contains(first))
+          !isHubSubroute(parsed.base, first)
     else { return nil }
     return first.isEmpty ? nil : first
 }
@@ -189,8 +203,7 @@ func routeReplacingMember(_ route: String, with memberId: String) -> String? {
     }
 
     guard MEMBER_PATH_ROUTE_BASES.contains(parsed.base),
-          !(parsed.base == "exercise"
-              && parsed.args.first.map { EXERCISE_SUBROUTES.contains($0) } == true)
+          !(parsed.args.first.map { isHubSubroute(parsed.base, $0) } ?? false)
     else { return nil }
     // Twins: web memberRoute / Android SupplementsScreen. An exact item stays with its person.
     let pairs = parts.count > 1 ? parts[1].split(separator: "&").map(String.init).filter {
@@ -205,8 +218,8 @@ func routeReplacingMember(_ route: String, with memberId: String) -> String? {
 func navigationOwnerRoute(_ route: String?) -> String? {
     guard let route else { return nil }
     let parsed = parseRoute(route)
-    if parsed.base == "exercise", let first = parsed.args.first, EXERCISE_SUBROUTES.contains(first) {
-        return "exercise/\(first)"
+    if let first = parsed.args.first, isHubSubroute(parsed.base, first) {
+        return "\(parsed.base)/\(first)"
     }
     return parsed.base
 }
@@ -292,7 +305,7 @@ let navGroups: [NavGroup] = [
     NavGroup(title: nil, dests: [.Me, .Home, .Assistant, .Search, .People, .Caregiver]),
     NavGroup(
         title: "Track",
-        dests: [.Measurements, .Assessments, .Episodes, .Sleep, .Nutrition, .Journal, .MedsHub, .ExerciseHub, .Cycle, .ReproHub, .Intimacy]
+        dests: [.Measurements, .Assessments, .Episodes, .Sleep, .NutritionHub, .Journal, .MedsHub, .ExerciseHub, .Cycle, .ReproHub, .Intimacy]
     ),
     NavGroup(title: "Records", dests: [.Documents, .Inbox, .Labs, .Allergies, .Immunizations, .Travel, .Screening, .CareTeam, .Insurance, .MedicalHistory, .Hubs, .History, .Genetics]),
     NavGroup(title: "Schedule", dests: [.Calendar, .Reminders, .Notifications]),
@@ -401,6 +414,9 @@ struct SearchJumpTarget: Hashable {
     let route: String
     let icon: String
     let flag: String?
+    /// The hub a child belongs to, so "nutrition" finds "Today" and "Trends" and a row says whose
+    /// page it is. Nil for a page of its own. Twins: web GlobalSearch.tsx, Android `parentLabel`.
+    var parentLabel: String? = nil
 }
 
 func searchJumpTargets(_ session: Session) -> [SearchJumpTarget] {
@@ -409,7 +425,7 @@ func searchJumpTargets(_ session: Session) -> [SearchJumpTarget] {
         .flatMap { d -> [SearchJumpTarget] in
             if !d.hub.isEmpty {
                 // One findable target per hub CHILD, each gated on its own flag.
-                return d.hub.filter { session.flag($0.flag) }.map { SearchJumpTarget(label: $0.label, route: $0.route, icon: $0.icon, flag: $0.flag) }
+                return d.hub.filter { session.flag($0.flag) }.map { SearchJumpTarget(label: $0.label, route: $0.route, icon: $0.icon, flag: $0.flag, parentLabel: d.label) }
             }
             return [SearchJumpTarget(label: navItemLabel(d, session.flag, soloMembers(session.usage)), route: d.route, icon: d.icon, flag: d.flag)]
         } + [SearchJumpTarget(label: "More features", route: "settings?panel=features", icon: "slider.horizontal.3", flag: nil)]

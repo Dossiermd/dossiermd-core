@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 // ReportsScreen latest/generated; FamilyHistoryScreen occurred/shared; TodayScreen heading;
 // ExerciseScreen sync; CalendarScreen agenda/detail; CalendarMonth event chips; CycleScreen reminder;
 // SleepScreen schedule/reminder; AgpChart ticks/description; widget WidgetRefresh prepared strings.
-// Scanner additions: NutritionTrendsScreen WaterHistoryBars day semantics; NutrientsCard day
+// Scanner additions: NutritionTrendsScreen WaterDayBars day semantics; NutrientsCard day
 // semantics; RecordExplanationContent creation; SupplementsScreen heatmap/busy dose change;
 // ExerciseScreen day navigator/progress/weekday labels; Analytics cumulative best-day label.
 @RunWith(RobolectricTestRunner::class)
@@ -175,25 +175,21 @@ class PatientFormattingDisplayTest {
         assertEquals("2026-06-22", dateOf("2026-06-22T23:30:00Z"))
     }
 
-    @Test fun waterBarsFormatBothCompactAndWideAccessibilityDates() {
-        var rows by mutableStateOf(listOf("2026-06-22" to 500.0))
-        compose.renderScreen { WaterHistoryBars(rows, 2000.0, imperial = false, custom = false) }
-        compose.onNodeWithContentDescription("22/06/2026: 500 ml").assertExists()
+    @Test fun waterBarsReadOutEachDayOfAMonthWithTheAccountsDates() {
+        var rows by mutableStateOf(listOf("2026-06-21" to null, "2026-06-22" to 500.0, "2026-06-23" to 2100.0))
+        compose.renderScreen { WaterDayBars(rows, 2000.0, imperial = false) }
+        compose.onNodeWithContentDescription("22/06/2026: 500 ml, 23/06/2026: 2,100 ml, on target.", substring = true).assertExists()
+        // A day with no water in the ml scale is a gap, never a zero.
+        compose.onNodeWithContentDescription("21/06/2026:", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Target reached").assertExists()
+        compose.onNodeWithText("Below target").assertExists()
+        compose.onNodeWithText("Target 2 L").assertExists()
+        // A longer window states its range instead of reading out every day.
         compose.runOnIdle {
             rows = (0..33).map { java.time.LocalDate.parse("2026-05-20").plusDays(it.toLong()).toString() to 500.0 }
         }
-        compose.onNodeWithContentDescription("22/06/2026: 500 ml").assertExists()
-        compose.onNodeWithContentDescription("2026-06-22: 500 ml").assertDoesNotExist()
-    }
-
-    /** A long window opened on its oldest day, which looked like nothing had been logged. */
-    @Test fun aLongWaterWindowOpensOnTheNewestDayWithItsColoursNamed() {
-        val rows = (0..89).map { java.time.LocalDate.parse("2026-03-25").plusDays(it.toLong()).toString() to 500.0 }
-        compose.renderScreen { WaterHistoryBars(rows, 2000.0, imperial = false, custom = false) }
-        compose.onNodeWithContentDescription("22/06/2026: 500 ml").assertIsDisplayed()
-        compose.onNodeWithContentDescription("25/03/2026: 500 ml").assertIsNotDisplayed()
-        compose.onNodeWithText("Target reached").assertExists()
-        compose.onNodeWithText("Below target").assertExists()
+        compose.onNodeWithContentDescription("22/06/2026: 500 ml", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("34 days", substring = true).assertExists()
     }
 
     @Test fun intakeHeatmapFormatsItsAccessibleDayWithoutChangingTheDayKey() {

@@ -9010,4 +9010,30 @@ class FileScanTwinTest {
         assertEquals(68.0389, kept.target!!, 0.0001)
         assertNull(weightTargetRange("m", mine(60.0, 80.0, null), 70.0, "kg"))
     }
+
+    // TWIN: web lib/nutrition.test.ts and lib/chartAxis.test.ts, iOS NutritionTrendsTests.
+    @Test fun nutrientAmountsFollowTheFoodUnitsForProteinCarbsAndFatOnly() {
+        assertEquals("2,008 kcal", com.dossiermd.ui.nutrientAmount("calories", 2008.4, true))
+        assertEquals("92 g", com.dossiermd.ui.nutrientAmount("protein_g", 92.4, false))
+        assertEquals("3.3 oz", com.dossiermd.ui.nutrientAmount("protein_g", 92.4, true))
+        assertEquals("2.4 mg", com.dossiermd.ui.nutrientAmount("iron_mg", 2.44, true))
+        assertEquals("1,500 mg", com.dossiermd.ui.nutrientAmount("sodium_mg", 1499.6, false))
+        assertEquals("Limit 2,300 mg", com.dossiermd.ui.trendTargetLabel("sodium_mg", 2300.0, false))
+        assertEquals("Target 28 g", com.dossiermd.ui.trendTargetLabel("fiber_g", 28.0, false))
+        assertEquals("No food logged in these 7 days", com.dossiermd.ui.noFoodTitle(7, false))
+        assertEquals("No food logged in this period", com.dossiermd.ui.noFoodTitle(7, true))
+        assertEquals("15 days", com.dossiermd.ui.trendPeriodLabel("2026-10-01", "2026-10-15", 15, true))
+        assertEquals("1 day", com.dossiermd.ui.trendPeriodLabel("2026-10-01", "2026-10-01", 1, true))
+    }
+
+    @Test fun aWeekOfDayBarsNamesEachAccountDay() {
+        fun at(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
+        // London's clocks go back on 25 October 2026.
+        val days = com.dossiermd.ui.weekOfDayNames(at("2026-10-21T23:00:00Z"), at("2026-10-28T23:59:59Z"), java.time.ZoneId.of("Europe/London"))
+        assertEquals(listOf("T 22", "F 23", "S 24", "S 25", "M 26", "T 27", "W 28"), days.map { it.second })
+        assertEquals(at("2026-10-28T12:00:00Z"), days.last().first)
+        val utc = java.time.ZoneOffset.UTC
+        assertTrue(com.dossiermd.ui.weekOfDayNames(at("2026-10-01T00:00:00Z"), at("2026-10-09T23:59:59Z"), utc).isEmpty())
+        assertEquals(listOf("F 2", "S 3"), com.dossiermd.ui.weekOfDayNames(at("2026-10-01T13:00:00Z"), at("2026-10-03T13:00:00Z"), utc).map { it.second })
+    }
 }
