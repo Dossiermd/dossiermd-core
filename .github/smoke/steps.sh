@@ -1,7 +1,8 @@
-# round 5
+# round 6
 ui() { python3 .github/smoke/ui.py "$@"; }
 T() { ui show | grep -v "^''" | cut -c1-120; }
 S() { adb exec-out screencap -p > /tmp/r/$1.png; }
 H() { echo "=== $1"; }
-ui "tap=Open DossierMD" sleep=8; H home; S 1; T
-ui tap=Records sleep=4; H records; S 2; T
+ui "tap=Medical history" sleep=5; H history; S 1; T
+ui "tap=Add a condition" sleep=3; H addcond; S 2; T | head -30
+ui "field=0:Asthma" sleep=1 key=4 sleep=1; S 3; ui show | grep -iE "save|add" ; ui "tap=Save" sleep=5; H saved; S 4; T | head -40
