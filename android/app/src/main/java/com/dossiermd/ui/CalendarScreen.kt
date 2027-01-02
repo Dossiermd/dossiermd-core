@@ -342,7 +342,6 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         onChanged = onChanged,
         unlocked = unlocked,
         title = "Reminders", reminderLayout = true, todayDate = todayDate, clock = clock,
-        intro = "Doses, readings and planned care",
         topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError, _ ->
             NotificationsOffBanner()
             ReminderSchedules(
@@ -423,9 +422,6 @@ private fun EventAgenda(
             title = title,
             titleVariant = titleVariant,
             intro = intro,
-            // Calendar joins Trends' sub-tabs; Reminders/Notifications moved to More · System
-            // (see `trendsDests`/`moreGroups` in ShellTables.kt) — the two EventAgenda callers.
-            eyebrow = if (calendarLayout) "Track · Calendar" else "More · System",
         ) { authorizationGeneration, onAuthorizationError ->
             RegimenDisplayContent(repo, session, unlocked, false, onAuthorizationError) {
             EventAgendaContent(
@@ -467,14 +463,13 @@ private fun CalendarAuthorizationBoundary(
     title: String,
     titleVariant: ScreenTitleVariant,
     intro: String?,
-    eyebrow: String,
     content: @Composable (Int, (Throwable) -> Boolean) -> Unit,
 ) {
     var authorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
     var authorizationGeneration by remember { mutableStateOf(0) }
     val rejection = authorizationFailure
     if (rejection != null) {
-        ScreenColumn(title, eyebrow = eyebrow, titleVariant = titleVariant, intro = intro) {
+        ScreenColumn(title, titleVariant = titleVariant, intro = intro) {
             ListReadError(
                 title = "Could not load calendar",
                 description = "Access to this calendar was rejected. Retry before showing protected health data again.",
@@ -731,7 +726,6 @@ private fun EventAgendaContent(
             titleVariant = titleVariant,
             intro = if (calendarLayout && eventsState.data != null)
                 "${visibleEvents.size} event${if (visibleEvents.size == 1) "" else "s"} · $overdueCount overdue" else intro,
-            eyebrow = if (calendarLayout) "Track · Calendar" else "More · System",
             below = if (calendarLayout) ({ headerAction?.invoke(membersState.data.orEmpty()) }) else null,
             trailing = if (calendarLayout) ({
                 TextButton(onClick = { onToggleMonth?.invoke() }) {
@@ -926,7 +920,7 @@ private fun EventAgendaContent(
                     onDismiss = { if (!mutating) clearExactSelection() },
                 )
             } else {
-                ScreenColumn(LocalRegimenEventDisplay.current(event).title, intro = "Event details") {
+                ScreenColumn(LocalRegimenEventDisplay.current(event).title) {
                     EventDetailBody(
                         event,
                         today = today,

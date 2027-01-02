@@ -369,7 +369,8 @@ function SampleMock({ kind }: { kind: SampleKind }) {
  * A first-run "empty" state that previews the page filled with (blurred, decorative)
  * sample data — the pattern the Cycle page introduced, generalised into one shared
  * component (one concept, one component). Pass `sample` as a built-in kind or your own
- * node to render behind the prompt. Android twin: `ui/Common.kt` `BlurredPreview`.
+ * node to render behind the prompt. The phones draw the
+ * prompt alone: `FirstRunCard` (Android `ui/Common.kt`, iOS `UI/Common.swift`).
  */
 export function BlurredPreview({
   icon,

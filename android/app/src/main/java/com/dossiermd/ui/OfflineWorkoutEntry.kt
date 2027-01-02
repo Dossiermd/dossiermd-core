@@ -55,7 +55,7 @@ internal fun OfflineWorkoutEntry(
             } else onQuickAddResolved(QuickAddResolution.Declined)
         }
     }
-    ScreenColumn("Exercise", eyebrow = "Track · Exercise") {
+    ScreenColumn("Exercise") {
         MutedText("Workout history and analytics need a connection.")
         if (editable) Button(onClick = { open = true }, enabled = draftResult != null) {
             Text(if (draft == null) "Log workout" else "Resume workout")

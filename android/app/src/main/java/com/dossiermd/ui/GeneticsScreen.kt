@@ -91,10 +91,6 @@ fun classificationTone(classification: String?): Tone {
     }
 }
 
-private fun geneticsIntro(member: MemberDto? = null): String =
-    member?.let { "Genetic test results for ${it.display_name}." }
-        ?: "Structured genetic test results."
-
 /**
  * Structured genetics — variant-level results (gene, classification, zygosity). The most
  * identifying data class in the app: everything clinical is encrypted, variants are Tier-2
@@ -157,8 +153,6 @@ private fun GeneticsAuthorizationOwner(
     if (rejection != null) {
         ScreenColumn(
             "Genetics",
-            eyebrow = "Records",
-            intro = geneticsIntro(),
         ) {
             GeneticsPrivacyNote()
             ListReadError(
@@ -220,8 +214,6 @@ private fun GeneticsAccountContent(
 
     ScreenColumn(
         "Genetics",
-        eyebrow = "Records",
-        intro = geneticsIntro(),
     ) {
         GeneticsPrivacyNote()
         when {
@@ -261,8 +253,6 @@ private fun GeneticsPersonAuthorizationOwner(
     if (rejection != null) {
         ScreenColumn(
             "Genetics",
-            eyebrow = "Records",
-            intro = geneticsIntro(member),
         ) {
             GeneticsPrivacyNote()
             ListReadError(
@@ -385,8 +375,6 @@ private fun GeneticsPersonReadContent(
         }) {
         ScreenColumn(
             "Genetics",
-            eyebrow = "Records",
-            intro = geneticsIntro(member),
             // The variants come first (the drawing leads with the list), the add is a pinned
             // primary rather than a bare link, and the privacy copy has moved into the footnote
             // beside the classification disclaimer where the other standing caveats live.
@@ -419,12 +407,11 @@ private fun GeneticsPersonReadContent(
                         Result.success(variantList.orEmpty()),
                         empty = "",
                         emptyContent = {
-                            BlurredPreview(
+                            FirstRunCard(
                                 icon = Icons.Outlined.Biotech,
                                 title = "No variants recorded",
                                 description = "Record variant-level results from a clinical panel or a " +
                                     "consumer test — gene, classification and zygosity — kept strictly private.",
-                                sample = SampleKind.LIST,
                             )
                         },
                     ) { variants ->
@@ -485,8 +472,6 @@ private fun GeneticsPersonReadContent(
             key(variant.id) {
                 ScreenColumn(
                     "Genetics",
-                    eyebrow = "Records",
-                    intro = geneticsIntro(member),
                 ) {
                     GeneticVariantDetailCard(
                         variant = variant,

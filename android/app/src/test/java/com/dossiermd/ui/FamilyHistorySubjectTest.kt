@@ -1,9 +1,11 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
+import com.dossiermd.ui.theme.DossierMDTheme
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
@@ -103,6 +106,7 @@ class FamilyHistorySubjectTest {
         compose.waitForIdle()
         // The caller deliberately selected [selected] before opening family history.
         compose.runOnIdle { ActivePerson.bindScope(sessionScope); ActivePerson.memberId = selected }
+        compose.settleFakeApi() // Records reads again for them, and its rows move
         compose.onNode(hasText("Family history", substring = false) and hasClickAction()).performScrollTo().performClick()
     }
 
@@ -120,5 +124,89 @@ class FamilyHistorySubjectTest {
         compose.awaitText("Family & heredity")
         assertEquals("mem-2", ActivePerson.memberId)
         assertTrue(roots("$base/family-history").all { it == "mem-2" })
+    }
+
+    @Test fun theChipChangesWhoseHistoryIsShown() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.onNodeWithContentDescription("Showing Maya Ellison. Switch person").performClick()
+        compose.onNodeWithText("Robert Ellison", substring = false).performClick()
+        compose.waitUntilShowing(20_000) { roots("$base/family-history").lastOrNull() == "mem-1" }
+        compose.onNodeWithContentDescription("Showing Robert Ellison. Switch person").assertExists()
+        assertEquals("mem-1", ActivePerson.memberId)
+    }
+
+    @Test fun comingBackFromAPageThatSelectedTheRelativeSelectsTheSubjectAgain() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Tom Ellison").performScrollTo().performClick()
+        compose.awaitText("Back to Maya Ellison's family history")
+        // What a tracker opened from the relative's page does.
+        compose.runOnIdle { ActivePerson.memberId = "mem-3" }
+        compose.onNodeWithText("Back to Maya Ellison's family history").performClick()
+        compose.awaitText("Family & heredity")
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
+        compose.settleFakeApi()
+        assertTrue(roots("$base/family-history").all { it == "mem-2" })
+    }
+
+    @Test fun aPageOpenedOverTheHistorySelectsItsPersonWithoutMovingTheSubject() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        // Opened straight from the history: both pages are composed while one leaves.
+        compose.runOnIdle { PendingNav.route = "measurements/mem-3" }
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-3" }
+        compose.settleFakeApi()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Family & heredity")
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
+        compose.settleFakeApi()
+        assertTrue(roots("$base/family-history").all { it == "mem-2" })
+    }
+
+    @Test fun someonePickedWhileTheHistoryIsStillArrivingStands() {
+        renderShell(testSession(), selected = "mem-2")
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Tom Ellison").performScrollTo().performClick()
+        compose.awaitText("Back to Maya Ellison's family history")
+        compose.settleFakeApi()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Back to Maya Ellison's family history").performClick()
+        compose.mainClock.advanceTimeBy(64)
+        // Both pages are drawn, each with its header: the history has not settled.
+        compose.onAllNodesWithContentDescription("Showing Maya Ellison. Switch person").assertCountEquals(2)
+        compose.runOnIdle { ActivePerson.memberId = "mem-1" } // what the chip does
+        compose.mainClock.autoAdvance = true
+        compose.waitUntilShowing(20_000) { roots("$base/family-history").lastOrNull() == "mem-1" }
+        assertEquals("mem-1", ActivePerson.memberId)
+    }
+
+    @Test fun aRestartedAppKeepsTheSubject() {
+        val vm = testViewModel(api.repository())
+        val restoration = StateRestorationTester(compose)
+        RuntimeEnvironment.setQualifiers("+w412dp-h900dp")
+        restoration.setContent {
+            DossierMDTheme {
+                MainShell(vm, AuthState.LoggedIn(testSession()), foregroundServices = false,
+                    initialDestination = RECORDS_ROUTE, homeToday = { LocalDate.of(2026, 10, 16) })
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { ActivePerson.bindScope(sessionScope); ActivePerson.memberId = "mem-2" }
+        compose.settleFakeApi()
+        compose.onNode(hasText("Family history", substring = false) and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("Tom Ellison")
+        compose.settleFakeApi()
+        // The selection lives in the process; only the page's own state is saved.
+        compose.runOnIdle { ActivePerson.memberId = null }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitText("Tom Ellison")
+        compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-2" }
+        compose.settleFakeApi()
+        assertEquals("mem-2", ActivePerson.memberId)
+        assertEquals("mem-2", roots("$base/family-history").last())
     }
 }

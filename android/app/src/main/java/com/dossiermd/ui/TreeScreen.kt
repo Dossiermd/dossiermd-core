@@ -157,7 +157,6 @@ private fun TreeContent(vm: MainViewModel, session: Session, onOpenPerson: (Stri
     DossierScreen(
         scrollable = false,
         header = { ScreenHeader("Family tree",
-            intro = listOfNotNull((if (mode == TreeMode.Connected) connectedResp?.nodes?.mapNotNull { it.generation } else tree?.getOrNull()?.nodes?.mapNotNull { it.generation })?.distinct()?.size?.let { "$it ${if (it == 1) "generation" else "generations"}" }, flagSummary).joinToString(" · "),
             trailing = {
                 SegmentedControl(
                     options = buildList { add("Graph" to "Graph"); add("List" to "List"); if (showConnected) add("Connected" to "Connected") },
@@ -176,6 +175,8 @@ private fun TreeContent(vm: MainViewModel, session: Session, onOpenPerson: (Stri
             }
         } } },
     ) {
+        listOfNotNull((if (mode == TreeMode.Connected) connectedResp?.nodes?.mapNotNull { it.generation } else tree?.getOrNull()?.nodes?.mapNotNull { it.generation })?.distinct()?.size?.let { "$it ${if (it == 1) "generation" else "generations"}" }, flagSummary)
+            .joinToString(" · ").takeIf { it.isNotBlank() }?.let { MutedText(it) }
         if (annotationsPartial) {
             MutedText("Hereditary records are unavailable from one or more sources. Counts show only available evidence.")
             TextButton(onClick = { refresh++ }) { Text("Retry hereditary records") }
@@ -221,7 +222,7 @@ private fun TreeContent(vm: MainViewModel, session: Session, onOpenPerson: (Stri
                 pageKey = "people",
                 icon = Icons.Outlined.Group,
                 title = "Add a family member",
-                description = "Track a partner, child, parent — anyone whose health you follow. Your tree and directory fill in like the preview behind this.",
+                description = "Track a partner, child, parent — anyone whose health you follow. Your tree and directory fill in here.",
                 primaryLabel = "Add a family member",
                 onPrimary = { addOpen = true },
                 onSkip = { vm.markOnboarding("people", "skipped") },

@@ -107,6 +107,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,6 +125,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -604,7 +606,7 @@ internal sealed class Dest(
     data object Hubs :
         Dest("hubs", "Condition hubs", Icons.Outlined.Hub, "condition_hubs", personScoped = true)
     data object History :
-        Dest("history", "Family history", Icons.Outlined.Favorite, "family_history")
+        Dest("history", "Family history", Icons.Outlined.Favorite, "family_history", personScoped = true)
     data object Genetics :
         Dest("genetics", "Genetics", Icons.Outlined.Biotech, "genetics", personScoped = true)
     data object Connections :
@@ -2483,6 +2485,8 @@ private fun MainShellContent(
                     state.session,
                     onOpenConditionHub = { nav.navigate(hubRoute(it)) },
                     onOpenAllergies = { nav.navigate(memberDestinationFor(MemberSection.ALLERGIES, it)) },
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
                 )
             }
             appComposable("medical-history/{memberId}") { entry ->
@@ -2492,6 +2496,8 @@ private fun MainShellContent(
                     preselectMemberId = entry.arguments?.getString("memberId"),
                     onOpenConditionHub = { nav.navigate(hubRoute(it)) },
                     onOpenAllergies = { nav.navigate(memberDestinationFor(MemberSection.ALLERGIES, it)) },
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
                 )
             }
             appComposable(Dest.Nutrition.route) { NutritionScreen(vm, state.session) }
@@ -2761,12 +2767,27 @@ private fun MainShellContent(
                 PlanLimitsScreen(vm, state.session, onBack = { nav.popBackStack() }, onOpenUsers = { nav.navigate(Dest.Users.route) }, onOpenSupport = if (state.session.flag("support")) ({ nav.navigate(Dest.Support.route) }) else null)
             }
             appComposable("history") { entry ->
-                // The subject is the caller's selection AT ENTRY (validated by the screen
-                // against the roster); a later global selection change does not re-root it.
+                // The subject is the caller's selection at entry (validated by the screen against the
+                // roster). It follows the header's chip. A page opened for a relative may select them
+                // meanwhile, so coming back selects the subject again. Both only while this page is the
+                // settled one: it is also composed while it leaves and during a back swipe.
                 val sessionScope = PersonSelectionScope(state.session.me.id, state.session.activeFamilyId)
-                val subject: String? = rememberSaveable(entry.id, sessionScope.userId, sessionScope.familyId) {
+                var subject: String? by rememberSaveable(entry.id, sessionScope.userId, sessionScope.familyId) {
                     mutableStateOf(ActivePerson.memberId?.takeIf { ActivePerson.scope == sessionScope })
-                }.value
+                }
+                val rosterIds by rememberUpdatedState(shellMemberIds)
+                val selectedOnArrival = remember(entry, sessionScope) { ActivePerson.memberId }
+                LaunchedEffect(entry, sessionScope) {
+                    entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        // Someone picked in the chip while the page was still arriving stands. After a restart
+                        // nobody was selected yet, so what is there now is only the shell's default.
+                        if (selectedOnArrival == null || ActivePerson.memberId == selectedOnArrival) {
+                            subject?.takeIf { rosterIds?.contains(it) != false }?.let { ActivePerson.memberId = it }
+                        }
+                        snapshotFlow { ActivePerson.memberId.takeIf { ActivePerson.scope == sessionScope } }
+                            .collect { if (it != null) subject = it }
+                    }
+                }
                 FamilyHistoryScreen(vm.repo, state.session,
                     onOpenTree = { nav.navigate("family-tree") },
                     subjectMemberId = subject,
@@ -2786,12 +2807,21 @@ private fun MainShellContent(
                         if (!state.session.me.is_demo && state.session.flag("voice")) voiceOpen = true
                     })
             }
-            appComposable(Dest.Allergies.route) { AllergiesScreen(vm.repo, state.session) }
+            appComposable(Dest.Allergies.route) {
+                AllergiesScreen(
+                    vm.repo,
+                    state.session,
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
+                )
+            }
             appComposable("allergies/{memberId}") { entry ->
                 AllergiesScreen(
                     vm.repo,
                     state.session,
                     preselectMemberId = entry.arguments?.getString("memberId"),
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
                 )
             }
             appComposable("connections") { ConnectionsScreen(vm.repo, state.session, onBack = { nav.popBackStack() }) }
@@ -3003,6 +3033,8 @@ fun PersonChip(
     includeEveryone: Boolean = false,
     actions: List<PersonMenuAction> = emptyList(),
 ) {
+    // Counted before "Everyone" joins the list: with one person there is nobody to switch to.
+    if (members.size < 2) return
     val people = remember(members, includeEveryone) {
         (if (includeEveryone) listOf(SwitchablePerson("", "Everyone")) else emptyList()) +
             members.map { SwitchablePerson(it.id, it.display_name, it.is_deceased) }

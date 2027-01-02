@@ -56,12 +56,38 @@ private let PROMPTS: [String] = [
     "What are you grateful for today?",
 ]
 
-private func promptForDate(_ iso: String) -> String {
-    let n = PROMPTS.count
-    guard let d = LocalDate.parse(iso) else { return PROMPTS[0] }
+// The same prompts when a caregiver writes for someone who has no login: same order, same length.
+private func promptsAbout(_ name: String) -> [String] {
+    [
+        "How did \(name)'s body feel today?",
+        "Any symptoms worth noting — when did they start or ease?",
+        "What affected \(name)'s energy today?",
+        "How did \(name) sleep, and how did it show up today?",
+        "One thing that went well, and one that was hard.",
+        "Has anything changed in how \(name) is feeling since yesterday?",
+        "What's on \(name)'s mind about their health right now?",
+        "Did anything trigger — or ease — how \(name) felt?",
+        "What did \(name) enjoy today?",
+        "Anything you'd want to remember to tell \(name)'s doctor?",
+        "How's \(name)'s stress, and what's driving it?",
+        "What was a good moment for \(name) today?",
+    ]
+}
+
+/// What today's entry asks. TWIN: web `journalQuestion`, Android `journalQuestion`.
+func journalQuestion(_ about: String?) -> String { "How was \(about.map { "\($0)'s" } ?? "your") day?" }
+
+/// The server keeps ten tags on a day.
+private let MAX_TAGS = 10
+
+/// `about`: the person a caregiver writes for, or nil in the writer's own journal.
+func promptForDate(_ iso: String, about: String? = nil) -> String {
+    let prompts = about.map(promptsAbout) ?? PROMPTS
+    let n = prompts.count
+    guard let d = LocalDate.parse(iso) else { return prompts[0] }
     // 1-based day-of-year (java `dayOfYear` / web doy parity), stable within a calendar day.
     let doy = d.toEpochDay - LocalDate(year: d.year, month: 1, day: 1).toEpochDay + 1
-    return PROMPTS[((doy % n) + n) % n]
+    return prompts[((doy % n) + n) % n]
 }
 
 /// Consecutive days ending today (or yesterday if today isn't logged) — mirrors web streakDays.
@@ -283,8 +309,7 @@ struct JournalScreen: View {
 
     var body: some View {
         let feed = feed
-        ScreenColumn("Journal", eyebrow: activeMemberDto?.journal_visibility == "family"
-            ? "Shared with your family · never in reports or shares" : "Private to you · never in reports or shares") {
+        ScreenColumn("Journal") {
             if mayRead, let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
             if memberId == nil {
                 MutedText("No person selected.")
@@ -299,7 +324,7 @@ struct JournalScreen: View {
                 }
             } else {
                 if mayShare, let m = activeMemberDto {
-                    JournalVisibilityCard(
+                    JournalVisibility(
                         repo: repo, familyId: fid, member: m,
                         unitName: session.me.units.first { $0.id == fid }?.name ?? "your family",
                         authorUserId: isJournalAuthor(m, session.me.id) ? session.me.id : nil,
@@ -311,6 +336,8 @@ struct JournalScreen: View {
                         refresh += 1
                     }
                     .id("\(session.me.id)|\(fid)|\(m.id)")
+                } else if let m = activeMemberDto {
+                    JournalPrivacyLine(text: journalPrivacy(shared: m.journal_visibility == "family", own: isJournalAuthor(m, session.me.id)))
                 }
                 if let memberId { CaptureFeedback(repo: repo, writes: captures.current(repo).writes.filter { !isJournalConflict($0) }, familyId: fid, memberId: memberId, kinds: ["journal_entry"]) }
                 if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
@@ -390,10 +417,8 @@ struct JournalScreen: View {
         let entries = feed.entries
         let streak = journalStreak(Set(entries.map(\.entry_date)), todayIso)
 
-        if streak > 0 {
-            Text("🔥 \(streak) day\(streak == 1 ? "" : "s") in a row")
-                .fontWeight(.semibold)
-        }
+        let streakText = streak > 0 ? "🔥 \(streak) day\(streak == 1 ? "" : "s") in a row" : nil
+        if !editable, let streakText { Text(streakText).fontWeight(.semibold) }
 
         ForEach(feed.conflicts, id: \.write.idempotencyKey) { capture in
             let saved = feed.synced.first { $0.entry_date == capture.body.entry_date }
@@ -412,7 +437,7 @@ struct JournalScreen: View {
         if editable, let memberId {
             JournalDayEditor(
                 repo: repo, session: session, fid: fid, memberId: memberId, member: activeMemberDto,
-                todayIso: todayIso, entriesState: entriesState, feed: feed, records: records, recordsIncomplete: recordsState.value?.complete == false,
+                todayIso: todayIso, entriesState: entriesState, feed: feed, streakText: streakText, recordsState: recordsState,
                 recordName: recordName, dayRead: dayRead,
                 onDay: { editorDay = $0 },
                 onSaved: { savedCapture = $0 },
@@ -420,6 +445,16 @@ struct JournalScreen: View {
             )
             // Everything the editor holds belongs to one login, family and person.
             .id("\(session.me.id)|\(fid)|\(memberId)")
+        }
+
+        SectionCard("Recent entries") {
+            ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet. Each day you save appears here.", onRetry: { refresh += 1 }) { list in
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
+                        JournalEntryRow(e: e, userId: session.me.id, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
+                    }
+                }
+            }
         }
 
         // On-device mood insights.
@@ -443,16 +478,6 @@ struct JournalScreen: View {
                 brighter: Array(impacts.filter { $0.delta > 0 }.prefix(4)),
                 harder: Array(impacts.filter { $0.delta < 0 }.prefix(4))
             )
-        }
-
-        SectionCard("Recent entries") {
-            ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.", onRetry: { refresh += 1 }) { list in
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
-                        JournalEntryRow(e: e, userId: session.me.id, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
-                    }
-                }
-            }
         }
     }
 }
@@ -479,8 +504,8 @@ private struct JournalDayEditor: View {
     let todayIso: String
     let entriesState: LoadState<[JournalEntryOut]>
     let feed: JournalFeed
-    let records: [RecordOut]
-    let recordsIncomplete: Bool
+    let streakText: String?
+    let recordsState: LoadState<RecordsRead>
     let recordName: (String) -> String
     let dayRead: (String) -> Bool
     let onDay: (String) -> Void
@@ -505,17 +530,18 @@ private struct JournalDayEditor: View {
     /// An unresolved save whose text cannot be opened here: the editor lacks it.
     @State private var sentUnopened = false
     private var draftUnopened: Bool { sentUnopened || unreadable.contains { $0.day == day } }
-    @State private var condQuery = ""
+    @State private var tagSheet = false
+    @State private var conditionSheet = false
     @State private var error: String? = nil
     /// The damaged entry's revision the person is asked about replacing.
     @State private var replacing: String? = nil
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String, member: MemberDto?,
-         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut], recordsIncomplete: Bool,
+         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, streakText: String?, recordsState: LoadState<RecordsRead>,
          recordName: @escaping (String) -> String, dayRead: @escaping (String) -> Bool, onDay: @escaping (String) -> Void,
          onSaved: @escaping (CaptureReceipt) -> Void, onRefresh: @escaping () -> Void) {
         self.repo = repo; self.session = session; self.fid = fid; self.memberId = memberId; self.member = member
-        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records; self.recordsIncomplete = recordsIncomplete
+        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.streakText = streakText; self.recordsState = recordsState
         self.recordName = recordName; self.dayRead = dayRead; self.onDay = onDay; self.onSaved = onSaved; self.onRefresh = onRefresh
         _day = State(initialValue: todayIso)
     }
@@ -526,6 +552,10 @@ private struct JournalDayEditor: View {
     }
     private var locked: Bool { journalSubmit.editsLocked }
     private var sealAuthor: String? { journalSealAuthor(member, session.me.id) }
+
+    /// Someone without a login: the page names them, because "you" would mean the writer.
+    private var about: String? { isJournalAuthor(member, session.me.id) ? nil : member?.display_name }
+    private var question: String { day == todayIso ? journalQuestion(about) : "Entry for \(fmtDate(day))" }
 
     private var dayEntry: JournalEntryOut? { feed.entries.first { $0.entry_date == day } }
     private var dayCaptures: [JournalCapture] { feed.queued.filter { $0.body.entry_date == day } }
@@ -608,7 +638,13 @@ private struct JournalDayEditor: View {
 
     @ViewBuilder private var card: some View {
         let isToday = day == todayIso
-        SectionCard(!isToday ? "Entry for \(fmtDate(day))" : dayEntry == nil ? "Today's entry" : "Edit today's entry") {
+        SectionCard {
+            HStack(spacing: 8) {
+                SectionLabel(fmtDayHeading(day) + (dayCaptures.isEmpty && dayKnown && dayEntry?.draft.sameAs(editor.draft) == true ? " · Saved" : ""))
+                Spacer(minLength: 0)
+                if let streakText { Text(streakText).font(.footnote.weight(.semibold)) }
+            }
+            Text(question).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
             fields.disabled(locked)
             notices
             if let error {
@@ -666,76 +702,23 @@ private struct JournalDayEditor: View {
 
     @ViewBuilder private var fields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if editor.text.isBlank {
-                Text(promptForDate(day))
-                    .font(.subheadline).italic()
-                    .foregroundStyle(Color.brandMutedFg)
-            }
-            MultilineField("How was your day?", text: $editor.text, minLines: 4)
+            MoodRow(mood: $editor.mood)
+            MultilineField("Notes", text: $editor.text, minLines: 4, placeholder: promptForDate(day, about: about))
             ClinicalTextError(value: editor.text)
-            Text("Mood").font(.footnote).foregroundStyle(Color.brandMutedFg)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(MOODS, id: \.value) { m in
-                        Chip(label: "\(m.emoji) \(m.label)", selected: editor.mood == m.value) {
-                            editor.mood = (editor.mood == m.value) ? nil : m.value
-                        }
-                    }
+            Text("Tags").font(.footnote).foregroundStyle(Color.brandMutedFg)
+            TagPills(editor: $editor, suggestions: 4) { Chip(label: "More tags", selected: false) { tagSheet = true } }
+            Text("Linked conditions").font(.footnote).foregroundStyle(Color.brandMutedFg)
+            FlowLayout(spacing: 6) {
+                ForEach(editor.conditions.sorted(), id: \.self) { id in
+                    ChosenChip(text: "🩺 \(recordName(id))", removeLabel: "Unlink \(recordName(id))") { editor.conditions.remove(id) }
                 }
-            }
-            Field("Tags (comma-separated)", text: $editor.tagsInput)
-            // One-tap factor suggestions.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(FACTOR_SUGGESTIONS.filter { !editor.tags.contains($0) }.prefix(12), id: \.self) { f in
-                        Chip(label: "+ \(f)", selected: false) { addFactor(f) }
-                    }
-                }
-            }
-            conditionLinks
-        }
-    }
-
-    /// Condition linking: search the person's own records; selected shown as chips.
-    @ViewBuilder private var conditionLinks: some View {
-        Text("Conditions").font(.footnote).foregroundStyle(Color.brandMutedFg)
-        if !editor.conditions.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(editor.conditions.sorted(), id: \.self) { id in
-                        SelectedConditionChip(name: recordName(id)) { editor.conditions.remove(id) }
-                    }
-                }
+                Chip(label: "+ Link a condition", selected: false) { conditionSheet = true }
             }
         }
-        if records.isEmpty {
-            MutedText(recordsIncomplete ? EMERGENCY_INCOMPLETE : "No conditions recorded for this person yet.")
-        } else {
-            Field("Link a condition…", text: $condQuery)
-            if !conditionMatches.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(conditionMatches) { r in
-                            Chip(label: r.title, selected: false) {
-                                editor.conditions.insert(r.id)
-                                condQuery = ""
-                            }
-                        }
-                    }
-                }
-            }
+        .sheet(isPresented: $tagSheet) { TagSheet(editor: $editor) { tagSheet = false } }
+        .sheet(isPresented: $conditionSheet) {
+            ConditionSheet(linked: $editor.conditions, state: recordsState, onRetry: onRefresh) { conditionSheet = false }
         }
-    }
-
-    private var conditionMatches: [RecordOut] {
-        if condQuery.isBlank { return [] }
-        return Array(records.filter {
-            !editor.conditions.contains($0.id) && $0.title.range(of: condQuery.trimmed, options: .caseInsensitive) != nil
-        }.prefix(6))
-    }
-
-    private func addFactor(_ f: String) {
-        if !editor.tags.contains(f) { editor.tagsInput = (editor.tags + [f]).joined(separator: ", ") }
     }
 
     // --- the unsaved draft ----------------------------------------------------------------
@@ -967,21 +950,154 @@ private struct RefusedJournalCapture: View {
     }
 }
 
-private struct SelectedConditionChip: View {
-    let name: String
+/// The five moods in one row; tapping the chosen one clears it. At the largest text sizes they wrap.
+private struct MoodRow: View {
+    @Binding var mood: Int?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : MOODS.count), spacing: 6) {
+            ForEach(MOODS, id: \.value) { m in
+                let selected = mood == m.value
+                Button { mood = selected ? nil : m.value } label: {
+                    VStack(spacing: 2) {
+                        Text(m.emoji).font(.title2)
+                        Text(m.label).font(.caption).fontWeight(selected ? .semibold : .regular).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Color.brandAccent : Color.brandMuted))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.brandPrimary : Color.clear, lineWidth: 1.5))
+                    .foregroundStyle(selected ? Color.brandAccentFg : Color.brandForeground)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(m.label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Something chosen for the entry; a tap takes it off again.
+private struct ChosenChip: View {
+    let text: String
+    let removeLabel: String
     let onRemove: () -> Void
     var body: some View {
-        HStack(spacing: 4) {
-            Text("🩺 \(name)").font(.footnote).fontWeight(.medium)
-            Button(action: onRemove) {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+        Button(action: onRemove) {
+            HStack(spacing: 4) {
+                Text(text).font(.footnote).fontWeight(.medium)
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
             }
-            .accessibilityLabel("Unlink \(name)")
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandAccent))
+            .foregroundStyle(Color.brandAccentFg)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandAccent))
-        .foregroundStyle(Color.brandAccentFg)
+        .buttonStyle(.plain)
+        .accessibilityLabel(removeLabel)
+    }
+}
+
+private extension JournalEditorState {
+    mutating func addTags(_ added: [String]) {
+        var all = tags
+        for tag in added where !tag.isEmpty && !all.contains(tag) && all.count < MAX_TAGS { all.append(tag) }
+        tagsInput = all.joined(separator: ", ")
+    }
+}
+
+/// The day's tags, then one-tap suggestions while there is room for more, then `more`.
+private struct TagPills<More: View>: View {
+    @Binding var editor: JournalEditorState
+    let suggestions: Int
+    @ViewBuilder let more: More
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(editor.tags, id: \.self) { tag in
+                ChosenChip(text: tag, removeLabel: "Remove tag \(tag)") {
+                    editor.tagsInput = editor.tags.filter { $0 != tag }.joined(separator: ", ")
+                }
+            }
+            if editor.tags.count < MAX_TAGS {
+                ForEach(FACTOR_SUGGESTIONS.filter { !editor.tags.contains($0) }.prefix(suggestions), id: \.self) { f in
+                    Chip(label: "+ \(f)", selected: false) { editor.addTags([f]) }
+                }
+            }
+            more
+        }
+    }
+}
+
+private struct TagSheet: View {
+    @Binding var editor: JournalEditorState
+    let onClose: () -> Void
+    @State private var typed = ""
+
+    private func add() {
+        editor.addTags(typed.split(separator: ",").map { String($0).trimmed })
+        typed = ""
+    }
+
+    var body: some View {
+        JournalSheet(title: "Tags", closeLabel: "Done", onClose: onClose) {
+            Field("Type a tag of your own", text: $typed)
+                .submitLabel(.done)
+                .onSubmit(add)
+                .disabled(editor.tags.count >= MAX_TAGS)
+            HStack {
+                MutedText("Up to \(MAX_TAGS) tags on a day.")
+                Spacer()
+                if !typed.isBlank { Button("Add", action: add).frame(minHeight: 44) }
+            }
+            TagPills(editor: $editor, suggestions: FACTOR_SUGGESTIONS.count) { EmptyView() }
+        }
+        .presentationDetents([.large])
+        // However the sheet closes, a typed tag is kept.
+        .onDisappear(perform: add)
+    }
+}
+
+private struct ConditionSheet: View {
+    @Binding var linked: Set<String>
+    let state: LoadState<RecordsRead>
+    let onRetry: () -> Void
+    let onClose: () -> Void
+    @State private var query = ""
+
+    var body: some View {
+        JournalSheet(title: "Link a condition", closeLabel: "Done", onClose: onClose) {
+            ListState(state: state.map(\.rows),
+                      empty: state.value?.complete == false ? EMERGENCY_INCOMPLETE : "No conditions recorded for this person yet.",
+                      onRetry: onRetry) { rows in
+                Field("Search", text: $query)
+                let matches = query.isBlank ? rows : rows.filter { $0.title.range(of: query.trimmed, options: .caseInsensitive) != nil }
+                // A partial copy never says that something is not there.
+                if state.value?.complete == false { MutedText(EMERGENCY_INCOMPLETE) }
+                else if matches.isEmpty { MutedText("No matches.") }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(matches) { r in
+                        let chosen = linked.contains(r.id)
+                        Button {
+                            if chosen { linked.remove(r.id) } else { linked.insert(r.id) }
+                        } label: {
+                            HStack {
+                                Text(r.title).font(.body)
+                                Spacer()
+                                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.brandPrimary).accessibilityHidden(true) }
+                            }
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                        Divider().overlay(Color.brandBorder)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.large])
     }
 }
 
@@ -1055,16 +1171,34 @@ private struct JournalEntryRow: View {
     let onDelete: () -> Void
 
     var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            moodTile
+            details
+        }
+    }
+
+    @ViewBuilder private var moodTile: some View {
+        let mood = MOODS.first { $0.value == e.mood }
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(moodColor(e.mood)?.opacity(0.22) ?? Color.brandMuted)
+            if let mood { Text(mood.emoji) }
+            else { Image(systemName: "square.and.pencil").font(.footnote).foregroundStyle(Color.brandMutedFg) }
+        }
+        .frame(width: 34, height: 34)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mood.map { "Mood: \($0.label)" } ?? "")
+        .accessibilityHidden(mood == nil)
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if let c = moodColor(e.mood) {
-                    RoundedRectangle(cornerRadius: 3).fill(c).frame(width: 10, height: 10)
-                }
-                Text(fmtDate(e.entry_date)).fontWeight(.semibold)
-                if let em = moodEmoji(e.mood) { Text(em) }
+                Text(fmtDayHeading(e.entry_date)).fontWeight(.semibold)
                 Spacer(minLength: 0)
                 if editable {
-                    Button("Delete", action: onDelete)
+                    Button(action: onDelete) { Image(systemName: "trash").frame(width: 44, height: 34) }
+                        .foregroundStyle(Color.brandMutedFg)
+                        .accessibilityLabel("Delete entry for \(fmtDate(e.entry_date))")
                 }
             }
             if !e.text.isBlank {

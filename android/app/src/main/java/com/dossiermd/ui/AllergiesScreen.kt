@@ -2,8 +2,6 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.toUpdateBody
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -31,14 +29,13 @@ import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.RowTrail
-import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 
 private fun isEmergency(sev: String?) = sev == "severe" || sev == "life-threatening"
 
-private fun severityTone(sev: String?) = when {
+internal fun severityTone(sev: String?) = when {
     isEmergency(sev) -> Tone.CLAY
     sev == "moderate" -> Tone.OCHRE
     else -> Tone.MUTED
@@ -87,7 +84,13 @@ internal fun noAllergiesText(memberId: String, complete: Boolean = true): String
     if (!complete) EMERGENCY_INCOMPLETE else if (PrivateOmitted.has(listOf("records"), memberId)) PRIVATE_NONE_SHOWN else "None recorded."
 
 @Composable
-fun AllergiesScreen(repo: DossierMDRepository, session: Session, preselectMemberId: String? = null) {
+fun AllergiesScreen(
+    repo: DossierMDRepository,
+    session: Session,
+    preselectMemberId: String? = null,
+    onOpenDocument: (String) -> Unit = {},
+    onOpenCollection: (String) -> Unit = {},
+) {
     val editable = canEdit(session)
     key(
         repo,
@@ -98,7 +101,7 @@ fun AllergiesScreen(repo: DossierMDRepository, session: Session, preselectMember
         editable,
         preselectMemberId,
     ) {
-        AllergiesAccountAuthorizationOwner(repo, session, preselectMemberId)
+        AllergiesAccountAuthorizationOwner(repo, session, preselectMemberId, onOpenDocument, onOpenCollection)
     }
 }
 
@@ -119,6 +122,8 @@ private fun AllergiesAccountAuthorizationOwner(
     repo: DossierMDRepository,
     session: Session,
     preselectMemberId: String?,
+    onOpenDocument: (String) -> Unit,
+    onOpenCollection: (String) -> Unit,
 ) {
     var authorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
     var authorizationGeneration by remember { mutableStateOf(0) }
@@ -142,6 +147,8 @@ private fun AllergiesAccountAuthorizationOwner(
                 preselectMemberId = preselectMemberId,
                 authorizationGeneration = authorizationGeneration,
                 onAuthorizationError = rejectIfUnauthorized,
+                onOpenDocument = onOpenDocument,
+                onOpenCollection = onOpenCollection,
             )
         }
     }
@@ -154,6 +161,8 @@ private fun AllergiesAccountContent(
     preselectMemberId: String?,
     authorizationGeneration: Int,
     onAuthorizationError: (Throwable) -> Boolean,
+    onOpenDocument: (String) -> Unit,
+    onOpenCollection: (String) -> Unit,
 ) {
     val fid = session.activeFamilyId
     var memberRetry by remember { mutableStateOf(0) }
@@ -191,6 +200,8 @@ private fun AllergiesAccountContent(
                 session = session,
                 memberId = memberId,
                 preferredTaxonomy = usageState.data?.preferred_taxonomy ?: "none",
+                onOpenDocument = onOpenDocument,
+                onOpenCollection = onOpenCollection,
             )
         }
         return
@@ -198,8 +209,6 @@ private fun AllergiesAccountContent(
 
     ScreenColumn(
         "Allergies & intolerances",
-        eyebrow = "Records",
-        intro = "Severe reactions first — this page is read in a hurry.",
     ) {
         when {
             membersState.loading -> ListReadLoading("Loading people")
@@ -220,6 +229,8 @@ private fun AllergiesPersonAuthorizationOwner(
     session: Session,
     memberId: String,
     preferredTaxonomy: String,
+    onOpenDocument: (String) -> Unit,
+    onOpenCollection: (String) -> Unit,
 ) {
     var authorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
     var authorizationGeneration by remember { mutableStateOf(0) }
@@ -244,6 +255,8 @@ private fun AllergiesPersonAuthorizationOwner(
                 preferredTaxonomy = preferredTaxonomy,
                 authorizationGeneration = authorizationGeneration,
                 onAuthorizationError = rejectIfUnauthorized,
+                onOpenDocument = onOpenDocument,
+                onOpenCollection = onOpenCollection,
             )
         }
     }
@@ -256,8 +269,6 @@ private fun AllergiesAuthorizationError(
 ) {
     ScreenColumn(
         "Allergies & intolerances",
-        eyebrow = "Records",
-        intro = "Severe reactions first — this page is read in a hurry.",
     ) {
         ListReadError(
             "Could not load allergies",
@@ -277,6 +288,8 @@ private fun AllergiesPersonContent(
     preferredTaxonomy: String,
     authorizationGeneration: Int,
     onAuthorizationError: (Throwable) -> Boolean,
+    onOpenDocument: (String) -> Unit,
+    onOpenCollection: (String) -> Unit,
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session)
@@ -331,8 +344,6 @@ private fun AllergiesPersonContent(
     val list: @Composable () -> Unit = {
         ScreenColumn(
             "Allergies & intolerances",
-            eyebrow = "Records",
-            intro = "Severe reactions first — this page is read in a hurry.",
             // ONE add control, pinned where the drawings put it, instead of a text link that
             // sits below however many allergies the person has.
             footer = if (editable) ({
@@ -364,11 +375,10 @@ private fun AllergiesPersonContent(
                     if (!complete) MutedText(EMERGENCY_INCOMPLETE)
                     if (shown.isEmpty() && complete) {
                         val privateLeftOut = PrivateOmitted.has(listOf("records"), null)
-                        BlurredPreview(
+                        FirstRunCard(
                             title = if (privateLeftOut) "No allergies or intolerances shown" else "No known allergies or intolerances",
                             description = if (privateLeftOut) "Private entries are left out, so there may be one that isn't on this page."
                             else "Record an allergy or intolerance so it's on hand for you and your clinicians.",
-                            sample = SampleKind.LIST,
                         )
                     } else if (shown.isNotEmpty()) {
                         RecordListBody(
@@ -397,18 +407,11 @@ private fun AllergiesPersonContent(
             key(record.id) {
                 ScreenColumn(
                     record.title,
-                    eyebrow = "Records",
-                    intro = "Allergy or intolerance details.",
                     onBack = onBack,
-                    footer = if (editable) ({
-                        com.dossiermd.ui.design.Button(
-                            onClick = { edit = record },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                        ) { Text("Edit") }
-                    }) else null,
+                    trailing = { if (editable) EditAction { edit = record } },
                 ) {
-                    AllergyDetailBody(record)
+                    RecordFactsCard(record, onAddNote = if (editable) ({ edit = record }) else null)
+                    RecordDocumentLinksPanel(repo, session, record.id, onOpenDocument, onOpenCollection)
                 }
             }
         }
@@ -504,58 +507,6 @@ private fun AllergiesPersonContent(
         )
     }
 }
-
-/** One labelled fact in the detail pane. A record's fields are read in a hurry, so they are a
- *  label above a value, never a "severity: severe" string. */
-@Composable
-private fun AllergyDetailRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionLabel(label)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun AllergyDetailBody(record: RecordOut) {
-    SectionCard(if (record.record_type == "allergy") "Allergy" else "Intolerance") {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            codedTermLabel(record.code_system, record.code, record.code_display)?.let {
-                MutedText(it)
-            }
-            record.details?.get("severity")?.takeIf { it.isNotBlank() }?.let { severity ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionLabel("Severity")
-                    StatusTag(severityLabel(severity) ?: allergyFieldLabel(severity), severityTone(severity))
-                }
-            }
-            record.details?.get("reaction")?.takeIf { it.isNotBlank() }?.let {
-                AllergyDetailRow("Reaction", it)
-            }
-            record.details?.get("pattern")?.takeIf { it.isNotBlank() }?.let {
-                AllergyDetailRow("Pattern", allergyPatternLabel(it) ?: allergyFieldLabel(it))
-            }
-            record.body?.takeIf { it.isNotBlank() }?.let {
-                AllergyDetailRow("What to do", it)
-            }
-            record.details.orEmpty().forEach { (key, value) ->
-                if (value.isNotBlank() && key !in ALLERGY_NAMED_DETAILS) {
-                    AllergyDetailRow(allergyFieldLabel(key), value)
-                }
-            }
-            if (recordDateGroup(record) != RecordDateGroup.Unknown) {
-                AllergyDetailRow("Recorded", recordDateLabel(record))
-            }
-            record.ended_on?.takeIf { it.isNotBlank() }?.let {
-                AllergyDetailRow("Resolved", fmtDate(it))
-            }
-        }
-    }
-}
-
-private val ALLERGY_NAMED_DETAILS = setOf("severity", "reaction", "pattern")
-
-private fun allergyFieldLabel(key: String): String =
-    key.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
 /** Decrypted rows only; severe active reactions appear once, ahead of the routine list. */
 internal fun allergyRecordSections(

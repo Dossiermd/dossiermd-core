@@ -351,7 +351,8 @@ struct RouteView: View {
         case "medical-history":
             MedicalHistoryScreen(vm: vm, session: session, preselectMemberId: args.first,
                 onOpenConditionHub: { navigate(hubRoute($0)) },
-                onOpenAllergies: { navigate("allergies/\($0)") })
+                onOpenAllergies: { navigate("allergies/\($0)") },
+                onOpenRecord: { navigate("record/\($0)") })
         case "nutrition":
             NutritionScreen(vm: vm, session: session, preselectMemberId: args.first)
         case "exercise":
@@ -442,7 +443,8 @@ struct RouteView: View {
                 session: session,
                 recordId: args.first ?? "",
                 onOpenDocument: { navigate("document/\($0)") },
-                onOpenCollection: { navigate("collection/\($0)") }
+                onOpenCollection: { navigate("collection/\($0)") },
+                onOpenHub: { navigate(hubRoute($0)) }
             )
         case "collection":
             CollectionDetailScreen(
@@ -471,8 +473,8 @@ struct RouteView: View {
             }
         case "history":
             // `history/person/<relative>?subject=<subject>` inspects a relative from a family
-            // history. Base "history" is not a member-scoped route, so MainShell never adopts it as
-            // the global selection. Twin: Android FAMILY_HISTORY_PERSON_ROUTE.
+            // history. Only the bare "history" page is member-scoped, so MainShell never adopts the
+            // relative as the global selection. Twin: Android FAMILY_HISTORY_PERSON_ROUTE.
             if args.first == "person", let relative = args.dropFirst().first {
                 PersonScreen(
                     vm: vm,
@@ -495,11 +497,13 @@ struct RouteView: View {
                     historySubjectId: query["subject"].flatMap { $0.isEmpty ? nil : $0 } ?? session.selfMemberId
                 )
             } else {
-                FamilyHistoryEntryRoute(repo: vm.repo, session: session,
+                FamilyHistoryScreen(repo: vm.repo, session: session, subjectMemberId: query["member"],
                     onOpenRelative: { relative, subject in navigate(familyHistoryPersonRoute(relative, subjectId: subject)) })
+                    .id("\(session.me.id)|\(session.activeFamilyId)|\(query["member"] ?? "")")
             }
         case "allergies":
-            AllergiesScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
+            AllergiesScreen(repo: vm.repo, session: session, preselectMemberId: args.first,
+                            onOpenRecord: { navigate("record/\($0)") })
         case "connections":
             ConnectionsScreen(repo: vm.repo, session: session)
         case "sharing":

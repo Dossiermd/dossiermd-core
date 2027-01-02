@@ -52,6 +52,10 @@ function readManagedAck(): boolean {
   }
 }
 
+const SEXES: [BiologicalSex, string][] = [
+  ["female", "Female"], ["male", "Male"], ["intersex", "Intersex"], ["unknown", "Unknown"],
+];
+
 export function AddMemberDialog({
   familyId,
   members = [],
@@ -99,8 +103,8 @@ export function AddMemberDialog({
   // UNSELECTED_RELATIONSHIP until the person picks; NO_RELATIONSHIP is a deliberate no-edge
   // choice — there is no silent first-option default.
   const [relationLabel, setRelationLabel] = useState(UNSELECTED_RELATIONSHIP);
-  // Nobody is preselected as "Of" unless the host anchors a roster member: a direct
-  // relationship is a deliberate choice of both the term and the person.
+  // With several people nobody is preselected as "Of" unless the host anchors a roster member
+  // (resolvedTargetId below).
   const initialAnchor =
     defaultAnchorId && members.some((m) => m.id === defaultAnchorId) ? defaultAnchorId : "";
   const [targetId, setTargetId] = useState(initialAnchor);
@@ -139,7 +143,9 @@ export function AddMemberDialog({
   // Only a member of the current roster counts (a host anchor may arrive after first render).
   const resolvedTargetId = members.some((m) => m.id === targetId)
     ? targetId
-    : defaultAnchorId && members.some((m) => m.id === defaultAnchorId) ? defaultAnchorId : "";
+    : defaultAnchorId && members.some((m) => m.id === defaultAnchorId) ? defaultAnchorId
+      // The only person is the only possible answer; with several, nobody is chosen for you.
+      : targetId === "" && members.length === 1 ? members[0].id : "";
   const target = members.find((m) => m.id === resolvedTargetId);
 
   // Existing relationships, to preview who "share parents" will also touch.
@@ -190,6 +196,8 @@ export function AddMemberDialog({
 
   const onRelationChange = (label: string) => {
     setRelationLabel(label);
+    // Keep the person shown: a live update to the roster must not take back a default.
+    setTargetId(resolvedTargetId);
     // Pre-select sex at birth from a gendered term (Father→male, Mother→female…).
     const opt = RELATION_OPTIONS.find((o) => o.label === label);
     if (opt?.sex) setSex(opt.sex);
@@ -349,10 +357,6 @@ export function AddMemberDialog({
           </DialogHeader>
           <div className="mt-4 space-y-4">
             <fieldset disabled={write.editsLocked} className="space-y-4">
-            <Field label="Name" htmlFor="m-name">
-              <Input id="m-name" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
-
             {members.length > 0 && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Relationship" htmlFor="m-rel">
@@ -373,7 +377,7 @@ export function AddMemberDialog({
                     id="m-target"
                     value={resolvedTargetId}
                     onChange={(e) => setTargetId(e.target.value)}
-                    disabled={!option}
+                    disabled={relationLabel === NO_RELATIONSHIP}
                   >
                     <option value="" disabled>
                       {RELATIONSHIP_ANCHOR_PLACEHOLDER}
@@ -389,7 +393,7 @@ export function AddMemberDialog({
               </div>
             )}
             {((option && target) || relationLabel === NO_RELATIONSHIP) && (
-              <p className="-mt-2 text-xs text-muted-foreground">
+              <p className="rounded-md border border-primary/30 bg-primary/10 p-3 text-sm font-medium">
                 {relationshipPreview(
                   name,
                   relationLabel,
@@ -398,6 +402,10 @@ export function AddMemberDialog({
                 )}
               </p>
             )}
+
+            <Field label="Name" htmlFor="m-name">
+              <Input id="m-name" required value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
 
             {propagation && (
               <div className="rounded-md border bg-muted p-3">
@@ -432,34 +440,36 @@ export function AddMemberDialog({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Sex at birth" htmlFor="m-sex" hint="Gates features like cycle & growth.">
-                <Select id="m-sex" value={sex} onChange={(e) => setSex(e.target.value as BiologicalSex)}>
-                  <option value="" disabled>
-                    Select…
-                  </option>
-                  <option value="female">Female</option>
-                  <option value="male">Male</option>
-                  <option value="intersex">Intersex</option>
-                  <option value="unknown">Unknown</option>
-                </Select>
-              </Field>
-              <BirthDateField
-                key={entry}
-                birthDate={birthDate}
-                birthYear={birthYear}
-                deceased={deceased}
-                allowUnknown
-                unknown={birthUnknown}
-                onChange={(v) => {
-                  setBirthDate(v.birthDate);
-                  setBirthYear(v.birthYear);
-                  setBirthUnknown(v.unknown);
-                }}
-                required
-                hint="Powers age & growth charts. For an older relative, switch to “Year only”."
-              />
-            </div>
+            <BirthDateField
+              key={entry}
+              birthDate={birthDate}
+              birthYear={birthYear}
+              deceased={deceased}
+              allowUnknown
+              unknown={birthUnknown}
+              onChange={(v) => {
+                setBirthDate(v.birthDate);
+                setBirthYear(v.birthYear);
+                setBirthUnknown(v.unknown);
+              }}
+              required
+              hint="Powers age & growth charts. For an older relative, switch to “Year only”."
+            />
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium">Sex at birth</legend>
+              <div className="flex flex-wrap gap-2">
+                {SEXES.map(([value, label]) => (
+                  <label key={value} className="relative flex min-h-9 cursor-pointer items-center rounded-full border px-4 text-sm has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:font-semibold has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+                    <input type="radio" name="m-sex" value={value} checked={sex === value}
+                      onChange={() => setSex(value)} className="absolute inset-0 cursor-pointer opacity-0" />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Gates features like cycle &amp; growth.{option?.sex && option.sex === sex ? " Pre-filled from the relationship." : ""}
+              </p>
+            </fieldset>
             <div className="flex items-center justify-between">
               <label htmlFor="m-deceased" className="text-sm font-medium">
                 Deceased

@@ -15,15 +15,15 @@ import SwiftUI
             group: "people", endpoint: "/records", response: record,
             // A first record marks the "records" onboarding step done (PATCH /me).
             followingPatches: ["/me": Context.me],
-            prepare: [.tap("Add a record")], fill: [.text("Title", "Fixture condition")], submit: "Save",
+            prepare: [.tap("Add a condition or diagnosis")], fill: [.text("Title", "Fixture condition")], submit: "Save",
             view: { AnyView(MedicalHistoryScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         // The person and their relationship are ONE POST /members (no edge request follows).
         Spec(ids: ["ios:ios/DossierMD/Screens/TreeScreen.swift:TreeScreen:createMember:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
-            // The tree passes no anchor: "…of" starts empty and is chosen deliberately.
+            // The tree passes no anchor: "Of" starts on the only person in the family.
             // A first person marks the "people" onboarding step done (PATCH /me).
             followingPatches: ["/me": Context.me],
-            prepare: [.tap("Add person")], fill: [.tap("Fixture Person")] + newPersonFields, submit: "Save",
+            prepare: [.tap("Add person")], fill: newPersonFields, submit: "Save",
             view: { AnyView(TreeScreen(vm: $0.vm, session: $0.session, onOpenPerson: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:createEvent:2"],
             group: "people", endpoint: "/events", response: event,
@@ -120,7 +120,7 @@ import SwiftUI
             view: { AnyView(EpisodesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,
-            fill: [.text("How was your day?", "A quiet fixture day · café")], submit: "Save today's entry",
+            fill: [.text("Notes", "A quiet fixture day · café")], submit: "Save today's entry",
             view: { c in
                 // The person's own private prose is sealed with their journal key on the device.
                 VaultCustody.storeJournalKey("user-1", vkJournal: Data((0..<32).map { UInt8($0 + 7) }))
@@ -296,7 +296,7 @@ import SwiftUI
         "/families/family-1/tree": #"{"root_member_id":"m","nodes":[],"edges":[]}"#,
     ]
     private static let newPersonFields: [Action] = [
-        .tap("Father"), .text("Name", "Fixture relative"), .tap("Year only"), .tap("Year of birth"), .tap("1990"),
+        .tap("Relation"), .tap("Father"), .text("Full name", "Fixture relative"), .tap("Year only"), .tap("Year of birth"), .tap("1990"),
         .toggle("I'm recording health information about another person. I'm their parent or guardian, have their consent, or it's family-history information it's appropriate for me to keep."),
     ]
 

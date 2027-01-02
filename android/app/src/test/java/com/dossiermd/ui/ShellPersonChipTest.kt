@@ -137,7 +137,7 @@ class ShellPersonChipTest {
         compose.awaitText("Everything tracked for")
         tab("Track").assertIsSelected()
         libraryRow("Journal").performScrollTo().performClick()
-        compose.awaitText("How was your day?")
+        compose.awaitText("How was Maya Ellison's day?")
         // Journal is a leaf, so it carries no row of sub-views at all.
         pill("Medications").assertDoesNotExist()
         tab("Track").assertIsSelected()
@@ -320,6 +320,37 @@ class ShellPersonChipTest {
         chip("Everyone").performClick()
         compose.onNodeWithText("Manage people…").assertIsDisplayed()
         compose.onNodeWithText("Add a person").assertIsDisplayed()
+    }
+
+    /** "Everyone" is no second person: one person leaves nobody to switch to, here as elsewhere. */
+    @Test
+    fun aFamilyOfOneHasNoChipOnAnyRegimenTab() {
+        api.withMedicationIntegrationFixture(day)
+            .on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","is_self":true}]""")
+            .on("$base/treatment-cycles", "[]")
+        render(initialDestination = Dest.Medications.route)
+        compose.awaitText("Metformin 500 mg")
+        fun assertNoSwitcher() {
+            compose.settleFakeApi()
+            compose.onAllNodes(hasContentDescription("Switch person", substring = true)).assertCountEquals(0)
+        }
+        assertNoSwitcher()
+        pill("Supplements").performClick()
+        compose.awaitText("Vitamin D3 1000 IU")
+        assertNoSwitcher()
+        pill("Treatment cycles").performClick()
+        compose.awaitText("No treatments tracked")
+        assertNoSwitcher()
+    }
+
+    /** With no switcher to pick them, the one person is the page's person: their private item shows. */
+    @Test
+    fun theOnlyPersonsPrivateMedicationShowsWithNoSwitcher() {
+        api.withMedicationIntegrationFixture(day)
+            .on("$base/members", """[{"id":"mem-2","display_name":"Maya Ellison"}]""")
+        render(initialDestination = Dest.Medications.route)
+        compose.awaitText("Private regimen")
+        compose.onAllNodes(hasContentDescription("Switch person", substring = true)).assertCountEquals(0)
     }
 
     @Test

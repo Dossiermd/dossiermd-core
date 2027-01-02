@@ -37,6 +37,7 @@ import { hasJournalKey, mustSealOwnJournal } from "@/lib/vaultCustody";
 export function JournalVisibilityCard({
   familyId,
   memberId,
+  memberName,
   value,
   unitName,
   authorUserId,
@@ -44,6 +45,7 @@ export function JournalVisibilityCard({
 }: {
   familyId: string;
   memberId: string;
+  memberName: string;
   value: JournalVisibility;
   unitName: string;
   /** The signed-in user when this journal is their own; null for a caregiver. */
@@ -89,7 +91,7 @@ export function JournalVisibilityCard({
     },
     onSuccess: (_res, { next, switched }) => {
       if (switched)
-        toast.success(next === "family" ? "Shared with " + unitName : "Your journal is private again");
+        toast.success(next === "family" ? "Shared with " + unitName : authorUserId ? "Your journal is private again" : "The journal is private again");
     },
     onError: (e, { switched }) => {
       // A finish that nobody asked for stays quiet: the card still says what is left.
@@ -138,11 +140,14 @@ export function JournalVisibilityCard({
         <p className="text-sm text-muted-foreground">
           {shared ? (
             <>
-              Anyone in <span className="font-medium text-foreground">{unitName}</span> can read
-              your entries. Only you can write them.
+              Anyone in <span className="font-medium text-foreground">{unitName}</span> can read{" "}
+              {authorUserId ? "your entries. Only you can write them." : "these entries."}
             </>
           ) : (
-            <>Only you can open this journal in the app.</>
+            authorUserId && <>Only you can open this journal in the app.</>
+          )}
+          {!authorUserId && (
+            <> Caregivers with editing access can read and write until {memberName} has their own account.</>
           )}
         </p>
         {save.isPending && progress && !asking ? (

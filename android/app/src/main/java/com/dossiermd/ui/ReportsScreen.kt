@@ -467,8 +467,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
     }
 
     if (!builderOpen) {
-        ScreenColumn("Reports", eyebrow = "More · Data",
-            intro = "Assembled summaries you can hand to a clinician or keep.") {
+        ScreenColumn("Reports") {
             Button(onClick = { doctorOpen = true }, shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().testTag("doctor.entry")) { Text(DoctorSharingCopy.ENTRY) }
             MutedText(ACCESS_KINDS.first { it.key == "reports" }.copy)
@@ -500,8 +499,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
         return
     }
     BackHandler { builderOpen = false }
-    ScreenColumn("Build report", eyebrow = "More · Data", onBack = { builderOpen = false },
-        intro = "Choose what goes into this person's report.") {
+    ScreenColumn("Build report", onBack = { builderOpen = false },) {
         if (membersState?.isFailure == true) MutedText("Could not load people.")
         if (members.size > 1) {
             SectionCard("Person") {

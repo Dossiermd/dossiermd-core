@@ -1,6 +1,6 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { AlertTriangle } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PollReadError } from "@/components/PollReadError";
 import { RecordDetailDialog } from "@/components/RecordDetailDialog";
@@ -24,7 +24,16 @@ import { cn } from "@/lib/utils";
 
 /** Read-only summary of a person's allergies & intolerances on their profile — mirrors the
  *  Supplements / Measurements cards. Add/edit lives on the Allergies page (one home). */
-export function AllergiesCard({ familyId, member }: { familyId: string; member: Member }) {
+export function AllergiesCard({
+  familyId,
+  member,
+  add,
+}: {
+  familyId: string;
+  member: Member;
+  /** An add form for a page that is not one tap from the Allergies page's own. */
+  add?: ReactNode;
+}) {
   const [detail, setDetail] = useState<MedicalRecord | null>(null);
   // Scope to this person's records (not the whole family's) — allergies/intolerances are two
   // record types, so we can't push a single record_type filter, but member_id already bounds it.
@@ -37,9 +46,10 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
   // said only from a read that landed — `?? []` turned a failed or pending read into it.
   const read = readState(records, (rows) =>
     rows
-      .filter((r) => r.member_id === member.id && isAllergyRecord(r) && !r.ended_on)
+      .filter((r) => r.member_id === member.id && isAllergyRecord(r))
       .sort((a, b) => allergySeverityRank(b) - allergySeverityRank(a)),
   );
+  const current = read.state === "pending" || read.state === "unavailable" ? [] : read.value.filter((r) => !r.ended_on);
   const privateLeftOut = usePrivateOmitted(["records"], member.id, familyId);
   const subject = "this person's allergies";
 
@@ -49,9 +59,12 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
         <CardTitle className="flex items-center gap-2">
           <AlertTriangle className="size-4 text-muted-foreground" /> Allergies &amp; intolerances
         </CardTitle>
-        <Link to={`/allergies?member=${member.id}`} className="py-2 text-sm font-medium text-primary hover:underline">
-          Manage allergies
-        </Link>
+        <div className="flex items-center gap-2">
+          {add}
+          <Link to={`/allergies?member=${member.id}`} className="py-2 text-sm font-medium text-primary hover:underline">
+            Manage allergies
+          </Link>
+        </div>
       </CardHeader>
       <CardContent className="space-y-2">
         {read.state === "pending" ? (
@@ -62,20 +75,20 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
             onRetry={() => void records.refetch()}
             checking={false}
           />
-        ) : read.value.length === 0 ? (
+        ) : current.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
-            {privateLeftOut ? PRIVATE_NONE_SHOWN : "None recorded."}
-            <WriteGate>
+            {privateLeftOut ? PRIVATE_NONE_SHOWN : read.value.length ? "None current." : "None recorded."}
+            {!add && <WriteGate>
               {" "}
               <Link to={`/allergies?member=${member.id}`} className="text-primary hover:underline">
                 Add on the Allergies page
               </Link>
               .
-            </WriteGate>
+            </WriteGate>}
           </p>
         ) : (
           <>
-            {read.value.map((r) => {
+            {current.map((r) => {
               const sev = r.details?.severity ? ALLERGY_SEVERITY[r.details.severity] : null;
               const Icon = allergenIcon(r);
               return (

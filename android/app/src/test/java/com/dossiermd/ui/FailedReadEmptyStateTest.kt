@@ -451,7 +451,9 @@ class FailedReadEmptyStateTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
 
-        compose.awaitText("Could not load medical history. Please try again.")
+        compose.awaitText(
+            "We can't tell you about this person's episodes yet — this didn't load. Nothing has been lost.",
+        )
         absent("Add a condition or diagnosis")
 
         // The one retry re-reads BOTH halves, so a successfully-empty timeline may then offer

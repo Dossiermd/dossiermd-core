@@ -378,6 +378,13 @@ export function hubPath(hubId: string): string {
   return `/hubs/${encodeURIComponent(hubId)}`;
 }
 
+/** "Diabetes — Type 1 diabetes" beside that very record reads "Diabetes page".
+ *  TWIN: Android `hubPageName` (ui/RecordFacts.kt) ↔ iOS `hubPageName` (UI/RecordFacts.swift). */
+export function hubPageName(hubTitle: string, recordTitle: string): string {
+  const suffix = ` — ${recordTitle}`;
+  return `${hubTitle.endsWith(suffix) ? hubTitle.slice(0, -suffix.length) : hubTitle} page`;
+}
+
 /** Saving a virtual hub creates a row with a NEW id; the page must move to it. */
 export function savedHubRedirect(currentId: string, savedId: string): string | null {
   return savedId !== currentId ? hubPath(savedId) : null;

@@ -246,7 +246,7 @@ resource: `supplements` (+ `events` when a reminder changes). Frontend: web
 "Food" `intake_timing` dropdown), Android `SupplementsScreen`, iOS `SupplementsScreen` — each: a "My
 stack" with the additive today control (Log dose + `n/target` progress + removable per-dose chips +
 backdate), per-item adherence, and history; an empty page shows the first-run `PageSetup` and, once
-skipped (or for a read-only viewer), the canonical `EmptyState` — never a second blurred overlay.
+skipped (or for a read-only viewer), the canonical `EmptyState`.
 **Quick add → "Log a dose"** (web `QuickDoseDialog` ↔ Android `ui/QuickDoseSheet.kt` ↔ iOS
 `Screens/QuickDoseSheet.swift`) logs a dose of an item the header's active person already tracks
 (`POST …/supplements/{id}/log`); its "Add a new medication/supplement" links navigate to

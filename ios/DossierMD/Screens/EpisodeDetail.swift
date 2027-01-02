@@ -172,7 +172,8 @@ struct EpisodeDetailSheet: View {
     let episode: EpisodeOut
     let editable: Bool
     let onEdit: () -> Void
-    let onDelete: () -> Void
+    /// Nil where the episode can only be edited.
+    var onDelete: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     private var facts: [(label: String, value: String)] {
@@ -209,8 +210,10 @@ struct EpisodeDetailSheet: View {
                         if editable {
                             HStack(spacing: 8) {
                                 Button("Edit", action: onEdit)
-                                Button(action: onDelete) {
-                                    Text("Delete episode").foregroundStyle(Color.brandDestructive)
+                                if let onDelete {
+                                    Button(action: onDelete) {
+                                        Text("Delete episode").foregroundStyle(Color.brandDestructive)
+                                    }
                                 }
                             }
                             .padding(.top, 4)

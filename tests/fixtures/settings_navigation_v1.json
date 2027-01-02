@@ -1139,22 +1139,22 @@
         "android",
         "ios"
       ],
-      "journey": "Medical history → Allergies; My profile/People detail → Allergies (selected person)",
+      "journey": "Medical history → Open allergies page; My profile/People detail → Allergies (selected person)",
       "web_steps": [
         "nav:Medical history",
-        "page:Allergies"
+        "page:Manage allergies"
       ],
       "web_destination": "/allergies?member=mem_self",
       "android_steps": [
         "tab:Records",
         "Medical history",
-        "Allergies"
+        "Open allergies page"
       ],
       "android_text": "Allergies & intolerances",
       "ios_steps": [
         "Menu",
         "Medical history",
-        "Allergies"
+        "Open allergies page"
       ],
       "ios_text": "Allergies & intolerances"
     },

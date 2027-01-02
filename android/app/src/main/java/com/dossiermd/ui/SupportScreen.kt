@@ -126,7 +126,7 @@ private fun ScopedSupportScreen(repo: DossierMDRepository, session: Session, onO
     val canWrite = !session.me.is_demo
     val tickets by load(listOf(refresh, SupportRefresh.version)) { repo.api.supportTickets() }
 
-    LazyScreenColumn("Support", eyebrow = "More · System") {
+    LazyScreenColumn("Support") {
         item {
             MutedText(
                 "Questions, bug reports, and account help — a direct line to the people who " +
@@ -336,7 +336,7 @@ private fun ScopedSupportTicketScreen(
     // No Back while a reply or a close is in flight — including the shell's, which a null onBack
     // would otherwise fall back to.
     CompositionLocalProvider(LocalScreenBack provides if (sending || closeWrite.busy) null else LocalScreenBack.current) {
-        ScreenColumn(d?.subject?.let(::supportPlainText) ?: "Support ticket", eyebrow = "Support", onBack = if (sending || closeWrite.busy) null else onBack) {
+        ScreenColumn(d?.subject?.let(::supportPlainText) ?: "Support ticket", onBack = if (sending || closeWrite.busy) null else onBack) {
             when {
                 detailState == null -> ListReadLoading(
                     label = "Loading support ticket",

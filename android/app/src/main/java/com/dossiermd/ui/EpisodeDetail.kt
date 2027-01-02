@@ -171,6 +171,19 @@ internal fun episodeMonthsSpoken(monthly: List<Pair<String, Int>>): String = mon
     "${fmtMonthName(month.takeLast(2).toInt())} ${month.take(4)}: $count ${if (count == 1) "episode" else "episodes"}"
 }
 
+/** Everything logged about an episode except its notes, as label and value. */
+internal fun episodeFacts(episode: EpisodeOut): List<Pair<String, String>> =
+    listOfNotNull(
+        "Started" to fmtInstant(measuredMillis(episode.started_at)),
+        "Ended" to (episode.ended_at?.let { fmtInstant(measuredMillis(it)) } ?: "Ongoing"),
+        episode.ended_at?.let { "Duration" to episodeDuration(episode) },
+        episode.severity?.let { "Severity" to "$it/10 · ${episodeSeverityWord(it)}" },
+        if (episode.fields?.get("aura") == "yes") "Aura beforehand" to "Yes" else null,
+    ) + episode.fields.orEmpty()
+        // A stored link to another entry is kept, but its id tells a person nothing.
+        .filter { (key, value) -> value.isNotEmpty() && key != "aura" && !key.endsWith("_id") }
+        .map { (key, value) -> key.replace('_', ' ').replaceFirstChar { it.uppercase() } to value }
+
 /** One episode, opened: everything logged about it, and the home of its Edit and Delete.
  *  [onEdit] and [onDelete] are null for someone who can't change it. */
 @Composable
@@ -183,16 +196,7 @@ internal fun EpisodeDetailSheet(
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
-    val facts = listOfNotNull(
-        "Started" to fmtInstant(measuredMillis(episode.started_at)),
-        "Ended" to (episode.ended_at?.let { fmtInstant(measuredMillis(it)) } ?: "Ongoing"),
-        episode.ended_at?.let { "Duration" to episodeDuration(episode) },
-        episode.severity?.let { "Severity" to "$it/10 · ${episodeSeverityWord(it)}" },
-        if (episode.fields?.get("aura") == "yes") "Aura beforehand" to "Yes" else null,
-    ) + episode.fields.orEmpty()
-        // A stored link to another entry is kept, but its id tells a person nothing.
-        .filter { (key, value) -> value.isNotEmpty() && key != "aura" && !key.endsWith("_id") }
-        .map { (key, value) -> key.replace('_', ' ').replaceFirstChar { it.uppercase() } to value }
+    val facts = episodeFacts(episode)
     EditorDialog(
         presentation = EditorPresentation.Sheet,
         onDismissRequest = onDismiss,

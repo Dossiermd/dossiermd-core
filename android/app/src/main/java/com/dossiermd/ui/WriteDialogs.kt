@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
@@ -198,6 +200,25 @@ fun ToggleRow(
         )
     }
 }
+
+/** A statement the person agrees to. A tick beside the whole text, never a switch: a switch changes a
+ *  setting, this is their word. The full row takes the tap. Twin: iOS `CheckboxToggleStyle`. */
+@Composable
+internal fun ConsentRow(statement: String, checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val changed = com.dossiermd.ui.design.LocalFormChanged.current
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox) { changed(); onChange(it) },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Text(statement, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A field's label above a group of pills, in the same style as a text field's own label. */
+@Composable
+internal fun PillLabel(text: String) = Text(text, style = MaterialTheme.typography.labelMedium)
 
 /** Prominent destructive action (shown at the top when editing) with two-tap confirm. */
 @Composable
@@ -933,14 +954,16 @@ internal fun AddRecordDialog(
                     DeleteRow("record", enabled = !locked && blockedReason == null, onDelete = onDelete)
                 }
                 // The type is chosen on create only; an edit keeps the record's type (twin: web RecordForm).
-                if (existing == null && allowedTypes.size > 1) {
+                // A kept draft of another type stays changeable on a form opened for one type.
+                val offered = (listOf(type) + allowedTypes).distinct().takeIf { type !in allowedTypes } ?: allowedTypes
+                if (existing == null && offered.size > 1) {
                     // A short allowed set IS the segmented control: the Allergies sheet offers exactly
                     // "allergy" and "intolerance".
-                    if (allowedTypes.size <= 3) {
+                    if (offered.size <= 3) {
                         SectionLabel("Type")
-                        SegmentedControl(allowedTypes.map { it to label(it) }, type, onSelect = { if (!locked) type = it }, enabled = !locked)
+                        SegmentedControl(offered.map { it to label(it) }, type, onSelect = { if (!locked) type = it }, enabled = !locked)
                     } else {
-                        SearchablePickerField("Type", type, allowedTypes.map { it to label(it) }, enabled = !locked, onPick = { if (!locked) type = it })
+                        SearchablePickerField("Type", type, offered.map { it to label(it) }, enabled = !locked, onPick = { if (!locked) type = it })
                     }
                 }
                 Column(Modifier.focusRequester(titleFocus)) {

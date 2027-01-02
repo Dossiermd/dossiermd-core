@@ -76,7 +76,7 @@ fun CaregiverScreen(
         val members by load(Unit) { vm.repo.api.members(fid) }
         val hasPhotoById = members?.getOrNull()?.associate { it.id to it.has_photo }.orEmpty()
 
-        ScreenColumn("Caregiver overview", eyebrow = "Care", intro = "Whoever needs attention sorts to the top.") {
+        ScreenColumn("Caregiver overview") {
             CaregiverOverviewBody(
                 overview,
                 canAddPerson = caregiverCanAddPerson(session.usage, canEdit(session)) &&

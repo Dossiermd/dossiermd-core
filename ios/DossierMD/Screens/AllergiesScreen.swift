@@ -50,22 +50,21 @@ func allergyPatternLabel(_ p: String?) -> String? {
 
 /// Allergies & intolerances — the iOS mirror of the web AllergiesPage. Lists
 /// allergy/intolerance records with life-threatening ones surfaced in an emergency banner;
-/// add/edit reuses the canonical [AddRecordDialog].
+/// adding reuses the canonical [AddRecordDialog]; a row opens the record's page, where it is edited.
 struct AllergiesScreen: View {
     let repo: DossierMDRepository
     let session: Session
     @Environment(\.currentFeatureSession) private var currentSession
     var preselectMemberId: String? = nil
+    var onOpenRecord: (String) -> Void = { _ in }
 
     // The person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     @ObservedObject private var activePerson = ActivePerson.shared
     @ObservedObject private var privateOmitted = PrivateOmitted.shared
 
-    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var addOpenRevision = 0
-    @State private var edit: RecordOut?
 
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var records: LoadState<RecordsRead> = .loading
@@ -79,14 +78,6 @@ struct AllergiesScreen: View {
         if r.details?["severity"] == "life-threatening" { return 0 }
         if r.details?["severity"] == "severe" { return 1 }
         return 2
-    }
-
-    private func deleteAllergy(_ rec: RecordOut) {
-        // The sheet goes first: a failure is said, with its retry, on the list behind it.
-        edit = nil
-        actions.run("delete|\(rec.id)", "Couldn't delete the record.", deleting: true) {
-            try await repo.api.deleteRecord(fid, rec.id)
-        } onDone: { refresh += 1 }
     }
 
     private func activeBySeverity(_ shown: [RecordOut]) -> [RecordOut] {
@@ -170,12 +161,11 @@ struct AllergiesScreen: View {
                 // The line above says why nothing is shown.
                 EmptyView()
             } else if active.isEmpty && resolved.isEmpty {
-                BlurredPreview(
+                FirstRunCard(
                     title: privateLeftOut ? "No allergies or intolerances shown" : "No known allergies or intolerances",
                     description: privateLeftOut
                         ? "Private entries are left out, so there may be one that isn't on this page."
-                        : "Record an allergy or intolerance so it's on hand for you and your clinicians — like the preview behind this.",
-                    sample: .LIST
+                        : "Record an allergy or intolerance so it's on hand for you and your clinicians."
                 )
             } else {
                 if !active.isEmpty || records.value?.complete != false {
@@ -187,7 +177,7 @@ struct AllergiesScreen: View {
                                 RowItem(
                                     title: r.title,
                                     subtitle: activeSubtitle(r),
-                                    onClick: editable ? { edit = r } : nil
+                                    onClick: { onOpenRecord(r.id) }
                                 )
                             }
                         }
@@ -199,19 +189,14 @@ struct AllergiesScreen: View {
                             RowItem(
                                 title: r.title,
                                 subtitle: resolvedSubtitle(r),
-                                onClick: editable ? { edit = r } : nil
+                                onClick: { onOpenRecord(r.id) }
                             )
                         }
                     }
                 }
             }
         }
-        .actionWriteErrors(actions)
         .background { addDialog(memberId: memberId, preferred: preferred) }
-        .sheet(item: $edit) { rec in editDialog(rec, preferred: preferred) }
-        .onChange(of: fid) { _, _ in edit = nil }
-        .onChange(of: memberId) { _, _ in edit = nil }
-        .onChange(of: editable) { _, _ in edit = nil }
         .loadTask(id: fid, session: session, flags: [], into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $records) {
             recordsReadFor = memberId ?? ""
@@ -247,26 +232,5 @@ struct AllergiesScreen: View {
             )
             .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)")
         }
-    }
-
-    private func editDialog(_ rec: RecordOut, preferred: String) -> some View {
-        AddRecordDialog(
-            memberId: rec.member_id,
-            repo: repo,
-            familyId: fid,
-            session: session, currentSession: currentSession,
-            onDismiss: { edit = nil },
-            onSave: { upd, _ in
-                // An edit is a PATCH: no key. A throw keeps the edit open with its reason
-                // instead of closing as if it had saved.
-                _ = try await repo.api.updateRecord(fid, rec.id, upd)
-                edit = nil
-                refresh += 1
-            },
-            preferredTaxonomy: preferred,
-            existing: rec,
-            onDelete: { deleteAllergy(rec) }
-        )
-        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.formEpoch())")
     }
 }

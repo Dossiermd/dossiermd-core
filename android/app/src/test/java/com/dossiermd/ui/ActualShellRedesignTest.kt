@@ -326,12 +326,10 @@ class ActualShellRedesignTest {
         compose.capture("actual-shell-feature-off-cycle")
         compose.onNodeWithText("Manage features").performClick()
         // The affordance deep-links to the toggles
-        // (`settings?panel=features`), not the Settings root two taps above them. The panel still
-        // names the surface it belongs to through its header eyebrow, so "settings reachable"
-        // is proved on the screen the user actually lands on.
+        // (`settings?panel=features`), not the Settings root two taps above them. So "settings
+        // reachable" is proved on the screen the user actually lands on.
         compose.awaitText("Hide pages you don't need from your menu.")
         compose.onNodeWithText("Choose features", substring = false).assertExists()
-        compose.onNodeWithText("Settings", substring = false).assertExists()
         tab("More").assertIsSelected()
     }
 
@@ -428,7 +426,6 @@ class ActualShellRedesignTest {
         compose.onNodeWithText("switched off", substring = true).performScrollTo().performClick()
         // Same deep link as the feature-off page above: the toggles, not the Settings root.
         compose.awaitText("Hide pages you don't need from your menu.")
-        compose.onNodeWithText("Settings", substring = false).assertExists()
     }
     @Test fun landscapeUsesRealRailAndHighContrastMore() {
         render(width = 900, height = 412, contrast = true)
@@ -813,7 +810,7 @@ class ActualShellRedesignTest {
         compose.awaitText("Add a person")
         compose.onNodeWithText("Add a person", substring = false).performClick()
         compose.onNode(isDialog()).assertExists()
-        compose.awaitText("Described by their relation to someone you track")
+        compose.awaitText("Full name")
         compose.waitUntil { PendingAdd.target == null }
         compose.onNodeWithText("Cancel", substring = false).performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
@@ -828,7 +825,7 @@ class ActualShellRedesignTest {
         compose.awaitText("Add a person")
         compose.onNodeWithText("Add a person", substring = false).performClick()
         compose.onNode(isDialog()).assertExists()
-        compose.awaitText("Described by their relation to someone you track")
+        compose.awaitText("Full name")
         Assert.assertTrue(api.requests.none { it.startsWith("POST ") })
     }
 

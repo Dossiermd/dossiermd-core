@@ -1076,6 +1076,20 @@ describe("C dated inspection", () => {
       params?.start && params.start <= "2026-07-01" ? [{...records[0], taken_on: "2026-07-01"}] : []);
     expect(await screen.findByText("0 of 28 days")).toBeTruthy();
   });
+  // Each day square once searched the whole dose list for the start day.
+  it("does not read the whole dose list again for every day of a year", async () => {
+    let reads = 0;
+    const dose = {...records[0], taken_on: "2026-09-01", get status() { reads++; return "taken" as const; }};
+    renderPage({supplements: [{...row, started_on: null}], onboarding: {medications: "done"}});
+    vi.mocked(api.listSupplementIntakes).mockResolvedValue([dose]);
+    const year = await screen.findByRole("tab", {name: "1 year"});
+    await screen.findByText(/of \d+ days/);
+    reads = 0;
+    fireEvent.click(year);
+    await waitFor(() => expect(document.querySelector('[data-history-date="2025-10-01"]')).toBeTruthy());
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThan(365);
+  });
   it("offers no removal in read-only history", async () => {
     await open("viewer");
     expect(await screen.findByText("Time not recorded")).toBeTruthy();

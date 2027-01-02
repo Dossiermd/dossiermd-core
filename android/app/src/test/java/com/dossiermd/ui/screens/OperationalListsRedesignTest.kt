@@ -68,7 +68,6 @@ class OperationalListsRedesignTest {
         compose.runOnIdle { ActivePerson.memberId = "mem-2" }
         compose.renderScreen { ImportDataScreen(vm, testSession(), { documents = true }, { integrations = true }) }
         compose.awaitText("Generic CSV")
-        compose.onNodeWithText("More · Data", substring = false, ignoreCase = true).assertExists()
         compose.awaitText("Importing for Maya Ellison — bring readings in from a file you already have. The sources and history below are Maya Ellison's too.")
         compose.capture("import-list-redesign")
         compose.onNodeWithText("Lab report PDF").performScrollTo().performClick()

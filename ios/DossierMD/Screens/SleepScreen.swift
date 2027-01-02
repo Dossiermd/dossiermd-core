@@ -220,10 +220,9 @@ struct SleepScreen: View {
                 empty: "No sleep entries yet.",
                 onRetry: { refresh += 1 },
                 emptyContent: {
-                    BlurredPreview(
+                    FirstRunCard(
                         title: "No sleep logged yet",
-                        description: "Log a night to start tracking your sleep — duration, quality and trends appear like the preview behind this.",
-                        sample: .CHART
+                        description: "Log a night to start tracking your sleep — duration, quality and trends appear here."
                     )
                 }
             ) { (all: [SleepEntryOut]) in

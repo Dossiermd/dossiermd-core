@@ -81,7 +81,7 @@ fun TravelScreen(
     var destKey by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
 
-    ScreenColumn("Travel health", eyebrow = "Records") {
+    ScreenColumn("Travel health") {
         vaccineTargets.forEach { target ->
             val recordWrite = vaccineMemory.write(target)
             recordWrite.snapshot?.let { frozen ->

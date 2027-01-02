@@ -147,7 +147,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: memberList.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
+        ScreenColumn("Nutrition") {
             ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
@@ -272,7 +272,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
         // A saved copy that starts inside the look-back cannot say the days before it are empty.
         foodBaseline.start <= lookbackStart &&
         onboardingActive(session, "nutrition")
-    ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
+    ScreenColumn("Nutrition") {
         // First-run setup takes over the page for a fresh, editable account whose food diary is
         // still empty (parity with the web page — keyed on entries, not the goal; the whole day
         // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
@@ -284,12 +284,11 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
                 pageKey = "nutrition",
                 icon = Icons.Outlined.Restaurant,
                 title = "Set your daily goals",
-                description = "Set your calorie and macro targets, then log meals against them — your day fills in with rings and trends like the preview behind this.",
+                description = "Set your calorie and macro targets, then log meals against them — your day fills in with rings and trends.",
                 primaryLabel = "Set your daily goals",
                 onPrimary = { editTargets = editableGoal },
                 primaryEnabled = editableGoal != null,
                 onSkip = { vm.markOnboarding("nutrition", "skipped") },
-                sample = SampleKind.RINGS,
             )
             return@ScreenColumn
         }
@@ -1183,10 +1182,9 @@ fun PersonNutritionCard(
     SectionCard("Nutrition") {
         val todayList = entries.filter { it.logged_on == today() }
         if (entries.isEmpty()) {
-            BlurredPreview(
+            FirstRunCard(
                 title = "Nothing logged yet",
-                description = "Add a food to any meal — your calorie ring and macros fill in like the preview behind this.",
-                sample = SampleKind.RINGS,
+                description = "Add a food to any meal — your calorie ring and macros fill in here.",
             )
         } else {
             val kcal = todayList.sumOf { it.nutrients.calories }

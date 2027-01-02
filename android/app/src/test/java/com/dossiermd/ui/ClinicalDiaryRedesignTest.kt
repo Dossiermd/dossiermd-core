@@ -81,7 +81,7 @@ class ClinicalDiaryRedesignTest {
         }
     }
     @Test fun journalLight() { render("journal"); compose.awaitText("A quiet walk after breakfast helped today."); compose.capture("screen-journal-redesign") }
-    @Test fun journalDarkLarge() { render("journal",true,true); compose.awaitText("A quiet walk after breakfast helped today."); compose.capture("screen-journal-redesign-large"); compose.onNodeWithText("Sharing lets them read, never write.",substring=true).performScrollTo(); compose.capture("screen-journal-privacy-large") }
+    @Test fun journalDarkLarge() { render("journal",true,true); compose.awaitText("A quiet walk after breakfast helped today."); compose.capture("screen-journal-redesign-large"); compose.onNodeWithText("Who can see this").performClick(); compose.awaitText("Sharing lets them read, never write. Whoever holds this family's recovery phrase can still restore a backup containing it."); compose.capture("screen-journal-privacy-large") }
     @Test fun episodesLight() { render("episodes"); compose.awaitText("End now"); compose.onNodeWithText("Log episode", substring=false).assertIsDisplayed().assertIsEnabled(); compose.capture("screen-episodes-redesign") }
     @Test fun episodesDarkLarge() { render("episodes",true,true); compose.awaitText("End now"); compose.onNodeWithText("Log episode", substring=false).assertIsDisplayed().assertIsEnabled(); compose.capture("screen-episodes-redesign-large") }
     @Test fun treatmentsLight() { render("treatments"); compose.awaitText("Hide cycle schedule"); compose.onNodeWithText("Add treatment", substring=false).assertIsDisplayed().assertIsEnabled(); compose.capture("screen-treatments-redesign") }
@@ -193,12 +193,11 @@ class ClinicalDiaryRedesignTest {
     }
     @Test fun sharedOtherAdultCanReadButCannotWrite() {
         member("other-user","family"); render("journal")
-        compose.awaitText("Shared with your family · never in reports or shares")
+        compose.awaitText("Shared with your family. Never in reports or shares.")
         compose.onNodeWithText("Save today's entry").assertDoesNotExist()
-        compose.onNodeWithText("Share with my family").assertDoesNotExist()
-        compose.onNodeWithText("History & mood insights",substring=true).performClick()
+        compose.onNodeWithText("Who can see this").assertDoesNotExist()
         compose.awaitText("A quiet walk after breakfast helped today.")
-        compose.onAllNodesWithContentDescription("Delete").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Delete entry for ", substring = true).assertCountEquals(0)
     }
     @Test fun authorizationMustResolveBeforeAnyDiaryRead() {
         member(delay=2_000); render("journal")
@@ -235,18 +234,21 @@ class ClinicalDiaryRedesignTest {
         api.on("$base/journal-entries", "[]", bodyDelayMs=800)
         compose.runOnIdle { ActivePerson.memberId="mem-2" }
         compose.onNodeWithText("A quiet walk after breakfast helped today.").assertDoesNotExist()
-        compose.awaitText("Caregiver access · never in reports or shares")
+        compose.awaitText("Caregivers only. Never in reports or shares.")
     }
     @Test fun visibilityChangeRefreshesAuthorPolicy() {
         api.on("$base/members/mem-1/journal-visibility", """{"member_id":"mem-1","journal_visibility":"family"}""")
-        render("journal"); compose.awaitText("Share with my family")
+        render("journal"); compose.awaitText("Who can see this")
+        compose.onNodeWithText("Who can see this").performClick()
+        compose.awaitText("Share with my family")
         member(visibility="family")
-        compose.onNodeWithText("Share with my family").performScrollTo().performClick()
+        compose.onNodeWithText("Share with my family").performClick()
         compose.awaitText(JournalShareCopy.body("Ellison household"))
         Assert.assertFalse(api.requests.any { it.contains("journal-visibility") })
         compose.onNodeWithText(JournalShareCopy.CONFIRM).performClick()
+        compose.awaitText("Shared with your family. Never in reports or shares.")
+        compose.onNodeWithText("Who can see this").performClick()
         compose.awaitText("Make it private again")
-        compose.shows("Shared with your family · never in reports or shares")
     }
     @Test fun moodCorrectionUpdatesExistingReadingInsteadOfCreatingDuplicate() {
         api.onMethod("$base/measurements/mood","PATCH",gson.toJson(MeasurementOut("mood","mem-1","other","","2026-09-06T08:00:00Z",8.0,custom_metric="mood")))

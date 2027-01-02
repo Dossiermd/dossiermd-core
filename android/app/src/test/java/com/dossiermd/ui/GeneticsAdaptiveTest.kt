@@ -176,7 +176,6 @@ class GeneticsAdaptiveTest {
         }
 
         compose.awaitText("Add a person to start tracking.")
-        compose.shows(STRUCTURED_INTRO)
         assertNoInventedProvenance()
         assertOnlyGets()
     }
@@ -639,7 +638,6 @@ class GeneticsAdaptiveTest {
     }
 
     private fun assertNeutralPersonCopy() {
-        compose.shows(PERSON_INTRO)
         assertNoInventedProvenance()
     }
 
@@ -823,8 +821,6 @@ class GeneticsAdaptiveTest {
         const val VIEWER_DRAFT = "VIEWER-BOUNDARY-DRAFT"
         const val UPDATED_SECOND_NOTE = "Updated segregation review."
         const val PROCESSING_TOGGLE = "Allow processing (off = kept private, recommended)"
-        const val PERSON_INTRO = "Genetic test results for Maya Ellison."
-        const val STRUCTURED_INTRO = "Structured genetic test results."
         const val PULL_REFRESH_TAG = "dossier-pull-to-refresh"
         const val OWNER_DELAY_MS = 750L
         const val AUTH_DELAY_MS = 1_500L

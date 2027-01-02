@@ -96,8 +96,7 @@ private fun DataQualityContent(
     // Read-safe: names beside each finding; the findings have their own read state.
     val memberById = members?.getOrNull().orEmpty().associateBy { it.id }
 
-    ScreenColumn("Data quality", eyebrow = "More · Data",
-        intro = "Find gaps in the record and see what to review.") {
+    ScreenColumn("Data quality") {
         if (quality == null) MutedText("Checking your records…")
         if (quality?.isFailure == true) {
             MutedText("Could not check your records.")

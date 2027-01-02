@@ -192,7 +192,7 @@ fun NewbornScreen(
         ?: memberList.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Newborn log", eyebrow = "Track · Life stages") {
+        ScreenColumn("Newborn log") {
             ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { SectionLoading() }
         }
         return
@@ -258,7 +258,7 @@ private fun NewbornContent(
             })
     }
 
-    ScreenColumn("Newborn log", eyebrow = "Track · Life stages") {
+    ScreenColumn("Newborn log") {
         captures.filter { write -> write.familyId == fid && write.kind == "newborn_log" && write.failureStatus != null &&
             runCatching { com.google.gson.JsonParser.parseString(write.bodyJson).asJsonObject["member_id"].asString == memberId }.getOrDefault(false)
         }.forEach { RefusedCaptureReceipt(repo, it, "Care log refused", "care log") }
@@ -431,12 +431,11 @@ private fun NewbornContent(
 
             }
             if (all.isEmpty()) {
-                BlurredPreview(
+                FirstRunCard(
                     icon = Icons.Outlined.ChildCare,
                     title = "Nothing logged yet",
                     description = "Use the quick-log buttons — a nursing tap starts a timer you " +
                         "finish when done; bottles and nappies log in one tap.",
-                    sample = SampleKind.LIST,
                 )
             } else {
                 // Last 7 day groups, newest first (the list endpoint is already newest-first).

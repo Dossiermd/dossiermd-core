@@ -22,7 +22,7 @@ screens nor a call to their routes. Keep any new surface of this kind behind the
 The phone shell is **Today · Track · add · Records · More**, with the centre position a filled
 action rather than a destination. It replaced a burger drawer in a redesign, then split Track
 into Trends and Records and dropped People from the bar in the 2026-09-29 track split. On 2026-10-09
-the Trends tab was relabelled **Track** (tab, library title and every "Track · …" eyebrow): it is
+the Trends tab was relabelled **Track** (tab and library title): it is
 where things are logged as much as charted, and "Trends" read as an analytics tab that hid Cycle.
 Only the user-facing label changed — routes, `TrendsScreen`, `trendsDests` and the redesign spec still
 say "trends". Lab panels and Nutrition keep their own "Trends" sub-views (those really are charts). This
@@ -136,9 +136,8 @@ existing data, never a second place to enter it.
 | What | Value |
 | --- | --- |
 | Screen gutter | **18dp**, left and right, everywhere |
-| Header block | 12dp top, 12dp bottom, on card with a bottom hairline |
-| Eyebrow → title | 5dp (eyebrow 10.5sp, 0.1em tracking, uppercase, muted-foreground) |
-| Title → intro | 4dp (intro 12sp, muted-foreground, optional) |
+| Header block, pushed page | One line: Back, the title (21sp serif), then the page's action and the person chip; a hub's tabs under it. On card with a bottom hairline |
+| Header block, tab root | 12dp top, 12dp bottom, on card with a bottom hairline; title 24sp, intro 4dp under it |
 | Header → first card | 12dp |
 | Card to card | 10dp (8dp where cards are single-line rows) |
 | Card padding | 16dp horizontal, 12dp vertical (14dp vertical when the first child is a large figure) |
@@ -185,7 +184,10 @@ medical fact (a dose, an immunisation) asks first.
 or a full page (`page = true`) for a long form and for one that shows a link, key or code only once. It
 asks before closing once something was typed, picked or switched; a control of the screen's own reports
 that through `LocalFormChanged`. Only a short question, a warning or a password check for
-one stays centred (`FormDialog`, `ConfirmDialog`).
+one stays centred (`FormDialog`, `ConfirmDialog`). A full page's Back and title share one line.
+
+**Consent.** A statement the person agrees to is a checkbox beside its whole text, unticked at first
+(`ConsentRow`; iOS `CheckboxToggleStyle`), never a switch: a switch changes a setting.
 
 **Font scale.** Screens are drawn at 1.0× and support 2.0×. Rows grow rather than truncate; trailing
 metadata moves under the title once it no longer fits; past 1.6× the bar drops its labels for icons

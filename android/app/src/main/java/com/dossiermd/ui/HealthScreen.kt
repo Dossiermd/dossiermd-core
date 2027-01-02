@@ -321,7 +321,7 @@ private fun HealthConnectContent(
         }
     }
     val syncIntro = src?.last_synced_at?.let { "Last synced ${fmtDateTime(it)}" }
-    if (fullScreen) ScreenColumn("Health Connect", eyebrow = "More · Data", onBack = onBack, intro = syncIntro, titleVariant = ScreenTitleVariant.PROMINENT, footer = { actions() }) { content() }
+    if (fullScreen) ScreenColumn("Health Connect", onBack = onBack, intro = syncIntro, titleVariant = ScreenTitleVariant.PROMINENT, footer = { actions() }) { content() }
     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 

@@ -194,7 +194,6 @@ class SettingsSystemReachabilityTest {
         compose.onNodeWithText("Pixel phone", substring = false).assertDoesNotExist()
         compose.onNodeWithText("Signed-in devices", substring = false).performScrollTo().performClick()
         compose.awaitText("Pixel phone")
-        compose.onNodeWithText("Where you're signed in", substring = false).assertExists()
     }
     @Test fun settingsAndUsersOpenTheCanonicalPlanWithoutChangingSelectedPerson() {
         api.on("$base/usage", com.google.gson.Gson().toJson(portabilityUsageStates()[0]))
@@ -343,8 +342,7 @@ class SettingsSystemReachabilityTest {
         render(testSession(role = "viewer"))
         tab("Records").performClick()
         compose.onNode(hasText("Medical history") and hasClickAction()).performScrollTo().performClick()
-        compose.awaitText("Diagnoses, procedures and bounded episodes on one timeline.")
-        compose.onNode(hasText("Allergies") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Open allergies page") and hasClickAction()).performScrollTo().performClick()
         compose.awaitText("Allergies & intolerances")
         org.junit.Assert.assertEquals("mem-1", ActivePerson.memberId)
         assertTrue(api.requests.all { it.startsWith("GET ") })

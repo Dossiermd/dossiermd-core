@@ -64,10 +64,10 @@ export function newMemberRelationship(
  */
 export const UNSELECTED_RELATIONSHIP = "";
 export const NO_RELATIONSHIP = "none";
-export const RELATIONSHIP_PLACEHOLDER = "Choose relationship";
+export const RELATIONSHIP_PLACEHOLDER = "Choose";
 export const NO_RELATIONSHIP_LABEL = "No relationship recorded";
 /** The "Of" picker's placeholder: nobody is preselected as the anchor of a direct choice. */
-export const RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose person";
+export const RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose";
 
 /** The sentence shown once a direct choice or the explicit no-edge choice is made. */
 export function relationshipPreview(

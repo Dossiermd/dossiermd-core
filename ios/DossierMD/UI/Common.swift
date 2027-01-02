@@ -372,116 +372,13 @@ struct MutedText: View {
     }
 }
 
-// MARK: - Blurred first-run preview
+// MARK: - First-run card
 
-/// The built-in sample visuals drawn — blurred — behind a first-run prompt, so a new user
-/// sees what a screen becomes once they add data. Twin of the web `SampleKind`.
-enum SampleKind {
-    case CHART, RINGS, LIST, CALENDAR
-}
-
-private struct SampleMockCard<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        // Bare (no card chrome) so it can sit inside a SectionCard without nesting cards —
-        // the blurred shapes alone read as "content behind".
-        VStack(alignment: .leading, spacing: 12) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-    }
-}
-
-private struct SampleBar: View {
-    let widthFraction: CGFloat
-    var height: CGFloat = 10
-
-    var body: some View {
-        GeometryReader { g in
-            Capsule()
-                .fill(Color.brandMutedFg.opacity(0.18))
-                .frame(width: g.size.width * widthFraction, height: height)
-        }
-        .frame(height: height)
-    }
-}
-
-private struct SampleMock: View {
-    let kind: SampleKind
-
-    private var accent: Color { Color.brandPrimary.opacity(0.45) }
-
-    var body: some View {
-        switch kind {
-        case .CHART:
-            SampleMockCard {
-                SampleBar(widthFraction: 0.4)
-                let heights: [CGFloat] = [28, 44, 36, 56, 40, 64, 48, 72, 52, 80]
-                HStack(alignment: .bottom, spacing: 6) {
-                    ForEach(Array(heights.enumerated()), id: \.offset) { _, h in
-                        UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-                            .fill(accent)
-                            .frame(height: h)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                .frame(height: 96, alignment: .bottom)
-            }
-        case .RINGS:
-            SampleMockCard {
-                HStack(spacing: 16) {
-                    Circle()
-                        .fill(Color.brandPrimary.opacity(0.20))
-                        .frame(width: 72, height: 72)
-                    VStack(alignment: .leading, spacing: 10) {
-                        SampleBar(widthFraction: 0.7)
-                        SampleBar(widthFraction: 0.45)
-                        SampleBar(widthFraction: 0.6)
-                    }
-                }
-            }
-        case .LIST:
-            SampleMockCard {
-                let widths: [CGFloat] = [0.9, 0.6, 0.75, 0.5]
-                ForEach(0..<4, id: \.self) { i in
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(Color.brandPrimary.opacity(0.12))
-                            .frame(width: 40, height: 40)
-                        VStack(alignment: .leading, spacing: 6) {
-                            SampleBar(widthFraction: widths[i])
-                            SampleBar(widthFraction: 0.3, height: 8)
-                        }
-                    }
-                }
-            }
-        case .CALENDAR:
-            SampleMockCard {
-                SampleBar(widthFraction: 0.35)
-                ForEach(0..<5, id: \.self) { row in
-                    HStack(spacing: 6) {
-                        ForEach(0..<7, id: \.self) { col in
-                            let on = (row * 7 + col) % 5 == 0
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(on ? accent : Color.brandMutedFg.opacity(0.10))
-                                .frame(height: 22)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A first-run "empty" state that previews the screen filled with (blurred, decorative)
-/// sample data — the iOS twin of the web/Android `BlurredPreview` (one concept, one
-/// component). The blurred layer is hidden from accessibility, so VoiceOver only sees the
-/// prompt.
-struct BlurredPreview<Action: View>: View {
+/// A first-run "empty" state: what the page is for, and the one action that starts it.
+/// Twin of Android `FirstRunCard` (ui/Common.kt); web's is `BlurredPreview`.
+struct FirstRunCard<Action: View>: View {
     let title: String
     var description: String? = nil
-    var sample: SampleKind = .CHART
     /// SF Symbol name.
     var icon: String? = nil
     let action: Action?
@@ -489,62 +386,44 @@ struct BlurredPreview<Action: View>: View {
     init(
         title: String,
         description: String? = nil,
-        sample: SampleKind = .CHART,
         icon: String? = nil,
         @ViewBuilder action: () -> Action
     ) {
         self.title = title
         self.description = description
-        self.sample = sample
         self.icon = icon
         self.action = action()
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            SampleMock(kind: sample)
-                .blur(radius: 8)
-                .accessibilityHidden(true)
-            VStack(spacing: 8) {
+        SectionCard {
+            HStack(spacing: 12) {
                 if let icon {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.brandPrimary.opacity(0.10))
-                            .frame(width: 44, height: 44)
-                        Image(systemName: icon)
-                            .font(.system(size: 18))
-                            .foregroundStyle(Color.brandPrimary)
-                    }
-                    .accessibilityHidden(true)
+                    Image(systemName: icon)
+                        .font(.system(size: 18))
+                        .foregroundStyle(Color.brandPrimary)
+                        .frame(width: 44, height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.brandPrimary.opacity(0.10)))
+                        .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(.headline)
                     .fontWeight(.semibold)
-                    .multilineTextAlignment(.center)
-                if let description {
-                    Text(description)
-                        .font(.footnote)
-                        .foregroundStyle(Color.brandMutedFg)
-                        .multilineTextAlignment(.center)
-                }
-                if let action { action }
             }
-            .padding(24)
-            .frame(maxWidth: 320)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color.brandCard))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.brandBorder, lineWidth: 1))
-            .padding(.horizontal, 16)
-            .padding(.top, 24)
+            if let description {
+                Text(description)
+                    .font(.footnote)
+                    .foregroundStyle(Color.brandMutedFg)
+            }
+            if let action { action }
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
-extension BlurredPreview where Action == EmptyView {
-    init(title: String, description: String? = nil, sample: SampleKind = .CHART, icon: String? = nil) {
+extension FirstRunCard where Action == EmptyView {
+    init(title: String, description: String? = nil, icon: String? = nil) {
         self.title = title
         self.description = description
-        self.sample = sample
         self.icon = icon
         self.action = nil
     }
@@ -644,9 +523,12 @@ private struct FieldChrome<Input: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: onCover ? 6 : 4) {
-            Text(label)
-                .font(onCover ? .subheadline.weight(.semibold) : .caption)
-                .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
+            // Empty where the same words already stand above the field; the caller names it for VoiceOver.
+            if !label.isEmpty {
+                Text(label)
+                    .font(onCover ? .subheadline.weight(.semibold) : .caption)
+                    .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
+            }
             input
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -664,16 +546,19 @@ struct Field: View {
     @Binding var text: String
     var placeholder: String = ""
     var keyboard: UIKeyboardType = .default
+    /// False where the words inside the box say enough, such as a search; VoiceOver still says them.
+    var showLabel = true
 
-    init(_ label: String, text: Binding<String>, placeholder: String = "", keyboard: UIKeyboardType = .default) {
+    init(_ label: String, text: Binding<String>, placeholder: String = "", keyboard: UIKeyboardType = .default, showLabel: Bool = true) {
         self.label = label
         self._text = text
         self.placeholder = placeholder
         self.keyboard = keyboard
+        self.showLabel = showLabel
     }
 
     var body: some View {
-        FieldChrome(label: label) {
+        FieldChrome(label: showLabel ? label : "") {
             // Without its own name, VoiceOver would call the field by the example shown inside it.
             TextField(placeholder.isEmpty ? label : placeholder, text: $text)
                 .keyboardType(keyboard)
@@ -687,17 +572,21 @@ struct MultilineField: View {
     let label: String
     @Binding var text: String
     var minLines: Int = 3
+    /// An example shown inside the empty field.
+    var placeholder: String? = nil
 
-    init(_ label: String, text: Binding<String>, minLines: Int = 3) {
+    init(_ label: String, text: Binding<String>, minLines: Int = 3, placeholder: String? = nil) {
         self.label = label
         self._text = text
         self.minLines = minLines
+        self.placeholder = placeholder
     }
 
     var body: some View {
         FieldChrome(label: label) {
-            TextField(label, text: $text, axis: .vertical)
+            TextField(placeholder ?? label, text: $text, axis: .vertical)
                 .lineLimit(minLines...max(minLines, 6))
+                .accessibilityLabel(label)
         }
     }
 }
@@ -1076,7 +965,7 @@ private struct ToastModifier: ViewModifier {
 
 /// Loading/error/empty/content switch for a fetched list — the Android `ListState` twin over
 /// `LoadState` (nil-loading `Result` on Android). A caller can supply a richer empty (e.g. a
-/// blurred first-run preview); else the standard centered EmptyState. `onRetry` is required, so
+/// first-run card); else the standard centered EmptyState. `onRetry` is required, so
 /// no list can fail without a way to read it again; it must re-run the read behind `state`.
 struct ListState<T, Content: View, Empty: View>: View {
     let state: LoadState<T>

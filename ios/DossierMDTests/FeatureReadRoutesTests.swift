@@ -545,7 +545,7 @@ import XCTest
     }
 
     func testRecordCatalogueUsesActualPersonHistoryAndAllergyEditors() async throws {
-        for (route, action) in [("person/member-1", "Add record"), ("medical-history/member-1", "Add a record"), ("allergies/member-1", "Add allergy or intolerance")] {
+        for (route, action) in [("person/member-1", "Add record"), ("medical-history/member-1", "Add a condition or diagnosis"), ("allergies/member-1", "Add allergy or intolerance")] {
             let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: [], operatorFlags: ["labs": false])
             defer { shell.close() }
             RecoveryURLProtocol.route("/members/member-1", .init(body: #"{"id":"member-1","display_name":"Sam Rivera","is_self":true,"journal_visibility":"private"}"#))

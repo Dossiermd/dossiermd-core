@@ -62,10 +62,6 @@ class CareTeamListStateTest {
         awaitGate(gate)
 
         compose.onNodeWithText("Care team", substring = false).assertExists()
-        compose.onNodeWithText(
-            "Everyone involved in this family's care, grouped by specialty.",
-            substring = false,
-        ).assertExists()
         compose.onNodeWithContentDescription(LOADING_DESCRIPTION).assertExists()
         compose.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
             .assertCountEquals(0)

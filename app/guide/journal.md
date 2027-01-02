@@ -102,9 +102,13 @@ match the server's `_percentile` in `services/triggers.py`, so the on-device cor
 the server-side trigger finder dichotomise sleep identically). `night_of` is the morning you
 woke, so it IS that journal day's date — no offset. Costs no model change and keeps the
 journal's privacy posture: it's computed on-device from data the screen already holds. All three clients:
-guided compose (rotating prompt + mood + curated factor-tag chips + a searchable condition
-picker over the person's records), a Mood insights card, condition chips on entries, and a
-`journal` reminder. Web additionally has the mood-coloured 13-week calendar + a mood-trend
+today's entry open at the top (`journalQuestion`, the moods in one row, the rotating prompt inside the
+empty field, factor-tag chips and a searchable condition picker over the person's records), then the
+recent entries, a Mood insights card, condition chips on entries, and a
+`journal` reminder. Where the writer is a caregiver of someone without a login, the question, the prompts
+(`promptsAbout`) and the privacy copy name that person, never "you". On the phones "Who can see this" is a
+line that opens a sheet; what still needs the person (words not shared or locked yet, no key, an error)
+stays on the page itself. Web additionally has the mood-coloured 13-week calendar + a mood-trend
 sparkline + search/tag/condition filters; the mobile mood-calendar heatmap stays a web-only
 follow-on (tracked as an issue). Web: `/journal` (flag `journal`, Track
 nav, hideable-features registry); the bell deep-links journal reminders to the page.

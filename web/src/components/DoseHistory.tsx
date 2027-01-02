@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import type { useDateGrid } from "@/components/DateGrid";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DOSE_DAY_LABEL, doseDaySummary, gridMonthLabels, outsideRegimen, weekColumns, type DoseDayLook } from "@/lib/doseHistory";
+import { DOSE_DAY_LABEL, doseDaySummary, effectiveStart, gridMonthLabels, outsideRegimen, weekColumns, type DoseDayLook } from "@/lib/doseHistory";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useNewestInView } from "@/lib/newestInView";
 import type { ReadState } from "@/lib/readState";
@@ -157,7 +157,7 @@ export function DoseDayCard({ date, today, personName, supplement, history, canE
           <p className="font-semibold">{date === today ? "Today, " : ""}{heading}</p>
           <p className="text-[13px] text-muted-foreground">
             {history.state === "pending" ? "Loading dose history…" : history.state === "unavailable" ? "Dose history is unavailable for this day."
-              : doseDaySummary(supplement, rows, date, outsideRegimen(supplement, all, date, anchor), anchor)}
+              : doseDaySummary(supplement, rows, date, outsideRegimen(supplement, effectiveStart(supplement, all, anchor), date), anchor)}
           </p>
         </div>
         {steps && <>

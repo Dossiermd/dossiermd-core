@@ -5,6 +5,7 @@ import {
   defaultWidth,
   draftProblem,
   draftToTile,
+  hubPageName,
   hubPath,
   hubWindowKey,
   hubWindowToSel,
@@ -222,4 +223,9 @@ describe("hub ids, links and favourites", () => {
     );
     expect(savedHubRedirect("abc", "abc")).toBeNull();
   });
+});
+
+it("names a condition's page without repeating the condition beside it", () => {
+  expect(hubPageName("Diabetes — Type 1 diabetes", "Type 1 diabetes")).toBe("Diabetes page");
+  expect(hubPageName("My diabetes", "Type 1 diabetes")).toBe("My diabetes page");
 });

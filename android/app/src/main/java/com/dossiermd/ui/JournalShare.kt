@@ -3,8 +3,8 @@ package com.dossiermd.ui
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +24,7 @@ import com.dossiermd.security.VaultCustody
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -153,10 +154,12 @@ internal suspend fun changeJournalWords(
     return if (visibility == "family") journalWordsFromElsewhere(own, userId) else emptyList()
 }
 
-/** Outlives the card, which goes away while the people are read again. */
+/** Outlives the composable, which goes away while the people are read again. */
 internal class JournalShareState {
     var busy by mutableStateOf(false)
     var asking by mutableStateOf(false)
+    /** The "Who can see this" sheet. */
+    var open by mutableStateOf(false)
     var progress by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
     /** What the last sharing left out, also from before the entries on screen. */
@@ -168,16 +171,16 @@ internal class JournalShareState {
 }
 
 /**
- * Who can see this journal: shown to the AUTHOR, or an unclaimed person's caregiver ([authorUserId]
+ * Who can see this journal, as a sheet, and on the page itself whatever still needs the person: shown to the AUTHOR, or an unclaimed person's caregiver ([authorUserId]
  * null), only.
  *
  * The author's words are sealed with their own key, so sharing also saves them again in a form the
- * family can read, and making the journal private seals them again. The card finishes either one
- * when the journal is next opened. That includes words a caregiver wrote before the person claimed
+ * family can read, and making the journal private seals them again. This finishes either one
+ * when the journal is next opened, also while the sheet is closed. That includes words a caregiver wrote before the person claimed
  * the journal. Until then those stay unsealed, so the copy doesn't claim nobody else can read them.
  */
 @Composable
-internal fun JournalVisibilityCard(
+internal fun JournalVisibility(
     repo: DossierMDRepository,
     context: Context,
     scope: CoroutineScope,
@@ -218,6 +221,7 @@ internal fun JournalVisibilityCard(
                     ) else if (switched) state.error = JournalShareCopy.NO_KEY
                 }
                 state.asking = false
+                if (switched) state.open = false
                 onChanged()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -227,7 +231,7 @@ internal fun JournalVisibilityCard(
                 }
                 // A finish that nobody asked for stays quiet: the card still says what is left.
                 if (switched) state.error = if (stage == JournalShareCopy.FAILED) stage else friendlyWriteError(e, stage)
-                if (stage == JournalShareCopy.FAILED && switched) { state.asking = false; onChanged() }
+                if (stage == JournalShareCopy.FAILED && switched) { state.asking = false; state.open = false; onChanged() }
             } finally {
                 state.busy = false
                 state.progress = null
@@ -255,27 +259,50 @@ internal fun JournalVisibilityCard(
         run(value, switched = false)
     }
 
-    SectionCard("Who can see this") {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MutedText(
-                if (authorUserId == null) "Caregivers with editing access can read and write until this person claims their own account."
-                else if (shared) "Anyone in your family can read your entries. Only you can write them."
-                else "Only you can open this journal in the app."
-            )
-            if (state.busy) {
-                state.progress?.takeIf { !state.asking }?.let { MutedText(it) }
-            } else if (left.isNotEmpty()) {
-                Text(if (shared) JournalShareCopy.NOT_SHARED else JournalShareCopy.NOT_LOCKED, style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { if (shared && !agreed) state.asking = true else run(value, switched = true) }) {
-                    Text(if (shared) JournalShareCopy.SHARE_HERE else JournalShareCopy.LOCK_HERE)
-                }
+    val latestElsewhere = elsewhere.maxOfOrNull { it.entry_date }
+    val needsAttention = (state.busy && state.progress != null) || left.isNotEmpty() || latestElsewhere != null || needsKey || state.error != null
+    val attention: @Composable () -> Unit = {
+        if (state.busy) {
+            state.progress?.takeIf { !state.asking }?.let { MutedText(it) }
+        } else if (left.isNotEmpty()) {
+            Text(if (shared) JournalShareCopy.NOT_SHARED else JournalShareCopy.NOT_LOCKED, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = { if (shared && !agreed) state.asking = true else run(value, switched = true) }) {
+                Text(if (shared) JournalShareCopy.SHARE_HERE else JournalShareCopy.LOCK_HERE)
             }
-            elsewhere.maxOfOrNull { it.entry_date }?.let {
-                Text(JournalElsewhereCopy.notShared(elsewhere.size, fmtDate(it)), style = MaterialTheme.typography.bodyMedium)
+        }
+        latestElsewhere?.let {
+            Text(JournalElsewhereCopy.notShared(elsewhere.size, fmtDate(it)), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (needsKey && state.error != JournalShareCopy.NO_KEY) Text(JournalShareCopy.NO_KEY, style = MaterialTheme.typography.bodyMedium)
+        state.error?.takeIf { !state.asking }?.let { WriteError(it) }
+    }
+
+    if (!state.open && needsAttention) SectionCard("Who can see this") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { attention() }
+    }
+    if (state.open) FormSheet(
+        asksToDiscard = false,
+        busy = state.busy,
+        onDismissRequest = { state.open = false },
+        title = { Text("Who can see this") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (authorUserId == null) {
+                        (if (shared) "Anyone in your family can read these entries. " else "") +
+                            "Caregivers with editing access can read and write until ${member.display_name} has their own account."
+                    } else if (shared) "Anyone in your family can read your entries. Only you can write them."
+                    else "Only you can open this journal in the app."
+                )
+                attention()
+                MutedText(
+                    "Sharing lets them read, never write. Whoever holds this family's recovery phrase " +
+                        "can still restore a backup containing it."
+                )
             }
-            if (needsKey && state.error != JournalShareCopy.NO_KEY) Text(JournalShareCopy.NO_KEY, style = MaterialTheme.typography.bodyMedium)
-            state.error?.takeIf { !state.asking }?.let { WriteError(it) }
-            Spacer(Modifier.height(8.dp))
+        },
+        dismissButton = { TextButton(enabled = !state.busy, onClick = { state.open = false }) { Text("Close") } },
+        confirmButton = {
             OutlinedButton(
                 enabled = !state.busy,
                 onClick = {
@@ -284,17 +311,10 @@ internal fun JournalVisibilityCard(
                     else { state.error = null; state.asking = true }
                 },
             ) {
-                Text(if (shared) "Make it private again" else "Share with my family")
+                Text(if (shared) "Make it private again" else if (authorUserId == null) "Share with the family" else "Share with my family")
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Sharing lets them read, never write. Whoever holds this family's recovery phrase " +
-                    "can still restore a backup containing it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+        },
+    )
     if (state.asking) {
         ConfirmDialog(
             title = JournalShareCopy.title(unitName),

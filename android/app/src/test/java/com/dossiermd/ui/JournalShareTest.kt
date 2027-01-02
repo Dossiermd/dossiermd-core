@@ -88,16 +88,21 @@ class JournalShareTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(label) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(label).performScrollTo().performClick()
     }
+    private fun tapInSheet(label: String) {
+        tap("Who can see this")
+        compose.awaitText(label)
+        compose.onNodeWithText(label).performClick()
+    }
     private fun agreed() = JournalShareAgreement.given(context, "user-1", FAMILY_ID, "mem-1")
 
     @Test fun sharingAsksFirstThenSendsTheWordsOldestFirst() {
         rows = listOf(sealed(6), sealed(5))
         render()
-        tap("Share with my family")
+        tapInSheet("Share with my family")
         compose.awaitText(JournalShareCopy.body("Ellison household"))
         assertFalse(api.requests.any { it.startsWith("PATCH") || it.startsWith("POST") })
         compose.onNodeWithText(JournalShareCopy.CONFIRM).performClick()
-        compose.awaitText("Make it private again")
+        compose.awaitText("Shared with your family. Never in reports or shares.")
         until { sent.size == 2 }
         assertEquals(listOf(JournalWordsItem("e5", "r5", text = "words 5"), JournalWordsItem("e6", "r6", text = "words 6")), sent.toList())
         assertTrue(agreed())
@@ -144,7 +149,7 @@ class JournalShareTest {
         JournalShareAgreement.set(context, "user-1", FAMILY_ID, "mem-1", true)
         rows = listOf(plain(6))
         render()
-        tap("Make it private again")
+        tapInSheet("Make it private again")
         until { sent.size == 1 }
         val writes = api.requests.filter { it.startsWith("PATCH") || it.startsWith("POST") }
         assertTrue(writes.first().contains("journal-visibility"))
@@ -168,7 +173,7 @@ class JournalShareTest {
         rows = listOf(plain(6))
         VaultCustody.clearAll()
         render()
-        tap("Make it private again")
+        tapInSheet("Make it private again")
         compose.awaitText(JournalShareCopy.NO_KEY)
         assertEquals("private", visibility)
         assertTrue(sent.isEmpty())

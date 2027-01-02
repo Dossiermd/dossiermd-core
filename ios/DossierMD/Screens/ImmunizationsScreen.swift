@@ -715,7 +715,7 @@ struct ImmunizationsScreen: View {
                     session: session,
                     pageKey: IMMUNIZATIONS_ONBOARDING_KEY,
                     title: "Record a vaccination",
-                    description: "Add the doses already given and see what's due next — the schedule fills in like the preview behind this.",
+                    description: "Add the doses already given and see what's due next — the schedule fills in here.",
                     primaryLabel: "Record a dose",
                     onPrimary: { onMarkOnboarding?("done"); setupAnswered = true; openForm = true },
                     onSkip: { onMarkOnboarding?("skipped"); setupAnswered = true },

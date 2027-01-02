@@ -6,11 +6,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.design.LocalScreenBack
 import com.dossiermd.ui.design.LocalScreenTrailing
+import com.dossiermd.ui.design.SCREEN_HEADER_TAG
 import com.dossiermd.ui.design.ScreenHeader
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,6 +148,46 @@ class ScreenHeaderTrailingTest {
         val introBottom = compose.onNodeWithText(LONG_INTRO).bounds().bottom
         val actionBottom = compose.onNodeWithText(ACTION, substring = false).bounds().bottom
         assertEquals("the action must stay level with the last line of text", introBottom, actionBottom, 8f)
+    }
+
+    @Test fun aPushedPageKeepsBackTitleAndChipOnOneLine() {
+        compose.renderScreen(trailing = chip) {
+            CompositionLocalProvider(LocalScreenBack provides {}) {
+                ScreenColumn("Treatment cycles", intro = "2 waiting on you") {}
+            }
+        }
+
+        val title = compose.onNodeWithText("Treatment cycles").bounds()
+        listOf(compose.onNodeWithContentDescription("Back"), compose.onNodeWithText(CHIP)).forEach {
+            assertEquals("one line", title.center.y, it.bounds().center.y, 2f)
+        }
+        // The sentence is the page's first line, not the header's second.
+        compose.onNode(hasText("2 waiting on you") and hasAnyAncestor(hasTestTag(SCREEN_HEADER_TAG))).assertDoesNotExist()
+        compose.onNodeWithText("2 waiting on you").assertIsDisplayed()
+    }
+
+    @Test fun aPushedPageMovesItsActionsUnderATitleTheyWouldCut() {
+        compose.renderScreen(fontScale = 2f, trailing = chip) {
+            CompositionLocalProvider(LocalScreenBack provides {}) {
+                ScreenHeader(title = "Measurements", trailing = { TextButton(onClick = {}) { Text(ACTION) } })
+            }
+        }
+
+        val titleBottom = compose.onNodeWithText("Measurements").bounds().bottom
+        assertTrue(compose.onNodeWithText(CHIP).bounds().top >= titleBottom)
+        assertTrue(compose.onNodeWithText(ACTION).bounds().top >= titleBottom)
+    }
+
+    @Test fun aPushedPageMovesItsActionsUnderALongTitle() {
+        // Every word fits beside the actions, but the whole name does not: it must be readable.
+        val name = "Full blood count and differential with film"
+        compose.renderScreen(trailing = chip) {
+            CompositionLocalProvider(LocalScreenBack provides {}) {
+                ScreenHeader(title = name, trailing = { TextButton(onClick = {}) { Text(ACTION) } })
+            }
+        }
+
+        assertTrue(compose.onNodeWithText(CHIP).bounds().top >= compose.onNodeWithText(name).bounds().bottom)
     }
 
     private fun SemanticsNodeInteraction.bounds() = fetchSemanticsNode().boundsInRoot

@@ -75,9 +75,9 @@ class HeaderTitleGeometryTest {
 
         val style = titleLayout("Maya Ellison").layoutInput.style
         assertTrue(style.fontSize.isSp)
-        assertEquals(23f, style.fontSize.value, 0f)
+        assertEquals(21f, style.fontSize.value, 0f)
         assertTrue(style.lineHeight.isSp)
-        assertEquals(25.3f, style.lineHeight.value, 0.001f)
+        assertEquals(26.25f, style.lineHeight.value, 0.001f)
     }
 
     @Test fun todayTitleUsesTheHomeGeometry() {

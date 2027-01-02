@@ -45,13 +45,8 @@ struct YearReviewScreen: View {
             .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { try await repo.api.members(fid) }
         } else {
             let mid = memberId!
-            let person = memberList?.first { $0.id == mid }
 
             ScreenColumn("Year in review") {
-                MutedText(
-                    person.map { "The last 12 months of \($0.display_name)'s health data, summarised." }
-                        ?? "The last 12 months, summarised."
-                )
                 if yearReadFailed {
                     // A year summarised as zero is the most demoralising thing this page can say.
                     // The old gate covered four of the six reads and `LoadState.value` is nil for

@@ -141,13 +141,17 @@ private let MEMBER_PATH_ROUTE_BASES: Set<String> = [
 ]
 
 private let MEMBER_QUERY_ROUTE_BASES: Set<String> = ["calendar", "documents"]
+/// A family history names its subject the same way; a relative opened from it is not one.
+private func carriesMemberQuery(_ base: String, _ args: [String]) -> Bool {
+    MEMBER_QUERY_ROUTE_BASES.contains(base) || (base == Dest.History.route && args.isEmpty)
+}
 private let EXERCISE_SUBROUTES: Set<String> = ["strength", "cardio", "classes", "sport"]
 
 /// The explicit member carried by a scoped route. Path-scoped screens use their first segment;
 /// Calendar/Documents use `?member=` because their path segment has another meaning.
 func explicitMemberId(in route: String) -> String? {
     let parsed = parseRoute(route)
-    if MEMBER_QUERY_ROUTE_BASES.contains(parsed.base) {
+    if carriesMemberQuery(parsed.base, parsed.args) {
         return parsed.query["member"].flatMap { $0.isEmpty ? nil : $0 }
     }
     guard MEMBER_PATH_ROUTE_BASES.contains(parsed.base),
@@ -171,7 +175,7 @@ func routeReplacingMember(_ route: String, with memberId: String) -> String? {
     guard !memberId.isEmpty else { return nil }
     if explicitMemberId(in: route) == memberId { return route }
 
-    if MEMBER_QUERY_ROUTE_BASES.contains(parsed.base) {
+    if carriesMemberQuery(parsed.base, parsed.args) {
         // An exact event belongs to its original member. A deliberate global-person change
         // leaves that event behind and opens the newly selected person's calendar instead.
         let path = parsed.base == "calendar" && !parsed.args.isEmpty

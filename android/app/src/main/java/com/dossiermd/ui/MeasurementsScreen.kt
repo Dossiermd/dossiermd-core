@@ -142,7 +142,7 @@ private fun MeasurementsContent(
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: memberList.firstOrNull()?.id
 
     if (memberId == null) {
-        ScreenColumn("Measurements", eyebrow = "Track · Measurements") {
+        ScreenColumn("Measurements") {
             ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
@@ -754,10 +754,9 @@ private fun MeasurementsContent(
                         OutlinedButton(onClick = { pickWindow(TimeRangeSel(preset = fit)) }) { Text(showWindowLabel(fit)) }
                     }
                 } else {
-                    BlurredPreview(
+                    FirstRunCard(
                         title = if (cached) "No cached readings in this range" else "No readings in this range",
                         description = if (cached) "Connect to check your full history." else "Log a reading — or widen the window above — to start charting.",
-                        sample = SampleKind.CHART,
                     )
                 }
                 // The total is about the series, not the window.

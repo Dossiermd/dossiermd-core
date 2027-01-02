@@ -1127,12 +1127,14 @@ struct AddRecordDialog: View {
             if let notice { Text(notice).font(.subheadline).accessibilityAddTraits(.updatesFrequently) }
             if let onDelete { DeleteRow(noun: "record", onDelete: onDelete).disabled(submit.saving || offlineState.offline) }
             // The type is chosen on create only; an edit keeps the record's type (twin: web RecordForm).
-            if existing == nil && allowedTypes.count > 1 {
-                if allowedTypes.count <= 3 {
+            // A kept draft of another type stays changeable on a form opened for one type.
+            let offered = allowedTypes.contains(type) ? allowedTypes : [type] + allowedTypes
+            if existing == nil && offered.count > 1 {
+                if offered.count <= 3 {
                     MutedText("Type")
-                    ChipRow(options: allowedTypes.map { ($0, label($0)) }, selected: type) { type = $0 }
+                    ChipRow(options: offered.map { ($0, label($0)) }, selected: type) { type = $0 }
                 } else {
-                    SearchablePickerField(label: "Type", value: type, options: allowedTypes.map { ($0, label($0)) }, onPick: { type = $0 })
+                    SearchablePickerField(label: "Type", value: type, options: offered.map { ($0, label($0)) }, onPick: { type = $0 })
                 }
             }
             Field(isMed ? "Medication" : "Title", text: Binding(get: { title }, set: {

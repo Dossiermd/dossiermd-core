@@ -1,6 +1,8 @@
 package com.dossiermd.ui.screens
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.dossiermd.ui.performClick
@@ -25,18 +27,56 @@ class MedicalHistoryRedesignTest {
     @Before fun setup() { api = FakeApi(); ActivePerson.memberId = null }
     @After fun teardown() { ActivePerson.memberId = null; api.stop() }
 
-    @Test fun sectionsKeepDiagnosesProceduresAndBoundedEpisodesDistinct() {
+    @Test fun conditionsAndAllergiesAreTheTwoCardsAboveTheTimeline() {
         val records = listOf(
             RecordOut("resolved", "mem-1", "condition", title = "Past condition", ended_on = "2020-01-01"),
             RecordOut("procedure", "mem-1", "procedure", title = "Cholecystectomy", occurred_on = "2021-02-08"),
-            RecordOut("active", "mem-1", "condition", title = "Hypertension"),
+            RecordOut("active", "mem-1", "condition", title = "Hypertension", occurred_on = "2017-11-01"),
+            RecordOut("mild", "mem-1", "intolerance", title = "Lactose"),
+            RecordOut("severe", "mem-1", "allergy", title = "Peanuts", details = mapOf("severity" to "severe", "reaction" to "Anaphylaxis")),
         )
-        val episodes = listOf(EpisodeOut("e", "mem-1", "2026-01-13T00:00:00Z", "2026-01-19T00:00:00Z", kind = "illness"))
-        val sections = medicalHistorySections(records, episodes, { "Robert" })
-        Assert.assertEquals(listOf("Conditions & diagnoses", "Surgeries & procedures", "Episodes"), sections.map { it.label })
-        Assert.assertEquals("Hypertension", sections.first().rows.first().title)
-        Assert.assertEquals(RowTrail.Tag("Ongoing", Tone.OCHRE), sections.first().rows.first().trail)
-        Assert.assertEquals(RowTrail.Plain("6 d"), sections.last().rows.single().trail)
+        val sections = medicalHistorySections("mem-1", records)
+        Assert.assertEquals(listOf("Conditions", "Allergies"), sections.map { it.label })
+        Assert.assertEquals(listOf("Hypertension"), sections[0].rows.map { it.title })
+        Assert.assertEquals("Since ${fmtDate("2017-11-01")}", sections[0].rows.single().subtitle)
+        Assert.assertEquals(RowTrail.Tag("Ongoing", Tone.OCHRE), sections[0].rows.single().trail)
+        Assert.assertEquals(listOf("Peanuts" to "Anaphylaxis · Severe", "Lactose" to "Intolerance"), sections[1].rows.map { it.title to it.subtitle })
+
+        val all = medicalHistorySections("mem-1", records, showResolved = true).first().rows
+        Assert.assertEquals(listOf("Hypertension", "Past condition"), all.map { it.title })
+        Assert.assertEquals(RowTrail.Tag("Resolved", Tone.MUTED), all.last().trail)
+    }
+
+    @Test fun anUnfinishedReadNeverSaysThereAreNone() {
+        Assert.assertEquals(emptyList<String>(), medicalHistorySections("mem-1", emptyList(), complete = false).map { it.label })
+        Assert.assertEquals(listOf("Conditions", "Allergies"), medicalHistorySections("mem-1", emptyList()).map { it.label })
+    }
+
+    @Test fun aLeftOutPrivateEntryIsNeverReadAsNoneCurrent() {
+        com.dossiermd.ui.PrivateOmitted.clear()
+        com.dossiermd.ui.PrivateOmitted.note("/families/$FAMILY_ID/records?member_id=mem-1", omitted = true)
+        val over = RecordOut("a", "mem-1", "allergy", title = "Peanuts", ended_on = "2020-02-01")
+        try {
+            compose.setContent { com.dossiermd.ui.design.RecordListBody(medicalHistorySections("mem-1", listOf(over))) }
+            Assert.assertEquals(2, compose.countOf("None shown. Private entries are left out."))
+            Assert.assertEquals(0, compose.countOf("None current."))
+        } finally { com.dossiermd.ui.PrivateOmitted.clear() }
+    }
+
+    @Test fun aRecordsFactsReadAsLabelsAndNeverShowReservedKeys() {
+        val condition = RecordOut("c", "mem-1", "condition", title = "Type 1 diabetes", occurred_on = "2026-06-11",
+            code_system = "ICD-10", code = "E10", code_display = "Type 1 diabetes", body = "Diagnosed at the clinic")
+        Assert.assertEquals(listOf("Since", "Code", "Notes"), recordFacts(condition).map { it.first })
+        Assert.assertEquals(fmtDate("2026-06-11"), recordFacts(condition).first().second)
+        val allergy = RecordOut("a", "mem-1", "allergy", title = "Peanuts", body = "Use the pen",
+            details = mapOf("severity" to "life-threatening", "reaction" to "Anaphylaxis", "pattern" to "perennial"))
+        Assert.assertEquals(listOf("Reaction" to "Anaphylaxis", "Pattern" to "Perennial (year-round)", "What to do" to "Use the pen"), recordFacts(allergy).take(3))
+        Assert.assertEquals("Life-threatening" to Tone.CLAY, recordTag(allergy))
+        val over = allergy.copy(ended_on = "2020-02-01")
+        Assert.assertEquals("Resolved" to Tone.MUTED, recordTag(over))
+        Assert.assertTrue("Severity" to "Life-threatening" in recordFacts(over))
+        val visit = RecordOut("i", "mem-1", "incident", title = "Fall", details = mapOf("er_visit" to "true"))
+        Assert.assertTrue("A&E / ER visit" to "Yes" in recordFacts(visit))
     }
 
     @Test fun populatedHistoryRetainsRecordDetailsAndFullTimeline() {
@@ -52,34 +92,29 @@ class MedicalHistoryRedesignTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
         compose.awaitText("Cholecystectomy")
-        // EPISODES is its own read, settled by nothing above; wait for it rather than assume it.
-        compose.awaitText("Episodes")
-        compose.awaitText("2 d")
+        // Episodes and events are their own reads, settled by nothing above; wait for them.
+        compose.awaitText("Migraine")
+        compose.awaitText("Annual review")
         compose.capture("medical-history-redesign")
-        // The record detail is a pushed pane with an Edit action now; it
-        // was an AlertDialog whose only action was "Close".
-        compose.onNodeWithText("Type 2 diabetes").performClick()
+        compose.onAllNodesWithText("Type 2 diabetes").onFirst().performClick()
         // A pushed pane: it composes after the click, not during it.
         compose.awaitText("Discuss the monitoring plan at review")
-        compose.awaitText("Edit")
+        compose.onNodeWithContentDescription("Edit").assertExists()
         compose.capture("medical-history-record-details-redesign")
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Full timeline").performScrollTo().performClick()
-        // "Annual review" is the only row on this screen produced by the EVENTS read, and nothing
-        // above settles it: awaitText("Cholecystectomy") settles records and awaitText("Episodes")
-        // settles episodes, so the test thread could reach an idle composition strictly before the
-        // events body arrived (awaitText's own KDoc). Alone and across ui.screens.* that read had
-        // always landed in time; in the 300-class fork it did not, and the failure reported the
-        // node as present in the unmerged tree only — the merged fetch ran first and missed it,
-        // then Compose's own error builder re-queried microseconds later and found it.
-        // Settle the data before scrolling to it. NOT useUnmergedNode: that would pass by reading
-        // a tree no screen reader sees, and would hide a real merged-semantics regression here.
-        compose.awaitText("Annual review")
-        compose.onNodeWithText("Annual review").performScrollTo().assertExists()
+        // A timeline row opens its record too, and a filter leaves only its kind.
+        compose.awaitText("Cholecystectomy")
+        compose.onNodeWithText("Cholecystectomy").performClick()
+        compose.awaitText("St Mary's")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Procedures")
+        compose.onNodeWithText("Procedures").performClick()
+        compose.onNodeWithText("Cholecystectomy").assertExists()
+        compose.onNodeWithText("Migraine").assertDoesNotExist()
     }
 
     /**
-     * A slow EVENTS read still reaches the full timeline.
+     * A slow EVENTS read still reaches the timeline.
      *
      * Regression for the 2026-09-19 full-sweep failure. The events read is the ONLY source of an
      * appointment row, and the test above settled records and episodes but never events — so on a
@@ -101,7 +136,6 @@ class MedicalHistoryRedesignTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
         compose.awaitText("Type 2 diabetes")
-        compose.onNodeWithText("Full timeline").performScrollTo().performClick()
         compose.awaitText("Annual review")
         compose.onNodeWithText("Annual review").performScrollTo().assertExists()
     }

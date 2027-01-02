@@ -1,8 +1,6 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -27,13 +25,9 @@ internal fun DocumentDetailScaffold(
 ) {
     DossierScreen(scrollable = false,
         header = {
-            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                if (onBack != null) BackChevron(onBack)
-                // The chevron above is this screen's one Back — and a null onBack (the detail beside
-                // the library) means none — so the header must not add the shell's.
-                CompositionLocalProvider(LocalScreenBack provides null) {
-                    ScreenHeader(title, intro = intro, trailing = trailing, titleVariant = titleVariant)
-                }
+            // A null onBack (the detail beside the library) means no Back, so the header must not add the shell's.
+            CompositionLocalProvider(LocalScreenBack provides null) {
+                ScreenHeader(title, trailing = trailing, titleVariant = titleVariant, onBack = onBack)
             }
         },
         footer = if (footer == null) null else ({ ScreenFooter(content = footer) }),
@@ -41,7 +35,10 @@ internal fun DocumentDetailScaffold(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewport = maxHeight
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Space.cardGap)) { content(viewport) }
+                verticalArrangement = Arrangement.spacedBy(Space.cardGap)) {
+                intro?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
+                content(viewport)
+            }
         }
     }
 }

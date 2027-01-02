@@ -29,6 +29,15 @@ import XCTest
         return batches
     }
 
+    func testACaregiversPageNamesThePersonNotTheWriter() {
+        XCTAssertEqual(journalQuestion(nil), "How was your day?")
+        XCTAssertEqual(journalQuestion("Nicole"), "How was Nicole's day?")
+        XCTAssertEqual(promptForDate("2026-01-12"), "How did your body feel today?")
+        XCTAssertEqual(promptForDate("2026-01-12", about: "Nicole"), "How did Nicole's body feel today?")
+        XCTAssertEqual(journalPrivacy(shared: false, own: false), "Caregivers only. Never in reports or shares.")
+        XCTAssertEqual(journalPrivacy(shared: false, own: true), "Private to you. Never in reports or shares.")
+    }
+
     func testEveryDayIsSharedOldestFirstInSmallBatches() async throws {
         let rows = try (0..<230).map { try row($0, sealed: true) }
         let batches = try await change(rows, "family", agreed: true)

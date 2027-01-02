@@ -37,13 +37,12 @@ class RecordRedesignTest {
         compose.awaitText("Peanuts")
         compose.shows("Emergency — severe allergies")
         compose.capture("allergies-redesign")
-        // The allergy detail is a pushed pane of labelled rows now,
-        // not an AlertDialog of raw "severity: severe" strings.
+        // The allergy has its own page: how bad it is beside its kind, then labelled facts.
         compose.onNodeWithText("Peanuts").performClick()
         compose.shows("Carry prescribed medication")
-        compose.shows("Severity")
+        compose.shows("What to do")
         compose.shows("Severe")
-        compose.shows("Edit")
+        compose.onNodeWithContentDescription("Edit").assertExists()
         compose.capture("allergy-details-redesign")
     }
     @Test fun geneticsSummaryRetainsDetailsAndEditAction() {

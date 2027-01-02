@@ -111,6 +111,19 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("JournalPage for someone without a login", () => {
+  it("asks about their day, not the writer's", async () => {
+    state.listMembers.mockResolvedValue([
+      { id: "person-1", display_name: "Nicole", is_self: false, user_id: null, journal_visibility: "private" },
+    ]);
+    state.listJournalEntries.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "How was Nicole's day?" })).toBeTruthy();
+    expect(screen.getByText(/^Caregivers only — it never appears/)).toBeTruthy();
+    expect(screen.queryByText(/Private to you/)).toBeNull();
+  });
+});
+
 describe("JournalPage never saves over a day it has not read", () => {
   it("withEntriesPendingSaveDoesNotCallPutJournalEntry", async () => {
     // Today's entry exists on the server, but the read never lands.

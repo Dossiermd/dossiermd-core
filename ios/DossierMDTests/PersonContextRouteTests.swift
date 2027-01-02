@@ -101,6 +101,12 @@ final class PersonContextRouteTests: XCTestCase {
             "documents?member=member-2"
         )
         XCTAssertNil(routeReplacingMember("settings", with: "member-2"))
+        // A family history follows the switcher; a relative opened from it is never adopted.
+        XCTAssertEqual(routeReplacingMember("history", with: "member-2"), "history?member=member-2")
+        XCTAssertEqual(routeReplacingMember("history?member=member-1", with: "member-2"), "history?member=member-2")
+        XCTAssertEqual(validatedMemberId(from: "history?member=member-2", memberIds: ["member-2"]), "member-2")
+        XCTAssertNil(explicitMemberId(in: "history/person/member-3?subject=member-2"))
+        XCTAssertNil(routeReplacingMember("history/person/member-3?subject=member-2", with: "member-1"))
     }
 
     // Twins: web memberRoute / Android SupplementsScreen preselectItemId scope check.
@@ -270,6 +276,34 @@ final class PersonContextRouteTests: XCTestCase {
         XCTAssertNil(explicitMemberId(in: "history/person/mem-3?subject=mem-2"))
         XCTAssertNil(validatedMemberId(from: "history/person/mem-3?subject=mem-2", memberIds: ["mem-2", "mem-3"]))
         XCTAssertEqual("mem-3", explicitMemberId(in: "person/mem-3"))
+    }
+
+    @MainActor func testTheHistoryFollowsTheSwitcherAndComingBackSelectsItsSubjectAgain() async throws {
+        let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
+        defer { h.close() }
+        func subjects() -> [String?] {
+            h.requests.compactMap(\.url).filter { $0.path.hasSuffix("/family-history") }.map { url in
+                URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "root_member_id" }?.value
+            }
+        }
+        RecoveryURLProtocol.route("/members/member-1", .init(body: #"{"id":"member-1","display_name":"Sam Rivera","is_self":true,"user_id":"user-1"}"#))
+        h.go("history")
+        try await waitUntil { subjects().last == "member-1" }
+        // Nobody can be picked before the shell has its people.
+        try await h.assertText("Switch person, currently Sam Rivera")
+        ActivePerson.shared.memberId = "member-2"
+        try await waitUntil { subjects().last == "member-2" }
+
+        h.go("history/person/member-1?subject=member-2")
+        try await h.assertText("Back to Alex Rivera's family history")
+        h.assertSelectedPerson("member-2")
+        try await h.assertAbsent("Switch person, currently Alex Rivera") // nobody to switch on this page
+        // What a page opened from the relative's page does.
+        ActivePerson.shared.memberId = "member-1"
+        try await h.activate("Back to Alex Rivera's family history")
+        try await waitUntil { ActivePerson.shared.memberId == "member-2" }
+        XCTAssertEqual(subjects().last, "member-2")
+        try await h.assertText("Switch person, currently Alex Rivera")
     }
 
     func testTheBackLabelNamesOnlyAValidatedSubject() throws {
