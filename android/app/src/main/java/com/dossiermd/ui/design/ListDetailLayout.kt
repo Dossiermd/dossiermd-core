@@ -15,7 +15,7 @@ import com.dossiermd.ui.theme.Breakpoint
  *
  * The detail pane takes no shell Back ([LocalScreenBack]): the list pane's header already carries the one Back
  * out of the destination, and a second in the detail header would be a duplicate control that leaves the
- * whole screen rather than the selection.
+ * whole screen rather than the selection. The shell's person chip ([LocalScreenTrailing]) stays there too.
  */
 @Composable
 fun ListDetailLayout(
@@ -26,7 +26,7 @@ fun ListDetailLayout(
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(Breakpoint.listPaneWidth)) { list() }
             VerticalDivider()
-            Box(Modifier.weight(1f)) { CompositionLocalProvider(LocalScreenBack provides null) { detail() } }
+            Box(Modifier.weight(1f)) { CompositionLocalProvider(LocalScreenBack provides null, LocalScreenTrailing provides null) { detail() } }
         }
     } else {
         list()

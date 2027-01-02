@@ -38,6 +38,18 @@ import UIKit
         XCTAssertEqual(doseDaySummary(weekly, [], "2026-12-25", outside: false, today: "2027-01-01"), "0 of 1 dose taken")
     }
 
+    func testAnItemWithNoStartDateStartsOnItsFirstDoseTakenNotOnASkip() {
+        var item = SupplementOut(id: "s", member_id: "m", name: "N")
+        item.ended_on = "2026-12-30"
+        func dose(_ day: String, _ status: String = "taken") -> SupplementIntakeOut {
+            SupplementIntakeOut(id: day, supplement_id: "s", member_id: "m", taken_on: day, status: status)
+        }
+        let doses = [dose("2026-12-28"), dose("2026-12-25", "skipped"), dose("2026-12-27")]
+        XCTAssertEqual(effectiveStart(item, doses, fallback: "2027-01-01"), "2026-12-27")
+        XCTAssertEqual(effectiveStart(item, [], fallback: "2027-01-01"), "2027-01-01")
+        XCTAssertEqual(["2026-12-26", "2026-12-27", "2026-12-30", "2026-12-31"].map { outsideRegimen(item, "2026-12-27", $0) }, [true, false, false, true])
+    }
+
     func testTheLeadingFigureCountsOnlyDaysThatCount() {
         let previous = DateFormatPrefs.dateStyle
         DateFormatPrefs.dateStyle = "dmy"

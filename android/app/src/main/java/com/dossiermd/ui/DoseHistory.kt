@@ -109,18 +109,26 @@ internal fun doseDaySummary(supplement: SupplementOut, entries: List<SupplementI
     return "$taken of $due ${if (due == 1) "dose" else "doses"} taken${skippedSuffix(entries.size - taken)}"
 }
 
-internal fun outsideRegimen(supplement: SupplementOut, intakes: List<SupplementIntakeOut>, date: String, fallback: String): Boolean {
-    val first = supplement.started_on ?: intakes.filter { it.isTaken }.minOfOrNull { it.taken_on } ?: fallback
-    return date < first || supplement.ended_on?.let { date > it } == true
-}
+/** Whether [date] is outside the regimen. [effStart] is [effectiveStart], which reads every dose: work it out once, not per day. */
+internal fun outsideRegimen(supplement: SupplementOut, effStart: String, date: String): Boolean =
+    date < effStart || supplement.ended_on?.let { date > it } == true
 
-/** What a day cell says to a screen reader. */
-private fun doseDayDescription(supplement: SupplementOut, intakes: List<SupplementIntakeOut>, iso: String, look: DoseDayLook, today: String, personName: String): String {
-    val entries = intakes.filter { it.taken_on == iso }
-    val status = if (look == DoseDayLook.UNKNOWN) "Dose history unavailable" else takenLabel(entries) + " · " +
-        if (outsideRegimen(supplement, intakes, iso, today)) "outside active period" else doseTargetLabel(supplement, scheduleOf(supplement, today), iso)
-    return listOf("${fmtDate(iso)} — $status", personName, supplement.name, entries.joinToString(", ") { intakeHistoryLabel(it) })
-        .filter { it.isNotEmpty() }.joinToString(" · ")
+/** The first day that counts; with no start date, the day of the first dose taken. */
+internal fun effectiveStart(supplement: SupplementOut, intakes: List<SupplementIntakeOut>, fallback: String): String =
+    supplement.started_on ?: intakes.filter { it.isTaken }.minOfOrNull { it.taken_on } ?: fallback
+
+/** What a day cell says to a screen reader, for any day: the dose list is read once for the whole grid. */
+private fun doseDayDescriber(supplement: SupplementOut, intakes: List<SupplementIntakeOut>, today: String, personName: String): (String, DoseDayLook) -> String {
+    val byDay = intakes.groupBy { it.taken_on }
+    val effStart = effectiveStart(supplement, intakes, today)
+    val schedule = scheduleOf(supplement, today)
+    return { iso, look ->
+        val entries = byDay[iso].orEmpty()
+        val status = if (look == DoseDayLook.UNKNOWN) "Dose history unavailable" else takenLabel(entries) + " · " +
+            if (outsideRegimen(supplement, effStart, iso)) "outside active period" else doseTargetLabel(supplement, schedule, iso)
+        listOf("${fmtDate(iso)} — $status", personName, supplement.name, entries.joinToString(", ") { intakeHistoryLabel(it) })
+            .filter { it.isNotEmpty() }.joinToString(" · ")
+    }
 }
 
 private class LookStyle(val fill: Color, val ink: Color, val line: Color, val icon: ImageVector?)
@@ -169,6 +177,7 @@ private fun DoseCalendar(
     selected: String, lookOf: (String) -> DoseDayLook, personName: String, focus: DateGridFocus, onSelect: (String) -> Unit,
 ) {
     val largeText = LocalDensity.current.fontScale > 1.3f
+    val describe = remember(supplement, intakes, today, personName) { doseDayDescriber(supplement, intakes, today.toString(), personName) }
     Column(Modifier.semantics { collectionInfo = CollectionInfo(5, 7) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (1..7).forEach { MutedCentred(fmtWeekdayName(it).let { name -> if (largeText) name.take(1) else name }, Modifier.weight(1f)) }
@@ -195,7 +204,7 @@ private fun DoseCalendar(
                             .then(if (look == DoseDayLook.SOME) Modifier.border(1.dp, style.line, RoundedCornerShape(if (isSelected) 9.dp else 12.dp)) else Modifier)
                             .clickable { focus.active = iso; onSelect(iso) }
                             .clearAndSetSemantics {
-                                contentDescription = doseDayDescription(supplement, intakes, iso, look, today.toString(), personName)
+                                contentDescription = describe(iso, look)
                                 this.selected = isSelected
                                 role = Role.Button
                                 collectionItemInfo = CollectionItemInfo(week, 1, column, 1)
@@ -252,6 +261,7 @@ internal fun IntakeHeatmap(
     val localFocus = rememberDateGridFocus(start.toString(), today.toString(), statusToday.toString())
     val focus = focusState ?: localFocus
     val levelOf = remember(supplement, intakes, statusToday, dayKnown) { intakeLevelOf(supplement, intakes, statusToday.toString(), dayKnown) }
+    val describe = remember(supplement, intakes, statusToday, personName) { doseDayDescriber(supplement, intakes, statusToday.toString(), personName) }
     val takenOn = remember(intakes) { intakes.filter { it.isTaken }.groupingBy { it.taken_on }.eachCount() }
     val weeks = remember(start, today) {
         generateSequence(start.minusDays(start.dayOfWeek.value - 1L)) { it.plusDays(7) }.takeWhile { it <= today }
@@ -281,7 +291,7 @@ internal fun IntakeHeatmap(
                             val iso = date.toString()
                             val look = doseDayLook(levelOf(iso), takenOn[iso] ?: 0)
                             val style = look.style()
-                            val description = doseDayDescription(supplement, intakes, iso, look, statusToday.toString(), personName)
+                            val description = describe(iso, look)
                             val ring = iso == selected || focus.focused == iso
                             Box(Modifier.size(13.dp)
                                 .dateGridTarget(focus, iso, start.toString(), today.toString(), "heatmap", 1)
@@ -327,7 +337,7 @@ internal fun DoseDayCard(
                 MutedText(when {
                     history == null -> "Loading dose history…"
                     history.isFailure -> "Dose history is unavailable for this day."
-                    else -> doseDaySummary(supplement, rows, date, outsideRegimen(supplement, all, date, today), today)
+                    else -> doseDaySummary(supplement, rows, date, outsideRegimen(supplement, effectiveStart(supplement, all, today), date), today)
                 })
             }
             if (steps) {
@@ -389,7 +399,7 @@ internal fun DoseHistorySheet(
     val coverage = intakes?.getOrNull()?.coverage
     // Read-safe: the history shows its own read state.
     val list = intakes?.getOrNull()?.rows.orEmpty()
-    val first = supplement.started_on ?: list.filter { it.isTaken }.minOfOrNull { it.taken_on } ?: todayStr
+    val first = effectiveStart(supplement, list, todayStr)
     val windowStart = minOf(rangeStart ?: LocalDate.parse(first), today)
     val selectedDate = picked.takeIf { it in windowStart.toString()..todayStr } ?: todayStr
     val focus = rememberDateGridFocus(windowStart.toString(), todayStr, todayStr)

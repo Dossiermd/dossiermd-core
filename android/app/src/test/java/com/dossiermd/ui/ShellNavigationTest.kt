@@ -340,6 +340,8 @@ class ShellNavigationTest {
         assertFalse(showsShellPersonChip("person/{memberId}/reading", "trends"))
         assertTrue(showsShellPersonChip("records", "records"))
         assertTrue(showsShellPersonChip("labs", "records"))
+        assertTrue(showsShellPersonChip("history", "records"))
+        assertFalse(showsShellPersonChip(FAMILY_HISTORY_PERSON_ROUTE, "records")) // names its person
         assertFalse(showsShellPersonChip("documents", "records"))                // family-level
         assertTrue(showsShellPersonChip("integrations", "more"))
         assertFalse(showsShellPersonChip("home", "home"))

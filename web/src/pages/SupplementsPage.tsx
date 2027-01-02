@@ -1020,7 +1020,8 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   });
 
   const rows = intakes.data ?? [];
-  const start = [rangeStart ?? effectiveStart(supplement, rows, today), today].sort()[0];
+  const effStart = effectiveStart(supplement, rows, today);
+  const start = [rangeStart ?? effStart, today].sort()[0];
   const selected = picked && picked >= start && picked <= today ? picked : today;
   const navigation = useDateGrid(start, today, today, range === "5w" ? "month" : "heatmap");
   const select = (date: string) => { navigation.activate(date); setPicked(date); };
@@ -1034,7 +1035,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   const describe = (d: string) => {
     const entries = byDay.get(d) ?? [];
     const taken = entries.filter(isTaken).length;
-    const status = `${taken} taken${skippedSuffix(entries.length - taken)} · ${outsideRegimen(supplement, rows, d, today) ? "outside active period" : doseTargetLabel(supplement, schedule, d)}`;
+    const status = `${taken} taken${skippedSuffix(entries.length - taken)} · ${outsideRegimen(supplement, effStart, d) ? "outside active period" : doseTargetLabel(supplement, schedule, d)}`;
     return [`${formatDate(d, { weekday: "long", month: "long", day: "numeric" })} — ${status}`, personName, supplement.name, doseTimes(d)].filter(Boolean).join(" · ");
   };
   const days: { day: string; look: DoseDayLook }[] = [];

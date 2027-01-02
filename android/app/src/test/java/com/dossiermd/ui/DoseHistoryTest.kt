@@ -45,6 +45,15 @@ class DoseHistoryTest {
         assertEquals("0 of 1 dose taken", doseDaySummary(weekly, emptyList(), "2026-12-25", false, "2027-01-01"))
     }
 
+    @Test fun anItemWithNoStartDateStartsOnItsFirstDoseTakenNotOnASkip() {
+        val item = com.dossiermd.data.SupplementOut(id = "s", member_id = "m", name = "N", ended_on = "2026-12-30")
+        fun dose(day: String, status: String = "taken") = com.dossiermd.data.SupplementIntakeOut(id = day, supplement_id = "s", member_id = "m", taken_on = day, status = status)
+        val doses = listOf(dose("2026-12-28"), dose("2026-12-25", "skipped"), dose("2026-12-27"))
+        assertEquals("2026-12-27", effectiveStart(item, doses, "2027-01-01"))
+        assertEquals("2027-01-01", effectiveStart(item, emptyList(), "2027-01-01"))
+        assertEquals(listOf(true, false, false, true), listOf("2026-12-26", "2026-12-27", "2026-12-30", "2026-12-31").map { outsideRegimen(item, "2026-12-27", it) })
+    }
+
     @Test fun theLeadingFigureCountsOnlyDaysThatCount() {
         DateFormatPrefs.apply(AccountFormatPreferences(country = "GB", timezone = "Europe/London", date_style = "dmy", time_style = "h24"))
         try {
