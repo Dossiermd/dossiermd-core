@@ -351,7 +351,8 @@ struct RouteView: View {
         case "medical-history":
             MedicalHistoryScreen(vm: vm, session: session, preselectMemberId: args.first,
                 onOpenConditionHub: { navigate(hubRoute($0)) },
-                onOpenAllergies: { navigate("allergies/\($0)") })
+                onOpenAllergies: { navigate("allergies/\($0)") },
+                onOpenRecord: { navigate("record/\($0)") })
         case "nutrition":
             NutritionScreen(vm: vm, session: session, preselectMemberId: args.first)
         case "exercise":
@@ -442,7 +443,8 @@ struct RouteView: View {
                 session: session,
                 recordId: args.first ?? "",
                 onOpenDocument: { navigate("document/\($0)") },
-                onOpenCollection: { navigate("collection/\($0)") }
+                onOpenCollection: { navigate("collection/\($0)") },
+                onOpenHub: { navigate(hubRoute($0)) }
             )
         case "collection":
             CollectionDetailScreen(
@@ -500,7 +502,8 @@ struct RouteView: View {
                     .id("\(session.me.id)|\(session.activeFamilyId)|\(query["member"] ?? "")")
             }
         case "allergies":
-            AllergiesScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
+            AllergiesScreen(repo: vm.repo, session: session, preselectMemberId: args.first,
+                            onOpenRecord: { navigate("record/\($0)") })
         case "connections":
             ConnectionsScreen(repo: vm.repo, session: session)
         case "sharing":

@@ -130,9 +130,6 @@ struct EpisodesScreen: View {
     // The episode opened from its row, and the one being edited, each as it was when tapped.
     @State private var opened: EpisodeOut?
     @State private var editing: EpisodeOut?
-    @State private var editSubmit = CreateSubmit()
-    /// What this edit already sent: a send without an answer may be stored.
-    @State private var editSent: Set<String> = []
     // ONE retained keyed attempt for the add dialog PER PERSON, in the session's CreateSubmitStore:
     // an unresolved attempt reopens on exactly what was sent and Retry resends it. A person switch
     // only hides it: returning to that person shows the same attempt and
@@ -210,21 +207,6 @@ struct EpisodesScreen: View {
         guard let body else { return nil }
         return EpisodeOut(id: "", member_id: body.member_id, started_at: body.started_at, ended_at: body.ended_at,
                           kind: body.kind, severity: body.severity, notes: body.notes, fields: body.fields)
-    }
-
-    @MainActor private func saveEdit(_ e: EpisodeOut, _ draft: EpisodeDraft) {
-        let changes = episodeResend(e, editSent, episodeChanges(e, draft))
-        if changes.isEmpty { editing = nil; return }
-        guard let key = editSubmit.begin() else { return }
-        editSent = Set(changes.keys)
-        let fid = session.activeFamilyId
-        Task { @MainActor in
-            let failure = await runFormWrite(key: key, failure: "Could not save the episode.") { _ in
-                _ = try await repo.api.updateEpisode(fid, e.id, changes)
-            }
-            editSubmit.end(failure)
-            if failure == nil { editing = nil; refresh += 1 }
-        }
     }
 
     /// SwiftUI can't present a sheet while another is dismissing: close the details, then go on.
@@ -355,17 +337,16 @@ struct EpisodesScreen: View {
         .sheet(item: $opened) { e in
             EpisodeDetailSheet(
                 repo: repo, session: session, episode: e, editable: editable && !e.id.hasPrefix("pending:"),
-                onEdit: { afterDetails { editSubmit = CreateSubmit(); editSent = []; editing = e } },
+                onEdit: { afterDetails { editing = e } },
                 onDelete: { afterDetails { confirmDelete = e } },
                 onDismiss: { opened = nil }
             )
         }
         .sheet(item: $editing) { e in
-            AddEpisodeDialog(
-                initial: e, edits: true, write: editSubmit, onRetry: {}, onStartNewAfterReview: {},
-                onDismiss: { if !editSubmit.saving { editing = nil; if !editSent.isEmpty { refresh += 1 } } },
-                onSave: { draft, _ in saveEdit(e, draft) }
-            )
+            EditEpisode(repo: repo, session: session, episode: e) { changed in
+                editing = nil
+                if changed { refresh += 1 }
+            }
         }
         .onChange(of: memberId) { _ in opened = nil; editing = nil }
         // A person switch hides the shown person's attempt (CreateSubmitStore, under its owner); an
@@ -587,6 +568,41 @@ func doseChangeStart(_ date: String, now: Date = Date(), zone: TimeZone = displa
     guard let noon = episodeWindow(date: date, time: "12:00", hours: nil, zone: zone)?.started,
           let midday = iso.date(from: noon) else { return nil }
     return date == isoDate(now, in: zone) && now < midday ? iso.string(from: now) : noon
+}
+
+/// The edit form of one stored episode, on the diary and on Medical history. `onClose` says whether
+/// anything may have changed. TWIN: Android `EditEpisode`.
+struct EditEpisode: View {
+    let repo: DossierMDRepository
+    let session: Session
+    let episode: EpisodeOut
+    let onClose: (_ changed: Bool) -> Void
+    @State private var submit = CreateSubmit()
+    /// What this edit already sent: a send without an answer may be stored.
+    @State private var sent: Set<String> = []
+
+    var body: some View {
+        AddEpisodeDialog(
+            initial: episode, edits: true, write: submit, onRetry: {}, onStartNewAfterReview: {},
+            onDismiss: { if !submit.saving { onClose(!sent.isEmpty) } },
+            onSave: { draft, _ in save(draft) }
+        )
+    }
+
+    @MainActor private func save(_ draft: EpisodeDraft) {
+        let changes = episodeResend(episode, sent, episodeChanges(episode, draft))
+        if changes.isEmpty { onClose(false); return }
+        guard let key = submit.begin() else { return }
+        sent = Set(changes.keys)
+        let fid = session.activeFamilyId
+        Task { @MainActor in
+            let failure = await runFormWrite(key: key, failure: "Could not save the episode.") { _ in
+                _ = try await repo.api.updateEpisode(fid, episode.id, changes)
+            }
+            submit.end(failure)
+            if failure == nil { onClose(true) }
+        }
+    }
 }
 
 /// The one form that logs an episode and, with `edits`, changes `initial`.

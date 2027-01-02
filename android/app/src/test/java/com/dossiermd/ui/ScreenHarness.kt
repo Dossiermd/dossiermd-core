@@ -944,3 +944,10 @@ class ControlledResponse(private val holdSeconds: Long = 10) {
             .setHeader("Content-Type", "application/json").setBody(body)
     }
 }
+
+/** No documents linked to any record in [records] (JSON arrays), for the record pages that ask. */
+internal fun FakeApi.withEmptyDocumentLinks(familyId: String, vararg records: String): FakeApi = apply {
+    records.flatMap { com.google.gson.JsonParser.parseString(it).asJsonArray }.forEach {
+        on("families/$familyId/records/${it.asJsonObject["id"].asString}/document-links", """{"documents":[],"collections":[]}""")
+    }
+}

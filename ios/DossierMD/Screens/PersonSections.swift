@@ -1235,6 +1235,11 @@ private struct SupplementSummaryRow: View {
 /// *values* are enums (e.g. `intake_timing`) are humanized via their shared label
 /// helper so a medication doesn't read "intake timing: with_food".
 func recordDetailLine(_ key: String, _ value: String) -> String {
+    let fact = recordDetailFact(key, value)
+    return "\(fact.label): \(fact.value)"
+}
+
+func recordDetailFact(_ key: String, _ value: String) -> (label: String, value: String) {
     let label: String
     switch key {
     case "er_visit": label = "A&E / ER visit"
@@ -1246,9 +1251,11 @@ func recordDetailLine(_ key: String, _ value: String) -> String {
     switch key {
     case "intake_timing": shown = intakeTimingLabel(value)
     case "er_visit": shown = value == "true" ? "Yes" : "No"
+    case "pattern": shown = allergyPatternLabel(value) ?? value
+    case "severity": shown = severityLabel(value) ?? value
     default: shown = value
     }
-    return "\(label): \(shown)"
+    return (label, shown)
 }
 
 struct RecordRow: View {

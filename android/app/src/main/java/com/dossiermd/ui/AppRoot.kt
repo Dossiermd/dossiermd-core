@@ -2485,6 +2485,8 @@ private fun MainShellContent(
                     state.session,
                     onOpenConditionHub = { nav.navigate(hubRoute(it)) },
                     onOpenAllergies = { nav.navigate(memberDestinationFor(MemberSection.ALLERGIES, it)) },
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
                 )
             }
             appComposable("medical-history/{memberId}") { entry ->
@@ -2494,6 +2496,8 @@ private fun MainShellContent(
                     preselectMemberId = entry.arguments?.getString("memberId"),
                     onOpenConditionHub = { nav.navigate(hubRoute(it)) },
                     onOpenAllergies = { nav.navigate(memberDestinationFor(MemberSection.ALLERGIES, it)) },
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
                 )
             }
             appComposable(Dest.Nutrition.route) { NutritionScreen(vm, state.session) }
@@ -2803,12 +2807,21 @@ private fun MainShellContent(
                         if (!state.session.me.is_demo && state.session.flag("voice")) voiceOpen = true
                     })
             }
-            appComposable(Dest.Allergies.route) { AllergiesScreen(vm.repo, state.session) }
+            appComposable(Dest.Allergies.route) {
+                AllergiesScreen(
+                    vm.repo,
+                    state.session,
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
+                )
+            }
             appComposable("allergies/{memberId}") { entry ->
                 AllergiesScreen(
                     vm.repo,
                     state.session,
                     preselectMemberId = entry.arguments?.getString("memberId"),
+                    onOpenDocument = { nav.navigate("document/$it") },
+                    onOpenCollection = { nav.navigate("collection/$it") },
                 )
             }
             appComposable("connections") { ConnectionsScreen(vm.repo, state.session, onBack = { nav.popBackStack() }) }

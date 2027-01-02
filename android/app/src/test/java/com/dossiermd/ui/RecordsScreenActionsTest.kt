@@ -12,6 +12,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -93,6 +94,7 @@ class RecordsScreenActionsTest {
             .on("$base/usage", """{"preferred_taxonomy":"none","default_private":false}""")
             .on("$base/records", records)
             .on("$base/members/mem-1/hubs", """[{"id":"hub-asthma","member_id":"mem-1","record_id":"rec-1","title":"Asthma tracking","tile_count":4}]""")
+            .on("$base/records/rec-1/document-links", """{"documents":[],"collections":[]}""")
             .on("$base/events", "[]")
             .on("$base/lab-panels", "[]")
             .on("$base/immunizations", "[]")
@@ -116,9 +118,9 @@ class RecordsScreenActionsTest {
         compose.awaitText("Asthma")
 
         // The row opens a PUSHED detail, not a modal with a single "Close".
-        compose.onNodeWithText("Asthma", substring = false).performClick()
+        compose.onAllNodesWithText("Asthma", substring = false).onFirst().performClick()
         compose.onNodeWithText("Close", substring = false).assertDoesNotExist()
-        compose.onNodeWithText("Edit", substring = false).assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
 
         compose.awaitText("Edit record")
         val title = compose.onNode(hasText("Condition") and hasSetTextAction() and hasAnyAncestor(isDialog()))
@@ -146,8 +148,8 @@ class RecordsScreenActionsTest {
         compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
         compose.awaitText("Asthma")
 
-        compose.onNodeWithText("Asthma", substring = false).performClick()
-        compose.onNodeWithText("Edit", substring = false).performClick()
+        compose.onAllNodesWithText("Asthma", substring = false).onFirst().performClick()
+        compose.onNodeWithContentDescription("Edit").performClick()
         compose.awaitText("Edit record")
 
         // Delete is behind a confirmation; one tap arms it and sends nothing.
@@ -169,7 +171,7 @@ class RecordsScreenActionsTest {
     }
 
     @Test
-    fun aConditionWithAHubOffersTheHubLinkAndTheAddIsPinned() {
+    fun aConditionWithAHubLinksToItsPageFromTheListAndFromItsDetail() {
         medicalHistoryFixture()
         var openedHub: String? = null
         val vm = testViewModel(api.repository())
@@ -178,12 +180,14 @@ class RecordsScreenActionsTest {
         }
         compose.awaitText("Asthma")
 
-        // The one add is on screen with the list, not a text link under every card.
-        compose.onNodeWithText("Add a record", substring = false).assertIsDisplayed()
+        compose.awaitText("Open Asthma tracking page")
+        compose.onNodeWithText("Open Asthma tracking page", substring = false).performClick()
+        assertEquals("hub-asthma", openedHub)
+        openedHub = null
 
-        compose.onNodeWithText("Asthma", substring = false).performClick()
-        compose.awaitText("Open Asthma tracking →")
-        compose.onNodeWithText("Open Asthma tracking →", substring = false).performScrollTo().performClick()
+        compose.onAllNodesWithText("Asthma", substring = false).onFirst().performClick()
+        compose.awaitText("Everything tracked for this condition")
+        compose.onNodeWithText("Asthma tracking page", substring = false).performScrollTo().performClick()
         assertEquals("hub-asthma", openedHub)
     }
 
@@ -198,7 +202,7 @@ class RecordsScreenActionsTest {
         }
         compose.awaitText("Asthma")
 
-        compose.onNodeWithText("Asthma", substring = false).performClick()
+        compose.onAllNodesWithText("Asthma", substring = false).onFirst().performClick()
         awaitHeading("Asthma")
         compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
         awaitHeading("Medical history")

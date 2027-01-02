@@ -810,7 +810,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1", launcher: "Add allergy or intolerance")
     }
     @MainActor func testHistoryDraftSurvivesHideAndReopen() async throws {
-        try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:createRecord:1", launcher: "Add a record")
+        try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:createRecord:1", launcher: "Add a condition or diagnosis")
     }
 
     @MainActor func testCalendarDraftSurvivesHideAndReopen() async throws {

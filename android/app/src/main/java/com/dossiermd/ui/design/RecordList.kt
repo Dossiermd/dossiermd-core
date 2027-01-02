@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.trimTouchTarget
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.Tone
@@ -85,6 +87,10 @@ data class RecordSection(
     val label: String,
     val rows: List<RecordRow>,
     val tone: Tone? = null,
+    /** A control beside the label, such as "Add". */
+    val action: (@Composable () -> Unit)? = null,
+    /** A control under the last row, such as "2 resolved". */
+    val footer: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -136,7 +142,7 @@ private fun RecordSectionCard(section: RecordSection) {
             ),
             verticalArrangement = Arrangement.spacedBy(Space.rowGap),
         ) {
-            Text(
+            val label: @Composable () -> Unit = { Text(
                 section.label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 // The design system renders this label in --ink-3, which is a hairline token and
@@ -149,8 +155,17 @@ private fun RecordSectionCard(section: RecordSection) {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 modifier = Modifier.announcedAs(section.label),
-            )
+            ) }
+            if (section.action == null) label() else Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                label()
+                Box(Modifier.trimTouchTarget()) { section.action.invoke() }
+            }
             section.rows.forEach { row -> RecordRowItem(row, tinted) }
+            section.footer?.invoke()
         }
     }
 }

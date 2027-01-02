@@ -34,33 +34,18 @@ fun RecordDetailScreen(
         val members by featureLoad(session, emptyList(), fid) { repo.api.members(fid) }
         val r = record?.getOrNull()
         ScreenColumn(r?.title ?: "Record", onBack = onBack) {
-            SectionCard {
-                val answer = record
-                when {
-                    answer == null -> MutedText("Loading…")
-                    answer.isFailure -> {
-                        val notFound = (answer.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404
-                        MutedText(recordReadFailureMessage(notFound))
-                        if (!notFound) TextButton(onClick = { OfflineState.retry(); retry++ }) { Text("Try again") }
-                    }
-                    r != null -> {
-                        val person = members?.getOrNull()?.firstOrNull { it.id == r.member_id }?.display_name
-                        RowItem(title = person ?: UNKNOWN_PERSON, subtitle = "Person")
-                        RowItem(
-                            title = r.record_type.replace('_', ' ').replaceFirstChar { it.uppercase() },
-                            subtitle = "Type",
-                        )
-                        // The canonical date (ui/Records.kt): a year stays a year, never a made-up day.
-                        val end = r.ended_on?.let { " → ${fmtDate(it)}" }.orEmpty()
-                        RowItem(title = recordDateLabel(r) + end, subtitle = "When")
-                        codedTermLabel(r.code_system, r.code, r.code_display)?.let {
-                            RowItem(title = it, subtitle = "Coding")
-                        }
-                        r.body?.takeIf { it.isNotBlank() }?.let {
-                            RowItem(title = it, subtitle = "Notes", showDivider = false)
-                        }
-                    }
+            val answer = record
+            when {
+                answer == null -> SectionCard { MutedText("Loading…") }
+                answer.isFailure -> SectionCard {
+                    val notFound = (answer.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404
+                    MutedText(recordReadFailureMessage(notFound))
+                    if (!notFound) TextButton(onClick = { OfflineState.retry(); retry++ }) { Text("Try again") }
                 }
+                r != null -> RecordFactsCard(
+                    r,
+                    person = members?.getOrNull()?.firstOrNull { it.id == r.member_id }?.display_name ?: UNKNOWN_PERSON,
+                )
             }
             RecordDocumentLinksPanel(repo, session, recordId, onOpenDocument, onOpenCollection)
         }

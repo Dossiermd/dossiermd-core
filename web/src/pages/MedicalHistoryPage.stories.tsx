@@ -82,11 +82,11 @@ export const Default: Story = {
     // stream is everything dated, so on a real account routine appointments swamp it and
     // push the actual diagnoses to the bottom. Regression: the pinned problem list exists,
     // carries the person's condition with its clinical status, and precedes the timeline.
-    const pinned = await canvas.findByRole("region", { name: "Conditions and diagnoses" });
+    const pinned = await canvas.findByRole("region", { name: "Conditions" });
     // Exact match — the row's coded-term subtitle also contains "Type 2 diabetes mellitus".
     await expect(within(pinned).getByText("Type 2 diabetes")).toBeVisible();
     await expect(within(pinned).getByText("Ongoing")).toBeVisible();
-    const timeline = await canvas.findByRole("region", { name: "Full timeline" });
+    const timeline = await canvas.findByRole("region", { name: "Timeline" });
     // Node.DOCUMENT_POSITION_FOLLOWING (4) — the timeline comes after the pinned summary.
     await expect(pinned.compareDocumentPosition(timeline) & 4).toBeTruthy();
 
@@ -118,7 +118,7 @@ export const Default: Story = {
 export const Interactive: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const pinned = await canvas.findByRole("region", { name: "Conditions and diagnoses" });
+    const pinned = await canvas.findByRole("region", { name: "Conditions" });
     await userEvent.click(await within(pinned).findByRole("button", { name: /type 2 diabetes/i }));
     const dialog = await within(document.body).findByRole("dialog");
     await expect(dialog).toBeVisible();

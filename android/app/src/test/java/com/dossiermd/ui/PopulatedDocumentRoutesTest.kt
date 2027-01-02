@@ -71,10 +71,10 @@ class PopulatedDocumentRoutesTest {
         val linkedRow = hasClickAction() and hasText("Asthma · Robert Ellison", substring = false)
         // The detail is one scrolling column (DocumentDetailScaffold), not a lazy list: scroll the row into view.
         compose.onNode(linkedRow).performScrollTo().assertExists().performClick()
-        // The linked record opens its own detail: the person, the type and the documents linked back to it.
+        // The linked record opens its own detail: its kind, the person and the documents linked back to it.
         compose.awaitText("Linked documents")
-        compose.awaitText("Type")
-        compose.onNodeWithText("Condition").assertExists()
+        compose.awaitText("Condition")
+        compose.awaitText("Robert Ellison")
         // The linked document is listed by its display name (no custom name, so the filename).
         compose.awaitText("Discharge summary.pdf")
         compose.onNodeWithContentDescription("Back").performClick()

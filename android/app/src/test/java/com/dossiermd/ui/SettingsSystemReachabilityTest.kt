@@ -342,7 +342,7 @@ class SettingsSystemReachabilityTest {
         render(testSession(role = "viewer"))
         tab("Records").performClick()
         compose.onNode(hasText("Medical history") and hasClickAction()).performScrollTo().performClick()
-        compose.onNode(hasText("Allergies") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Open allergies page") and hasClickAction()).performScrollTo().performClick()
         compose.awaitText("Allergies & intolerances")
         org.junit.Assert.assertEquals("mem-1", ActivePerson.memberId)
         assertTrue(api.requests.all { it.startsWith("GET ") })

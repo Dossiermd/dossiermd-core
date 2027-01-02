@@ -15,7 +15,7 @@ import SwiftUI
             group: "people", endpoint: "/records", response: record,
             // A first record marks the "records" onboarding step done (PATCH /me).
             followingPatches: ["/me": Context.me],
-            prepare: [.tap("Add a record")], fill: [.text("Title", "Fixture condition")], submit: "Save",
+            prepare: [.tap("Add a condition or diagnosis")], fill: [.text("Title", "Fixture condition")], submit: "Save",
             view: { AnyView(MedicalHistoryScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         // The person and their relationship are ONE POST /members (no edge request follows).
         Spec(ids: ["ios:ios/DossierMD/Screens/TreeScreen.swift:TreeScreen:createMember:1"],

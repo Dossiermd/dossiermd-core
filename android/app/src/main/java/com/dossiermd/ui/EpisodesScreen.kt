@@ -593,26 +593,7 @@ fun EpisodesScreen(
     }
 
     editing?.let { e ->
-        val editWrite = rememberFormWrite(listOf(session.me.id, fid, memberId, e.id, "edit"))
-        var sent by remember(e.id) { mutableStateOf(emptySet<String>()) }
-        AddEpisodeDialog(
-            personName = person.display_name,
-            initial = e,
-            edits = true,
-            busy = editWrite.busy,
-            error = editWrite.error,
-            onDismiss = { if (!editWrite.busy) { editing = null; if (sent.isNotEmpty()) refresh++ } },
-            onSave = { draft ->
-                val changes = episodeResend(e, sent, episodeChanges(e, draft))
-                if (changes.isEmpty()) editing = null
-                else {
-                    sent = changes.keys
-                    editWrite.run("Could not save the episode.",
-                        write = { repo.api.updateEpisode(fid, e.id, episodePatch(changes)) },
-                        onSuccess = { editing = null; refresh++ })
-                }
-            },
-        )
+        EditEpisode(repo, session, e, person.display_name) { changed -> editing = null; if (changed) refresh++ }
     }
 
     confirmDelete?.let { e ->
@@ -636,6 +617,32 @@ fun EpisodesScreen(
 
 private fun nowIso(): String =
     java.time.OffsetDateTime.now().withNano(0).toString()
+
+/** Changes one logged episode. [onClose] says whether anything may have been sent. */
+@Composable
+internal fun EditEpisode(repo: DossierMDRepository, session: Session, e: EpisodeOut, personName: String, onClose: (Boolean) -> Unit) {
+    val fid = session.activeFamilyId
+    val editWrite = rememberFormWrite(listOf(session.me.id, fid, e.member_id, e.id, "edit"))
+    var sent by remember(e.id) { mutableStateOf(emptySet<String>()) }
+    AddEpisodeDialog(
+        personName = personName,
+        initial = e,
+        edits = true,
+        busy = editWrite.busy,
+        error = editWrite.error,
+        onDismiss = { if (!editWrite.busy) onClose(sent.isNotEmpty()) },
+        onSave = { draft ->
+            val changes = episodeResend(e, sent, episodeChanges(e, draft))
+            if (changes.isEmpty()) onClose(false)
+            else {
+                sent = changes.keys
+                editWrite.run("Could not save the episode.",
+                    write = { repo.api.updateEpisode(fid, e.id, episodePatch(changes)) },
+                    onSuccess = { onClose(true) })
+            }
+        },
+    )
+}
 
 /** The one form that logs an episode and, with [edits], changes [initial]. */
 @Composable
