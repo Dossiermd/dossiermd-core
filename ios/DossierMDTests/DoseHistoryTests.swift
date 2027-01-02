@@ -61,8 +61,9 @@ import UIKit
         let asNeeded = doseHistorySummary(Array(days.suffix(1)), asNeeded: true, skipped: 0, today: "2027-01-01")
         XCTAssertEqual(asNeeded.figure, "1 day")
         XCTAssertEqual(asNeeded.caption, "with a dose, since 1 Jan")
+        XCTAssertEqual(doseHistorySummary(Array(days.prefix(1)), asNeeded: true, skipped: 0, today: "2027-01-01").figure, "No doses in this period")
         let none = doseHistorySummary(Array(days.prefix(1)), asNeeded: false, skipped: 0, today: "2027-01-01")
-        XCTAssertEqual(none.figure, "No days to count yet")
+        XCTAssertEqual(none.figure, "No days to count in this period")
         XCTAssertNil(none.caption)
     }
 

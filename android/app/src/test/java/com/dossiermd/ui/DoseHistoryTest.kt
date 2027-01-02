@@ -60,7 +60,8 @@ class DoseHistoryTest {
             val days = listOf("2026-12-29" to DoseDayLook.OFF, "2026-12-30" to DoseDayLook.MISSED, "2026-12-31" to DoseDayLook.SOME, "2027-01-01" to DoseDayLook.ALL)
             assertEquals("1 of 3 days" to "all doses taken, since 30 Dec · 1 dose skipped", doseHistorySummary(days, false, 1, "2027-01-01"))
             assertEquals("1 day" to "with a dose, since 1 Jan", doseHistorySummary(days.takeLast(1), true, 0, "2027-01-01"))
-            assertEquals("No days to count yet" to null, doseHistorySummary(days.take(1), false, 0, "2027-01-01"))
+            assertEquals("No doses in this period" to null, doseHistorySummary(days.take(1), true, 0, "2027-01-01"))
+            assertEquals("No days to count in this period" to null, doseHistorySummary(days.take(1), false, 0, "2027-01-01"))
         } finally { DateFormatPrefs.clear() }
     }
 }

@@ -1,10 +1,15 @@
 package com.dossiermd.ui.screens
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import com.dossiermd.ui.performClick
 import com.dossiermd.ui.performScrollTo
 import com.dossiermd.data.EpisodeOut
@@ -50,6 +55,41 @@ class MedicalHistoryRedesignTest {
     @Test fun anUnfinishedReadNeverSaysThereAreNone() {
         Assert.assertEquals(emptyList<String>(), medicalHistorySections("mem-1", emptyList(), complete = false).map { it.label })
         Assert.assertEquals(listOf("Conditions", "Allergies"), medicalHistorySections("mem-1", emptyList()).map { it.label })
+    }
+
+    /** Resolved entries were read and the rest was not: a current allergy may be in the part that is missing. */
+    @Test fun aPartlyReadHistoryNeverSaysNoneCurrent() {
+        val over = listOf(
+            RecordOut("a", "mem-1", "allergy", title = "Peanuts", ended_on = "2020-02-01"),
+            RecordOut("c", "mem-1", "condition", title = "Asthma", ended_on = "2020-02-01"),
+        )
+        val complete = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent { com.dossiermd.ui.design.RecordListBody(medicalHistorySections("mem-1", over, complete = complete.value)) }
+        Assert.assertEquals(0, compose.countOf("None current."))
+        compose.runOnIdle { complete.value = true }
+        compose.waitForIdle()
+        Assert.assertEquals(2, compose.countOf("None current."))
+    }
+
+    @Test fun backFromARecordReturnsToItsPlaceInTheTimeline() {
+        val rows = (1..40).joinToString(",") {
+            """{"id":"p$it","member_id":"mem-1","record_type":"procedure","title":"Procedure $it","occurred_on":"${2026 - it}-02-08"}"""
+        }
+        api.on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
+            .on("families/$FAMILY_ID/usage", """{"preferred_taxonomy":"none"}""")
+            .on("families/$FAMILY_ID/records", "[$rows]")
+            .on("families/$FAMILY_ID/episodes", "[]")
+            .on("families/$FAMILY_ID/events", "[]")
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
+        compose.awaitText("Procedure 1")
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Procedure 1"))).performScrollToNode(hasText("Procedure 30"))
+        compose.onNodeWithText("Procedure 30").performClick()
+        compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Procedure 30").assertIsDisplayed()
+        compose.onNodeWithText("Procedure 1").assertDoesNotExist()
     }
 
     @Test fun aLeftOutPrivateEntryIsNeverReadAsNoneCurrent() {

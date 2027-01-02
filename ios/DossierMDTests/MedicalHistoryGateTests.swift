@@ -67,6 +67,15 @@ final class MedicalHistoryGateTests: XCTestCase {
         }
     }
 
+    /// Resolved entries were read and the rest was not: a current one may be in the part that is missing.
+    func testNeitherCardSaysNoneCurrentForAPartlyReadHistory() throws {
+        let text = try screenSource()
+        XCTAssertEqual(text.components(separatedBy: "MutedText(noneText(").count - 1, 2)
+        for list in ["ongoing", "current"] {
+            XCTAssertTrue(text.contains("if \(list).isEmpty, recordsState.value?.complete == true { MutedText(noneText("))
+        }
+    }
+
     func testTheEmptyPreviewIsGatedAndTheRetryArmsTheRetryToken() throws {
         let text = try screenSource()
         // An empty timeline alone is not an empty history: the preview sits behind the gate.

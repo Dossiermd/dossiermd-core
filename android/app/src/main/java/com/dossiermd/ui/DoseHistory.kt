@@ -93,7 +93,7 @@ internal fun doseHistorySummary(days: List<Pair<String, DoseDayLook>>, asNeeded:
     val counted = days.filter { it.second == DoseDayLook.ALL || it.second == DoseDayLook.SOME || it.second == DoseDayLook.MISSED }
     val all = counted.count { it.second == DoseDayLook.ALL }
     val extra = if (skipped > 0) "$skipped ${if (skipped == 1) "dose" else "doses"} skipped" else null
-    val first = counted.firstOrNull()?.first ?: return (if (asNeeded) "No doses yet" else "No days to count yet") to extra
+    val first = counted.firstOrNull()?.first ?: return (if (asNeeded) "No doses in this period" else "No days to count in this period") to extra
     val since = if (LocalDate.parse(first).plusMonths(11) > LocalDate.parse(today)) fmtShortDate(first) else fmtDate(first)
     val figure = if (asNeeded) "$all ${if (all == 1) "day" else "days"}" else "$all of ${counted.size} ${if (counted.size == 1) "day" else "days"}"
     return figure to listOfNotNull("${if (asNeeded) "with a dose" else "all doses taken"}, since $since", extra).joinToString(" · ")

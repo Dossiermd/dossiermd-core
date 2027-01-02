@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
@@ -165,6 +166,34 @@ class AuthRedesignTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("The Ellisons").assertExists()
         assertTrue(compose.onAllNodesWithText("Creating an account isn't available", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** The server-key prompt closed the form, so everything typed was lost and had to be entered again. */
+    @Test fun signUpKeepsTheFormDuringTheServerKeyPromptAndThenSendsIt() {
+        api.onOpaqueSignIn("pw", "{}").on("auth/account-policy", policy)
+            .onMethodResponse("auth/opaque/register/start", "POST") { okhttp3.mockwebserver.MockResponse().setResponseCode(500) }
+        com.dossiermd.security.VaultCustody.resetPinsForTest() // a phone that never saw this server
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        compose.renderScreen { LoginScreen(vm) }
+        compose.awaitText("Your name")
+        compose.onNodeWithText("Your name").performTextInput("Maya")
+        compose.onNodeWithText("What should we call your space?").performTextInput("The Ellisons")
+        compose.onNodeWithText("Country").performClick()
+        compose.onNodeWithText("Search").performTextInput("Switz")
+        compose.onNodeWithText("Switzerland").performClick()
+        compose.onNodeWithTag("signup.next").performScrollTo().performClick()
+        compose.awaitText("How you'll sign in")
+        compose.onNodeWithText("Email", substring = false).performTextInput("maya@example.test")
+        compose.onNodeWithText("Password", substring = false).performTextInput("Violet-Tundra-Kettle-92")
+        repeat(3) { compose.onAllNodes(isToggleable())[it].performScrollTo().performClick() }
+        compose.onNodeWithTag("signup.submit").performScrollTo().performClick()
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); vm.pendingServerPinCheck != null }
+        assertTrue(vm.signupOpen)
+        assertTrue(api.requests.none { "register" in it })
+        compose.onNodeWithText("Trust and continue").performClick()
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); api.requests.any { it == "POST auth/opaque/register/start" } }
+        compose.onNodeWithText("maya@example.test").assertExists()
     }
 
     /** Scrolling down to Continue must not open the next page part-way down. */

@@ -1120,9 +1120,9 @@ describe("C dated inspection", () => {
   });
   it("counts no days for an item that has not started", async () => {
     renderPage({supplements: [{...row, started_on: "2026-12-01"}], onboarding: {medications: "done"}});
-    expect(await screen.findByText("No days to count yet")).toBeTruthy();
+    expect(await screen.findByText("No days to count in this period")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", {name: "All time"}));
-    expect(await screen.findByText("No days to count yet")).toBeTruthy();
+    expect(await screen.findByText("No days to count in this period")).toBeTruthy();
   });
 });
 

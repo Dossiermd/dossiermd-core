@@ -98,7 +98,7 @@ func doseHistorySummary(_ days: [(day: String, look: DoseDayLook)], asNeeded: Bo
     let counted = days.filter { $0.look.counted }
     let all = counted.filter { $0.look == .all }.count
     let extra: String? = skipped > 0 ? "\(skipped) \(skipped == 1 ? "dose" : "doses") skipped" : nil
-    guard let first = counted.first?.day else { return (asNeeded ? "No doses yet" : "No days to count yet", extra) }
+    guard let first = counted.first?.day else { return (asNeeded ? "No doses in this period" : "No days to count in this period", extra) }
     let recent = (LocalDate.parse(first)?.plusMonths(11).description ?? first) > today
     let since = recent ? fmtShortDate(first) : fmtDate(first)
     let figure = asNeeded ? "\(all) \(all == 1 ? "day" : "days")" : "\(all) of \(counted.count) \(counted.count == 1 ? "day" : "days")"

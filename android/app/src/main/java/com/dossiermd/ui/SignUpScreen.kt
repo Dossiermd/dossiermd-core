@@ -274,39 +274,39 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 val acceptance = signUpAcceptance(terms0, age, terms, health)
                 val ready = name.isNotBlank() && space.isNotBlank() && country.isNotBlank() && email.isNotBlank() &&
                     password.isNotEmpty() && acceptance != null
+                fun submit() {
+                    val accepted = acceptance ?: return
+                    passwordIssue = AuthMessages.newPasswordLengthError(password)
+                    if (passwordIssue != null) return
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val started = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
+                                vm.repo.startSignup(email, password, name, space, country, accepted)
+                            } ?: throw java.io.InterruptedIOException("sign-up timed out")
+                            retries.clear("register")
+                            if (started.needsCode) {
+                                vm.signupPending = started
+                            } else {
+                                vm.finishSignup(started, emailCode = null)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (pin: com.dossiermd.data.ServerPinConfirmationRequiredException) {
+                            // The same "Verify server security keys" prompt sign-in uses; the form
+                            // stays, and confirming sends it.
+                            vm.promptServerPin(pin.check, ::submit)
+                        } catch (e: Exception) {
+                            if (!retries.record("register", e)) apply(signUpFailure(e, atCodeStep = false))
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
                 Button(
                     enabled = ready && !busy && !vm.signupFinishing && retries.canRetry("register", retryNow),
-                    onClick = {
-                        val accepted = acceptance ?: return@Button
-                        passwordIssue = AuthMessages.newPasswordLengthError(password)
-                        if (passwordIssue != null) return@Button
-                        busy = true
-                        error = null
-                        scope.launch {
-                            try {
-                                val started = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
-                                    vm.repo.startSignup(email, password, name, space, country, accepted)
-                                } ?: throw java.io.InterruptedIOException("sign-up timed out")
-                                retries.clear("register")
-                                if (started.needsCode) {
-                                    vm.signupPending = started
-                                } else {
-                                    vm.finishSignup(started, emailCode = null)
-                                }
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (pin: com.dossiermd.data.ServerPinConfirmationRequiredException) {
-                                // The same "Verify server security keys" prompt sign-in uses; the
-                                // person starts again once they have confirmed.
-                                vm.promptServerPin(pin.check) {}
-                                onClose()
-                            } catch (e: Exception) {
-                                if (!retries.record("register", e)) apply(signUpFailure(e, atCodeStep = false))
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
+                    onClick = ::submit,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("signup.submit"),
                     shape = RoundedCornerShape(12.dp),
                     colors = authButtonColors(),
