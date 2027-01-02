@@ -611,8 +611,10 @@ the day, and packing after 30 days drops it.
 **A cloud connection's figure for a day** (HRV, resting heart rate, oxygen, skin temperature; a
 `DayFigure`) belongs at `day_stamp`, 10:00 UTC. The dedup ledger and `_key` always use that instant.
 A sync before it stores the figure at the sync's own time with `total_day` set, so today's figure
-shows at once, on the right local day, and never later than now. The first sync after 10:00 UTC, with
-keys or without, moves it to the stamp and clears `total_day` (`_settle_day_figures`). Until then
+shows at once, on the right local day, and never later than now. After 10:00 UTC the
+hourly worker job `settle_day_figures_job` moves it to the stamp and clears `total_day`. It finds the
+rows by their cloud label, so a disconnected wearable's figure, a copy in another family and an
+imported archive's figure move too. Until then
 charts by UTC day can show a New Zealand morning's figure on the day before. Steps and calories
 still wait until the day is over.
 **Custom metrics**: with

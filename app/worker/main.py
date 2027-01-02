@@ -1720,6 +1720,24 @@ async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
         return n
 
 
+async def settle_day_figures_job(ctx: dict[str, Any]) -> int:
+    """Cron (hourly): give the cloud figures stored in the morning their day's fixed time."""
+    from app.db import SessionLocal  # late-bind (pg-lane test harness rebinds this)
+    from app.services.connector_ingest import families_with_day_figures_due, settle_day_figures
+
+    async with SessionLocal() as session:
+        family_ids = await families_with_day_figures_due(session)
+    moved = 0
+    for fid in family_ids:
+        try:
+            async with SessionLocal() as session:
+                moved += await settle_day_figures(session, fid)
+                await session.commit()
+        except Exception:  # noqa: BLE001 — one family's failure must not abort the sweep
+            logging.getLogger("mm.worker").exception("settle_day_figures failed family=%s", fid)
+    return moved
+
+
 async def prune_orphan_meal_photos_job(ctx: dict[str, Any]) -> int:
     """Cron (daily): reclaim meal photos uploaded but never confirmed.
 
@@ -2083,6 +2101,8 @@ class WorkerSettings:
         # Auto-ingest server-pull integrations every 15 min (Libre 2 reads ~ every
         # minute; the graph holds ~12h). New providers ride the same cron.
         cron(instrument(integrations_sync), minute={0, 15, 30, 45}),
+        # Today's cloud figures move to 10:00 UTC once it has passed, connected or not.
+        cron(instrument(settle_day_figures_job), minute=4),
         cron(instrument(retire_switched_off_integrations), hour=3, minute=15),  # type: ignore[arg-type]
         cron(instrument(end_finished_emergency_holds), hour=3, minute=25),  # type: ignore[arg-type]
         # Self-host Email in: no-op unless configured; owns its poll lease and backoff.

@@ -124,8 +124,8 @@ def _placed(
 ) -> tuple[datetime.datetime, datetime.date | None]:
     """The ``measured_at`` and ``total_day`` to store. Until its ``day_stamp`` a whole-day figure
     has the time of the sync, which is on that day where the person is: a provider reports a day
-    only once it has begun there, and no zone's day ends before its stamp. A later sync moves it
-    to the stamp (``_settle_day_figures``)."""
+    only once it has begun there, and no zone's day ends before its stamp. The worker moves it
+    to the stamp later (``settle_day_figures``)."""
     if isinstance(sample, DayFigure) and sample.measured_at > now:
         return now, sample.measured_at.date()
     return sample.measured_at, None
@@ -398,7 +398,8 @@ async def _replaceable_mirror_keys(
             or mirror.source != primary.source
             or mirror.source_id is not None
             or mirror.source_app != primary.source_app
-            or _utc(mirror.measured_at) != _utc(primary.measured_at)
+            # Not ``measured_at``: each family's figure moves to its stamp on its own.
+            or _pulled_at(mirror) != _pulled_at(primary)
             or mirror.notes_ciphertext is not None
         ):
             conflicts.add(primary.id)
@@ -907,40 +908,55 @@ async def _persist_blind_tno_samples(
     return counts
 
 
-async def _settle_day_figures(
-    session: AsyncSession, *, source: HealthDataSource, now: datetime.datetime
-) -> None:
-    """Move the whole-day figures stored ahead of their ``day_stamp`` (``_placed``), and their
-    copies in other families, to it once it has passed. Needs no keys: the time is a plain column.
-    A reading a person moved has no ``total_day`` any more and stays. The caller holds the locks
-    of every family with a copy."""
+def _waiting_day_figures() -> tuple[ColumnElement[bool], ...]:
+    """Cloud figures stored ahead of their ``day_stamp`` (``_placed``). The label tells them from a
+    phone's running totals, also in a copy or an imported archive, which name no connection."""
+    return (
+        Measurement.total_day.is_not(None),
+        Measurement.source == ObservationSource.device,
+        Measurement.source_app.in_(PROVIDER_LABELS.values()),
+    )
+
+
+async def families_with_day_figures_due(session: AsyncSession) -> list[uuid.UUID]:
+    # A stamp is 10:00 UTC on its day, so the figures due are those up to ``last_due``.
+    last_due = (_now() - datetime.timedelta(hours=10)).date()
+    return list(
+        await session.scalars(
+            select(Measurement.family_id)
+            .where(*_waiting_day_figures(), Measurement.total_day <= last_due)
+            .distinct()
+        )
+    )
+
+
+async def settle_day_figures(session: AsyncSession, family_id: uuid.UUID) -> int:
+    """Move a family's whole-day figures to their ``day_stamp`` once it has passed, whether or not
+    the connection still exists. Needs no keys: the time is a plain column. A reading a person
+    moved has no ``total_day`` any more and stays."""
+    await lock_measurement_families(session, family_id=family_id, user_id=None)
+    now = _now()
     waiting = await session.scalars(
         select(Measurement)
-        .where(
-            Measurement.member_id == source.member_id,
-            Measurement.source_id == source.id,
-            Measurement.total_day.is_not(None),
-        )
+        .where(Measurement.family_id == family_id, *_waiting_day_figures())
         .execution_options(populate_existing=True)
     )
-    due = [row for row in waiting if _pulled_at(row) <= now]
+    due = [
+        row
+        for row in waiting
+        # A running total is never stored early (``_day_still_running``): one here was uploaded
+        # under a cloud label, and its ``total_day`` keeps the day to one row.
+        if _pulled_at(row) <= now and not is_cumulative_metric(row.metric_type, row.custom_metric)
+    ]
     if not due:
-        return
-    copies = await session.scalars(
-        select(Measurement)
-        .where(
-            Measurement.origin_id.in_([row.id for row in due]), Measurement.total_day.is_not(None)
-        )
-        .execution_options(populate_existing=True)
-    )
-    since: dict[uuid.UUID, datetime.date] = {}
-    for row in (*due, *copies):
-        day = _utc(row.measured_at).date()
-        since[row.family_id] = min(day, since.get(row.family_id, day))
+        return 0
+    since = min(_utc(row.measured_at).date() for row in due)
+    for row in due:
         row.measured_at, row.total_day = _pulled_at(row), None
+        since = min(since, row.measured_at.date())
     await session.flush()
-    for family_id in sorted(since):
-        await mark_rollups_stale(session, family_id, since=since[family_id])
+    await mark_rollups_stale(session, family_id, since=since)
+    return len(due)
 
 
 async def persist_pulled_samples(
@@ -1000,7 +1016,6 @@ async def persist_pulled_samples(
         user_id=member.user_id if member else None,
         extra_family_ids=mirror_families,
     )
-    await _settle_day_figures(session, source=source, now=now)
     from app.security.grant_context import has_active_vault_bundle_or_grant
 
     # A pull without keys never replaces a stored reading, so a day's steps or calories are
