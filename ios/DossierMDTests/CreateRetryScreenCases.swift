@@ -120,7 +120,7 @@ import SwiftUI
             view: { AnyView(EpisodesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,
-            fill: [.text("How was your day?", "A quiet fixture day · café")], submit: "Save today's entry",
+            fill: [.text("Notes", "A quiet fixture day · café")], submit: "Save today's entry",
             view: { c in
                 // The person's own private prose is sealed with their journal key on the device.
                 VaultCustody.storeJournalKey("user-1", vkJournal: Data((0..<32).map { UInt8($0 + 7) }))

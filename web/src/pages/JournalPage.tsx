@@ -72,6 +72,8 @@ import {
   moodEmoji,
   moodInsights,
   MOODS,
+  journalPrivacy,
+  journalQuestion,
   promptForDate,
   streakDays,
 } from "@/lib/journal";
@@ -88,10 +90,8 @@ import { useUnit } from "@/providers/UnitProvider";
  * never in any egress — NOT "nobody can read it", because the family recovery phrase can
  * still restore a backup containing it. The bug this replaced was copy that overclaimed.
  */
-const JOURNAL_BLURB =
-  "Private to you — it never appears in reports, shares, or the assistant.";
-const SHARED_JOURNAL_BLURB =
-  "Shared with your family — it never appears in reports, shares, or the assistant.";
+const journalBlurb = (shared: boolean, own: boolean) =>
+  `${journalPrivacy(shared, own)} — it never appears in reports, shares, or the assistant.`;
 
 const HISTORY_WINDOWS: { key: string; label: string; days: number | null }[] = [
   { key: "90d", label: "3 mo", days: 90 },
@@ -151,6 +151,9 @@ export function JournalPage() {
   const mayShare = canSetJournalVisibility(activeMemberObj, user?.id, canEdit);
   // Someone else's journal that they share: the server takes no writes from us.
   const readsOnly = Boolean(activeMemberObj?.user_id && activeMemberObj.user_id !== user?.id);
+
+  // Someone without a login: the page names them, because "you" would mean the writer.
+  const about = activeMemberObj && !isJournalAuthor(activeMemberObj, user?.id) ? activeMemberObj.display_name : null;
 
   // The person's records — used both to offer conditions to link and to resolve a linked
   // record id back to its (decrypted) title for display/filtering.
@@ -345,7 +348,7 @@ export function JournalPage() {
   if (!activeMember && members.isError) {
     return (
       <div className="mx-auto max-w-[1040px]">
-        <PageHeader title="Journal" description={JOURNAL_BLURB} />
+        <PageHeader title="Journal" description={journalBlurb(false, true)} />
         <SectionCard label="Journal">
           <div className="space-y-2">
             <p role="alert" className="text-sm text-muted-foreground">
@@ -373,7 +376,7 @@ export function JournalPage() {
   if (activeMemberObj && !mayRead) {
     return (
       <div className="mx-auto max-w-[1040px]">
-        <PageHeader title="Journal" description={JOURNAL_BLURB} />
+        <PageHeader title="Journal" description={journalBlurb(false, true)} />
         <SectionCard label="Private">
           <p className="text-sm text-muted-foreground">
             {activeMemberObj.journal_sealed ? (
@@ -394,7 +397,7 @@ export function JournalPage() {
     <div className="mx-auto max-w-[1040px]">
       <PageHeader
         title="Journal"
-        description={activeMemberObj?.journal_visibility === "family" ? SHARED_JOURNAL_BLURB : JOURNAL_BLURB}
+        description={journalBlurb(activeMemberObj?.journal_visibility === "family", !about)}
       />
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
@@ -414,6 +417,7 @@ export function JournalPage() {
             onPending={setEditorPending}
             familyId={familyId}
             memberId={activeMember}
+            about={about}
             sealAuthorUserId={
               user?.id && (!activeMemberObj || activeMemberObj.user_id === user.id)
                 ? user.id
@@ -470,7 +474,7 @@ export function JournalPage() {
               </p>
             ) : loadedEntries.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nothing yet — how was today? Even one line, a mood, or a tag counts.
+                Nothing yet. Even one line, a mood, or a tag counts.
               </p>
             ) : (
               <div className="space-y-3">
@@ -654,6 +658,7 @@ export function JournalPage() {
               key={`${sessionEpoch()}:${familyId}:${activeMember}`}
               familyId={familyId}
               memberId={activeMember}
+              memberName={activeMemberObj.display_name}
               value={(activeMemberObj.journal_visibility as JournalVisibility) ?? "private"}
               unitName={activeUnit.name}
               authorUserId={isJournalAuthor(activeMemberObj, user?.id) ? (user?.id ?? null) : null}
@@ -732,6 +737,7 @@ const sentRevision = (seen: string | null) =>
 function EntryEditor({
   familyId,
   memberId,
+  about,
   sealAuthorUserId,
   date,
   onDateChange,
@@ -747,6 +753,8 @@ function EntryEditor({
 }: {
   familyId: string;
   memberId: string;
+  /** The person a caregiver writes for, or null in the writer's own journal. */
+  about: string | null;
   sealAuthorUserId: string | null;
   date: string;
   onDateChange: (d: string) => void;
@@ -1107,45 +1115,39 @@ function EntryEditor({
               </Button>
             </div>
           )}
-          {/* A gentle, health-aware prompt to soften the blank page (zero AI). */}
-          {!existing && !text && !restored && (
-            <p className="text-sm italic text-muted-foreground">{promptForDate(date)}</p>
-          )}
+          {date === today() && <h2 className="font-serif text-xl font-semibold">{journalQuestion(about)}</h2>}
+          <div role="radiogroup" aria-label="Mood" className="grid grid-cols-5 gap-1.5">
+            {MOODS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                role="radio"
+                aria-checked={mood === m.value}
+                aria-label={m.label}
+                onClick={() => setMood(mood === m.value ? null : m.value)}
+                className={cn(
+                  "flex flex-col items-center gap-0.5 rounded-lg border py-2 transition-colors",
+                  mood === m.value
+                    ? "border-primary bg-accent font-medium text-accent-foreground"
+                    : "border-transparent bg-muted text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span className="text-2xl leading-none">{m.emoji}</span>
+                <span className="text-xs">{m.label}</span>
+              </button>
+            ))}
+          </div>
           <textarea
             aria-label="Journal entry"
             className="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
-            placeholder="How was today? Symptoms, sleep, stress, wins — anything worth remembering."
+            // A gentle, health-aware prompt to soften the blank page (zero AI).
+            placeholder={promptForDate(date, about)}
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={10_000}
             aria-invalid={textError ? true : undefined}
           />
           {textError && <p role="alert" className="text-xs text-destructive">{textError}</p>}
-          <div>
-            <p className="mb-1 text-xs font-medium text-muted-foreground">Mood</p>
-            <div role="radiogroup" aria-label="Mood" className="flex flex-wrap gap-1.5">
-              {MOODS.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={mood === m.value}
-                  aria-label={m.label}
-                  title={m.label}
-                  onClick={() => setMood(mood === m.value ? null : m.value)}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-sm transition-colors",
-                    mood === m.value
-                      ? "border-primary/40 bg-accent"
-                      : "border-border bg-card opacity-70 hover:opacity-100",
-                  )}
-                >
-                  <span className="text-lg">{m.emoji}</span>
-                  <span className="text-xs text-muted-foreground">{m.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
           <TagField value={tags} onChange={setTags} suggestions={tagSuggestions} />
           <ConditionPicker records={records} value={conditions} onChange={setConditions} />
           {dayRead === "loading" && (

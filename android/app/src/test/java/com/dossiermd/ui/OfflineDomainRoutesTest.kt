@@ -113,11 +113,6 @@ class OfflineDomainRoutesTest {
         compose.renderScreen {
             MainShell(vm, AuthState.LoggedIn(testSession()), foregroundServices = false, initialDestination = "journal/mem-1")
         }
-        // The saved days live behind the journal's history accordion, which opens closed, so open
-        // it the way a reader would — the assertion is that the VAULT fed the list, not that the
-        // list is expanded by default.
-        compose.awaitText("History & mood insights")
-        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
         compose.awaitText("Slept badly, headache by noon")
         assertOpenedFromTheVault()
     }

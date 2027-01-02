@@ -51,9 +51,7 @@ class DiaryDeleteConfirmationTest {
             else EpisodesScreen(repo, testSession(), todayDate = day)
         }
         if (journalScreen) {
-            // The editor replaces a loader above this section, which moves it: tap once it is there.
             awaitSubstring("How was your day?")
-            compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
             compose.awaitText("Selected synthetic entry")
         } else awaitSubstring("Selected synthetic episode")
     }
@@ -62,7 +60,7 @@ class DiaryDeleteConfirmationTest {
     }
     private fun open(journalScreen: Boolean, index: Int = 0) {
         if (journalScreen) {
-            compose.onAllNodesWithText("Delete", substring = false)[index].performScrollTo().performClick()
+            compose.onAllNodesWithContentDescription("Delete entry for ", substring = true)[index].performScrollTo().performClick()
         } else {
             // An episode is deleted from its details, never by the tap that opens it.
             compose.onNodeWithText(episodes[index].notes!!, substring = true).performScrollTo().performClick()

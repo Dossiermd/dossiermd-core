@@ -32,7 +32,7 @@ function show(value: "private" | "family", entries: JournalEntry[], authorUserId
   const client = new QueryClient();
   const card = (v: "private" | "family", rows: JournalEntry[]) => (
     <QueryClientProvider client={client}>
-      <JournalVisibilityCard familyId="f1" memberId="p1" value={v} unitName="Doe family" authorUserId={authorUserId} entries={rows} />
+      <JournalVisibilityCard familyId="f1" memberId="p1" memberName="Nicole" value={v} unitName="Doe family" authorUserId={authorUserId} entries={rows} />
     </QueryClientProvider>
   );
   const view = render(card(value, entries));
@@ -203,4 +203,10 @@ describe("JournalVisibilityCard", () => {
     await waitFor(() => expect(calls.setJournalVisibility).toHaveBeenCalled());
     expect(calls.saveJournalWords).not.toHaveBeenCalled();
   });
+});
+
+it("says for someone without a login that caregivers read and write, not that the journal is only yours", () => {
+  show("private", [], null);
+  expect(screen.getByText(/Caregivers with editing access can read and write until Nicole has their own account/)).toBeTruthy();
+  expect(screen.queryByText(/Only you can open this journal/)).toBeNull();
 });

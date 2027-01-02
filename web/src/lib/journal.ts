@@ -3,7 +3,7 @@
 // cards agree, and mirrored across clients.
 //
 // TWIN: Android `ui/JournalScreen.kt` (MOODS, moodColor, FACTOR_SUGGESTIONS, PROMPTS,
-// promptForDate, streakDays, moodInsights, averageMood) ↔ iOS `Screens/JournalScreen.swift`.
+// promptForDate, journalQuestion, streakDays, moodInsights, averageMood) ↔ iOS `Screens/JournalScreen.swift`.
 // Change all three together. All journal analytics are on-device and NEVER leave the app —
 // the journal is excluded from every report/share and from the RAG/assistant index.
 
@@ -88,12 +88,38 @@ export const PROMPTS: string[] = [
   "What are you grateful for today?",
 ];
 
-/** Day-of-year, so the prompt is stable within a calendar day but rotates day to day. */
-export function promptForDate(iso: string): string {
+// The same prompts when a caregiver writes for someone who has no login: same order, same length.
+const promptsAbout = (name: string): string[] => [
+  `How did ${name}'s body feel today?`,
+  "Any symptoms worth noting — when did they start or ease?",
+  `What affected ${name}'s energy today?`,
+  `How did ${name} sleep, and how did it show up today?`,
+  "One thing that went well, and one that was hard.",
+  `Has anything changed in how ${name} is feeling since yesterday?`,
+  `What's on ${name}'s mind about their health right now?`,
+  `Did anything trigger — or ease — how ${name} felt?`,
+  `What did ${name} enjoy today?`,
+  `Anything you'd want to remember to tell ${name}'s doctor?`,
+  `How's ${name}'s stress, and what's driving it?`,
+  `What was a good moment for ${name} today?`,
+];
+
+/** What today's entry asks. */
+export const journalQuestion = (about: string | null): string =>
+  `How was ${about ? `${about}'s` : "your"} day?`;
+
+/** Who can read the journal, as the page says it. */
+export const journalPrivacy = (shared: boolean, own: boolean): string =>
+  shared ? "Shared with your family" : own ? "Private to you" : "Caregivers only";
+
+/** Day-of-year, so the prompt is stable within a calendar day but rotates day to day.
+ *  `about`: the person a caregiver writes for, or null in the writer's own journal. */
+export function promptForDate(iso: string, about: string | null = null): string {
   const d = new Date(`${iso}T00:00:00`);
   const start = new Date(d.getFullYear(), 0, 0);
   const doy = Math.floor((d.getTime() - start.getTime()) / 86_400_000);
-  return PROMPTS[((doy % PROMPTS.length) + PROMPTS.length) % PROMPTS.length];
+  const prompts = about ? promptsAbout(about) : PROMPTS;
+  return prompts[((doy % prompts.length) + prompts.length) % prompts.length];
 }
 
 // Re-exported from utils rather than reimplemented: the local copy parsed at LOCAL midnight
