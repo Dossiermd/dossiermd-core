@@ -46,6 +46,10 @@ import {
   waterQuickAdds,
   waterToDisplay,
   waterUnit,
+  nutrientAmount,
+  trendTargetLabel,
+  noFoodTitle,
+  trendPeriodLabel,
 } from "./nutrition";
 
 const hydrationReading = (over: Partial<Measurement>): Measurement =>
@@ -477,5 +481,26 @@ describe("recorded-dose evidence", () => {
     const known = { ...evidence, recorded_supplements: { vitamin_d_iu: 5000 } };
     expect(nutrientUpperLimit("vitamin_d_iu", adult, known, "recorded"))
       .toMatchObject({ status: "above" });
+  });
+});
+
+// TWIN: Android TwinLogicTest / iOS NutritionTrendsTests.
+describe("nutrient amounts on the trends page", () => {
+  it("follow the food units for protein, carbs and fat only", () => {
+    expect(nutrientAmount("calories", 2008.4, "imperial")).toBe("2,008 kcal");
+    expect(nutrientAmount("protein_g", 92.4, "metric")).toBe("92 g");
+    expect(nutrientAmount("protein_g", 92.4, "imperial")).toBe("3.3 oz");
+    expect(nutrientAmount("iron_mg", 2.44, "imperial")).toBe("2.4 mg");
+    expect(nutrientAmount("sodium_mg", 1499.6, "metric")).toBe("1,500 mg");
+  });
+  it("name a limit as a limit", () => {
+    expect(trendTargetLabel("sodium_mg", 2300, "metric")).toBe("Limit 2,300 mg");
+    expect(trendTargetLabel("fiber_g", 28, "metric")).toBe("Target 28 g");
+  });
+  it("name the period", () => {
+    expect(noFoodTitle(7, false)).toBe("No food logged in these 7 days");
+    expect(noFoodTitle(7, true)).toBe("No food logged in this period");
+    expect(trendPeriodLabel("2026-10-01", "2026-10-15", 15, true)).toBe("15 days");
+    expect(trendPeriodLabel("2026-10-01", "2026-10-01", 1, true)).toBe("1 day");
   });
 });

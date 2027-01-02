@@ -4858,7 +4858,7 @@
       },
       {
        "path": "web/src/pages/NutritionTrendsPage.tsx",
-       "owner": "WaterHistoryBars",
+       "owner": "NutritionTrendsPage",
        "kind": "mean",
        "callee": "reduce/count",
        "ordinal": 1
@@ -4954,13 +4954,6 @@
        "kind": "mean",
        "callee": "average",
        "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/NutritionTrendsScreen.kt",
-       "owner": "WaterHistoryBars",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt",
@@ -5149,10 +5142,17 @@
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/Screens/NutritionScreen.swift",
-       "owner": "NutritionTrendCard.body.values",
+       "path": "ios/DossierMD/Screens/NutritionTrendsScreen.swift",
+       "owner": "TrendsData.average",
        "kind": "mean",
        "callee": "reduce/count",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/NutritionTrendsScreen.swift",
+       "owner": "NutrientTrendRow.body",
+       "kind": "mean",
+       "callee": "average",
        "ordinal": 1
       },
       {

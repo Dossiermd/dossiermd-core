@@ -646,6 +646,41 @@ func usualReadingsFit(_ values: [Double], _ values2: [Double?], _ extra: [Double
     return above + below > 0 ? UsualFit(lo: lo, hi: hi, above: above, below: below) : nil
 }
 
+/// Whole days as bars judged against a target: `onTarget` days take `color`, the rest a muted tone of
+/// it. Twin: web MeasurementChart `dayBars`, Android `DayBars`.
+struct DayBars {
+    let color: Color
+    let onTarget: (Double) -> Bool
+}
+
+/// How much of its colour a bar keeps on a day that missed its target.
+let MISSED_DAY_ALPHA = 0.45
+
+/// At most this many day bars are read out one by one.
+private let SPOKEN_DAY_BARS = 31
+
+/// Each day of a window of at most eight days as its noon and "S 27"; empty for a longer one.
+/// TWIN: web `weekOfDayNames` (lib/chartAxis.ts), Android `weekOfDayNames`.
+func weekOfDayNames(_ fromMs: Int64, _ toMs: Int64, _ zone: TimeZone) -> [(noon: Int64, name: String)] {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    func noon(_ ms: Int64) -> Date? {
+        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date(timeIntervalSince1970: Double(ms) / 1000))
+    }
+    guard var day = noon(fromMs), let last = noon(toMs) else { return [] }
+    var days: [(noon: Int64, name: String)] = []
+    while day <= last {
+        if days.count == 8 { return [] }
+        let parts = calendar.dateComponents([.weekday, .day], from: day)
+        let initial = ["S", "M", "T", "W", "T", "F", "S"][(parts.weekday ?? 1) - 1]
+        days.append((noon: Int64(day.timeIntervalSince1970 * 1000), name: "\(initial) \(parts.day ?? 0)"))
+        guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return [] }
+        day = next
+    }
+    // A zoomed window can start or end part-way through a day.
+    return days.filter { $0.noon >= fromMs && $0.noon <= toMs }
+}
+
 /// Dependency-free line chart over a single metric's readings (uses `value`, plus `value2` as a
 /// second series for a paired metric — blood pressure's diastolic), time-scaled.
 /// Shares the time controls with the web MeasurementChart (web/src/components/
@@ -720,6 +755,10 @@ struct MeasurementChart: View {
     var readingCount: Int? = nil
     /// A hub uses the resolver response's zone, including when replaying a saved window.
     var labelZone: TimeZone? = nil
+    /// A cumulative series drawn as one bar per day against `target` (see [DayBars]). Pass a custom
+    /// `range` to span every day of the window, logged or not; a window of about a week names each
+    /// day. Nil (every other caller) is unchanged output. TWIN: web, Android.
+    var dayBars: DayBars? = nil
 
     /// Height the lane strip adds. Added to BOTH the frame height and the bottom pad, so the
     /// plot keeps its height and a chart with no lanes is unchanged.
@@ -770,7 +809,8 @@ struct MeasurementChart: View {
         measurementDates: Bool = false,
         formatValue: ((Double) -> String)? = nil,
         trendCaption: Bool = false,
-        dateOnly: Bool = false
+        dateOnly: Bool = false,
+        dayBars: DayBars? = nil
     ) {
         self.points = points
         self.showControls = showControls
@@ -803,6 +843,7 @@ struct MeasurementChart: View {
         self.labelZone = labelZone
         self.formatValue = formatValue
         self.dateOnly = dateOnly
+        self.dayBars = dayBars
         self._sel = State(initialValue: TimeRangeSel(preset: showControls ? "14d" : "all"))
     }
 
@@ -1015,7 +1056,7 @@ struct MeasurementChart: View {
             (fitted.map { ". \(offAxisCaption($0.above, $0.below, offAxisNoun))" } ?? "") +
             ". Date axis \(fmtShortDate(win.labelMin, context: formatContext)) – \(fmtShortDate(win.labelMax, context: formatContext))."
         // The whiskers are Canvas marks VoiceOver cannot see, so the label says so.
-        let chartDesc = withPointRangesSpoken(baseDesc, ranged)
+        let chartDesc = spokenDayBars(withPointRangesSpoken(baseDesc, ranged), pts, formatContext)
         let unit: String = {
             if let u = pts.first?.unit { return " \(u)" }
             return ""
@@ -1051,10 +1092,12 @@ struct MeasurementChart: View {
                 .fontWeight(.semibold)
         }
         let trend = showSummary && trendCaption ? trendInsightValues(pts.map { $0.value }, pts.first?.metric_type, pts.first?.unit) : nil
-        MutedText(
-            "\(fmtDay(win.labelMin, context: formatContext)) – \(fmtDay(win.labelMax, context: formatContext))" +
-                (showSummary ? " · range \((formatValue ?? fmtReadingValue)(dataLo))–\((formatValue ?? fmtReadingValue)(dataHi))\(unit)" : "") + (trend.map { " · \($0)" } ?? "")
-        )
+        if dayBars == nil || zoom != nil {
+            MutedText(
+                "\(fmtDay(win.labelMin, context: formatContext)) – \(fmtDay(win.labelMax, context: formatContext))" +
+                    (showSummary ? " · range \((formatValue ?? fmtReadingValue)(dataLo))–\((formatValue ?? fmtReadingValue)(dataHi))\(unit)" : "") + (trend.map { " · \($0)" } ?? "")
+            )
+        }
         if let fitted {
             MutedText(offAxisCaption(fitted.above, fitted.below, offAxisNoun))
         }
@@ -1069,7 +1112,9 @@ struct MeasurementChart: View {
         // Never leave a bucketed line looking like readings: say what is plotted. A cumulative
         // metric is folded to one bar per day whatever the bucket grain, and plots the day's
         // exact total.
-        if grain != .raw {
+        if dayBars != nil {
+            // The caller draws the key, and each bar is a whole day's total.
+        } else if grain != .raw {
             let noun = cumulative ? "day" : grainNoun(grain)
             MutedText(
                 "n = \(pts.count) \(noun)\(pts.count == 1 ? "" : "s") · " +
@@ -1079,7 +1124,7 @@ struct MeasurementChart: View {
             // The true count behind a decimated raw payload — web's legend line.
             MutedText("n = \(sampled) (showing \(pts.count))")
         }
-        if let last = pts.last {
+        if dayBars == nil, let last = pts.last {
             // The last point of a bucketed series is a bucket MEAN (or day total), never a reading.
             let latestLabel = cumulative ? "Latest daily total"
                 : (grain == .raw ? "Latest" : "Latest \(grainAdjective(grain)) mean")
@@ -1088,9 +1133,23 @@ struct MeasurementChart: View {
         ForEach(bandCaptions(refLabel, band, band2, paired, unit, formatValue), id: \.self) { caption in
             MutedText(caption)
         }
-        if let target {
+        if dayBars == nil, let target {
             MutedText("Target \((formatValue ?? fmtReadingValue)(target))\(unit)")
         }
+    }
+
+    /// Day bars name the series first and, for about a month of them, each day's amount.
+    private func spokenDayBars(_ description: String, _ pts: [ChartPt], _ context: FormatContext) -> String {
+        guard let dayBars else { return description }
+        var spoken = (yLabel.map { "\($0). " } ?? "") + description
+        if pts.count <= SPOKEN_DAY_BARS {
+            let days: [String] = pts.map { p in
+                let met = target != nil && dayBars.onTarget(p.value)
+                return "\(pointWhen(p, context)): \(readingText(p, false))\(p.unit.map { " \($0)" } ?? "")\(met ? ", on target" : "")"
+            }
+            spoken += " \(days.joined(separator: ", "))."
+        }
+        return spoken
     }
 
     /// "120/80" on a paired chart — a BP reading is both numbers, never just its systolic.
@@ -1216,7 +1275,20 @@ struct MeasurementChart: View {
                 anchor: .trailing
             )
         }
-        let ticks = [win.labelMin, (win.labelMin + win.labelMax) / 2, win.labelMax]
+        // About a week of day bars names every day, as long as the names fit side by side.
+        let dayNames = dayBars == nil ? [] : weekOfDayNames(win.winMin, win.winMax, displayZone(formatContext))
+        let nameWidths: [CGFloat] = dayNames.map { context.resolve(Text($0.name).font(labelFont)).measure(in: size).width }
+        let namesFit = !dayNames.isEmpty && (nameWidths.max() ?? 0) + CHART_LABEL_SIZE / 2 <= plotW / CGFloat(dayNames.count)
+        if namesFit {
+            for day in dayNames {
+                context.draw(
+                    Text(day.name).font(labelFont).foregroundStyle(axisColor),
+                    at: CGPoint(x: px(day.noon), y: plotBottom + 2),
+                    anchor: .top
+                )
+            }
+        }
+        let ticks = namesFit ? [] : [win.labelMin, (win.labelMin + win.labelMax) / 2, win.labelMax]
         for (i, tms) in ticks.enumerated() {
             let anchor: UnitPoint = i == 0 ? .topLeading : (i == 2 ? .topTrailing : .top)
             let x = min(max(px(tms), CHART_LEFT_PAD), w)
@@ -1266,7 +1338,7 @@ struct MeasurementChart: View {
                 with: .color(normalColor)
             )
         }
-        if let target {
+        if dayBars == nil, let target {
             let y = py(target)
             var line = Path()
             line.move(to: CGPoint(x: CHART_LEFT_PAD, y: y))
@@ -1370,14 +1442,30 @@ struct MeasurementChart: View {
             // Daily-total bars from the zero baseline.
             let base = py(max(0.0, minV))
             let spanDays = Double(win.winMax - win.winMin) / Double(CHART_DAY)
-            let bw = min(max(CGFloat(Double(plotW) / max(spanDays, 1.0) * 0.7), 2), 40)
+            let bw = min(max(CGFloat(Double(plotW) / max(spanDays, 1.0) * 0.7), 2), dayBars == nil ? 40 : 28)
             for p in pts {
                 let cx = px(p.t)
                 let top = py(p.value)
+                if let dayBars {
+                    let left = max(cx - bw / 2, CHART_LEFT_PAD)
+                    let bar = CGRect(x: left, y: min(top, base), width: max(min(cx + bw / 2, w) - left, 0), height: max(abs(base - top), 1))
+                    context.fill(
+                        Path(roundedRect: bar, cornerRadius: min(4, bw / 4)),
+                        with: .color(dayBars.onTarget(p.value) ? dayBars.color : dayBars.color.opacity(MISSED_DAY_ALPHA))
+                    )
+                    continue
+                }
                 context.fill(
                     Path(CGRect(x: cx - bw / 2, y: min(top, base), width: bw, height: max(abs(base - top), 1))),
                     with: .color(lineColor)
                 )
+            }
+            // Over the bars, which would otherwise hide it, in a tone neither kind of bar has.
+            if dayBars != nil, let target {
+                var line = Path()
+                line.move(to: CGPoint(x: CHART_LEFT_PAD, y: py(target)))
+                line.addLine(to: CGPoint(x: w, y: py(target)))
+                context.stroke(line, with: .color(toneColor(.OCHRE)), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
             }
         } else {
             // Break the line across long gaps (e.g. a watch taken off overnight) so we don't

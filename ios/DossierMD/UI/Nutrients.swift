@@ -259,6 +259,26 @@ func estimatedShareLine(_ share: Double) -> String {
         : "~\(Int(mathRound(share * 100)))% of these calories are estimated"
 }
 
+private let WEIGHED_MACROS: Set<String> = ["protein_g", "carbs_g", "fat_g"]
+
+/// The unit one nutrient is shown in: protein, carbs and fat follow the family's food units.
+/// TWIN: web `nutrientDisplayUnit`, Android.
+func nutrientDisplayUnit(_ key: String, _ imperial: Bool) -> String {
+    WEIGHED_MACROS.contains(key) ? massUnit(imperial) : NUTRIENT_UNITS[key] ?? ""
+}
+
+/// An amount in `nutrientDisplayUnit`, unrounded, for plotting. TWIN: web, Android.
+func nutrientToDisplay(_ key: String, _ value: Double, _ imperial: Bool) -> Double {
+    imperial && WEIGHED_MACROS.contains(key) ? value / G_PER_OZ : value
+}
+
+/// One nutrient's amount as text: "2,008 kcal", "92 g", "18.3 mg". TWIN: web, Android.
+func nutrientAmount(_ key: String, _ value: Double, _ imperial: Bool) -> String {
+    if WEIGHED_MACROS.contains(key) { return formatMass(value, imperial) }
+    let shown = key == "calories" || value >= 100 ? mathRound(value) : value
+    return "\(fmtReadingValue(shown)) \(NUTRIENT_UNITS[key] ?? "")"
+}
+
 // MARK: - Goal status/gap/day aggregation
 // Twins: web/src/lib/nutrition.ts ↔ Android ui/Nutrients.kt. These remain goal semantics;
 // the separate NIH/FNB assessment below never reads a goal or these tolerances.

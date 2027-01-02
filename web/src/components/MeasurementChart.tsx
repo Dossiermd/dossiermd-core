@@ -31,7 +31,7 @@ import {
 import { laneAriaLabel, laneDetailFor, lanesInView, type RegimenLane } from "@/lib/regimenOverlay";
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { countedInDayTotal } from "@/lib/dayTotals";
-import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
+import { axisLeftPad, formatTick, niceTicks, tickDecimals, weekOfDayNames } from "@/lib/chartAxis";
 import { addDaysIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedHhmm, zonedIso } from "@/lib/utils";
 
 const H = 208;
@@ -45,6 +45,19 @@ const DAY = 86_400_000;
 // Quick-pick windows — the shared presets (7D/14D/30D/90D/1Y/All). Custom range and
 // drag-to-zoom override these. Same list the shared TimeRangeChips selector uses.
 const PRESETS = TIME_RANGE_PRESETS;
+
+/** Whole days as bars judged against `target`: days `onTarget` take the tone's full colour, the
+ *  rest a muted one. Twin: Android `DayBars` (ui/PersonScreen.kt), iOS `DayBars`. */
+export interface DayBars {
+  tone: "primary" | "steel";
+  onTarget: (value: number) => boolean;
+}
+const DAY_BAR_FILL = {
+  primary: { met: "fill-primary", missed: "fill-primary/45" },
+  steel: { met: "fill-steel", missed: "fill-steel/45" },
+};
+/** At most this many day bars are read out one by one. */
+const SPOKEN_DAY_BARS = 31;
 
 /** A small dependency-free SVG line chart for one metric's series over time.
  *  Fills its container width (measured), 1:1 with the viewBox so text stays crisp.
@@ -79,6 +92,7 @@ export function MeasurementChart({
   regimenLanes,
   cumulative = false,
   cumulativeBars = true,
+  dayBars,
   breakGapMs,
   trendLine = false,
   spokenTrend = false,
@@ -137,6 +151,10 @@ export function MeasurementChart({
   // rendering instead (e.g. Nutrition Trends' daily calorie/nutrient totals — a dashed target
   // line reads naturally against a line, not a bar). Twin: Android `cumulativeBars`.
   cumulativeBars?: boolean;
+  // A cumulative series drawn as one bar per day against `target`. Pass a custom `range` to span
+  // every day of the window, logged or not; a window of about a week names each day. The caller
+  // draws the key. Twin: Android / iOS `dayBars`.
+  dayBars?: DayBars;
   // Override the adaptive line/area/band break threshold (`max(2h, 4× the typical gap)`,
   // tuned for irregular continuous readings) with a fixed one. A day-cadence series (like
   // Nutrition Trends, after unlogged days are OMITTED rather than zero-filled) needs a fixed
@@ -337,6 +355,7 @@ export function MeasurementChart({
     }
     return best;
   }, [annotations, annotationsUntil]);
+  const spanEmptyDays = dayBars != null;
   // `labelMin`/`labelMax` are set only by the sparse domain, whose drawn window is padded.
   const view = useMemo<{ winMin: number; winMax: number; labelMin?: number; labelMax?: number }>(() => {
     const dataMin = sorted.length ? new Date(sorted[0].measured_at).getTime() : Date.now() - 7 * DAY;
@@ -385,7 +404,7 @@ export function MeasurementChart({
       // into the advertised-but-empty stretch answered "No readings in this range" for a
       // period the person genuinely has data for.
       // With no data at all, keep the chosen range so the empty state is honest about it.
-      if (!sorted.length) return { winMin: lo, winMax: hi };
+      if (!sorted.length || spanEmptyDays) return { winMin: lo, winMax: hi };
       return { winMin: Math.max(lo, dataMin), winMax: reach(Math.min(hi, dataMax)) };
     }
     const days = PRESETS.find((p) => p.key === effSel.preset)?.days;
@@ -399,7 +418,7 @@ export function MeasurementChart({
       return { winMin: Math.max(start, dataMin), winMax: reach(dataMax) };
     }
     return { winMin: dataMin, winMax: reach(dataMax) }; // "all"
-  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext]);
+  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext, spanEmptyDays]);
 
   // Tell a parent the visible window changed (e.g. to refetch just that span).
   useEffect(() => {
@@ -780,9 +799,12 @@ export function MeasurementChart({
       // A fitted axis leaves readings off it — the same sentence the visible caption says.
       (chart.fitOn ? ` ${offAxisCaption(chart.offAbove, chart.offBelow, offAxisNoun)}.` : "") +
       // The whiskers are aria-hidden marks, so the sentence is what tells a screen reader.
-      (chart.ranged.length > 0 ? ` ${PER_POINT_RANGES_SPOKEN}` : "")
+      (chart.ranged.length > 0 ? ` ${PER_POINT_RANGES_SPOKEN}` : "") +
+      (dayBars && chart.pts.length <= SPOKEN_DAY_BARS
+        ? ` ${chart.pts.map((m) => `${formatDate(m.measured_at)}: ${readingLabel(m)}${target != null && dayBars.onTarget(m.value) ? ", on target" : ""}`).join(", ")}.`
+        : "")
     );
-  }, [seriesLabel, grain, chart, formatValue, formatValueIncludesUnit, unit, readingCount, decimated, offAxisNoun, formatContext, spokenTrend]);
+  }, [seriesLabel, grain, chart, formatValue, formatValueIncludesUnit, unit, readingCount, decimated, offAxisNoun, formatContext, spokenTrend, dayBars, target]);
 
   // The pad the active scale used — the drag maths must agree with it or a zoom selection
   // maps to the wrong times.
@@ -832,6 +854,9 @@ export function MeasurementChart({
   };
 
   const zoomed = zoom != null;
+  // Each day of about a week, as long as the names fit side by side.
+  const weekNames = dayBars && chart ? weekOfDayNames(view.winMin, view.winMax, effectiveTimeZone()) : [];
+  const dayNames = chart && weekNames.every((d) => d.name.length * 6.2 + 4 <= chart.plotW / weekNames.length) ? weekNames : [];
   // A fitted axis leaves readings past its ends, and nothing in an SVG clips by default: the line
   // to a 260 kg typo would paint over the header. Clip the series to the plot VERTICALLY only (an
   // x clip would half-cut the first and last markers, which sit on the plot edges) — and only
@@ -966,7 +991,7 @@ export function MeasurementChart({
             />
           )}
           {/* target line (dashed) */}
-          {typeof target === "number" && (
+          {typeof target === "number" && !dayBars && (
             <line
               x1={chart.padLeft}
               x2={W - PAD.right}
@@ -1109,7 +1134,12 @@ export function MeasurementChart({
           )}
           {/* X-axis date ticks (range ends), then the centred axis title below them. A padded
               sparse window's labels sit at the dates they name, inside the pad (as on Android/iOS). */}
-          <text
+          {dayNames.map((d) => (
+            <text key={d.noon} x={chart.x(d.noon)} y={H - PAD.bottom + 16} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+              {d.name}
+            </text>
+          ))}
+          {dayNames.length === 0 && <><text
             x={view.labelMin != null ? chart.x(chart.labelMin) : chart.padLeft}
             y={H - PAD.bottom + 16}
             textAnchor="start"
@@ -1124,7 +1154,7 @@ export function MeasurementChart({
             className="fill-muted-foreground text-[10px]"
           >
             {fmtAxis(chart.labelMax)}
-          </text>
+          </text></>}
           <text
             x={chart.padLeft + (W - chart.padLeft - PAD.right) / 2}
             y={H - 6}
@@ -1139,9 +1169,10 @@ export function MeasurementChart({
               const base = chart.y(Math.max(0, chart.min));
               // Bar width: ~70% of a day, clamped so sparse data isn't a sliver / huge.
               const bw = Math.max(2, Math.min(28, (chart.plotW / Math.max(1, spanDays)) * 0.7));
-              return chart.pts.map((m) => {
+              const bars = chart.pts.map((m) => {
                 const cx = chart.x(new Date(m.measured_at).getTime());
                 const top = chart.y(m.value);
+                const met = dayBars?.onTarget(m.value);
                 return (
                   <rect
                     key={m.id}
@@ -1150,12 +1181,28 @@ export function MeasurementChart({
                     width={bw}
                     height={Math.max(1, Math.abs(base - top))}
                     rx={2}
-                    className="fill-primary"
+                    className={dayBars ? DAY_BAR_FILL[dayBars.tone][met ? "met" : "missed"] : "fill-primary"}
                   >
-                    <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
+                    <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}${typeof target === "number" && met ? " · on target" : ""}`}</title>
                   </rect>
                 );
               });
+              if (!dayBars || typeof target !== "number") return bars;
+              // Over the bars, which would otherwise hide it, in a tone neither kind of bar has.
+              return (
+                <>
+                  {bars}
+                  <line
+                    x1={chart.padLeft}
+                    x2={W - PAD.right}
+                    y1={chart.y(target)}
+                    y2={chart.y(target)}
+                    className="stroke-ochre"
+                    strokeWidth={1.5}
+                    strokeDasharray="6 4"
+                  />
+                </>
+              );
             })()
           ) : (
             clipToPlot(
@@ -1436,7 +1483,7 @@ export function MeasurementChart({
             </svg>
           );
         })()}
-      {chart && sorted.length > 0 && (
+      {chart && sorted.length > 0 && !dayBars && (
         <p className="mt-1 text-[10px] text-muted-foreground">
           Latest {cumulative ? "daily total " : grain === "raw" ? "" : `${grainAdjective(grain)} mean `}
           {readingLabel(sorted[sorted.length - 1])}{" "}
@@ -1449,7 +1496,7 @@ export function MeasurementChart({
           {offAxisCaption(chart.offAbove, chart.offBelow, offAxisNoun)}
         </p>
       )}
-      {chart && (
+      {chart && !dayBars && (
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
           {/* The lane strip is a role="img" svg, so its inner marks are silent to screen
               readers AND unlabelled visually — this legend is what names each lane. */}

@@ -511,8 +511,8 @@ item says what does not work or is simplified and, where there is one, the worka
   so they are never sent to an external vision service.
 - The Open Food Facts credit shows under food search and on a chosen product, not on diary rows
   logged from it.
-- Nutrition and exercise trend charts end on the day you are viewing. A custom range sets only the
-  length there, while glucose and sleep charts follow exact start and end dates.
+- Exercise trend charts end on the day you are viewing. A custom range sets only the length there,
+  while nutrition, glucose and sleep charts follow exact start and end dates.
 
 ## Exercise
 

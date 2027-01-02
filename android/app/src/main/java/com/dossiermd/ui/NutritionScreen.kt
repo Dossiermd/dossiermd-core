@@ -2052,8 +2052,8 @@ private fun addDays(day: String, n: Long): String =
 // Display-only conversion of serving sizes. Calories stay kcal and macros stay
 // grams in BOTH systems — only the *serving unit of measure* is converted.
 
-private const val G_PER_OZ = 28.3495
-private const val ML_PER_FLOZ = 29.5735
+internal const val G_PER_OZ = 28.3495
+internal const val ML_PER_FLOZ = 29.5735
 
 private fun round1(n: Double): Double = Math.round(n * 10.0) / 10.0
 

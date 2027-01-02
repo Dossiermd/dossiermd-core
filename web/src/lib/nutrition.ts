@@ -1,7 +1,8 @@
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { plannedDoses, scheduleOf, type DoseSchedule } from "@/lib/doseSchedule";
 import { measurementForComputation } from "@/lib/units";
-import { civilNoonIso, isoDateInZone, parseNumber, validZone } from "@/lib/utils";
+import { formatReadingValue } from "@/lib/schedule";
+import { civilNoonIso, formatDate, isoDateInZone, parseNumber, validZone } from "@/lib/utils";
 import type { Meal, Measurement, NutritionUnits, Nutrients } from "@/lib/types";
 
 /** The macro nutrient keys in display order — what the food form/summaries show. */
@@ -197,6 +198,11 @@ export function waterFromDisplay(value: number, system: NutritionUnits): number 
 /** "1,250 ml" / "42 fl oz" — a hydration amount shown in the chosen system. */
 export function formatWater(ml: number, system: NutritionUnits): string {
   return `${waterToDisplay(ml, system).toLocaleString()} ${waterUnit(system)}`;
+}
+
+/** `formatWater`, with a litre or more as "1.64 L". Twin: Android `formatWaterSummary`, iOS. */
+export function formatWaterSummary(ml: number, system: NutritionUnits): string {
+  return system === "metric" && ml >= 1000 ? `${Math.round(ml / 10) / 100} L` : formatWater(ml, system);
 }
 
 /** The selected ml subseries only. Custom units remain separate, including l/fl oz.
@@ -411,6 +417,50 @@ export function lowNutrients(
   });
 }
 
+const WEIGHED_MACROS: ReadonlySet<keyof Nutrients> = new Set<keyof Nutrients>(["protein_g", "carbs_g", "fat_g"]);
+
+/** The unit one nutrient is shown in: protein, carbs and fat follow the family's food units.
+ *  Twin: Android `nutrientDisplayUnit`, iOS. */
+export function nutrientDisplayUnit(key: keyof Nutrients, system: NutritionUnits): string {
+  return WEIGHED_MACROS.has(key) ? massUnit(system) : NUTRIENT_UNITS[key];
+}
+
+/** An amount in `nutrientDisplayUnit`, unrounded, for plotting. Twin: Android, iOS. */
+export function nutrientToDisplay(key: keyof Nutrients, value: number, system: NutritionUnits): number {
+  return system === "imperial" && WEIGHED_MACROS.has(key) ? value / G_PER_OZ : value;
+}
+
+/** One nutrient's amount as text: "2,008 kcal", "92 g", "18.3 mg". Twin: Android, iOS. */
+export function nutrientAmount(key: keyof Nutrients, value: number, system: NutritionUnits): string {
+  if (WEIGHED_MACROS.has(key)) return formatMass(value, system);
+  return `${formatReadingValue(key === "calories" || value >= 100 ? Math.round(value) : value)} ${NUTRIENT_UNITS[key]}`;
+}
+
+/** "Target 100 g", or "Limit 2,300 mg" for a nutrient to stay under. Twin: Android, iOS. */
+export function trendTargetLabel(key: keyof Nutrients, target: number, system: NutritionUnits): string {
+  return `${LIMIT_KEYS.has(key) ? "Limit" : "Target"} ${nutrientAmount(key, target, system)}`;
+}
+
+/** "27 Dec – 2 Jan", with years once the window is long enough for a day and month to repeat. A
+ *  custom range already shows its dates, so it gives its length. Twin: Android, iOS. */
+export function trendPeriodLabel(start: string, end: string, days: number, custom: boolean): string {
+  if (custom) return days === 1 ? "1 day" : `${days} days`;
+  const day = (d: string) => days > 300 ? formatDate(d) : formatDate(d, { month: "short", day: "numeric" });
+  return `${day(start)} – ${day(end)}`;
+}
+
+/** Twin: Android, iOS. */
+export function noFoodTitle(days: number, custom: boolean): string {
+  return custom ? "No food logged in this period" : `No food logged in these ${days} days`;
+}
+
+/** Twin: Android, iOS. */
+export const NO_FOOD_TRENDS =
+  "Daily calories, protein, carbs and fat appear here once food is logged. For older entries, choose a longer period above.";
+
+/** Twin: Android, iOS. */
+export const UNLISTED_NUTRIENT = "None of the food logged in this period lists this nutrient.";
+
 /* ---------------------------------------------------------------------------------------
  * Per-day aggregation for the trends sub-page.
  *
@@ -511,15 +561,14 @@ export function consistency(
  *
  * Unlogged days are OMITTED, not zero-filled: `DayTotal.logged` distinguishes "ate
  * nothing we know about" from "logged nothing at all" ("the two must never be averaged
- * together"), so mapping every day — including unlogged ones, `value ?? 0` — drew a literal
- * 0-kcal dip on a day the person simply didn't log. `MeasurementChart`'s own gap rule (a line/
- * area breaks across a stretch with no reading) turns the missing day into a visible break
- * instead, once it isn't handed a fake zero to bridge across.
+ * together"), so a missing day is a gap between bars rather than a literal 0-kcal day. Protein,
+ * carbs and fat are in the family's food units.
  */
 export function nutritionChartData(
   days: DayTotal[],
   key: keyof Nutrients,
   memberId: string,
+  system: NutritionUnits = "metric",
 ): Measurement[] {
   return days
     .filter((d) => d.logged)
@@ -528,9 +577,9 @@ export function nutritionChartData(
       member_id: memberId,
       metric_type: "other" as const,
       custom_metric: `nutrition_${key}`,
-      unit: NUTRIENT_UNITS[key],
+      unit: nutrientDisplayUnit(key, system),
       measured_at: civilNoonIso(d.day),
-      value: d.nutrients[key] ?? 0,
+      value: nutrientToDisplay(key, d.nutrients[key] ?? 0, system),
       value2: null,
       notes: null,
       source: "manual" as const,

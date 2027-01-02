@@ -24,7 +24,8 @@ describe("nutrition trends", () => {
     show();
     // Maya logged 2026-07-01 (480 kcal) and 2026-07-20 (320 + 480 kcal) — 2 of 30 days, and
     // neither day lands within 10% of the 2,100 kcal target.
-    expect(screen.getByText("Logged 2 of 30 days · 0 within calorie target")).toBeTruthy();
+    expect(screen.getByText("2 of 30")).toBeTruthy();
+    expect(screen.getByText("0 of 2")).toBeTruthy();
     // (800 + 480) / 2 = 640 kcal; (49 + 22) / 2 = 35.5 g protein, rounded to 36 g.
     expect(screen.getByText("640 kcal")).toBeTruthy();
     expect(screen.getByText("36 g")).toBeTruthy();
@@ -35,15 +36,15 @@ describe("nutrition trends", () => {
     show();
     fireEvent.click(screen.getByRole("tab", { name: "7 days" }));
     // 2026-07-01 falls outside a 7-day window ending on 2026-07-20 — only that day counts.
-    expect(screen.getByText("Logged 1 of 7 days · 0 within calorie target")).toBeTruthy();
+    expect(screen.getByText("1 of 7")).toBeTruthy();
   });
 
-  it("titles both axes of the trend chart and switches the plotted macro", () => {
+  it("titles both axes of the trend chart and opens another nutrient", () => {
     deliverFixtureArchive();
     show();
     expect(screen.getByText("Calories (kcal)")).toBeTruthy();
     expect(screen.getByText("Date")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Protein" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Protein/ }));
     expect(screen.getByText("Protein (g)")).toBeTruthy();
   });
 
@@ -68,7 +69,7 @@ describe("nutrition trends", () => {
     showMember(THEO);
     show();
     // Theo's single 95 kcal snack, against the reference intake (he has no goal of his own).
-    expect(screen.getByText("Logged 1 of 30 days · 0 within calorie target")).toBeTruthy();
+    expect(screen.getByText("1 of 30")).toBeTruthy();
     expect(screen.getByText("95 kcal")).toBeTruthy();
   });
 
@@ -78,8 +79,7 @@ describe("nutrition trends", () => {
     show();
     // Maya and Theo both logged food on 2026-07-20: a blended day would read 895 kcal.
     expect(screen.getByText("Choose one person")).toBeTruthy();
-    expect(screen.queryByText(/Avg calories|within calorie target/)).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Trend" })).toBeNull();
+    expect(screen.queryByText(/average|within calorie target/)).toBeNull();
     expect(screen.queryByRole("img")).toBeNull();
   });
 

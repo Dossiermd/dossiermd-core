@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "./chartAxis";
+import { axisLeftPad, formatTick, niceTicks, tickDecimals, weekOfDayNames } from "./chartAxis";
 
 // TWIN: mirror in Android/iOS MeasurementChart.
 describe("niceTicks", () => {
@@ -91,4 +91,21 @@ it("uses the German device separator on ticks without applying lab rounding", ()
     expect(formatTick(62.5, decimals)).toBe("62,5");
     expect(device).toHaveBeenCalledWith(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   } finally { device.mockRestore(); }
+});
+
+// TWIN: Android TwinLogicTest / iOS NutritionTrendsTests.
+describe("weekOfDayNames", () => {
+  const at = (iso: string) => Date.parse(iso);
+  it("names each account day of a week, across a clock change", () => {
+    // London's clocks go back on 25 October 2026.
+    const days = weekOfDayNames(at("2026-10-21T23:00:00Z"), at("2026-10-28T23:59:59Z"), "Europe/London");
+    expect(days.map((d) => d.name)).toEqual(["T 22", "F 23", "S 24", "S 25", "M 26", "T 27", "W 28"]);
+    expect(days[days.length - 1].noon).toBe(at("2026-10-28T12:00:00Z"));
+  });
+  it("leaves a longer window to the plain date labels", () => {
+    expect(weekOfDayNames(at("2026-10-01T00:00:00Z"), at("2026-10-09T23:59:59Z"), "UTC")).toEqual([]);
+  });
+  it("names only the days whose noon a zoomed window shows", () => {
+    expect(weekOfDayNames(at("2026-10-01T13:00:00Z"), at("2026-10-03T13:00:00Z"), "UTC").map((d) => d.name)).toEqual(["F 2", "S 3"]);
+  });
 });

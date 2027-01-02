@@ -1,19 +1,21 @@
 package com.dossiermd.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,28 +26,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.platform.LocalDensity
-import com.dossiermd.ui.design.DropdownMenu
-import com.dossiermd.ui.design.ListReadError
-import com.dossiermd.ui.design.ListReadLoading
-import com.dossiermd.ui.design.SectionLoading
-import com.dossiermd.ui.theme.tabular
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.MeasurementOut
+import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.ListReadLoading
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.theme.Space
+import com.dossiermd.ui.theme.Tone
+import com.dossiermd.ui.theme.tabular
+import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.waterFill
-import com.dossiermd.ui.theme.waterTrack
 
 /**
- * /nutrition/trends — every multi-day nutrition analysis: a metric-switchable trend chart,
- * window averages, a two-figure consistency read, and hydration history over the selected
- * window. NutritionScreen itself stays strictly single-day (see `ui/Nutrients.kt`
+ * /nutrition/trends — every multi-day nutrition analysis over one period: a row per nutrient (its
+ * target, a small bar per day and its average) that opens its chart, a two-figure consistency
+ * read, and water per day. NutritionScreen itself stays strictly single-day (see `ui/Nutrients.kt`
  * `dailyTotals`/`consistency`, which this screen consumes). Twin: web `pages/NutritionTrendsPage.tsx`.
  */
 @Composable
@@ -54,6 +58,7 @@ fun NutritionTrendsScreen(
     session: com.dossiermd.data.Session,
     preselectMemberId: String? = null,
     currentDay: String = today(),
+    onLogFood: () -> Unit = {},
 ) {
     val repo = vm.repo
     val fid = session.activeFamilyId
@@ -74,8 +79,11 @@ fun NutritionTrendsScreen(
     val imperial = usage?.getOrNull()?.nutrition_units == "imperial"
 
     var range by remember { mutableStateOf(TimeRangeSel(preset = "7d")) }
-    var metric by remember { mutableStateOf("calories") }
-    var moreOpen by remember { mutableStateOf(false) }
+    // The nutrient whose chart is open, if any, and the one picked from "Other nutrients", which
+    // then has a row of its own.
+    var open by remember { mutableStateOf<String?>("calories") }
+    var picked by remember { mutableStateOf<String?>(null) }
+    var pickerOpen by remember { mutableStateOf(false) }
     // Bumped by "Try again": re-keys the three person-scoped reads below.
     var refresh by remember { mutableStateOf(0) }
 
@@ -137,18 +145,16 @@ fun NutritionTrendsScreen(
         // Read-safe: the summary and chart wait for both reads.
         dailyTotals(entries?.getOrNull()?.rows.orEmpty(), windowStart, day)
     }
-    val chartPoints = remember(days, metric, memberId) { nutritionChartData(days, metric, memberId) }
-    val hasChartData = days.any { it.logged }
-    val isTrackedMetric = metric in TRACKED_NUTRIENT_KEYS
     val cons = remember(days, targets) { consistency(days, targets, "calories") }
-
     val loggedDays = days.filter { it.logged }
-    fun windowAvg(key: String): Double? =
-        if (loggedDays.isEmpty()) null else loggedDays.sumOf { it.nutrients[key] ?: 0.0 } / loggedDays.size
-    val avgCalories = windowAvg("calories")
-    val avgProtein = windowAvg("protein_g")
-    val avgCarbs = windowAvg("carbs_g")
-    val avgFat = windowAvg("fat_g")
+    // Mean over LOGGED days only: a day with nothing logged is a gap in the diary, not a
+    // zero-calorie day, and averaging over it would invent under-eating.
+    fun average(key: String): Double = loggedDays.sumOf { it.nutrients[key] ?: 0.0 } / loggedDays.size
+    // No logged food names it: an average of zero would claim none was eaten.
+    fun unlisted(key: String) = key in TRACKED_NUTRIENT_KEYS && loggedDays.none { (it.nutrients[key] ?: 0.0) > 0 }
+    // Withheld until the goal read settles: scored against the DRI defaults it would be a guess
+    // about the person's targets that changes when the read lands.
+    fun targetFor(key: String): Double? = targets[key]?.takeIf { goalRes != null && it > 0 }
 
     val hydration = (waterBaseline.orEmpty()).filter {
         it.metric_type == "other" && (it.custom_metric ?: "").trim().lowercase() == "hydration"
@@ -162,86 +168,13 @@ fun NutritionTrendsScreen(
         d.day to hydrationDailyMl(com.dossiermd.data.offline.projectHydration(hydration, projectedWater, fid, memberId, d.day, waterDays.getValue(d.day))
             .filter { measurementContains(it.measured_at, waterDays.getValue(d.day)) })
     }
-    val targetMl = goalRes?.getOrNull()?.water_target_ml?.toDouble() ?: 2000.0
+    val targetMl = (goalRes?.getOrNull()?.water_target_ml?.toDouble() ?: 2000.0).takeIf { goalRes != null && it > 0 }
 
-    val largeText = LocalDensity.current.fontScale > 1.3f
     ScreenColumn("Nutrition") {
-        // Metric-switchable trend chart — MeasurementChart carries the mandatory axis titles
-        // + text alternative a hand-rolled chart would lack. The time range is the `RangeMenu`
-        // pill in this card's first row, not a header control.
-        SectionCard {
-            ChartTitleRow(range, onRangeChange = { range = it }) {
-                SectionLabel("${NUTRIENT_LABELS[metric] ?: metric} per day")
-            }
-            Box {
-                ChipRow(
-                    TREND_MACRO_KEYS.map { it to (NUTRIENT_LABELS[it] ?: it) } +
-                        ("more" to if (isTrackedMetric) (NUTRIENT_LABELS[metric] ?: metric) else "More…"),
-                    if (isTrackedMetric) "more" else metric,
-                ) { if (it == "more") moreOpen = true else metric = it }
-                DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                    TRACKED_NUTRIENT_KEYS.forEach { k ->
-                        DropdownMenuItem(
-                            text = { Text(NUTRIENT_LABELS[k] ?: k) },
-                            onClick = { metric = k; moreOpen = false },
-                        )
-                    }
-                }
-            }
-            // While the reads are pending or failed no chart is drawn — the state below the card
-            // says why, once, and the pickers above keep working.
-            if (readsKnown) {
-                if (foodWaiting(captureRead.writes, fid, memberId, windowStart..day, entries?.getOrNull())) MutedText(FOOD_WAITING)
-                if (goalRes?.isFailure == true) {
-                    MutedText("Couldn't load your targets — showing the recommended defaults.")
-                }
-                if (hasChartData) {
-                    MeasurementChart(
-                        points = chartPoints,
-                        trendCaption = true,
-                        showControls = false,
-                        cumulative = true,
-                        cumulativeBars = false,
-                        grain = Grain.DAY,
-                        target = targets[metric],
-                        yLabel = "${NUTRIENT_LABELS[metric] ?: metric} (${NUTRIENT_UNITS[metric] ?: ""})",
-                        xLabel = "Date",
-                        plotHeight = if (largeText) 200.dp else 112.dp,
-                        // The generic vitals caption (range/trend-arrow + a separate "Latest"/
-                        // "Target" line) is inherited from the shared chart and pushes the stat
-                        // tiles below the fold at large text; a cumulative day-total series gets
-                        // its own single line instead.
-                        showSummary = false,
-                        // One point per LOGGED calendar day: the chart's default adaptive
-                        // gap rule scales its break threshold to the gaps actually present, so a
-                        // single missing day among mostly-adjacent ones bridges as a straight line
-                        // instead of breaking — a day-cadence series needs a fixed threshold. 1.5
-                        // days: adjacent logged days (24h apart) never break; even one missing day
-                        // (48h between its neighbours) always does.
-                        breakGapMs = (1.5 * 24 * 60 * 60 * 1000).toLong(),
-                    )
-                    val periodLabel = "${days.size} day${if (days.size == 1) "" else "s"}"
-                    val targetLine = targets[metric]?.let { t ->
-                        val targetStr = if (metric == "calories") {
-                            formatKcal(t)
-                        } else {
-                            val unit = NUTRIENT_UNITS[metric]
-                            trim(t) + if (unit.isNullOrBlank()) "" else " $unit"
-                        }
-                        "Dashed line marks the $targetStr target · $periodLabel"
-                    } ?: periodLabel
-                    MutedText(targetLine)
-                    // Read-safe: drawn only once both reads landed.
-                    val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull()?.rows.orEmpty().filter {
-                        it.logged_on in windowStart..day
-                    }))
-                    if (estimateLine.isNotBlank()) MutedText(estimateLine)
-                } else {
-                    FirstRunCard(
-                        title = "Nothing logged yet",
-                        description = "Log food to see your trend over this window — it fills in here.",
-                    )
-                }
+        // One period for the whole page, so it sits above the cards rather than in one of them.
+        ChartTitleRow(range, onRangeChange = { range = it }) {
+            Box(Modifier.heightIn(min = Space.hitTarget), contentAlignment = Alignment.CenterStart) {
+                MutedText(trendPeriodLabel(windowStart, day, days.size, range.preset == "custom"))
             }
         }
 
@@ -261,28 +194,92 @@ fun NutritionTrendsScreen(
         } else if (!readsKnown) {
             ListReadLoading("Loading your nutrition history")
         } else {
-            // Window averages — mean over LOGGED days only (a day with nothing logged is a gap in
-            // the diary, not a zero-calorie day, and averaging over it would invent under-eating).
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Stat("Avg calories", avgCalories?.let { formatKcal(it) } ?: "—", Modifier.weight(1f))
-                Stat("Avg protein", avgProtein?.let { formatMass(it, imperial) } ?: "—", Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Stat("Avg carbs", avgCarbs?.let { formatMass(it, imperial) } ?: "—", Modifier.weight(1f))
-                Stat("Avg fat", avgFat?.let { formatMass(it, imperial) } ?: "—", Modifier.weight(1f))
-            }
+            val waiting = foodWaiting(captureRead.writes, fid, memberId, windowStart..day, entries?.getOrNull())
+            if (loggedDays.isEmpty()) {
+                FirstRunCard(
+                    title = noFoodTitle(days.size, range.preset == "custom"),
+                    description = NO_FOOD_TRENDS,
+                    icon = Icons.Outlined.Restaurant,
+                    action = if (!canEdit(session)) null else {
+                        { Button(onClick = onLogFood) { Text("Log food") } }
+                    },
+                )
+                if (waiting) MutedText(FOOD_WAITING)
+            } else {
+                SectionCard {
+                    val keys = TREND_MACRO_KEYS + listOfNotNull(picked)
+                    keys.forEach { key ->
+                        val target = targetFor(key)
+                        NutrientTrendRow(
+                            label = NUTRIENT_LABELS[key] ?: key,
+                            target = target?.let { trendTargetLabel(key, it, imperial) },
+                            average = if (unlisted(key)) null else nutrientAmount(key, average(key), imperial),
+                            days = days.map { d -> if (d.logged) d.nutrients[key] ?: 0.0 else null },
+                            onTarget = { trendOnTarget(key, it, target) },
+                            open = open == key,
+                            onToggle = { open = if (open == key) null else key },
+                        ) {
+                            if (unlisted(key)) {
+                                MutedText(UNLISTED_NUTRIENT)
+                            } else {
+                                val unit = nutrientDisplayUnit(key, imperial)
+                                DayBarsChart(
+                                    points = nutritionChartData(days, key, memberId, imperial),
+                                    target = target?.let { nutrientToDisplay(key, it, imperial) },
+                                    yLabel = "${NUTRIENT_LABELS[key] ?: key} ($unit)",
+                                    bars = DayBars(MaterialTheme.colorScheme.primary) { shown ->
+                                        trendOnTarget(key, shown, target?.let { nutrientToDisplay(key, it, imperial) })
+                                    },
+                                    start = windowStart, end = day,
+                                    met = "Within target", missed = "Outside",
+                                    targetText = target?.let { trendTargetLabel(key, it, imperial) },
+                                )
+                                if (key == "calories") {
+                                    // Read-safe: drawn only once both reads landed.
+                                    val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull()?.rows.orEmpty().filter {
+                                        it.logged_on in windowStart..day
+                                    }))
+                                    if (estimateLine.isNotBlank()) MutedText(estimateLine)
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { pickerOpen = true }.heightIn(min = Space.hitTarget),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Other nutrients", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        MutedText("Fiber, iron…")
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (waiting) MutedText(FOOD_WAITING)
+                    if (goalRes?.isFailure == true) {
+                        MutedText("Couldn't load your targets — showing the recommended defaults.")
+                    }
+                }
 
-            // Consistency — TWO figures, never collapsed into one ratio: a day you forgot to log
-            // is not a day you blew your target, and hiding it would let one logged day read as a
-            // perfect streak.
-            SectionCard("Consistency") {
-                Text(
-                    // The target count waits for the goal read: scored against the DRI defaults it
-                    // would be a guess about the person's targets that changes when the read lands.
-                    "Logged ${cons.loggedDays} of ${cons.totalDays} days" +
-                        if (goalRes != null) " · ${cons.withinTarget} within calorie target" else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                // TWO figures, never collapsed into one ratio: a day you forgot to log is not a day
+                // you blew your target, and hiding it would let one logged day read as a perfect streak.
+                SectionCard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CountStat(cons.loggedDays, cons.totalDays, "days logged", Modifier.weight(1f))
+                        if (goalRes != null) CountStat(cons.withinTarget, cons.loggedDays, "within calorie target", Modifier.weight(1f))
+                    }
+                }
+            }
+            if (pickerOpen) {
+                SearchPickerSheet(
+                    title = "Other nutrients",
+                    sections = listOf(PickerSection(null, TRACKED_NUTRIENT_KEYS.map { it to (NUTRIENT_LABELS[it] ?: it) })),
+                    value = picked.orEmpty(),
+                    keywords = emptyMap(),
+                    hints = TRACKED_NUTRIENT_KEYS.associateWith { key ->
+                        if (unlisted(key)) "Not listed" else "${nutrientAmount(key, average(key), imperial)} average"
+                    },
+                    onPick = { picked = it; open = it; pickerOpen = false },
+                    onDismiss = { pickerOpen = false },
                 )
             }
 
@@ -291,134 +288,169 @@ fun NutritionTrendsScreen(
             val outsideScale=hydration.count { hydrationMl(it) == null }
             if(outsideScale > 0) MutedText("$outsideScale readings outside the saved ml subtotal — custom scales or metadata differ.")
             measurementExclusionNote(hydration)?.let { MutedText(it) }
-            if (dailyMl.any { it.second != null }) {
-                SectionCard("Water") {
-                    WaterHistoryBars(dailyMl, targetMl, imperial, range.preset == "custom")
+            val loggedMl = dailyMl.mapNotNull { it.second }.filter { it > 0 }
+            if (loggedMl.isNotEmpty()) {
+                SectionCard("Water per day", action = { MutedText("${formatWaterSummary(loggedMl.average(), imperial)} on average") }) {
+                    WaterDayBars(dailyMl, targetMl, imperial)
                 }
             }
         }
     }
 }
 
-/** A stat tile — a bold number over a small label, in a paper card. Mirrors the per-screen
- *  `Stat`/`StatTile` helpers on Sleep/Exercise. */
-@Composable
-private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
-    Box(modifier) {
-        SectionCard {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(value, style = MaterialTheme.typography.titleLarge.tabular(), fontWeight = FontWeight.SemiBold)
-                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+/** "27 Dec – 2 Jan", with years once the window is long enough for a day and month to repeat. A
+ *  custom range is already named on its pill, so it gives its length. TWIN: web, iOS. */
+internal fun trendPeriodLabel(start: String, end: String, days: Int, custom: Boolean): String = when {
+    custom -> if (days == 1) "1 day" else "$days days"
+    days > 300 -> "${fmtDate(start)} – ${fmtDate(end)}"
+    else -> "${fmtShortDate(start)} – ${fmtShortDate(end)}"
 }
 
-/**
- * Water logged per day across the selected window, as a dashed-target bar strip with a text
- * alternative — generalises the day screen's old fixed-7-day bars to any window length. Beyond
- * a month of days the bars switch to a fixed width inside a horizontally-scrollable strip so a
- * 90D/1Y/All window doesn't shrink every bar to invisibility. Twin: web `WaterHistoryBars`.
- */
-@Composable
-internal fun WaterHistoryBars(dailyMl: List<Pair<String, Double?>>, targetMl: Double, imperial: Boolean, custom: Boolean) {
-    val max = (listOf(targetMl) + dailyMl.mapNotNull { it.second }).maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
-    val logged = dailyMl.mapNotNull { it.second }.filter { it > 0 }
-    val avg = if (logged.isNotEmpty()) logged.average() else null
-    val n = dailyMl.size
-    val compact = n > 31
-    // A long window opens on the newest day: a start position past the end settles on the end.
-    val newest = remember(dailyMl.firstOrNull()?.first, dailyMl.lastOrNull()?.first) { androidx.compose.foundation.ScrollState(Int.MAX_VALUE) }
-    // Water is steel, everywhere — the same tone the glass and the day bar use, resolved from a
-    // token rather than three sky-blues that stayed bright on a dark card.
-    val water = waterFill()
-    val fillColor = water.copy(alpha = 0.6f)
-    val hitColor = water
-    val track = waterTrack()
-    val period = if (custom) "${fmtDate(dailyMl.first().first)} – ${fmtDate(dailyMl.last().first)}" else "Last $n day${if (n == 1) "" else "s"}"
-    val desc = "Water logged · $period" +
-        if (targetMl > 0) ", target ${formatWater(targetMl, imperial)}" else ""
+/** TWIN: web, iOS. */
+internal fun noFoodTitle(days: Int, custom: Boolean): String =
+    if (custom) "No food logged in this period" else "No food logged in these $days days"
 
-    Column {
-        if (custom) {
-            MutedText(period)
-            if (avg != null) MutedText("avg ${formatWaterSummary(avg, imperial)}")
-        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            MutedText(period)
-            if (avg != null) MutedText("avg ${formatWaterSummary(avg, imperial)}")
-        }
-        Spacer(Modifier.height(6.dp))
-        MutedText("Water volume (${waterUnit(imperial)}) · 0–${waterToDisplay(max, imperial)}")
-        val trackModifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .semantics { contentDescription = desc }
-            .then(
-                if (targetMl > 0) {
-                    Modifier.drawWithContent {
-                        drawContent()
-                        val y = size.height * (1f - (targetMl / max).toFloat()).coerceIn(0f, 1f)
-                        drawLine(
-                            color = water.copy(alpha = 0.4f),
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
-                        )
-                    }
-                } else {
-                    Modifier
-                },
+/** TWIN: web, iOS. */
+internal const val NO_FOOD_TRENDS =
+    "Daily calories, protein, carbs and fat appear here once food is logged. For older entries, choose a longer period above."
+
+/** TWIN: web, iOS. */
+internal const val UNLISTED_NUTRIENT = "None of the food logged in this period lists this nutrient."
+
+/** "Target 100 g", or "Limit 2,300 mg" for a nutrient to stay under. TWIN: web, iOS. */
+internal fun trendTargetLabel(key: String, target: Double, imperial: Boolean): String =
+    "${if (key in LIMIT_KEYS) "Limit" else "Target"} ${nutrientAmount(key, target, imperial)}"
+
+/** One day's amount against its target, in whatever unit both are in. No target: nothing to miss. */
+private fun trendOnTarget(key: String, value: Double, target: Double?): Boolean =
+    target == null || dayWithinTarget(mapOf(key to value), mapOf(key to target), key)
+
+/** One nutrient: its target, a small bar per day, its average, and its chart when open. */
+@Composable
+private fun NutrientTrendRow(
+    label: String,
+    target: String?,
+    average: String?,
+    days: List<Double?>,
+    onTarget: (Double) -> Boolean,
+    open: Boolean,
+    onToggle: () -> Unit,
+    chart: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = if (open) "hide the chart" else "show the chart", onClick = onToggle)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .heightIn(min = Space.hitTarget),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                if (target != null) MutedText(target)
+            }
+            if (!open && average != null && LocalDensity.current.fontScale <= 1.3f) MiniDayBars(days, onTarget)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(average ?: "Not listed", style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.SemiBold)
+                if (average != null) MutedText("average")
+            }
+            Icon(
+                Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(if (open) 180f else 0f),
             )
-        if (compact) {
-            Row(
-                trackModifier.horizontalScroll(newest),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                dailyMl.forEach { (date, ml) ->
-                    val hit = ml != null && targetMl > 0 && ml >= targetMl
-                    Box(
-                        Modifier.semantics { contentDescription = if(ml == null) "${fmtDate(date)}: subtotal unavailable for ml" else "${fmtDate(date)}: ${formatWater(ml, imperial)}" }.width(6.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(track),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        if(ml == null) MutedText("—") else Box(
-                            Modifier.fillMaxWidth().fillMaxHeight((ml / max).toFloat().coerceIn(0f, 1f))
-                                .background(if (hit) hitColor else fillColor, RoundedCornerShape(2.dp)),
-                        )
-                    }
-                }
-            }
-        } else {
-            Row(trackModifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-                dailyMl.forEach { (date, ml) ->
-                    val hit = ml != null && targetMl > 0 && ml >= targetMl
-                    Box(
-                        Modifier.semantics { contentDescription = if(ml == null) "${fmtDate(date)}: subtotal unavailable for ml" else "${fmtDate(date)}: ${formatWater(ml, imperial)}" }.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(track),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        if(ml == null) MutedText("—") else Box(
-                            Modifier.fillMaxWidth().fillMaxHeight((ml / max).toFloat().coerceIn(0f, 1f))
-                                .background(if (hit) hitColor else fillColor, RoundedCornerShape(4.dp)),
-                        )
-                    }
-                }
-            }
         }
-        if (compact) {
-            MutedText("${trendDateLabel(dailyMl.first().first)}–${trendDateLabel(dailyMl.last().first)} · scroll sideways for earlier days")
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MutedText(trendDateLabel(dailyMl.first().first))
-                MutedText(trendDateLabel(dailyMl.last().first))
-            }
-        }
-        MutedText(if (targetMl > 0) "Date · dashed line: ${formatWaterSummary(targetMl, imperial)} target" else "Date")
-        if (targetMl > 0) ColourKey(listOf(hitColor to "Target reached", fillColor to "Below target"))
+        if (open) chart()
     }
 }
 
-private fun trendDateLabel(day: String): String = fmtShortDate(day)
+/** A row's own small bars. Decorative: the average beside them and the chart behind the row say it. */
+@Composable
+private fun MiniDayBars(days: List<Double?>, onTarget: (Double) -> Boolean) {
+    val color = MaterialTheme.colorScheme.primary
+    val max = days.mapNotNull { it }.maxOrNull()?.takeIf { it > 0 } ?: return
+    Canvas(Modifier.size(width = 76.dp, height = 26.dp)) {
+        val slot = size.width / days.size
+        val w = (slot * 0.7f).coerceAtMost(8.dp.toPx())
+        days.forEachIndexed { i, v ->
+            if (v == null) return@forEachIndexed
+            val h = (v / max).toFloat() * size.height
+            drawRoundRect(
+                color = if (onTarget(v)) color else color.copy(alpha = MISSED_DAY_ALPHA),
+                topLeft = Offset(slot * i + (slot - w) / 2, size.height - h),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(w / 4),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CountStat(count: Int, of: Int, label: String, modifier: Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Text("$count of $of", style = MaterialTheme.typography.titleLarge.tabular(), fontWeight = FontWeight.SemiBold)
+        MutedText(label)
+    }
+}
+
+/** The page's one chart: a bar per day against a dashed target, with its key. */
+@Composable
+private fun DayBarsChart(
+    points: List<MeasurementOut>,
+    target: Double?,
+    yLabel: String,
+    bars: DayBars,
+    start: String,
+    end: String,
+    met: String,
+    missed: String,
+    targetText: String?,
+) {
+    MeasurementChart(
+        points = points,
+        showControls = false,
+        range = TimeRangeSel("custom", start, end),
+        cumulative = true,
+        grain = Grain.DAY,
+        target = target,
+        yLabel = yLabel,
+        plotHeight = if (LocalDensity.current.fontScale > 1.3f) 220.dp else 168.dp,
+        showSummary = false,
+        dayBars = bars,
+    )
+    if (targetText != null) {
+        ColourKey(
+            listOf(bars.color to met, bars.color.copy(alpha = MISSED_DAY_ALPHA) to missed),
+            dashed = toneColor(Tone.OCHRE) to targetText,
+        )
+    }
+}
+
+/** Water logged per day. A day with none, or none in the ml scale, is a gap. Twin: web `WaterDayBars`, iOS. */
+@Composable
+internal fun WaterDayBars(dailyMl: List<Pair<String, Double?>>, targetMl: Double?, imperial: Boolean) {
+    fun shown(ml: Double) = if (imperial) ml / ML_PER_FLOZ else ml
+    val target = targetMl?.let(::shown)
+    DayBarsChart(
+        points = dailyMl.mapNotNull { (date, ml) ->
+            ml?.takeIf { it > 0 }?.let {
+                MeasurementOut(
+                    id = "water_$date", member_id = "", metric_type = "other", unit = waterUnit(imperial),
+                    measured_at = civilNoonIso(date), value = shown(it), custom_metric = "hydration",
+                )
+            }
+        },
+        target = target,
+        yLabel = "Water (${waterUnit(imperial)})",
+        // Water is steel, everywhere: the same tone the glass and the day bar use.
+        bars = DayBars(waterFill()) { target == null || it >= target },
+        start = dailyMl.first().first, end = dailyMl.last().first,
+        met = "Target reached", missed = "Below target",
+        targetText = targetMl?.let { "Target ${formatWaterSummary(it, imperial)}" },
+    )
+}
 
 /**
  * Adapt day totals into the synthetic `MeasurementOut` rows `MeasurementChart` renders, so the
@@ -426,20 +458,19 @@ private fun trendDateLabel(day: String): String = fmtShortDate(day)
  * hand-rolling a second chart. Stamped at [civilNoonIso], as every chart point that stands for a
  * whole day is.
  * Unlogged days are OMITTED, not zero-filled: `DayTotal.logged` distinguishes "ate nothing we
- * know about" from "logged nothing at all", and the chart's own gap rule (a line breaks across
- * a stretch with no reading, same as the AGP/rollup charts) already turns a missing day into a
- * visible break rather than a literal 0-kcal dip.
+ * know about" from "logged nothing at all", so a missing day is a gap between bars rather than a
+ * literal 0-kcal day. Protein, carbs and fat are in the family's food units.
  * Twin: web `nutritionChartData` in `lib/nutrition.ts`.
  */
-internal fun nutritionChartData(days: List<DayTotal>, metric: String, memberId: String): List<MeasurementOut> =
+internal fun nutritionChartData(days: List<DayTotal>, metric: String, memberId: String, imperial: Boolean = false): List<MeasurementOut> =
     days.filter { it.logged }.map { d ->
         MeasurementOut(
             id = "nutrition_${metric}_${d.day}",
             member_id = memberId,
             metric_type = "other",
-            unit = NUTRIENT_UNITS[metric],
+            unit = nutrientDisplayUnit(metric, imperial),
             measured_at = civilNoonIso(d.day),
-            value = d.nutrients[metric] ?: 0.0,
+            value = nutrientToDisplay(metric, d.nutrients[metric] ?: 0.0, imperial),
             custom_metric = "nutrition_$metric",
         )
     }

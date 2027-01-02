@@ -2503,7 +2503,12 @@ private fun MainShellContent(
             appComposable(Dest.Nutrition.route) { NutritionScreen(vm, state.session) }
             // Nutrition nav-hub Trends sub-page. Literal route so it doesn't collide with the
             // nutrition/{memberId} deep-link below (same trick as the exercise hub above).
-            appComposable("nutrition/trends") { NutritionTrendsScreen(vm, state.session) }
+            appComposable("nutrition/trends") {
+                NutritionTrendsScreen(vm, state.session, onLogFood = {
+                    PendingAdd.target = "food"
+                    openCaptureDestination(Dest.Nutrition.route, routedQuickAdd = true)
+                })
+            }
             appComposable("nutrition/{memberId}") { entry ->
                 NutritionScreen(
                     vm,

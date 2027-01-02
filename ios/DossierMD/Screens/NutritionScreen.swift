@@ -15,15 +15,17 @@ struct NutritionScreen: View {
     let vm: MainViewModel
     let session: Session
     var preselectMemberId: String? = nil
+    var onOpenTrends: () -> Void = {}
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var membersRetry = 0
 
-    init(vm: MainViewModel, session: Session, preselectMemberId: String? = nil) {
+    init(vm: MainViewModel, session: Session, preselectMemberId: String? = nil, onOpenTrends: @escaping () -> Void = {}) {
         self.vm = vm
         self.session = session
         self.preselectMemberId = preselectMemberId
+        self.onOpenTrends = onOpenTrends
     }
 
     var body: some View {
@@ -35,7 +37,7 @@ struct NutritionScreen: View {
 
         Group {
             if let memberId {
-                NutritionBody(vm: vm, session: session, fid: fid, memberId: memberId)
+                NutritionBody(vm: vm, session: session, fid: fid, memberId: memberId, onOpenTrends: onOpenTrends)
             } else {
                 ScreenColumn("Nutrition") {
                     ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
@@ -57,6 +59,7 @@ private struct NutritionBody: View {
     let session: Session
     let fid: String
     let memberId: String
+    let onOpenTrends: () -> Void
 
     @State private var day = today()
     @StateObject private var actions = ActionWrites()
@@ -64,9 +67,6 @@ private struct NutritionBody: View {
     /// Bumped when a water log is saved: the card empties its amount only then, so a failed or
     /// unconfirmed log keeps what was typed (TWIN: Android WaterCard `write.receivedCount`).
     @State private var waterLogged = 0
-    // The shared range selector drives both the trend chart and how far back the
-    // food-entries fetch reaches (presets → days; 1Y/All → 365; Custom → its span).
-    @State private var trendRange = TimeRangeSel(preset: "14d")
     @State private var goalsOpen = false
     @State private var mealsOpen = false
     @State private var addMeal: String? = nil
@@ -128,11 +128,12 @@ private struct NutritionBody: View {
     @StateObject private var addFoodSheet = FocusPresentation()
     @StateObject private var savedMealSheet = FocusPresentation()
 
-    init(vm: MainViewModel, session: Session, fid: String, memberId: String) {
+    init(vm: MainViewModel, session: Session, fid: String, memberId: String, onOpenTrends: @escaping () -> Void) {
         self.vm = vm
         self.session = session
         self.fid = fid
         self.memberId = memberId
+        self.onOpenTrends = onOpenTrends
     }
 
     /// Capture the launcher (or claim a routed quick add, `anchor` nil) as a sheet opens.
@@ -236,23 +237,19 @@ private struct NutritionBody: View {
         let captureRead = captures.current(repo)
         let editable = canEdit(session) // read-only viewers get no write affordances
         let imperial = usage.value?.nutrition_units == "imperial"
-        let trendDays = trendDaysFor(trendRange)
-
-        // Widen the fetch window to cover the selected trend period: start =
-        // viewed day minus (trendDays - 1), end = viewed day. The day view / daily
-        // summary only use the viewed day, which stays inside this window.
-        let trendStart = addDays(day, -Int64(trendDays - 1))
-        let foodScope: String = "\(memberId)|\(trendStart)|\(day)"
+        // Two weeks ending on the viewed day, not just that day, so the first-run check below can
+        // tell "brand new" from "nothing today". The multi-day analysis is on the Trends page.
+        let foodStart = addDays(day, -13)
+        let foodScope: String = "\(memberId)|\(foodStart)|\(day)"
         let waterStart = addDays(day, -6)
         let waterWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: waterStart, end: day))
-        // The fetch spans the whole trend window; the day view uses only the viewed day.
         let unconfirmed = captureRead.writes.filter { $0.confirmedId == nil }
         let foodAnswer: FoodHistoryRead? = entries.value.flatMap { $0.scope == foodScope ? $0 : nil }
-        let unconfirmedFood = projectFood([], unconfirmed.filter { $0.mayBeIn(foodAnswer) }, fid, memberId, nil).contains { $0.logged_on >= trendStart && $0.logged_on <= day }
+        let unconfirmedFood = projectFood([], unconfirmed.filter { $0.mayBeIn(foodAnswer) }, fid, memberId, nil).contains { $0.logged_on >= foodStart && $0.logged_on <= day }
         let foodBaseline = foodProjection.adopt(foodAnswer, awaitingIdentity: !captureRead.ready || unconfirmedFood, failed: entries.error != nil)
         let windowEntries: [FoodEntryOut] = foodBaseline?.rows ?? []
         let pendingFood = foodProjection.waiting(captureRead.writes)
-        let projectedFood = projectFood(windowEntries, pendingFood, fid, memberId, nil).filter { $0.logged_on >= trendStart && $0.logged_on <= day }
+        let projectedFood = projectFood(windowEntries, pendingFood, fid, memberId, nil).filter { $0.logged_on >= foodStart && $0.logged_on <= day }
         let list = projectedFood.filter { $0.logged_on == day }
         let unconfirmedWater = projectHydration([], unconfirmed, fid, memberId, nil, window: waterWindow).isEmpty == false
         let waterBaseline = waterProjection.baseline(waterReadings.value, !captureRead.ready || unconfirmedWater, failed: waterReadings.error != nil)
@@ -265,10 +262,10 @@ private struct NutritionBody: View {
         }
         let expendedDay: Double? = expendedDailyKcal(expendedOriginals)
         let intakeKcal: Double = list.reduce(0.0) { $0 + $1.nutrients.calories }
-        let foodWindowLabel: String = "\(fmtDate(foodBaseline?.start ?? trendStart))–\(fmtDate(day))"
+        let foodWindowLabel: String = "\(fmtDate(foodBaseline?.start ?? foodStart))–\(fmtDate(day))"
         let foodKnown = foodBaseline != nil
-        // A saved copy may start inside the trend window; the days before it are unknown, not empty.
-        let foodWindowKnown: Bool = foodBaseline.map { $0.start <= trendStart } ?? false
+        // A saved copy may start inside the window; the days before it are unknown, not empty.
+        let foodWindowKnown: Bool = foodBaseline.map { $0.start <= foodStart } ?? false
         // The phone does not hold a saved meal's nutrients, so a queued one cannot be counted yet.
         let savedMealQueued: Bool = foodCaptured(pendingFood, fid, memberId, day...day, kinds: ["meal_preset_log"])
         let savedMealWaiting: Bool = foodCaptured(pendingFood.filter { $0.willReplay || $0.confirmedId != nil }, fid, memberId, day...day, kinds: ["meal_preset_log"])
@@ -405,16 +402,12 @@ private struct NutritionBody: View {
                     )
                 }
 
-                // Switchable, range-selectable trend (nutrient + shared 7D/14D/…/All/Custom).
-                NutritionTrendCard(
-                    entries: projectedFood,
-                    known: foodWindowKnown,
-                    loading: foodLoading,
-                    endDay: day,
-                    trendDays: trendDays,
-                    range: trendRange,
-                    onRangeChange: { trendRange = $0 }
-                )
+                // Averages, charts and water over more than one day have a page of their own.
+                Button(action: onOpenTrends) {
+                    Label("See trends", systemImage: "chart.bar").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("nutrition-trends")
 
                 // Meals — the person's configured slots (custom or default) plus any meal that
                 // already has entries (so removing a slot never hides logged food).
@@ -474,13 +467,13 @@ private struct NutritionBody: View {
         }
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
-        .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)") { _, _ in
+        .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(day)") { _, _ in
             foodProjection = FoodProjection(); waterProjection = PendingProjection<MeasurementOut>()
         }
-        .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)", id: refresh, into: $entries, refreshError: $foodRefreshError) {
+        .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)|\(day)", id: refresh, into: $entries, refreshError: $foodRefreshError) {
             // Day totals: the whole window, or offline the saved copy's days up to the viewed one, or
             // a failed read. Never a prefix.
-            var read = try await repo.foodHistory(fid, memberId: memberId, start: trendStart, end: day)
+            var read = try await repo.foodHistory(fid, memberId: memberId, start: foodStart, end: day)
             read.scope = foodScope
             let answer = read
             await MainActor.run { if !Task.isCancelled { foodProjection.offer(answer) } }
@@ -1338,136 +1331,6 @@ private struct FoodEntryRow: View {
     }
 }
 
-// --- trend chart -------------------------------------------------------------
-
-/// Switchable, range-selectable daily trend — pick a nutrient (Calories /
-/// Protein / Carbs / Fat) and a time range (the shared 7D/14D/…/All/Custom
-/// selector); we sum the nutrient per day over the window and chart it. The range
-/// lives in the parent ([range] / [onRangeChange]) because it also drives how far
-/// back the food-entries fetch reaches (via [trendDays]).
-private struct NutritionTrendCard: View {
-    let entries: [FoodEntryOut]
-    /// False when the food for every day of the window could not be read.
-    let known: Bool
-    let loading: Bool
-    let endDay: String
-    let trendDays: Int
-    let range: TimeRangeSel
-    let onRangeChange: (TimeRangeSel) -> Void
-
-    @State private var macroKey = "calories"
-
-    init(
-        entries: [FoodEntryOut],
-        known: Bool,
-        loading: Bool,
-        endDay: String,
-        trendDays: Int,
-        range: TimeRangeSel,
-        onRangeChange: @escaping (TimeRangeSel) -> Void
-    ) {
-        self.entries = entries
-        self.known = known
-        self.loading = loading
-        self.endDay = endDay
-        self.trendDays = trendDays
-        self.range = range
-        self.onRangeChange = onRangeChange
-    }
-
-    /// One point per CALENDAR day in the window (oldest-first), zero-filling days with
-    /// no entries — so an unlogged day reads as 0, not skipped. (Grouping only logged
-    /// days would spread sparse points across the whole width and look like every past
-    /// day had a high value.) Mirrors web NutritionPage `trend` (the nutrition twin).
-    private func perDay(_ macro: TrendMacro) -> [(String, Double)] {
-        var byDay: [String: Double] = [:]
-        for e in entries { byDay[e.logged_on, default: 0] += macro.valueOf(e.nutrients) }
-        return (0..<trendDays).map { i in
-            let d = addDays(endDay, -Int64(trendDays - 1 - i))
-            return (d, byDay[d] ?? 0.0)
-        }
-    }
-
-    var body: some View {
-        let macro = TREND_MACROS.first { $0.key == macroKey } ?? TREND_MACROS[0]
-        let values = perDay(macro).map(\.1)
-
-        SectionCard("\(macro.label) — last \(trendDays) days") {
-            ChipRow(
-                options: TREND_MACROS.map { ($0.key, $0.label) },
-                selected: macroKey,
-                onSelect: { macroKey = $0 }
-            )
-            Spacer().frame(height: 8)
-            TimeRangeChips(value: range, onChange: onRangeChange)
-            Spacer().frame(height: 8)
-
-            if !known {
-                MutedText(loading ? "Loading…" : "Food trend unknown. Food for some of these days couldn't be loaded.")
-            } else if !values.contains(where: { $0 > 0 }) {
-                FirstRunCard(
-                    title: "Nothing logged yet",
-                    description: "Log food to see your trend over this window — it fills in here."
-                )
-            } else {
-                let minV = 0.0
-                let maxV = values.max().flatMap { $0 > 0 ? $0 : nil } ?? 1.0
-                let peak = Int(values.max() ?? 0)
-                let avg = Int(values.reduce(0, +) / Double(values.count))
-                Canvas { context, size in
-                    let w = size.width
-                    let h = size.height
-                    let n = values.count
-                    func px(_ i: Int) -> CGFloat { n == 1 ? 0 : w * CGFloat(i) / CGFloat(n - 1) }
-                    func py(_ v: Double) -> CGFloat { h - CGFloat((v - minV) / (maxV - minV)) * h }
-                    var path = Path()
-                    for (i, v) in values.enumerated() {
-                        let point = CGPoint(x: px(i), y: py(v))
-                        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                    }
-                    context.stroke(path, with: .color(Color.brandPrimary), lineWidth: 3)
-                    for (i, v) in values.enumerated() {
-                        let r: CGFloat = 4
-                        context.fill(
-                            Path(ellipseIn: CGRect(x: px(i) - r, y: py(v) - r, width: r * 2, height: r * 2)),
-                            with: .color(Color.brandPrimary)
-                        )
-                    }
-                }
-                .frame(height: 120)
-                .padding(.vertical, 8)
-                .accessibilityLabel(
-                    "\(macro.label) trend over the last \(trendDays) days — peak \(peak) \(macro.unit), average \(avg) \(macro.unit) per day"
-                )
-                MutedText("Peak \(peak) \(macro.unit) · avg \(avg) \(macro.unit)")
-            }
-        }
-    }
-}
-
-/// The nutrients the trend chart can switch between (key, label, unit).
-private struct TrendMacro {
-    let key: String
-    let label: String
-    let unit: String
-
-    func valueOf(_ n: Nutrients) -> Double {
-        switch key {
-        case "protein_g": return n.protein_g
-        case "carbs_g": return n.carbs_g
-        case "fat_g": return n.fat_g
-        default: return n.calories
-        }
-    }
-}
-
-private let TREND_MACROS = [
-    TrendMacro(key: "calories", label: "Calories", unit: "kcal"),
-    TrendMacro(key: "protein_g", label: "Protein", unit: "g"),
-    TrendMacro(key: "carbs_g", label: "Carbs", unit: "g"),
-    TrendMacro(key: "fat_g", label: "Fat", unit: "g"),
-]
-
 // --- small shared helpers (nutrition-local) ---------------------------------
 
 /// Fixed-UTC civil calendar for YYYY-MM-DD day arithmetic (LocalDate parity — DST-safe).
@@ -1557,6 +1420,11 @@ func waterFromDisplay(_ value: Double, _ imperial: Bool) -> Double {
 /// "1250 ml" / "42 fl oz" — a hydration amount in the chosen system.
 func formatWater(_ ml: Double, _ imperial: Bool) -> String {
     "\(waterToDisplay(ml, imperial)) \(waterUnit(imperial))"
+}
+
+/// `formatWater`, with a litre or more as "1.64 L". TWIN: web `formatWaterSummary`, Android.
+func formatWaterSummary(_ ml: Double, _ imperial: Bool) -> String {
+    !imperial && ml >= 1000 ? "\(formatDecimalInput((ml / 10).rounded() / 100)) L" : formatWater(ml, imperial)
 }
 
 // --- macro / mass amounts (g / oz) --- TWIN: web lib/nutrition.ts massUnit/massToDisplay ---

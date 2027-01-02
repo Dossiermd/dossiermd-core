@@ -54,7 +54,7 @@ class CaptureIntegrationTest {
         compose.renderScreen {
             NutritionTrendsScreen(vm, testSession(), currentDay = "2026-08-30")
         }
-        awaitPumped("Logged 0 of 7 days")
+        awaitPumped("No food logged in these 7 days")
         runBlocking {
             repo.rebindApi(object : ApiService by repo.rawApi {
                 override suspend fun createMeasurement(familyId: String, idempotencyKey: String?, body: okhttp3.RequestBody): com.dossiermd.data.MeasurementCreateReceipt =
@@ -65,7 +65,7 @@ class CaptureIntegrationTest {
         }
         awaitPumped("250 ml pending on this device")
         compose.onNodeWithText("250 ml pending on this device").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("avg 250 ml", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("250 ml on average", substring = true).assertDoesNotExist()
     }
 
     @Test fun anAcknowledgedDoseAlreadyInTheReadIsCountedOnceInTheQuickSheet() {

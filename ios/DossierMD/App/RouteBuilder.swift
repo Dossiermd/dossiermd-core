@@ -354,7 +354,15 @@ struct RouteView: View {
                 onOpenAllergies: { navigate("allergies/\($0)") },
                 onOpenRecord: { navigate("record/\($0)") })
         case "nutrition":
-            NutritionScreen(vm: vm, session: session, preselectMemberId: args.first)
+            if args.first == "trends" {
+                NutritionTrendsScreen(vm: vm, session: session, onLogFood: {
+                    PendingAdd.shared.target = "food"
+                    goTop(Dest.Nutrition.route)
+                })
+            } else {
+                NutritionScreen(vm: vm, session: session, preselectMemberId: args.first,
+                    onOpenTrends: { navigate("nutrition/trends") })
+            }
         case "exercise":
             // Exercise nav-hub sub-pages (one activity family each): a known view name
             // is a sub-page; anything else is the exercise/{memberId} deep-link.

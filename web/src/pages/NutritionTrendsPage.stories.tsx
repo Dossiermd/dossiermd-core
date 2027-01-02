@@ -31,7 +31,7 @@ const windowStart = () => addDaysIso(today(), -6);
 /** One whole day of food as a single diary entry, `daysAgo` 0..6 landing inside the window. */
 const dayOfFood = (
   daysAgo: number,
-  n: { calories: number; protein_g: number; carbs_g: number; fat_g: number },
+  n: Partial<FoodEntry["nutrients"]>,
 ): FoodEntry => ({
   id: `food_d${daysAgo}`,
   member_id: "mem_self",
@@ -106,15 +106,15 @@ type Story = StoryObj<typeof meta>;
 
 /**
  * Five of the seven days logged, each landing on the 2,000 kcal target, plus four days of
- * hydration — populates every section: the labelled trend chart, the window averages, the
- * two-figure consistency read, and the hydration history.
+ * hydration: a row per nutrient with the calorie chart open, the two-figure consistency read,
+ * and water per day.
  */
 export const Default: Story = {
   decorators: trendsApp((qc) =>
     seedTrends(
       qc,
       [0, 1, 2, 3, 4].map((d) =>
-        dayOfFood(d, { calories: 1980, protein_g: 118, carbs_g: 245, fat_g: 66 }),
+        dayOfFood(d, { calories: 1980, protein_g: 118, carbs_g: 245, fat_g: 66, sodium_mg: 1500 }),
       ),
       [0, 1, 2, 3].map((d) => waterLog(d, 2100)),
       goalWithTargets,
@@ -123,44 +123,39 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // Consistency is TWO figures, never collapsed into one ratio.
-    await expect(
-      await canvas.findByText("Logged 5 of 7 days · 5 within calorie target"),
-    ).toBeVisible();
-    // Window average.
+    await expect(await canvas.findByText("5 of 7")).toBeVisible();
+    await expect(canvas.getByText("5 of 5")).toBeVisible();
     await expect(canvas.getByText("1,980 kcal")).toBeVisible();
-    // The trend chart's text alternative (MeasurementChart's role="img" aria-label) — the
-    // labelled chart this page exists to replace the hand-rolled NutrientTrend with.
-    await expect(canvas.getByRole("img", { name: /calories/i })).toBeVisible();
-    // Hydration history over the same window.
-    await expect(canvas.getByText(/last 7 days/i)).toBeVisible();
+    await expect(canvas.getByText("2.1 L on average")).toBeVisible();
+    await expect(canvas.getByRole("img", { name: /^Calories over time.*1,980 kcal, on target/ })).toBeVisible();
 
-    // Switching to a secondary nutrient via the "Other nutrient" Select (not the 4-macro
-    // Segmented) must move the chart AND clear the Segmented's stale "Calories" selection —
-    // the two controls share one `metric` state and must never both look active at once.
-    await userEvent.selectOptions(
-      canvas.getByRole("combobox", { name: /other nutrient/i }),
-      "Sodium",
-    );
-    await expect(await canvas.findByText("Sodium per day")).toBeVisible();
-    await expect(canvas.getByRole("img", { name: /sodium/i })).toBeVisible();
-    await expect(canvas.getByRole("tab", { name: "Calories" })).toHaveAttribute(
-      "aria-selected",
-      "false",
-    );
+    // One chart at a time: opening a row closes the last one.
+    await userEvent.click(canvas.getByRole("button", { name: /^Protein/ }));
+    await expect(canvas.getByRole("img", { name: /^Protein over time/ })).toBeVisible();
+    await expect(canvas.queryByRole("img", { name: /^Calories over time/ })).not.toBeInTheDocument();
+
+    // Another nutrient is searched for, and gets a row and a chart of its own.
+    await userEvent.type(canvas.getByRole("combobox", { name: "Other nutrients" }), "sod");
+    await userEvent.click(canvas.getByRole("option", { name: /Sodium/ }));
+    await expect(canvas.getByRole("img", { name: /^Sodium over time/ })).toBeVisible();
+
+    // A nutrient no logged food names is not one the person ate none of.
+    await userEvent.type(canvas.getByRole("combobox", { name: "Other nutrients" }), "vitamin d");
+    await userEvent.click(canvas.getByRole("option", { name: /Vitamin D/ }));
+    await expect(canvas.getByText(/None of the food logged in this period/)).toBeVisible();
+    await expect(canvas.queryByRole("img", { name: /^Vitamin D over time/ })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: /^Calories/ }));
   },
 };
 
-/**
- * Nothing logged in the window at all — the chart falls back to a blurred preview, the
- * averages read "—", consistency reads 0 of 7, and the hydration section stays hidden
- * (nothing to plot).
- */
+/** No food in the period: one card with a way to start, and no nutrient rows or dashes. */
 export const Empty: Story = {
-  decorators: trendsApp((qc) => seedTrends(qc, [], [], goalWithTargets)),
+  decorators: trendsApp((qc) => seedTrends(qc, [], [waterLog(0, 300)], goalWithTargets)),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText(/nothing logged yet/i)).toBeVisible();
-    await expect(canvas.getByText("Logged 0 of 7 days · 0 within calorie target")).toBeVisible();
-    await expect(canvas.queryByText(/last 7 days/i)).not.toBeInTheDocument();
+    await expect(await canvas.findByText("No food logged in these 7 days")).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "Log food" })).toBeVisible();
+    await expect(canvas.queryByText("days logged")).not.toBeInTheDocument();
+    await expect(canvas.getByText("300 ml on average")).toBeVisible();
   },
 };
