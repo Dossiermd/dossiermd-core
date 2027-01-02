@@ -171,6 +171,21 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   in `android/` (without `-Pdm.testShard` every test class runs), and the three Python scripts from
   the repository root.
 
+### Android release walk
+
+Workflow: [android-walk.yml](gh:.github/workflows/android-walk.yml).
+
+- **Scope:** every release, before anything is published
+  ([publish-release.yml](gh:.github/workflows/publish-release.yml)), every push to the default
+  branch that changes `android/`, and by hand on any branch. It does not run on pull requests.
+- **Runs:** builds the release APK (shrunk by R8), starts a server from the same commit, installs
+  the APK on an Android emulator and uses it with
+  [android/walk/walk.py](gh:android/walk/walk.py): it signs up, opens every page the menus list,
+  fills in and saves every add form, saves a reading offline and lets it sync, and opens the app
+  60 times. A crash, a frozen app, a form that will not save or a server error (5xx) fails it.
+  The unit tests cannot see these crashes, because they run on a desktop Java.
+- **Needs:** a runner with KVM. Screenshots and logs of a failed part are kept as an artifact.
+
 ### iOS
 
 Workflows: [ios.yml](gh:.github/workflows/ios.yml) and [ios-tests.yml](gh:.github/workflows/ios-tests.yml),

@@ -11,7 +11,10 @@
 # latest) are added only after every image and the map are signed and verified, so a version
 # tag never names an unsigned image.
 #
-# Run by hand (workflow_dispatch) it is a dry run: it builds and scans every image on both
+# The Android release app is used on an emulator first (android-walk.yml): a crash, or a form that
+# will not save, stops the release before anything is signed.
+#
+# Run by hand (workflow_dispatch) it is a dry run: it walks the app, builds and scans every image on both
 # architectures from the chosen branch, and pushes, signs and publishes nothing. A run
 # anywhere but this repository publishes nothing either.
 name: Release
@@ -157,9 +160,18 @@ jobs:
           path: digests/
           if-no-files-found: error
 
+  # The finished Android app, used on an emulator: a crash or a form that will not save stops the
+  # release here, before an image is signed or a version tag is added.
+  walk:
+    name: Walk the Android release app
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-walk.yml
+
   publish:
     name: Sign the images and the map, tag, and publish the release
-    needs: [verify, build]
+    needs: [verify, build, walk]
     if: needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
