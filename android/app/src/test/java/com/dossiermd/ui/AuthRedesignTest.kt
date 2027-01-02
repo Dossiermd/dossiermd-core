@@ -168,11 +168,11 @@ class AuthRedesignTest {
         assertTrue(compose.onAllNodesWithText("Creating an account isn't available", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
-    /** The server-key prompt closed the form, so everything typed was lost and had to be entered again. */
-    @Test fun signUpKeepsTheFormDuringTheServerKeyPromptAndThenSendsIt() {
+    /** A filled sign-up form, sent to a server this phone has never seen: the key prompt is open. */
+    private fun signUpAtTheKeyPrompt(): MainViewModel {
         api.onOpaqueSignIn("pw", "{}").on("auth/account-policy", policy)
             .onMethodResponse("auth/opaque/register/start", "POST") { okhttp3.mockwebserver.MockResponse().setResponseCode(500) }
-        com.dossiermd.security.VaultCustody.resetPinsForTest() // a phone that never saw this server
+        com.dossiermd.security.VaultCustody.resetPinsForTest()
         val vm = testViewModel(api.repository())
         vm.openSignup()
         compose.renderScreen { LoginScreen(vm) }
@@ -191,9 +191,34 @@ class AuthRedesignTest {
         compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); vm.pendingServerPinCheck != null }
         assertTrue(vm.signupOpen)
         assertTrue(api.requests.none { "register" in it })
+        return vm
+    }
+
+    /** The server-key prompt closed the form, so everything typed was lost and had to be entered again. */
+    @Test fun signUpKeepsTheFormDuringTheServerKeyPromptAndThenSendsIt() {
+        signUpAtTheKeyPrompt()
         compose.onNodeWithText("Trust and continue").performClick()
         compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); api.requests.any { it == "POST auth/opaque/register/start" } }
         compose.onNodeWithText("maya@example.test").assertExists()
+    }
+
+    @Test fun signUpSaysWhyTheServerKeysCouldNotBeConfirmed() {
+        val vm = signUpAtTheKeyPrompt()
+        // Another key was saved for this server while the prompt was open.
+        com.dossiermd.security.VaultCustody.confirmServerKeyPin(vm.pendingServerPinCheck!!.origin,
+            com.dossiermd.security.TnoCrypto.b64uEncode(ByteArray(32) { 7 }), null,
+            androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        compose.onNodeWithText("Trust and continue").performClick()
+        compose.awaitText(com.dossiermd.security.VaultCustody.PIN_MISMATCH_MESSAGE)
+        assertTrue(api.requests.none { "register" in it })
+    }
+
+    /** Its answer would send a form that is no longer there. */
+    @Test fun theServerKeyPromptGoesWithTheSignUpForm() {
+        val vm = signUpAtTheKeyPrompt()
+        compose.runOnIdle { vm.closeSignup() }
+        compose.waitForIdle()
+        assertNull(vm.pendingServerPinCheck)
     }
 
     /** Scrolling down to Continue must not open the next page part-way down. */
@@ -241,6 +266,8 @@ class AuthRedesignTest {
         val changed = signUpFailure(refusal(400, """{"detail":{"code":"account_policy_changed","message":"Terms changed."}}"""), atCodeStep = false)
         assertTrue(changed.reloadPolicy)
         assertEquals(SIGNUP_FAILED, signUpFailure(refusal(409, """{}"""), atCodeStep = false).message)
+        for (keys in listOf(com.dossiermd.security.VaultCustody.ServerKeyPinMismatchException(), com.dossiermd.data.DeviceClockWrongException()))
+            assertEquals(keys.message, signUpFailure(keys, atCodeStep = false).message)
     }
     @Test fun authErrorCopyOnlyMapsKnownStatuses() {
         assertEquals(INVALID_SIGNIN, authErrorMessage("HTTP 401 Client Error"))

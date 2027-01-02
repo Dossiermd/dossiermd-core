@@ -12,6 +12,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,8 @@ private fun detailMessage(detail: com.google.gson.JsonElement?): String? = when 
 }
 
 internal fun signUpFailure(error: Throwable, atCodeStep: Boolean): SignUpFailure {
+    // Refused server keys say why, as at sign-in.
+    signInKeyFailure(error)?.let { return SignUpFailure(it.message) }
     authRetryMessage(error)?.let { return SignUpFailure(it) }
     val http = error as? retrofit2.HttpException
         ?: return SignUpFailure(if (OfflinePolicy.isUnreachable(error)) CANNOT_REACH else SIGNUP_FAILED)
@@ -128,6 +131,9 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     var resent by remember { mutableStateOf(false) }
     // Two short pages: who and where, then the sign-in details and the agreements.
     var signInPage by remember { mutableStateOf(false) }
+
+    // The key prompt's answer sends this form: a form that is gone (a rotation, Back) has none to send.
+    DisposableEffect(Unit) { onDispose(vm::dismissPendingServerPin) }
 
     LaunchedEffect(policyRead) {
         policyError = false
@@ -271,6 +277,8 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     terms0.privacy_url?.let(::safeAuthorizeUrl)?.let { url -> TextButton(onClick = { uri.openUri(url) }) { Text("Privacy policy") } }
                 }
                 error?.let { ErrorLine(retries.errorMessage(it, retryNow, "register")) }
+                // Keys that could not be confirmed.
+                vm.loginError?.let { ErrorLine(it) }
                 val acceptance = signUpAcceptance(terms0, age, terms, health)
                 val ready = name.isNotBlank() && space.isNotBlank() && country.isNotBlank() && email.isNotBlank() &&
                     password.isNotEmpty() && acceptance != null
@@ -280,6 +288,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     if (passwordIssue != null) return
                     busy = true
                     error = null
+                    vm.loginError = null
                     scope.launch {
                         try {
                             val started = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
