@@ -206,7 +206,7 @@ jobs:
           # than decoration. The :wear and :operator suites are small and run whole in shard 1.
           #
           # TWO Gradle runs, one after another, never one. Asked for together, Gradle (configuration
-          # cache on) overlaps them: the 4 GB Kotlin daemon compiling the test sources beside the
+          # cache on) overlaps them: the 6 GB Kotlin daemon compiling the test sources beside the
           # 4 GB Gradle JVM and the test JVM with Robolectric's native graphics on top. That is more
           # than a 16 GB runner has: such runs ended "runner has received a shutdown signal" / "lost
           # communication with the server" part-way through the tests. Every `--no-daemon` run takes
