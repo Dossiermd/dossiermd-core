@@ -654,14 +654,16 @@ class MainViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        // Posted, never `Main.immediate`: that would run these here, inside the constructor, where the
+        // properties declared further down are still null and the first composition is still open.
+        viewModelScope.launch(Dispatchers.Main) {
             snapshotFlow { recoveryIdentity() to OfflineState.offline }.collect { (owner, offline) ->
                 if ((owner != recoveryOwner && recoveryJob != null) ||
                     (owner != recoverySnapshotOwner && recoveryPublication != null)) stopRecovery()
                 if (owner != null && offline) requestRecovery()
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             repo.tokens.sessionRejections.collect { refusal ->
                 // TokenStore already cleared this rejected session and its local data.
                 // Check generation after suspending reads; never clear credentials a second time.
@@ -676,12 +678,12 @@ class MainViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             repo.tokens.refreshSignInRequests.collect { generation ->
                 if (repo.tokens.sessionOwnerGeneration() == generation && repo.tokens.requiresRefreshSignIn()) showRefreshSignIn()
             }
         }
-        restoreJob = viewModelScope.launch { restore() }
+        restoreJob = viewModelScope.launch(Dispatchers.Main) { restore() }
         viewModelScope.launch(Dispatchers.IO) { LocalPhi.clearLeftBehind(getApplication()) }
         clearOldFiles()
         viewModelScope.launch {

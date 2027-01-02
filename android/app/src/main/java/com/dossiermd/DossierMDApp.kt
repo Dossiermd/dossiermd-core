@@ -28,6 +28,7 @@ class DossierMDApp : Application() {
         super.onCreate()
         // First, so the startup path below is covered too.
         if (BuildConfig.DEBUG) enableDebugStrictMode()
+        sharedScreenState()
         // Every PIN blob is sealed again under a Keystore key (see PinLock).
         com.dossiermd.data.PinLock.outer = com.dossiermd.data.KeystorePinWrap
         val tokens = TokenStore(this)
@@ -81,6 +82,22 @@ class DossierMDApp : Application() {
         fun repository(app: Application): DossierMDRepository = (app as DossierMDApp).repository
     }
 }
+
+/**
+ * The screen state that code outside `ui/` also reaches, such as the network callbacks. Created in
+ * onCreate, before any screen: when a background thread is the first to touch one while a screen
+ * composes, that screen can't read the new state and the app crashes ("Reading a state that was
+ * created after the snapshot was taken"). SharedScreenStateTest keeps the list complete.
+ */
+internal fun sharedScreenState(): List<Any> = listOf(
+    com.dossiermd.data.ClientUpgradeState,
+    com.dossiermd.data.FamilyKeyChange,
+    com.dossiermd.data.VaultUnlockPrompt,
+    com.dossiermd.notify.RouteRecorder,
+    com.dossiermd.ui.DateFormatPrefs,
+    com.dossiermd.ui.OfflineState,
+    com.dossiermd.ui.PrivateOmitted,
+)
 
 /**
  * Debug builds report main-thread disk and network I/O, and leaked resources, to logcat.

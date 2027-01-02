@@ -277,6 +277,18 @@ class MainViewModelOfflineUnlockTest {
         } finally { gate.release() }
     }
 
+    /** The app builds the model on the main thread, where work started in `init` ran at once, before
+     *  the properties below it existed, and the app crashed as it opened. */
+    @Test fun aModelBuiltOnTheMainThreadStartsNothingBeforeItIsComplete() {
+        compose.runSessionIo {
+            repo.tokens.save(TokenPair("fixture-access", "fixture-refresh"))
+            assertTrue(repo.tokens.markRefreshSuperseded(requireNotNull(repo.tokens.refreshOwner())))
+        }
+        val model = compose.runOnUiThread { MainViewModel(realApp(repo)) }.also { vm = it; SessionHarnessCleanupRule.own(it) }
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.refreshSignInRequired }
+        assertEquals(REFRESH_SUPERSEDED, model.restoreError)
+    }
+
     // TWIN: UnlockTests.testFailedReauthenticationKeepsRecoveryAndQueue.
     @Test fun failedReauthenticationKeepsRecoveryAndQueue() {
         seedVault(); seedQueue(1)
