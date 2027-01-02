@@ -523,9 +523,12 @@ private struct FieldChrome<Input: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: onCover ? 6 : 4) {
-            Text(label)
-                .font(onCover ? .subheadline.weight(.semibold) : .caption)
-                .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
+            // Empty where the same words already stand above the field; the caller names it for VoiceOver.
+            if !label.isEmpty {
+                Text(label)
+                    .font(onCover ? .subheadline.weight(.semibold) : .caption)
+                    .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
+            }
             input
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -543,16 +546,19 @@ struct Field: View {
     @Binding var text: String
     var placeholder: String = ""
     var keyboard: UIKeyboardType = .default
+    /// False where the words inside the box say enough, such as a search; VoiceOver still says them.
+    var showLabel = true
 
-    init(_ label: String, text: Binding<String>, placeholder: String = "", keyboard: UIKeyboardType = .default) {
+    init(_ label: String, text: Binding<String>, placeholder: String = "", keyboard: UIKeyboardType = .default, showLabel: Bool = true) {
         self.label = label
         self._text = text
         self.placeholder = placeholder
         self.keyboard = keyboard
+        self.showLabel = showLabel
     }
 
     var body: some View {
-        FieldChrome(label: label) {
+        FieldChrome(label: showLabel ? label : "") {
             // Without its own name, VoiceOver would call the field by the example shown inside it.
             TextField(placeholder.isEmpty ? label : placeholder, text: $text)
                 .keyboardType(keyboard)

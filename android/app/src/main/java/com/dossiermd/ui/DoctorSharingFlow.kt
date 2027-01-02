@@ -641,7 +641,7 @@ private fun CycleShareAcknowledgment(checked: Boolean, onChange: (Boolean) -> Un
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            ToggleRow("I mean to share menstrual-cycle data in this report.", checked, onChange = onChange)
+            ConsentRow("I mean to share menstrual-cycle data in this report.", checked, onChange = onChange)
         }
     }
 }

@@ -35,9 +35,11 @@ let UNSELECTED_RELATIONSHIP = ""
 /// A deliberate "No relationship recorded": the person is saved with no edge.
 let NO_RELATIONSHIP = "none"
 
-let RELATIONSHIP_PLACEHOLDER = "Choose relationship"
+let RELATIONSHIP_PLACEHOLDER = "Choose"
 /// Shown while no anchor ("of whom") is chosen; a direct relationship is not savable until one is.
-let RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose person"
+let RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose"
+/// What the "Of" list asks. Twin: Android `RELATIONSHIP_ANCHOR_QUESTION`.
+let RELATIONSHIP_ANCHOR_QUESTION = "Who are they related to?"
 let NO_RELATIONSHIP_LABEL = "No relationship recorded"
 let RELATIONSHIP_EMPTY_NAME = "This person"
 
@@ -96,8 +98,9 @@ func sharedParentsNote(_ parents: [String]) -> String {
 let PARENT_LINKS_LEFT = "Removed the sibling link, but couldn't remove every parent link — the list shows what's still recorded."
 
 /// The add-person form's starting anchor: the caller's (e.g. the family-history subject) only when it
-/// is in this roster, otherwise EMPTY — never self or the first member. Twin: Android `initialRelationshipAnchor`.
+/// is in this roster, else the only person there is, otherwise EMPTY — with several people nobody is
+/// chosen for you. Twins: web AddMemberDialog, Android `initialRelationshipAnchor`.
 func initialRelationshipAnchor(_ defaultAnchorId: String?, _ memberIds: [String]) -> String {
-    guard let defaultAnchorId, memberIds.contains(defaultAnchorId) else { return UNSELECTED_RELATIONSHIP }
-    return defaultAnchorId
+    if let defaultAnchorId, memberIds.contains(defaultAnchorId) { return defaultAnchorId }
+    return memberIds.count == 1 ? memberIds[0] : UNSELECTED_RELATIONSHIP
 }

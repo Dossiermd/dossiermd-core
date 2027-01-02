@@ -33,9 +33,11 @@ const val UNSELECTED_RELATIONSHIP = ""
 /** A deliberate "No relationship recorded": the person is saved with no edge. */
 const val NO_RELATIONSHIP = "none"
 
-const val RELATIONSHIP_PLACEHOLDER = "Choose relationship"
+const val RELATIONSHIP_PLACEHOLDER = "Choose"
 /** Shown while no anchor ("of whom") is chosen; a direct relationship is not savable until one is. */
-const val RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose person"
+const val RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose"
+/** What the "Of" list asks. Twin: iOS `RELATIONSHIP_ANCHOR_QUESTION`. */
+const val RELATIONSHIP_ANCHOR_QUESTION = "Who are they related to?"
 const val NO_RELATIONSHIP_LABEL = "No relationship recorded"
 const val RELATIONSHIP_EMPTY_NAME = "This person"
 
@@ -92,7 +94,7 @@ fun sharedParentsNote(parents: List<String>): String =
 const val PARENT_LINKS_LEFT = "Removed the sibling link, but couldn't remove every parent link — the list shows what's still recorded."
 
 /** The add-person form's starting anchor: the caller's (e.g. the family-history subject) only when it
- *  is in this roster, otherwise EMPTY — never self or the first member. Twins: web AddMemberDialog,
- *  iOS `initialRelationshipAnchor`. */
+ *  is in this roster, else the only person there is, otherwise EMPTY — with several people nobody is
+ *  chosen for you. Twins: web AddMemberDialog, iOS `initialRelationshipAnchor`. */
 fun initialRelationshipAnchor(defaultAnchorId: String?, memberIds: List<String>): String =
-    defaultAnchorId?.takeIf { it in memberIds } ?: UNSELECTED_RELATIONSHIP
+    defaultAnchorId?.takeIf { it in memberIds } ?: memberIds.singleOrNull() ?: UNSELECTED_RELATIONSHIP

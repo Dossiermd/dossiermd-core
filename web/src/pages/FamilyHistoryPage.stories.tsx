@@ -59,14 +59,14 @@ export const Interactive: Story = {
 };
 
 // The deliberate capture — "Add a relative" opens the canonical person form with
-// nothing preselected ("Choose relationship"), saved as "Save relative".
+// nothing preselected ("Choose"), saved as "Save relative".
 export const CaptureRelative: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     (await canvas.findByRole("button", { name: "Add a relative" })).click();
     const body = within(canvasElement.ownerDocument.body);
     const dialog = await body.findByRole("dialog", { name: "Add a relative" });
-    await expect(within(dialog).getByRole("option", { name: "Choose relationship" })).toBeInTheDocument();
+    await expect(within(dialog).getByRole("combobox", { name: "Relationship" })).toHaveValue("");
     await expect(within(dialog).getByRole("option", { name: "No relationship recorded" })).toBeInTheDocument();
     await expect(within(dialog).getByRole("button", { name: "Save relative" })).toBeDisabled();
   },

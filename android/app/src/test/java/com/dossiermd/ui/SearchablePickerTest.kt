@@ -26,22 +26,22 @@ class SearchablePickerTest {
 
     @Test fun clearReturnsToCommittedRow() {
         open()
-        compose.onNodeWithText("Search").performTextInput("Option 1")
+        compose.onNodeWithContentDescription("Search").performTextInput("Option 1")
         compose.onNode(hasText("Option 1") and isNotSelected()).assertIsDisplayed()
-        compose.onNodeWithText("Search").performTextClearance()
+        compose.onNodeWithContentDescription("Search").performTextClearance()
         compose.onNode(isSelected()).assertIsDisplayed().assertTextEquals("Option 60")
     }
 
     @Test fun punctuationReturnsToCommittedRow() {
         open()
-        compose.onNodeWithText("Search").performTextInput("Option 1")
-        compose.onNodeWithText("Search").performTextReplacement("---")
+        compose.onNodeWithContentDescription("Search").performTextInput("Option 1")
+        compose.onNodeWithContentDescription("Search").performTextReplacement("---")
         compose.onNode(isSelected()).assertIsDisplayed().assertTextEquals("Option 60")
     }
 
     @Test fun noMatchesIsAPoliteLiveRegion() {
         open()
-        compose.onNodeWithText("Search").performTextInput("Freedonia")
+        compose.onNodeWithContentDescription("Search").performTextInput("Freedonia")
         compose.onNodeWithText("No matches for “Freedonia”")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))

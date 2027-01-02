@@ -154,25 +154,26 @@ private fun EditorFrame(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().then(if (page) Modifier else Modifier.testTag("editor-surface"))) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.gutter)) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+        // A page spends one line on Back and its title; a sheet has no Back.
+        Column(Modifier.fillMaxWidth().padding(vertical = if (page) 6.dp else Space.gutter)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = if (page) 48.dp else 0.dp)
+                    .padding(start = if (onBack != null) Space.gutter - 12.dp else Space.gutter, end = Space.gutter),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
                 }
+                SheetHeader(Modifier.weight(1f)) { Box(Modifier.routeFocusFallback()) { title() } }
             }
-            SheetHeader(
-                style = if (page) {
-                    MaterialTheme.typography.headlineMedium
-                } else {
-                    MaterialTheme.typography.headlineSmall
-                },
-            ) { Box(Modifier.routeFocusFallback()) { title() } }
             if (intro != null) {
                 Text(
                     intro,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = 4.dp, bottom = if (page) 6.dp else 0.dp),
                 )
             }
         }

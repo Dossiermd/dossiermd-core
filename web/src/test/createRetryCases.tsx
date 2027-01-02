@@ -114,7 +114,7 @@ function memberCase(): CreateRetryCase {
     },
     async fill() {
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Fictional person" } });
-      fireEvent.change(screen.getByLabelText("Sex at birth"), { target: { value: "female" } });
+      fireEvent.click(screen.getByRole("radio", { name: "Female" }));
       fireEvent.change(screen.getByLabelText(/^Date of birth/), { target: { value: "1990-05-06" } });
       fireEvent.click(screen.getByRole("checkbox", { name: /I'm recording health information/ }));
     },
@@ -129,7 +129,7 @@ function memberCase(): CreateRetryCase {
     },
     async changeLiveContext() { await act(async () => { mounted.rerender(view(true)); }); },
     submittedDraft: () => ({ name: (screen.getByLabelText("Name") as HTMLInputElement).value,
-      sex: (screen.getByLabelText("Sex at birth") as HTMLSelectElement).value }),
+      sex: screen.getAllByRole<HTMLInputElement>("radio").find((r) => r.checked)?.value }),
     wire: () => server.wire(), savedCount: () => server.savedCount(), lossAfterCommit: () => server.lossAfterCommit(),
   };
 }

@@ -20,10 +20,10 @@ import SwiftUI
         // The person and their relationship are ONE POST /members (no edge request follows).
         Spec(ids: ["ios:ios/DossierMD/Screens/TreeScreen.swift:TreeScreen:createMember:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
-            // The tree passes no anchor: "…of" starts empty and is chosen deliberately.
+            // The tree passes no anchor: "Of" starts on the only person in the family.
             // A first person marks the "people" onboarding step done (PATCH /me).
             followingPatches: ["/me": Context.me],
-            prepare: [.tap("Add person")], fill: [.tap("Fixture Person")] + newPersonFields, submit: "Save",
+            prepare: [.tap("Add person")], fill: newPersonFields, submit: "Save",
             view: { AnyView(TreeScreen(vm: $0.vm, session: $0.session, onOpenPerson: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:createEvent:2"],
             group: "people", endpoint: "/events", response: event,
@@ -296,7 +296,7 @@ import SwiftUI
         "/families/family-1/tree": #"{"root_member_id":"m","nodes":[],"edges":[]}"#,
     ]
     private static let newPersonFields: [Action] = [
-        .tap("Father"), .text("Name", "Fixture relative"), .tap("Year only"), .tap("Year of birth"), .tap("1990"),
+        .tap("Relation"), .tap("Father"), .text("Full name", "Fixture relative"), .tap("Year only"), .tap("Year of birth"), .tap("1990"),
         .toggle("I'm recording health information about another person. I'm their parent or guardian, have their consent, or it's family-history information it's appropriate for me to keep."),
     ]
 

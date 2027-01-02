@@ -446,7 +446,8 @@ private struct DoctorSharingFlowBody: View {
                     "un-read what was already opened."
             )
             .font(.footnote)
-            ToggleRow(label: "I mean to share menstrual-cycle data in this report.", checked: cycleAck) { cycleAck = $0 }
+            Toggle(isOn: $cycleAck) { Text("I mean to share menstrual-cycle data in this report.").font(.subheadline) }
+                .toggleStyle(CheckboxToggleStyle())
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
