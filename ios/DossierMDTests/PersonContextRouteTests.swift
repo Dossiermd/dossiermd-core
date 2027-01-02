@@ -289,6 +289,8 @@ final class PersonContextRouteTests: XCTestCase {
         RecoveryURLProtocol.route("/members/member-1", .init(body: #"{"id":"member-1","display_name":"Sam Rivera","is_self":true,"user_id":"user-1"}"#))
         h.go("history")
         try await waitUntil { subjects().last == "member-1" }
+        // Nobody can be picked before the shell has its people.
+        try await h.assertText("Switch person, currently Sam Rivera")
         ActivePerson.shared.memberId = "member-2"
         try await waitUntil { subjects().last == "member-2" }
 
