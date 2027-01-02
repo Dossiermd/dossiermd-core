@@ -78,4 +78,18 @@ class ConditionIdentityTest {
         assertEquals(CONDITION_EXISTS_MESSAGE, friendlyWriteError(e, "Couldn't save."))
         assertNotNull(e)
     }
+
+    /** Unit tests run on Java, which takes `(?U)`. Android's regex engine throws on it: the add-record form closed the app. */
+    @Test fun noPatternUsesAFlagAndroidRefuses() {
+        val offenders = listOf("src/main", "../operator/src/main", "../wear/src/main").map { java.io.File(it) }
+            .onEach { assertTrue("$it", it.isDirectory) }
+            .flatMap { root -> root.walk().filter { it.extension == "kt" } }
+            .filter { file -> file.readLines().any { "(?U)" in it && !it.trimStart().startsWith("//") } }
+        assertEquals(emptyList<java.io.File>(), offenders)
+    }
+
+    @Test fun everyKindOfSpaceInANameCollapses() {
+        for (space in "\t\n\u0085\u00A0\u1680\u2003\u2028\u202F\u205F\u3000")
+            assertEquals("type 1", normaliseConditionName("Type$space${space}1$space"))
+    }
 }

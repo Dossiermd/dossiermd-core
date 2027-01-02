@@ -220,7 +220,8 @@ private fun decodeSampledAvatar(bytes: ByteArray): android.graphics.Bitmap? {
 // Leading provider titles dropped from INITIALS only; the colour seed keeps the full name.
 // Twins: web lib/avatar.ts PROVIDER_TITLES ↔ iOS UI/MemberAvatar.swift providerTitles.
 private val PROVIDER_TITLES = setOf("dr", "dr.", "prof", "prof.")
-private val PROVIDER_SPACE =
+/** What JavaScript's `\s` matches. */
+internal val WEB_SPACE =
     Regex("[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
 
 /** Up to two initials. Default: the generic person rule ("?" for a blank name). `provider`
@@ -234,7 +235,7 @@ fun initials(name: String, provider: Boolean = false): String {
             .ifBlank { "?" }
     }
     // JavaScript's `\s` set (NBSP included), as web /\s+/ and iOS providerSpaces split on.
-    return name.split(PROVIDER_SPACE).filter { it.isNotEmpty() }
+    return name.split(WEB_SPACE).filter { it.isNotEmpty() }
         .dropWhile { it.lowercase() in PROVIDER_TITLES }
         .take(2)
         .joinToString("") { String(Character.toChars(it.codePointAt(0))).uppercase() }

@@ -20,7 +20,8 @@ internal const val CONDITION_EXISTS_CODE = "condition_exists"
 /** The server's own refusal sentence, so a lost-race 409 reads the same as the proactive notice. */
 internal const val CONDITION_EXISTS_MESSAGE = "That condition is already on this person's record."
 
-private val NAME_WHITESPACE = Regex("(?U)[\\s\\u0085]+")
+// Spelled out: on Android `\s` is ASCII only and `(?U)` makes the pattern throw.
+private val NAME_WHITESPACE = Regex("[\\s\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+")
 
 internal fun normaliseConditionName(name: String): String =
     java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)

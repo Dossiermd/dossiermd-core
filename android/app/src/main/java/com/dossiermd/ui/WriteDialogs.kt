@@ -633,7 +633,7 @@ internal class ConditionCatalogSelection {
     var concept by mutableStateOf<ConditionConceptOut?>(null)
         private set
     private var scope: String? = null
-    private fun normalise(value: String) = value.replace(Regex("(?U)[\\s\\uFEFF]+"), " ").trim().lowercase(java.util.Locale.ROOT)
+    private fun normalise(value: String) = value.replace(WEB_SPACE, " ").trim().lowercase(java.util.Locale.ROOT)
     fun choose(concept: ConditionConceptOut, scope: String) { this.scope = scope; this.concept = concept }
     fun retain(title: String, scope: String) {
         if (this.scope != scope || concept?.let { normalise(it.label) } != normalise(title)) clear()
