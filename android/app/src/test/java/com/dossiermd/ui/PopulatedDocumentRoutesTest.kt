@@ -74,7 +74,7 @@ class PopulatedDocumentRoutesTest {
         // The linked record opens its own detail: its kind, the person and the documents linked back to it.
         compose.awaitText("Linked documents")
         compose.awaitText("Condition")
-        compose.onNodeWithText("Robert Ellison").assertExists()
+        compose.awaitText("Robert Ellison")
         // The linked document is listed by its display name (no custom name, so the filename).
         compose.awaitText("Discharge summary.pdf")
         compose.onNodeWithContentDescription("Back").performClick()
